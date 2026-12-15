@@ -28,7 +28,7 @@ internal sealed partial class PaneView
         }
     }
 
-    public static bool SearchSub = true, SearchContent = false;       // options (shared by both panels, saved in settings)
+    public static bool SearchSub = true, SearchContent = false, SearchExact = false;       // options (shared by both panels, saved in settings)
     private readonly SearchBox _sbox = new() { Visible = false, BorderStyle = BorderStyle.None };
     private bool _sContent;
     private readonly System.Windows.Forms.Timer _sDebounce = new() { Interval = 140 };
@@ -41,12 +41,13 @@ internal sealed partial class PaneView
     private string _sRoot = "";
     private Func<string, bool>? _sMatch;
     private string _sFirst = "";
+    private bool _sBad;           // exact mode: the pattern is not a valid regular expression
     private const int MaxHits = 20000;
 
     public bool Searching => _search;
     // Back / Forward history can hold "the search results": a marker entry that points at a saved snapshot of the search.
     private const char SearchMark = '\u0001';
-    private sealed record SearchSnap(string Root, string Query, bool Sub, bool Content, string? Focus);
+    private sealed record SearchSnap(string Root, string Query, bool Sub, bool Content, bool Exact, string? Focus);
     private readonly Dictionary<string, SearchSnap> _snaps = new();
     private string? _backMark;         // history entry to push instead of the folder when a navigation leaves search results
     private string? _sFocusFull;       // after a restored search finishes, put the cursor on this item
@@ -56,7 +57,7 @@ internal sealed partial class PaneView
     {
         if (!_search || !_sShowing || _sbox.Text.Trim().Length == 0) return null;
         var key = SearchMark + (_snaps.Count + 1).ToString();
-        _snaps[key] = new SearchSnap(_sRoot, _sbox.Text.Trim(), SearchSub, SearchContent, Current is { IsUp: false } c ? PathOf(c) : null);
+        _snaps[key] = new SearchSnap(_sRoot, _sbox.Text.Trim(), SearchSub, SearchContent, SearchExact, Current is { IsUp: false } c ? PathOf(c) : null);
         return key;
     }
 
@@ -64,7 +65,7 @@ internal sealed partial class PaneView
     {
         if (!_snaps.TryGetValue(key, out var s)) return;
         EndSearch(false);
-        SearchSub = s.Sub; SearchContent = s.Content;
+        SearchSub = s.Sub; SearchContent = s.Content; SearchExact = s.Exact;
         await LoadAsync(s.Root, null, false, false);
         BeginSearch(s.Query);
         _sFocusFull = s.Focus;
@@ -123,7 +124,7 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
-        string what = SearchContent ? "Text in files of " : "Search in ";
+        string what = SearchContent ? "Text in files of " : SearchExact ? "Exact name in " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
@@ -133,6 +134,7 @@ internal sealed partial class PaneView
         using var m = new NativeMenu();
         m.Add("Include subfolders", () => { SearchSub = !SearchSub; OptionsChanged(); }, true, SearchSub);
         m.Add("Search in file contents", () => { SearchContent = !SearchContent; OptionsChanged(); }, true, SearchContent);
+        m.Add("Exact name (* ? wildcards, regular expression)", () => { SearchExact = !SearchExact; OptionsChanged(); }, true, SearchExact);
         m.Show(Handle, PointToScreen(new Point(_rSearchBtn.X, _rSearchBtn.Bottom + Px(2))));
         _sbox.Focus();
     }
@@ -182,8 +184,20 @@ internal sealed partial class PaneView
     }
 
     // Matcher: words separated by spaces, all must be found in the name; a word with * or ? is a wildcard pattern.
-    private static Func<string, bool> BuildMatcher(string q)
+    // Exact mode: the whole name must match the query - a regular expression when it uses regex syntax (^ $ + ( ) { } | [ ] \), else a wildcard pattern (* ?; no wildcard = same name).
+    private static Func<string, bool> BuildMatcher(string q, bool exact, out bool bad)
     {
+        bad = false;
+        if (exact)
+        {
+            string pat = q.IndexOfAny(new[] { '^', '$', '+', '(', ')', '{', '}', '|', '[', ']', '\\' }) >= 0 ? q : Regex.Escape(q).Replace("\\*", ".*").Replace("\\?", ".");
+            try
+            {
+                var rx = new Regex("^(?:" + pat + ")$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromMilliseconds(200));
+                return n => { try { return rx.IsMatch(n); } catch (RegexMatchTimeoutException) { return false; } };
+            }
+            catch (ArgumentException) { bad = true; return _ => false; }
+        }
         var tests = new List<Func<string, bool>>();
         foreach (var w in q.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -211,7 +225,7 @@ internal sealed partial class PaneView
         _sShowing = true; _sBusy = true;
         _items = new List<Entry>(); _cursor = 0; _top = 0;
         _sContent = SearchContent;
-        _sMatch = BuildMatcher(q); _sFirst = _sContent ? "" : q.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        _sMatch = BuildMatcher(q, SearchExact && !SearchContent, out _sBad); _sFirst = _sContent || SearchExact ? "" : q.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
         var cts = _sCts = new CancellationTokenSource();
         var st = _sState = new SearchState();
         var root = _sRoot; bool hidden = ShowHidden; var match = _sMatch; bool sub = SearchSub; string? needle = SearchContent ? q : null;
@@ -344,7 +358,7 @@ internal sealed partial class PaneView
     private void DrawSearchBar(Graphics g, Palette p)
     {
         var box = _rAddr;
-        bool custom = !SearchSub || SearchContent;      // options differ from the default: show it
+        bool custom = !SearchSub || SearchContent || SearchExact;      // options differ from the default: show it
         if (_hoverIcon == 4) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rSearchBtn, -Px(1), -Px(4)), Px(4));
         Gfx.Glyph(g, "\uE71C", _icons, _rSearchBtn, custom ? p.AccentText : _hoverIcon == 4 ? p.Text : p.Dim);
         if (_hoverIcon == 6) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
@@ -352,7 +366,7 @@ internal sealed partial class PaneView
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
 
-    private string SearchStatus() => (SearchContent ? "[contents] " : "") + (SearchSub ? "" : "[this folder] ") + (_sBusy ? "Searching…  " : "") + (_items.Count >= MaxHits ? $"{MaxHits:N0}+ found" : $"{_items.Count:N0} found");
+    private string SearchStatus() => (SearchContent ? "[contents] " : SearchExact ? (_sBad ? "[invalid pattern] " : "[exact] ") : "") + (SearchSub ? "" : "[this folder] ") + (_sBusy ? "Searching…  " : "") + (_items.Count >= MaxHits ? $"{MaxHits:N0}+ found" : $"{_items.Count:N0} found");
 
     // debug: --search "query"
     public void DebugAddr(string q) { BeginPathEdit(); _edit.Text = q; }

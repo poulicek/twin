@@ -29,7 +29,7 @@ internal sealed class MainForm : ThemedForm
     private bool _testHint, _testDlg, _testFavKey;
     private string? _testNewDir;
     private string? _testType, _testSearch, _testAddr;
-    private bool _argContent, _argNoSub;
+    private bool _argContent, _argNoSub, _argExact;
     private FindForm? _find;
     private readonly HintOverlay _hint = new();
     private readonly System.Windows.Forms.Timer _hintTimer = new() { Interval = 60 };
@@ -156,6 +156,7 @@ internal sealed class MainForm : ThemedForm
             else if (args[i] == "--addr" && i + 1 < args.Length) _testAddr = args[++i];
             else if (args[i] == "--searchback") _testSearchBack = 1;
             else if (args[i] == "--scontent") _argContent = true;
+            else if (args[i] == "--sexact") _argExact = true;
             else if (args[i] == "--nosub") _argNoSub = true;
             else if (args[i] == "--favkey") _testFavKey = true;
             else if (args[i] == "--hint") _testHint = true;
@@ -194,7 +195,7 @@ internal sealed class MainForm : ThemedForm
         Controls.Add(_l); Controls.Add(_r); Controls.Add(_split); Controls.Add(_bar);
         _barWanted = _s.ShowKeyBar || args.Contains("--keybar");
         _maxPane = _s.SinglePane; ApplyMinSize();
-        PaneView.SearchSub = _s.SearchSub && !_argNoSub; PaneView.SearchContent = _s.SearchContent || _argContent;
+        PaneView.SearchSub = _s.SearchSub && !_argNoSub; PaneView.SearchContent = _s.SearchContent || _argContent; PaneView.SearchExact = _s.SearchExact || _argExact;
         _active = _s.ActivePane == 1 ? _r : _l;
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
@@ -468,7 +469,7 @@ internal sealed class MainForm : ThemedForm
     {
         base.OnFormClosing(e);
         _s.Left = _l.Path; _s.Right = _r.Path;
-        _s.SearchSub = PaneView.SearchSub; _s.SearchContent = PaneView.SearchContent;
+        _s.SearchSub = PaneView.SearchSub; _s.SearchContent = PaneView.SearchContent; _s.SearchExact = PaneView.SearchExact;
         _s.LeftSort = _l.SortKey; _s.LeftDesc = _l.SortDesc; _s.RightSort = _r.SortKey; _s.RightDesc = _r.SortDesc;
         _s.ActivePane = _active == _r ? 1 : 0; _s.Split = _ratio; _s.Theme = Theme.Mode;
         _s.Maximized = WindowState == FormWindowState.Maximized;

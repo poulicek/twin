@@ -75,6 +75,7 @@ internal sealed partial class PaneView : Control
     private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
     private bool _statusShown;
+    private int _xPath, _wPath;                         // search results: relative folder of each hit, in its own column when there is room
     private int _xStatus, _wStatus, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
     private int _xExt, _xSize, _xBytes, _xDate, _xTime, _xAttr, _wExt, _wSize, _wBytes, _wDate, _wTime, _wAttr, _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy, _rSearchBtn;
@@ -147,8 +148,8 @@ internal sealed partial class PaneView : Control
     public bool ColExt = true, ColSize = true, ColBytes, ColDate = true, ColTime = true, ColAttr;
     public event Action<PaneView, Point>? ColumnsRequested;
     public void ApplyColumns() { Relayout(); Invalidate(); }
-    // Columns drop out from the right (Attr, Time, Date, Bytes, Size, Status, Ext) until the name keeps at least MinName.
-    [Flags] private enum Cols { Ext = 1, Status = 2, Size = 4, Bytes = 8, Date = 16, Time = 32, Attr = 64 }
+    // Columns drop out from the right (Attr, Time, Date, Bytes, [Path in results], Size, Status, Ext) until the name keeps at least MinName.
+    [Flags] private enum Cols { Ext = 1, Status = 2, Size = 4, Bytes = 8, Date = 16, Time = 32, Attr = 64, Path = 128 }
     private Cols _cols;
     private bool ShowAttr => (_cols & Cols.Attr) != 0;
     private bool ShowTime => (_cols & Cols.Time) != 0;
@@ -159,13 +160,15 @@ internal sealed partial class PaneView : Control
     private int Gutter => _items.Count > VisRows ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
+    private bool ShowPath => (_cols & Cols.Path) != 0;
 
     private Cols WantedCols()
     {
-        var want = (ColExt ? Cols.Ext : 0) | (ColStatus && _inCloud && !(_search && _sShowing) ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
+        bool results = _search && _sShowing;
+        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && _inCloud && !(_search && _sShowing) ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - Gutter - Px(26) - Px(260);
-        var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Size, _wSize), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
+        var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         int used = 0; var res = (Cols)0;
         foreach (var (c, w) in order)
         {
@@ -173,6 +176,7 @@ internal sealed partial class PaneView : Control
             if (used + w > room) break;                         // this one and everything right of it are hidden
             used += w; res |= c;
         }
+        if ((res & Cols.Path) != 0) _wPath = Math.Min(Px(380), Px(150) + room - used);      // the folder column also takes what the others leave over
         return res;
     }
 
@@ -186,6 +190,7 @@ internal sealed partial class PaneView : Control
         _xBytes = ShowBytes ? x - _wBytes : x; if (ShowBytes) x = _xBytes;
         _xSize = ShowSize ? x - _wSize : x; if (ShowSize) x = _xSize;
         _statusShown = ShowStatus; _xStatus = _statusShown ? x - _wStatus : x; if (_statusShown) x = _xStatus;
+        _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
         int by = (_barH - _btn) / 2, bx = Px(8);
         _rBack = new Rectangle(bx, by, _btn, _btn);
@@ -1411,6 +1416,7 @@ internal sealed partial class PaneView : Control
         }
         H("Name", Px(26), _xNameEnd - Px(26), "name");
         if (ShowStatus) H("Status", _xStatus, _wStatus, "");
+        if (ShowPath) H("Path", _xPath, _wPath, "");
         if (ShowExt) H("Ext", _xExt, _wExt, "ext");
         if (ShowSize) H("Size", _xSize, _wSize, "size");
         if (ShowBytes) H("Bytes", _xBytes, _wBytes, "size");
@@ -1466,7 +1472,7 @@ internal sealed partial class PaneView : Control
         int tx = ix + _icon + Px(8);
         bool inSearch = _search && _sShowing && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
         string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
-        int nameEnd = inSearch ? _xSize - Px(8) : _xNameEnd - Px(2);
+        int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
         if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, StringComparison.CurrentCultureIgnoreCase))
@@ -1479,7 +1485,8 @@ internal sealed partial class PaneView : Control
         }
         TextRenderer.DrawText(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg, Gfx.Cell);
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
-        if (it.Folder is { Length: > 0 } fl)
+        if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
+        else if (it.Folder is { Length: > 0 } fl)
         {
             int nw = TextRenderer.MeasureText(g, shown, _font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
             int fx = tx + nw + Px(10), fw = nameEnd - fx - Px(2);
