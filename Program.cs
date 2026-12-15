@@ -7,6 +7,11 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         if (args.Length == 2 && args[0] == "--masktest") { var en = new Entry { Name = "holiday photo.JPG", Stem = "holiday photo", Ext = "JPG", Time = new DateTime(2026, 3, 5, 14, 7, 9) }; var dn = new Entry { Name = "Docs", Stem = "Docs", IsDir = true, Time = DateTime.Now }; File.WriteAllLines(args[1], new[] { "[N].[E]", "[F] - [C:3] - [N:U].[E:L]", "[D] [T] [N:T]", "x [live] [C:2:10]" }.SelectMany(m => new[] { RenameMask.Expand(m, en, @"C:\pics", 4), RenameMask.Expand(m, dn, @"C:\pics", 0) })); return; }
+        if (args.Length == 2 && args[0] == "--updatetest")      // diagnostic: one manual update check, result into <out>
+        {
+            var up = new Updater(false); var res = new List<string>(); up.Result += res.Add;
+            up.CheckAsync(manual: true).GetAwaiter().GetResult(); File.WriteAllLines(args[1], res); return;
+        }
         if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }
         if (args.Length == 3 && args[0] == "--ziptest")      // diagnostic: compress <path> and list the entries into <out>
         {
