@@ -124,7 +124,7 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
-        string what = SearchContent ? "Text in files of " : SearchExact ? "Exact name in " : "Search in ";
+        string what = SearchContent ? (SearchExact ? "Exact lines in files of " : "Text in files of ") : SearchExact ? "Exact name in " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
@@ -134,7 +134,7 @@ internal sealed partial class PaneView
         using var m = new NativeMenu();
         m.Add("Include subfolders", () => { SearchSub = !SearchSub; OptionsChanged(); }, true, SearchSub);
         m.Add("Search in file contents", () => { SearchContent = !SearchContent; OptionsChanged(); }, true, SearchContent);
-        m.Add("Exact name (* ? wildcards, regular expression)", () => { SearchExact = !SearchExact; OptionsChanged(); }, true, SearchExact);
+        m.Add("Exact match (* ? wildcards, regular expression)", () => { SearchExact = !SearchExact; OptionsChanged(); }, true, SearchExact);
         m.Show(Handle, PointToScreen(new Point(_rSearchBtn.X, _rSearchBtn.Bottom + Px(2))));
         _sbox.Focus();
     }
@@ -225,20 +225,20 @@ internal sealed partial class PaneView
         _sShowing = true; _sBusy = true;
         _items = new List<Entry>(); _cursor = 0; _top = 0;
         _sContent = SearchContent;
-        _sMatch = BuildMatcher(q, SearchExact && !SearchContent, out _sBad); _sFirst = _sContent || SearchExact ? "" : q.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+        _sMatch = BuildMatcher(q, SearchExact, out _sBad); _sFirst = _sContent || SearchExact ? "" : q.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
         var cts = _sCts = new CancellationTokenSource();
         var st = _sState = new SearchState();
-        var root = _sRoot; bool hidden = ShowHidden; var match = _sMatch; bool sub = SearchSub; string? needle = SearchContent ? q : null;
+        var root = _sRoot; bool hidden = ShowHidden; var match = _sMatch; bool sub = SearchSub; string? needle = SearchContent ? q : null; var lineTest = SearchContent && SearchExact ? match : null;
         _sPump.Start();
         Task.Run(() =>
         {
-            try { Crawl(root, hidden, match, sub, needle, st, cts.Token); } catch { }
+            try { Crawl(root, hidden, match, sub, needle, lineTest, st, cts.Token); } catch { }
             finally { st.Done = true; }
         });
         Invalidate();
     }
 
-    private static void Crawl(string root, bool hidden, Func<string, bool> match, bool sub, string? needle, SearchState st, CancellationToken ct)
+    private static void Crawl(string root, bool hidden, Func<string, bool> match, bool sub, string? needle, Func<string, bool>? lineTest, SearchState st, CancellationToken ct)
     {
         string rootTrim = root.TrimEnd('\\');
         var opt = new EnumerationOptions
@@ -259,7 +259,7 @@ internal sealed partial class PaneView
             // content mode: files only, and never cloud placeholders (reading them would download them)
             ShouldIncludePredicate = needle == null
                 ? (ref FileSystemEntry fe) => match(fe.FileName.ToString())
-                : (ref FileSystemEntry fe) => !fe.IsDirectory && (fe.Attributes & (FileAttributes)(0x400000 | 0x40000)) == 0 && FileContains(fe.ToFullPath(), needle, ct),
+                : (ref FileSystemEntry fe) => !fe.IsDirectory && (fe.Attributes & (FileAttributes)(0x400000 | 0x40000)) == 0 && FileContains(fe.ToFullPath(), needle, lineTest, ct),
             // symlinks / junctions are not followed (AppData loops); cloud placeholders are not links
             ShouldRecursePredicate = (ref FileSystemEntry fe) => (fe.Attributes & FileAttributes.ReparsePoint) == 0 || IsRealDir(fe.ToFullPath()),
         };
@@ -272,13 +272,18 @@ internal sealed partial class PaneView
         }
     }
 
-    private static bool FileContains(string path, string needle, CancellationToken ct)
+    private static bool FileContains(string path, string needle, Func<string, bool>? lineTest, CancellationToken ct)
     {
         try
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
             if (fs.Length == 0 || fs.Length > 256L * 1024 * 1024) return false;
             using var sr = new StreamReader(fs, System.Text.Encoding.UTF8, true, 64 * 1024);
+            if (lineTest != null)      // exact mode: a whole line must match the pattern (regular expression or wildcards)
+            {
+                while (sr.ReadLine() is { } line) { if (lineTest(line)) return true; ct.ThrowIfCancellationRequested(); }
+                return false;
+            }
             const int Block = 65536;
             var buf = new char[Block + needle.Length];
             int keep = 0;
@@ -366,7 +371,7 @@ internal sealed partial class PaneView
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
 
-    private string SearchStatus() => (SearchContent ? "[contents] " : SearchExact ? (_sBad ? "[invalid pattern] " : "[exact] ") : "") + (SearchSub ? "" : "[this folder] ") + (_sBusy ? "Searching…  " : "") + (_items.Count >= MaxHits ? $"{MaxHits:N0}+ found" : $"{_items.Count:N0} found");
+    private string SearchStatus() => (SearchContent ? (SearchExact ? "[contents, exact] " : "[contents] ") : SearchExact ? "[exact] " : "") + (SearchExact && _sBad ? "[invalid pattern] " : "") + (SearchSub ? "" : "[this folder] ") + (_sBusy ? "Searching…  " : "") + (_items.Count >= MaxHits ? $"{MaxHits:N0}+ found" : $"{_items.Count:N0} found");
 
     // debug: --search "query"
     public void DebugAddr(string q) { BeginPathEdit(); _edit.Text = q; }
