@@ -63,7 +63,7 @@ internal sealed class Updater : IDisposable
         _busy = true;
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2), MaxResponseContentBufferSize = 100L << 20 };
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"Twin-Updater/{Current}");
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
@@ -91,6 +91,7 @@ internal sealed class Updater : IDisposable
                 else if (name == AssetName + ".sha256") hashUrl = download;
             }
             if (url == null) throw new InvalidDataException($"release {tag} has no {AssetName}");
+            if (!FromGitHub(url) || (hashUrl != null && !FromGitHub(hashUrl))) throw new InvalidDataException("unexpected download address");
 
             var expected = digest is { } dg && dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? dg[7..]
                          : hashUrl != null ? (await http.GetStringAsync(hashUrl)).Trim().Split(' ', '\t')[0]
@@ -106,9 +107,8 @@ internal sealed class Updater : IDisposable
             var fresh = exe + ".new";
             using (var archive = new ZipArchive(new MemoryStream(zip)))
             {
-                var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals(Path.GetFileName(exe), StringComparison.OrdinalIgnoreCase))
-                            ?? archive.Entries.FirstOrDefault(e => e.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                            ?? throw new InvalidDataException("no exe in the update");
+                var entry = archive.Entries.FirstOrDefault(e => e.FullName.Equals("Twin.exe", StringComparison.OrdinalIgnoreCase))
+                            ?? throw new InvalidDataException("no Twin.exe in the update");
                 entry.ExtractToFile(fresh, overwrite: true);
             }
 
@@ -127,6 +127,10 @@ internal sealed class Updater : IDisposable
         }
         finally { _busy = false; }
     }
+
+    // Release assets of this repository only, over HTTPS (GitHub then redirects to its own download host).
+    private static bool FromGitHub(string url) =>
+        url.StartsWith($"https://github.com/{Repository}/releases/download/", StringComparison.OrdinalIgnoreCase);
 
     private void Done(bool manual, string message)
     {

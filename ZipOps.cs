@@ -28,6 +28,19 @@ internal static class ZipPath
 internal static class ZipOps
 {
     private static string N(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');      // some tools write backslashes
+
+    // Mark of the Web: a downloaded archive carries a Zone.Identifier stream; files extracted from it get the same stream
+    // (like Explorer does), so SmartScreen and Office Protected View still treat them as coming from the internet.
+    private static string? Zone(string zip)
+    {
+        try { var ads = zip + ":Zone.Identifier"; return File.Exists(ads) ? File.ReadAllText(ads) : null; } catch { return null; }
+    }
+
+    private static void Put(ZipArchiveEntry en, string target, string? zone)
+    {
+        en.ExtractToFile(target, true);
+        if (zone != null) try { File.WriteAllText(target + ":Zone.Identifier", zone); } catch { }
+    }
     // Entries of one folder inside the archive (folders are implied by the entry names).
     public static List<Entry> Read(string zip, string inner, System.Text.RegularExpressions.Regex? filter)
     {
@@ -77,6 +90,7 @@ internal static class ZipOps
     {
         int n = 0;
         using var za = ZipFile.OpenRead(zip);
+        var zone = Zone(zip);
         Directory.CreateDirectory(destDir);
         foreach (var (name, isDir) in items)
         {
@@ -90,14 +104,14 @@ internal static class ZipOps
                     var target = SafeTarget(destDir, rel);
                     if (N(en).EndsWith('/')) { Directory.CreateDirectory(target); continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    en.ExtractToFile(target, true); n++;
+                    Put(en, target, zone); n++;
                 }
                 Directory.CreateDirectory(SafeTarget(destDir, name));
             }
             else if (za.Entries.FirstOrDefault(x => string.Equals(N(x), full, StringComparison.OrdinalIgnoreCase)) is { } en)
             {
                 var target = SafeTarget(destDir, name);
-                en.ExtractToFile(target, true); n++;
+                Put(en, target, zone); n++;
             }
         }
         return n;
@@ -106,13 +120,14 @@ internal static class ZipOps
     public static void ExtractAll(string zip, string destDir)
     {
         using var za = ZipFile.OpenRead(zip);
+        var zone = Zone(zip);
         Directory.CreateDirectory(destDir);
         foreach (var en in za.Entries)
         {
             var target = SafeTarget(destDir, en.FullName);
             if (N(en).EndsWith('/')) { Directory.CreateDirectory(target); continue; }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            en.ExtractToFile(target, true);
+            Put(en, target, zone);
         }
     }
 
@@ -124,7 +139,7 @@ internal static class ZipOps
         var target = SafeTarget(dir, innerFile);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         using var za = ZipFile.OpenRead(zip);
-        (za.Entries.FirstOrDefault(x => string.Equals(N(x), innerFile, StringComparison.OrdinalIgnoreCase)) ?? throw new FileNotFoundException(innerFile)).ExtractToFile(target, true);
+        Put(za.Entries.FirstOrDefault(x => string.Equals(N(x), innerFile, StringComparison.OrdinalIgnoreCase)) ?? throw new FileNotFoundException(innerFile), target, Zone(zip));
         return target;
     }
 
