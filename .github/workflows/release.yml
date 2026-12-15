@@ -1,0 +1,67 @@
+# Every push to main builds the app and the installer (downloadable as a workflow artifact for testing).
+# Pushing a version tag (v1.2.0) also publishes them as a PRE-release. Installed copies only update to the release
+# marked "Latest" - promote a tested pre-release on GitHub ("Set as the latest release") to ship it.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build app
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME.TrimStart('v') } else { ([xml](Get-Content Twin.csproj)).Project.PropertyGroup.Version }
+          "VERSION=$version" >> $env:GITHUB_ENV
+          dotnet publish Twin.csproj -c Release -o out/app -p:Version=$version
+          if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+          Compress-Archive -Path "out/app/Twin.exe" -DestinationPath out/Twin-win-x64.zip
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y | Out-Null
+            $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" | Select-Object -First 1
+          }
+          & $iscc.FullName /Q "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\out\app" installer\Twin.iss
+          if ($LASTEXITCODE -ne 0) { throw "installer build failed" }
+          Push-Location out
+          foreach ($f in 'Twin-win-x64.zip', 'Twin-Setup.exe') {
+            "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())  $f" | Out-File -Encoding ascii "$f.sha256"
+          }
+          Pop-Location
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twin-${{ env.VERSION }}
+          path: |
+            out/Twin-Setup.exe
+            out/Twin-win-x64.zip
+            out/*.sha256
+
+      - name: Publish pre-release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create $env:TAG out/Twin-Setup.exe out/Twin-Setup.exe.sha256 out/Twin-win-x64.zip out/Twin-win-x64.zip.sha256 --prerelease --generate-notes --title $env:TAG

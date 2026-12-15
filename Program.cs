@@ -1,0 +1,46 @@
+namespace Twin;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        if (args.Length == 2 && args[0] == "--masktest") { var en = new Entry { Name = "holiday photo.JPG", Stem = "holiday photo", Ext = "JPG", Time = new DateTime(2026, 3, 5, 14, 7, 9) }; var dn = new Entry { Name = "Docs", Stem = "Docs", IsDir = true, Time = DateTime.Now }; File.WriteAllLines(args[1], new[] { "[N].[E]", "[F] - [C:3] - [N:U].[E:L]", "[D] [T] [N:T]", "x [live] [C:2:10]" }.SelectMany(m => new[] { RenameMask.Expand(m, en, @"C:\pics", 4), RenameMask.Expand(m, dn, @"C:\pics", 0) })); return; }
+        if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }
+        if (args.Length == 3 && args[0] == "--ziptest")      // diagnostic: compress <path> and list the entries into <out>
+        {
+            try { var z = ZipOps.Compress(new[] { args[1] }); using var za = System.IO.Compression.ZipFile.OpenRead(z); File.WriteAllText(args[2], z + "\n" + string.Join("\n", za.Entries.Select(e => e.FullName))); }
+            catch (Exception ex) { File.WriteAllText(args[2], ex.ToString()); }
+            return;
+        }
+        if (args.Length == 3 && args[0] == "--sharetest")
+        {
+            var f = new Form { Width = 300, Height = 200 }; f.Show(); Application.DoEvents();
+            bool a = ShellMenu.InvokeByName(f.Handle, new[] { args[1] }, new[] { "Share" });
+            bool b = Native.Share(f.Handle, new[] { args[1] });
+            File.WriteAllText(args[2], $"menu={a}\ndtm={b} err={Native.LastShareError}\n"); return;
+        }
+        if (args.Length == 3 && args[0] == "--menudump")      // diagnostic: list the shell menu of a path and whether a Share command is found
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("share found: " + ShellMenu.InvokeByName(IntPtr.Zero, new[] { args[1] }, new[] { "Share", "Sd\u00edlet" }, sb, true));
+            File.WriteAllText(args[2], sb.ToString()); return;
+        }
+        // An unexpected error must never take the file manager down: log it, tell the user, keep running.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += (_, e) =>
+        {
+            try
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "error.log"), $"{DateTime.Now:s}\n{e.Exception}\n\n");
+                if (Form.ActiveForm is { } owner) DarkDialog.Info(owner, "Unexpected error", e.Exception.Message);
+            }
+            catch { }
+        };
+        Updater.CleanUp();
+        Application.Run(new MainForm(args));
+    }
+}

@@ -1,0 +1,291 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Twin;
+
+internal static class Native
+{
+    // ---- known folders ------------------------------------------------------------------------------------------
+    public static readonly Guid Downloads = new("374DE290-123F-4565-9164-39C4925E467B");
+    public static readonly Guid Desktop = new("B4BFCC3A-DB2C-424C-B029-7FE99A87C641");
+    public static readonly Guid Documents = new("FDD39AD0-238F-46AF-ADB4-6C85480369C7");
+    public static readonly Guid Pictures = new("33E28130-4E1E-4676-835A-98395C3BC3BB");
+    public static readonly Guid Music = new("4BD8D571-6D19-48D3-BE97-422220080E43");
+    public static readonly Guid Videos = new("18989B1D-99B5-455B-841C-AB7C74E4DDFC");
+    public static readonly Guid Profile = new("5E6C858F-0E22-4760-9AFE-EA3317B67173");
+    public static readonly Guid Roaming = new("3EB685DB-65F9-4CF6-A03A-E3EF65729F3D");
+    public static readonly Guid Local = new("F1B32785-6FBA-4FCF-9D55-7B8E7F157091");
+
+    public static string? Known(Guid id)
+    {
+        try
+        {
+            if (SHGetKnownFolderPath(ref id, 0, IntPtr.Zero, out var p) != 0) return null;
+            try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); }
+        }
+        catch { return null; }
+    }
+
+    // ---- sizes --------------------------------------------------------------------------------------------------
+    public static string FormatSize(long b)
+    {
+        if (b < 0) return "";
+        string[] u = { "B", "KB", "MB", "GB", "TB" };
+        double v = b; int i = 0;
+        while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
+        return i == 0 ? $"{b} B" : (v < 10 ? $"{v:0.0} {u[i]}" : $"{v:0} {u[i]}");
+    }
+
+    // ---- shell operations (one native progress dialog, conflict prompts, Recycle Bin) -----------------------------
+    public const int FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
+
+    public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
+    {
+        var op = new SHFILEOPSTRUCT
+        {
+            hwnd = owner,
+            wFunc = (uint)func,
+            pFrom = string.Join("\0", from) + "\0",
+            pTo = to == null ? null : to + "\0",
+            fFlags = (ushort)(0x200 | (recycle ? 0x40 : 0) | (noConfirm ? 0x10 : 0)),
+        };
+        int r = SHFileOperationW(ref op);
+        return r == 0 && op.fAnyOperationsAborted == 0;
+    }
+
+    // SHObjectProperties opens the real Properties sheet for any path (ShellExecuteEx "properties" failed with "Unspecified error" for
+    // the profile folder); the old verb call stays as a fallback, with its own error UI suppressed.
+    public static void Properties(IntPtr owner, string path)
+    {
+        try { if (SHObjectProperties(owner, 2, path, null)) return; } catch { }
+        var sei = new SHELLEXECUTEINFO
+        {
+            cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0x0000000C | 0x400, hwnd = owner,
+            lpVerb = "properties", lpFile = path, nShow = 5,
+        };
+        ShellExecuteExW(ref sei);
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool SHObjectProperties(IntPtr hwnd, uint type, string obj, string? page);
+
+    public static void OpenWith(IntPtr owner, string path)
+    {
+        var sei = new SHELLEXECUTEINFO
+        {
+            cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0, hwnd = owner,
+            lpVerb = "openas", lpFile = path, nShow = 5,
+        };
+        ShellExecuteExW(ref sei);
+    }
+
+    // ---- Windows Share sheet (the Win 11 "Share" command) ----------------------------------------------------------------
+    [DllImport("combase.dll")] private static extern int RoGetActivationFactory(IntPtr cls, ref Guid iid, out IntPtr factory);
+    [DllImport("combase.dll", CharSet = CharSet.Unicode)] private static extern int WindowsCreateString(string s, int len, out IntPtr h);
+    [DllImport("combase.dll")] private static extern int WindowsDeleteString(IntPtr h);
+
+    private static List<string> _sharePaths = new();
+    private static Windows.ApplicationModel.DataTransfer.DataTransferManager? _dtm;
+    private static IntPtr _dtmWnd;
+
+    // Share: the shell's own Share command (Explorer share sheet, or OneDrive's share for synced files) first, the Windows share sheet as fallback.
+    public static bool ShareItems(IntPtr hwnd, IReadOnlyList<string> paths)
+    {
+        bool cloud = paths.Count > 0 && paths.All(Places.IsCloud);
+        if (cloud && ShellMenu.InvokeByName(hwnd, paths, new[] { "Share", "Sd\u00edlet" })) return true;     // OneDrive's own share dialog
+        return Share(hwnd, paths) || !cloud && ShellMenu.InvokeByName(hwnd, paths, new[] { "Share", "Sd\u00edlet" });
+    }
+
+    public static string LastShareError = "";
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetForWindowFn(IntPtr self, IntPtr hwnd, ref Guid riid, out IntPtr result);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int ShowUiFn(IntPtr self, IntPtr hwnd);
+    public static bool Share(IntPtr hwnd, IEnumerable<string> paths)
+    {
+        try
+        {
+            _sharePaths = paths.ToList();
+            var iid = new Guid("3A3DCD6C-3EAB-43DC-BCDE-45671CE800C8");
+            WindowsCreateString("Windows.ApplicationModel.DataTransfer.DataTransferManager", 57, out var hs);
+            int hrf = RoGetActivationFactory(hs, ref iid, out var fac); WindowsDeleteString(hs); if (hrf != 0) { LastShareError = "Factory 0x" + hrf.ToString("X"); return false; }
+            var vt = Marshal.ReadIntPtr(fac);
+            var getFor = Marshal.GetDelegateForFunctionPointer<GetForWindowFn>(Marshal.ReadIntPtr(vt, 3 * IntPtr.Size));
+            var showUi = Marshal.GetDelegateForFunctionPointer<ShowUiFn>(Marshal.ReadIntPtr(vt, 4 * IntPtr.Size));
+            if (_dtm == null || _dtmWnd != hwnd)
+            {
+                var dt = new Guid("A5CAEE9B-8708-49D1-8D36-67D25A8DA00C");
+                int hr0 = getFor(fac, hwnd, ref dt, out var p);
+                if (hr0 != 0) { LastShareError = "GetForWindow 0x" + hr0.ToString("X"); return false; }
+                _dtm = Windows.ApplicationModel.DataTransfer.DataTransferManager.FromAbi(p); _dtmWnd = hwnd;
+                _dtm.DataRequested += async (_, a) =>
+                {
+                    var d = a.Request.GetDeferral();
+                    try
+                    {
+                        var items = new List<Windows.Storage.IStorageItem>();
+                        foreach (var f in _sharePaths)
+                            items.Add(Directory.Exists(f) ? await Windows.Storage.StorageFolder.GetFolderFromPathAsync(f) : await Windows.Storage.StorageFile.GetFileFromPathAsync(f));
+                        a.Request.Data.Properties.Title = items.Count == 1 ? items[0].Name : items.Count + " items";
+                        a.Request.Data.SetStorageItems(items);
+                    }
+                    catch (Exception ex) { a.Request.FailWithDisplayText(ex.Message); }
+                    finally { d.Complete(); }
+                };
+            }
+            int hr = showUi(fac, hwnd); if (hr != 0) LastShareError = "ShowShareUI 0x" + hr.ToString("X"); return hr == 0;
+        }
+        catch (Exception ex) { LastShareError = ex.GetType().Name + ": " + ex.Message; return false; }
+    }
+
+    public static void Terminal(string dir)
+    {
+        if (dir.Length == 0) return;
+        try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{dir}\"") { UseShellExecute = false }); }
+        catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { WorkingDirectory = dir, UseShellExecute = true }); } catch { } }
+    }
+
+    // OneDrive: "Always keep on this device" (+P) / "Free up space" (+U), applied with attrib.exe (also recursive for folders).
+    public static void CloudPin(IEnumerable<string> paths, bool keep)
+    {
+        foreach (var p in paths)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo("attrib.exe") { UseShellExecute = false, CreateNoWindow = true };
+                psi.ArgumentList.Add(keep ? "+P" : "+U"); psi.ArgumentList.Add(keep ? "-U" : "-P"); psi.ArgumentList.Add(p);
+                if (Directory.Exists(p)) { psi.ArgumentList.Add("/S"); psi.ArgumentList.Add("/D"); }
+                Process.Start(psi);
+            }
+            catch { }
+        }
+    }
+
+    public static void Open(string path, string? workDir = null)
+    {
+        var psi = new ProcessStartInfo(path) { UseShellExecute = true };
+        if (workDir != null) psi.WorkingDirectory = workDir;
+        Process.Start(psi);
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
+        public int fAnyOperationsAborted; public IntPtr hNameMappings; public string? lpszProgressTitle;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHELLEXECUTEINFO
+    {
+        public int cbSize; public uint fMask; public IntPtr hwnd; public string lpVerb; public string lpFile;
+        public string? lpParameters; public string? lpDirectory; public int nShow; public IntPtr hInstApp; public IntPtr lpIDList;
+        public string? lpClass; public IntPtr hkeyClass; public uint dwHotKey; public IntPtr hIcon; public IntPtr hProcess;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool ShellExecuteExW(ref SHELLEXECUTEINFO info);
+    [DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+}
+
+// Small system icons by extension (no disk access), per-file icons for exe / lnk / ico loaded in the background.
+internal static class ShellIcons
+{
+    private static readonly Dictionary<string, Bitmap?> Cache = new();
+    private static readonly HashSet<string> Pending = new();
+    private static SynchronizationContext? _ui;
+    public static event Action? Loaded;
+
+    public static Bitmap? Get(Entry e, string fullPath)
+    {
+        _ui ??= SynchronizationContext.Current;
+        string key;
+        bool perFile = false;
+        if (e.IsDrive) key = "drive:" + e.Name;
+        else if (e.IsDir)
+        {
+            // system folders (Downloads, Music, OneDrive…) and folders customised via desktop.ini (flagged ReadOnly/System) get their own icon
+            if (!e.IsUp && (IsSpecial(fullPath) || (e.Attr & (FileAttributes.ReadOnly | FileAttributes.System)) != 0)) { perFile = true; key = "f:" + fullPath; }
+            else key = "<dir>";
+        }
+        else
+        {
+            var ext = e.Ext.ToLowerInvariant();
+            if (ext is "exe" or "lnk" or "ico" or "url" or "scr") { perFile = true; key = "f:" + fullPath; }
+            else key = "." + ext;
+        }
+        if (Cache.TryGetValue(key, out var b)) return b;
+        if (perFile)
+        {
+            string gk = e.IsDir ? "<dir>" : "." + e.Ext.ToLowerInvariant();
+            if (!Cache.TryGetValue(gk, out var g)) { g = e.IsDir ? Load("folder", true, true) : Load("file" + gk, false, true); Cache[gk] = g; }
+            if (Pending.Add(key))
+            {
+                ThreadPool.QueueUserWorkItem(_ =>
+                {
+                    Bitmap? bmp = null;
+                    try { bmp = Load(fullPath, false, false); } catch { }
+                    // a failed per-item load keeps the generic icon (it used to cache "nothing", leaving the row without an icon)
+                    _ui?.Post(_ => { Cache[key] = bmp ?? g; Pending.Remove(key); Loaded?.Invoke(); }, null);
+                });
+            }
+            return g;
+        }
+        Bitmap? bm = e.IsDrive ? Load(e.Name, false, false) : Load(e.IsDir ? "folder" : "file" + key, e.IsDir, true);
+        Cache[key] = bm;
+        return bm;
+    }
+
+    private static HashSet<string>? _special;
+    private static bool IsSpecial(string path)
+    {
+        if (_special == null)
+        {
+            var h = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var p in Places.Quick()) if (p.Path.Length > 0) h.Add(p.Path.TrimEnd('\\'));
+                foreach (var p in Places.Extra()) h.Add(p.Path.TrimEnd('\\'));
+                foreach (var p in Places.CloudRoots()) h.Add(p);
+                h.Add(Places.Home.TrimEnd('\\'));
+            }
+            catch { }
+            _special = h;
+        }
+        return _special.Contains(path.TrimEnd('\\'));
+    }
+
+    // type name ("Text Document") and small icon of an extension, from the registry (no file needed)
+    public static (string Type, Bitmap? Icon) ForExt(string ext)
+    {
+        var sfi = new SHFILEINFO();
+        var r = SHGetFileInfo("file." + ext, 0x80, ref sfi, (uint)Marshal.SizeOf<SHFILEINFO>(), 0x100 | 0x1 | 0x10 | 0x400);
+        Bitmap? bmp = null;
+        if (r != IntPtr.Zero && sfi.hIcon != IntPtr.Zero)
+        {
+            try { using var ic = Icon.FromHandle(sfi.hIcon); bmp = ic.ToBitmap(); } finally { DestroyIcon(sfi.hIcon); }
+        }
+        return (sfi.szTypeName ?? "", bmp);
+    }
+
+    public static Bitmap? FolderIcon() => Load("folder", true, true);
+
+    private static Bitmap? Load(string path, bool dir, bool attrOnly)
+    {
+        var sfi = new SHFILEINFO();
+        uint flags = 0x100 | 0x1;                    // SHGFI_ICON | SHGFI_SMALLICON
+        if (attrOnly) flags |= 0x10;                  // SHGFI_USEFILEATTRIBUTES
+        var r = SHGetFileInfo(path, dir ? 0x10u : 0x80u, ref sfi, (uint)Marshal.SizeOf<SHFILEINFO>(), flags);
+        if (r == IntPtr.Zero || sfi.hIcon == IntPtr.Zero) return null;
+        try { using var ic = Icon.FromHandle(sfi.hIcon); return ic.ToBitmap(); }
+        finally { DestroyIcon(sfi.hIcon); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon; public int iIcon; public uint dwAttributes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szDisplayName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] public string szTypeName;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SHGetFileInfo(string path, uint attr, ref SHFILEINFO sfi, uint size, uint flags);
+    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr h);
+}

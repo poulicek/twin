@@ -1,0 +1,119 @@
+; One-click installer (Inno Setup 6). Built by .github/workflows/release.yml:
+;   ISCC /DAppVersion=1.2.3 /DSourceDir=<folder with "Twin.exe"> installer\Twin.iss
+; Per-user install (no administrator rights) into %LOCALAPPDATA%\Twin - the folder the app keeps its
+; settings in and the updater replaces the exe in. No wizard pages: double-click installs, starts the app and closes.
+; If the .NET 10 Desktop Runtime is missing it is downloaded from Microsoft and installed (one UAC prompt).
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef SourceDir
+  #define SourceDir "..\bin\publish"
+#endif
+#define AppName "Twin"
+#define AppExe "Twin.exe"
+#define RuntimeUrl "https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe"
+
+[Setup]
+; AppId must never change: it identifies the installation for upgrades and uninstall (Updater.InstallerAppId).
+AppId={{B7C1E0A4-6D52-4F0B-9A3E-2C8D5F71A9E6}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=Twin
+AppPublisherURL=https://github.com/poulicek/twin
+AppSupportURL=https://github.com/poulicek/twin/issues
+AppUpdatesURL=https://github.com/poulicek/twin/releases
+DefaultDirName={localappdata}\{#AppName}
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
+DisableWelcomePage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0.17763
+CloseApplications=no
+OutputDir=..\out
+OutputBaseFilename=Twin-Setup
+SetupIconFile=..\app.ico
+UninstallDisplayIcon={app}\{#AppExe}
+UninstallDisplayName={#AppName}
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+
+[Files]
+Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Minimal dual-pane file manager"
+
+[Run]
+Filename: "{app}\{#AppExe}"; Flags: nowait
+
+[UninstallDelete]
+; settings.json, log files and leftovers of self-updates (.old / .new)
+Type: filesandordirs; Name: "{app}"
+
+[Code]
+
+// Close a running copy so the exe can be replaced.
+procedure StopRunningApp();
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
+end;
+
+function IsDesktopRuntimeInstalled(): Boolean;
+var
+  Found: TFindRec;
+begin
+  Result := FindFirst(ExpandConstant('{commonpf64}\dotnet\shared\Microsoft.WindowsDesktop.App\10.*'), Found);
+  if Result then FindClose(Found);
+end;
+
+function InstallDesktopRuntime(): String;
+var
+  Code: Integer;
+  Installer: String;
+begin
+  Result := '';
+  WizardForm.PreparingLabel.Caption := 'Downloading the .NET 10 Desktop Runtime from Microsoft...';
+  WizardForm.PreparingLabel.Visible := True;
+  try
+    DownloadTemporaryFile('{#RuntimeUrl}', 'windowsdesktop-runtime-win-x64.exe', '', nil);
+  except
+    Result := 'The .NET 10 Desktop Runtime could not be downloaded: ' + GetExceptionMessage + #13#10 +
+              'Install it from https://dotnet.microsoft.com/download/dotnet/10.0 and run this setup again.';
+    Exit;
+  end;
+  Installer := ExpandConstant('{tmp}\windowsdesktop-runtime-win-x64.exe');
+  WizardForm.PreparingLabel.Caption := 'Installing the .NET 10 Desktop Runtime...';
+  if not ShellExec('runas', Installer, '/install /passive /norestart', '', SW_SHOW, ewWaitUntilTerminated, Code) or
+     not IsDesktopRuntimeInstalled() then
+    Result := 'The .NET 10 Desktop Runtime was not installed. Install it from ' +
+              'https://dotnet.microsoft.com/download/dotnet/10.0 and run this setup again.';
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not IsDesktopRuntimeInstalled() then
+  begin
+    Result := InstallDesktopRuntime();
+    if Result <> '' then Exit;
+  end;
+  StopRunningApp();
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    StopRunningApp();
+  end;
+end;

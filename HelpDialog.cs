@@ -1,0 +1,127 @@
+namespace Twin;
+
+// F1: keyboard shortcuts in aligned columns (key | what it does), grouped in sections. Painted by hand, laid out from the real DPI.
+internal sealed class HelpDialog : ThemedForm
+{
+    private sealed record Sec(string Title, (string Keys, string What)[] Rows);
+
+    private static readonly Sec[][] Columns =
+    {
+        new[]
+        {
+            new Sec("Navigation", new[]
+            {
+                ("Tab", "Switch panel"), ("Enter", "Open"), ("Backspace · Ctrl+PgUp", "Up one folder"), ("Ctrl+PgDn", "Enter the folder"),
+                ("Ctrl+\\", "Root of the drive"), ("Alt+← · Alt+→", "History back / forward"), ("Alt+F12", "Recent folders"),
+                ("Ctrl+;", "Same folder as the other panel"), ("Ctrl+.", "Home folder"), ("Alt+O", "Open this folder in the other panel"),
+                ("Ctrl+G · Shift+F7", "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ("Alt+F1 · Alt+F2 · Shift+F9", "Places menu"),
+                ("Ctrl+1 … 9", "Preset folders (Ctrl+Shift+n sets one)"), ("Ctrl+Shift+F1 … F9", "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
+            }),
+        },
+        new[]
+        {
+            new Sec("Selecting", new[]
+            {
+                ("Insert · Space", "Select (Space on a folder: its size)"), ("Num + · Num − · Num *", "Select · deselect · invert"),
+                ("Shift+Num + · −", "Same extension"), ("Ctrl+A · Ctrl+Shift+A", "Select all · none"), ("Ctrl+W", "Restore selection"),
+                ("Shift+arrows", "Select while moving"), ("Type a name", "Quick search (Backspace edits it)"),
+            }),
+            new Sec("Files", new[]
+            {
+                ("F2 · Shift+F6", "Rename (variables [N] [C] [D]…, several marked items at once)"), ("F3", "View (folder: its size)"), ("F4", "Share"), ("Ctrl+Shift+E", "Edit"), ("Ctrl+E", "Show the item in File Explorer"), ("Shift+F4", "New file"),
+                ("F5", "Copy"), ("F6", "Move"), ("F7", "New folder / file / ZIP from selection"), ("F8 · Del", "Recycle"), ("Shift+Del", "Delete permanently"),
+                ("Ctrl+C · X · V", "Clipboard (paste in the same folder makes a copy)"), ("Alt+Enter", "Properties"),
+                ("Alt+Ins · Alt+Shift+Ins", "Copy full name · name"),
+            }),
+        },
+        new[]
+        {
+            new Sec("View and tools", new[]
+            {
+                ("Ctrl+F3 … F6", "Sort by name · ext · date · size"), ("Ctrl+F", "Search in the panel (names / file contents)"), ("Ctrl+R", "Refresh"), ("Alt+F7", "Find files dialog"), ("Alt+F5 · Alt+F9", "Compress to ZIP · extract ZIP"), ("Ctrl+F12", "Filter"),
+                ("Ctrl+F10", "Compare folders"), ("Ctrl+P", "One / two panels"), ("Ctrl+U", "Swap panels"), ("Ctrl+H", "Hidden files"),
+                ("Ctrl+B", "Show / hide the key bar"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
+                ("Alt+F10", "Folder sizes"), ("Ctrl+T", "Link target"), ("Ctrl+L", "Drive info"), ("Num /", "Terminal here"),
+                ("Shift+F3", "Open in File Explorer"), ("Ctrl+Shift+T", "Theme"), ("Ctrl+Shift+U", "Check for updates"), ("Right-click", "Quick menu"),
+                ("Shift+right-click · Shift+F10", "Full Explorer menu"),
+            }),
+        },
+    };
+
+    private readonly RoundButton _ok = new() { Text = "OK", Primary = true, DialogResult = DialogResult.OK };
+    private Font _f = null!, _keys = null!, _title = null!;
+    private int[] _colW = Array.Empty<int>(), _keyW = Array.Empty<int>();
+
+    public HelpDialog()
+    {
+        var v = typeof(HelpDialog).Assembly.GetName().Version;
+        Text = $"Keyboard shortcuts  ·  Twin {v?.Major}.{v?.Minor}";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
+        StartPosition = FormStartPosition.CenterParent;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        Controls.Add(_ok); AcceptButton = _ok; CancelButton = _ok;
+        ApplyLayout();
+    }
+
+    private int RowH => Px(24);
+
+    private void ApplyLayout()
+    {
+        if (_ok == null) return;
+        float s = DeviceDpi / 96f;
+        _f = Ui.Font(13f * s); _keys = Ui.Font(12.5f * s, FontStyle.Bold); _title = Ui.Font(13f * s, FontStyle.Bold);
+        const TextFormatFlags m = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        _colW = new int[Columns.Length]; _keyW = new int[Columns.Length];
+        for (int c = 0; c < Columns.Length; c++)
+        {
+            int kw = 0, dw = 0;
+            foreach (var sec in Columns[c]) foreach (var (k, d) in sec.Rows)
+            {
+                kw = Math.Max(kw, TextRenderer.MeasureText(k, _keys, Size.Empty, m).Width);
+                dw = Math.Max(dw, TextRenderer.MeasureText(d, _f, Size.Empty, m).Width);
+            }
+            _keyW[c] = kw; _colW[c] = kw + Px(14) + dw;
+        }
+        int pad = Px(24), gap = Px(32);
+        int w = 2 * pad + _colW.Sum() + gap * (Columns.Length - 1);
+        int rows = Columns.Max(col => col.Sum(sec => sec.Rows.Length + 2));
+        int h = pad + rows * RowH + Px(14) + Px(28) + pad;
+        var wa = Screen.FromControl(this).WorkingArea;
+        w = Math.Min(w, wa.Width - Px(40)); h = Math.Min(h, wa.Height - Px(60));
+        _ok.SetBounds(w - pad - Px(84), h - pad - Px(28) + Px(2), Px(84), Px(28));
+        var want = new Size(w, h);
+        if (ClientSize != want) ClientSize = want;
+    }
+
+    protected override void OnResize(EventArgs e) { base.OnResize(e); ApplyLayout(); }
+    protected override void OnDpiChanged(DpiChangedEventArgs e) { base.OnDpiChanged(e); if (IsHandleCreated) BeginInvoke(ApplyLayout); }
+    protected override void OnLoad(EventArgs e) { base.OnLoad(e); ApplyLayout(); if (Owner != null) CenterToParent(); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var g = e.Graphics; var p = Theme.P;
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        int pad = Px(24), gap = Px(32), x = pad;
+        for (int c = 0; c < Columns.Length; c++)
+        {
+            int y = pad;
+            foreach (var sec in Columns[c])
+            {
+                TextRenderer.DrawText(g, sec.Title, _title, new Rectangle(x, y, _colW[c], RowH), p.HeaderText, f);
+                y += RowH;
+                Gfx.Line(g, p.Stroke, x, y - Px(2), x + _colW[c], y - Px(2));
+                foreach (var (k, d) in sec.Rows)
+                {
+                    TextRenderer.DrawText(g, k, _keys, new Rectangle(x, y, _keyW[c] + Px(4), RowH), p.AccentText, f);
+                    int dx = x + _keyW[c] + Px(14);
+                    TextRenderer.DrawText(g, d, _f, new Rectangle(dx, y, Math.Max(0, x + _colW[c] - dx), RowH), p.Text, f);
+                    y += RowH;
+                }
+                y += RowH;
+            }
+            x += _colW[c] + gap;
+        }
+    }
+}

@@ -1,0 +1,181 @@
+# Twin – project notes for Claude
+
+Minimal dual-pane file manager for Windows, modelled on Altap Salamander 4 (same default keys), dark/light mode,
+full Unicode, quick jumps to system folders. Personal-use tool, built 2026-12-14.
+Installed copies are published by `Publish.ps1` (local) or the GitHub release workflow (see "Releases and updates"). When running from a Claude desktop tool shell beware of the MSIX AppData redirection (writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 uses the admin share to avoid it).
+
+## Stack and layout
+
+- .NET 10 WinForms, no packages. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 suppressed (no designer).
+- `PaneView.cs` – the panel: one custom double-buffered control that owns path bar (breadcrumbs, places button, free space),
+  column header, virtual owner-drawn rows (TextRenderer/GDI), overlay scrollbar, status line, inline rename / path edit
+  (one TextBox overlay), quick search (just type), history, sorting, FileSystemWatcher auto-refresh (400 ms debounce).
+  Directory listing = `FileSystemEnumerable` on a pool thread (no extra stat calls), generation counter drops stale loads.
+- `MainForm.cs` – two panes + splitter + `KeyBar`; global shortcuts in `Run()`, file ops, places menu, shell context menu.
+  `--shot <png> [--light|--dark] [left] [right]` renders the window with DrawToBitmap (screen capture fails when the session is locked).
+- `Native.cs` – known folders (Downloads etc.), `SHFileOperation` (copy/move/delete: one native progress dialog, conflict
+  prompts, Recycle Bin), properties, `ShellIcons` (extension icons without disk access; exe/lnk/ico/url/scr per file in background).
+- `ShellMenu.cs` – real Explorer context menu via IContextMenu/2/3 (owner forwards WM_INITMENUPOPUP etc. from `MainForm.WndProc`).
+- `Places.cs` – quick places, hot paths (Ctrl+1..9, Ctrl+Shift+n sets), `Resolve()` for typed paths (`~`, `%ENV%`, `shell:downloads`, `downloads`, relative, file → its folder).
+- `Theme.cs` – palettes, follows the Windows apps theme (`Mode` auto/dark/light, Ctrl+Shift+T cycles), accent from DWM, dark title bar,
+  dark native menus via uxtheme ordinals 135/136. `NativeMenu.cs`, `DarkDialog.cs`, `KeyBar.cs`, `Settings.cs` (`%LOCALAPPDATA%\Twin\settings.json`).
+
+## Keys (Salamander defaults)
+
+Tab switch panel · Enter open · Backspace / Ctrl+PgUp up · Ctrl+PgDn enter · Ctrl+\ root · Alt+←/→ history · Insert / Space select
+(Space on a folder = folder size) · Num + / − / * select, deselect, invert · Ctrl+A all · F2 / Shift+F6 rename · F3 view · F4 edit
+(`Settings.Editor`, default notepad) · F5 copy · F6 move · F7 new folder · F8 / Del recycle · Shift+Del permanent · Shift+F7 change directory ·
+Alt+F1 / Alt+F2 places menu (left / right) · Ctrl+1..9 hot paths · Ctrl+F3/F4/F5/F6 sort name/ext/date/size (again = reverse) ·
+Ctrl+C/X/V + Ctrl/Shift+Ins clipboard · Alt+Enter properties · Ctrl+Shift+C copy paths · Ctrl+U swap panels · Alt+O other panel here ·
+Ctrl+R refresh · Ctrl+H hidden on/off · Shift+F10 / Apps / right-click shell menu · Shift+↑/↓ select while moving.
+
+## Find files (Alt+F7, `FindForm.cs`)
+
+Modeless window: name mask (`;`/`,` separated, no wildcard = contains), optional text (UTF-8/BOM, chunked, 256 MB cap), look-in
+(empty = all fixed drives), subfolders, match case. Pool-thread search -> ConcurrentQueue -> 120 ms timer -> virtual owner-drawn ListView.
+Symlinks/junctions are not followed (AppData loops); OneDrive placeholders are. **Space on a result** = select that file in the
+active panel (`PaneView.Locate`, navigates to its folder if needed, `_pending` applies the mark after the load), mark it in the list,
+step down; Enter / double-click = go to it and close; Esc closes. Layout is manual in `OnLayout` (anchors + AutoScale broke at 125 %+).
+
+## Round 2 (Win 11 redesign)
+
+- Panes are rounded cards (Mica window, `Theme.Surround` gap colour); `Controls.cs` has ThemedForm/FieldBox/RoundButton/ModernCheck; Find + dialogs use them.
+- Right-click = fast `NativeMenu` quick menu (`MainForm.ShowQuick`); Shift+right-click / Shift+F10 / "Show more options" = full Explorer menu; Alt+Shift+F10 = folder menu.
+- OneDrive: badges from file attributes (online-only cloud, local ring+tick, pinned filled tick; roots in `Places.CloudRoots`), menu items run `attrib +P/-U`. "Syncing" state is not exposed by attributes.
+- Extra keys: Ctrl+; Documents, Ctrl+. other panel's folder, Ctrl+G, Ctrl+W, Ctrl+F10 compare, Ctrl+P one/two panels, Ctrl+F12 filter,
+  Alt+F12 history, Shift+F4 new file, Ctrl+T link target, Num / terminal, F1 help, Shift+A..Z drive. Punctuation keys are matched by typed char (Czech layout).
+- Never dispose a Font assigned to a control (that caused the address-bar crash); `Program.cs` logs unhandled UI errors to `%LOCALAPPDATA%\Twin\error.log`.
+- `--shot` also takes `--size W,H`, `--click x,y`. Run Publish.ps1 with `powershell -NoProfile -ExecutionPolicy Bypass -File`.
+
+## Round 3
+
+- Splitter: double-click resets to 50 %, drag snaps to centre. Ctrl+; = other panel's folder, Ctrl+. = OneDrive (Documents is in the places menu only).
+- Folder icons: known folders + folders flagged ReadOnly/System (desktop.ini) get per-path shell icons (`ShellIcons`, async).
+- Right-click on Back/Forward = history list (`PaneView.GoHistory`). Quick menu has Share (WinRT `DataTransferManager` via interop, `Native.Share`) and folders' Open = File Explorer.
+- Buttons: 84x28 px design size; focus ring only after keyboard navigation (`ShowFocusCues`), so default buttons don't look focused. Cursor row has a 1 px stroke.
+
+## Round 4
+
+- Key bar is hidden by default (`Settings.ShowKeyBar`, Ctrl+B toggles). Holding Ctrl ~0.5 s shows `HintOverlay` (Ctrl+1..9 folders + common commands); polled by `MainForm.HintTick`, hidden once a real shortcut runs.
+- Punctuation shortcuts use `Is(k, ';')` (layout char via MapVirtualKeyEx/ToUnicodeEx + Oem1/Oem3 fallback).
+- DPI: panes/KeyBar rebuild fonts in `OnDpiChangedAfterParent`; MainForm re-applies MinimumSize + layout; DarkDialog re-fits after every resize (WinForms resizes after OnDpiChanged). Cannot be tested headless (one monitor).
+- `--shot` captures the whole window (use Width/Height, not ClientSize); extra diagnostics `--hint`, `--dlg`. Icon is orange now (`tools\Make-Icon.ps1`).
+
+## Round 5
+
+- Ctrl card is interactive: Ctrl+arrows move the highlight, Ctrl+Enter runs it, hover/click with the mouse (rows carry an `Action`; `MainForm.ShowHint`).
+- `Gfx.FillRound` now uses the stroke geometry plus a 1 px outline in the fill colour (edge pixels fully covered; fixed the ragged bottom edge of buttons).
+
+## Round 6
+
+- Real cause of the "cropped" buttons: GDI+ default PixelOffsetMode loses half a pixel at the bottom/right of AA shapes; `Gfx.FillRound/StrokeRound` now use `PixelOffsetMode.Half`.
+- F7 = inline new-folder row (`PaneView.BeginNewFolder`, placeholder `Entry.IsNew`); Shift+F7 / Ctrl+G edit the address bar in place. Header right-click = columns menu (`Settings.Columns`, Attr off by default).
+
+## Round 7
+
+- Inline editor bug: hiding the TextBox fires LostFocus while still Visible -> it cancelled the new-folder row mid-commit (then "renamed" the wrong item). `_closing` guard in `PaneView`; test with `--shot x.png --newdir "Name" <leftdir> <right>`.
+- Address bar: no Up button; folder icon (own shell icon) instead of cloud; hover shows search + copy-path buttons (favourites: `Settings.Favorites`, Ctrl+D / places menu checkbox; presets own Ctrl+1..9).
+- Ctrl card arrow keys go through `PaneView.Intercept` (the pane used to eat Ctrl+arrows). Find: no Look-in field (uses the active folder), Find button on row 1, `BufferedList` for flicker.
+
+## Round 8
+
+- Favourites no longer take digit slots: presets keep Ctrl+1..9, favourites are Ctrl+Shift+F1..F9 (card shows them as F1..F9, places menu lists them); preset folders (`IsPreset`) cannot be favourites.
+- Ctrl card: arrows highlight, **releasing Ctrl confirms** (`HintOverlay.Kbd`), first row "Do nothing" is preselected (no Esc); favourite keys are handled in `MainForm.HintKey` (Ctrl+Shift+F1..F9 always, Ctrl+F1..F9 while the card is up).
+- The address bar's folder icon is the places button (no separate toolbar button); `ShellIcons` keeps the generic icon when a per-item load fails; Properties uses `SHObjectProperties` (ShellExecuteEx gave "Unspecified error" for the profile folder).
+
+## Round 9
+
+- Share (F4, quick menu) = `Native.ShareItems`: finds the shell menu's own Share command (`ShellMenu.InvokeByName`, also inside submenus; OneDrive share for synced files, `Windows.ModernShare` otherwise), falls back to the WinRT share sheet. `Twin.exe --menudump <path> <out.txt>` lists a path's shell menu.
+- F4 is Share now; Edit moved to Ctrl+Shift+E, Ctrl+E = show the cursor item in File Explorer (`/select,`) (Shift+F4 new file unchanged). Preset "Home" renamed "User".
+- Address bar right side, left to right: copy, home, favourite star (rightmost); all hover-only unless on, one style (`Btn` in `DrawBar`, accent colour when on). Ctrl+D = favourite on/off; deselect all moved to Ctrl+Shift+A. Home = one folder (`Settings.HomePath`, default = user folder), set with the house button, Ctrl+. goes there; clicking it on the home folder resets to the user folder.
+
+- Share root causes: class name length was 56 not 57, and `IDataTransferManagerInterop` derives from IUnknown (not IInspectable) - now called through raw vtable slots 3/4. Non-OneDrive items use the WinRT share sheet (the `Windows.ModernShare` menu verb does not run from IContextMenu); OneDrive items use OneDrive's Share menu command. `--sharetest <path> <out>` diagnostic.
+- Ctrl card shows after 450 ms of Ctrl alone (60 ms poll) - the brief "immediate" variant was reverted.
+
+- Ctrl card = N columns (`HintOverlay.Column`): folders, favourites, commands; centred in the window. Quick search marks the typed prefix + caret on the cursor row (`--type "text\b"` diagnostic). Paste into the same folder makes "name - Copy.ext" (`MainForm.CopyName`). Name sort: a name that is a prefix of another comes first (`NameCmp`).
+
+- `HintOverlay` is now an owned borderless NOACTIVATE window (real Opacity): faded 0.28 until mouse hover or keyboard picking. F1 = `HelpDialog` (painted columns, key | meaning). Key bar cells: F1 Help, F2 Rename, F3 View, F4 Share, F5-F8. Esc cannot cancel the card: Ctrl+Esc is the Windows Start-menu shortcut, taken by the OS before the app sees it.
+
+- Ctrl+9 = "This PC" (Place with empty path; Temp moved to the Extra list of the places menu).
+
+- Round 10: address bar has only the copy-path button (hover, rightmost, `_icons` size, text colour). Favorite / Home are checkboxes at the top of the places menu (+ Ctrl+D, Ctrl+. ). Preset "This PC" removed (Temp is Ctrl+9 again). Ctrl card no longer fades (`HintOverlay.Faded = 1`), and refreshes when a favourite is toggled.
+
+## Git
+
+Public repo `poulicek/twin`, branch `main`. Commit after each round.
+
+## In-panel search (merged from the experiment branch)
+
+`PaneSearch.cs` (partial PaneView). Ctrl+F (or text typed in the address bar that is not a path) = search box in the address bar (X closes, filter button = options), the panel becomes the result list (`Entry.Folder` = relative folder, dim after the name). Alt+F7 still opens the old Find dialog. `--search "q"` diagnostic.
+
+- Search options (`PaneView.SearchSub` / `SearchContent`, saved in Settings): filter button at the right of the search box or right-click in it; content mode skips OneDrive placeholders. Diagnostics `--nosub`, `--scontent`.
+
+- Round 11: Size column is friendly (KB/MB, default); exact bytes = optional "Size in bytes" column (`ColBytes`, setting id `bytes`). A vertical scrollbar gets its own gutter (`PaneView.Gutter`) instead of covering the row frame. Startup: see "Startup flash" below. Esc clears the marked items first, then closes the search.
+
+- Round 12: ZIP browsing (`ZipOps.cs`: a path like `C:\a\b.zip\inner` is a folder; `PaneView.ZipInfo/InZip`, Enter on .zip enters it, files open via temp extract; F5/F6 extract/add, Del removes from the archive; rename/new folder/shell menu/clipboard blocked inside). Alt+F5 compress to ZIP, Alt+F9 extract to folder (quick menu: Compress, Extract here/to folder). Column headers highlight on hover and are left-aligned. Ctrl+9 preset = SharePoint (`Places.SharePoint()`: `~\<organisation>` next to "OneDrive - <organisation>", else registry mount point) when present, otherwise Temp.
+
+- Zip clipboard: Ctrl+C in an archive extracts to `%TEMP%\Twin\clip\<guid>` and puts those files on the clipboard (cut = copy); Ctrl+V into an archive adds the files (cut removes the originals to the Recycle Bin). Ctrl+V only navigates for clipboard text when it is non-blank.
+
+- Ctrl card commands are grouped (Navigate / Panel, Files / Archives / Window); a `HintOverlay.Row` with an empty key is a non-selectable group heading. New-folder placeholder row no longer asks the shell for an icon (it used the parent folder's custom icon).
+
+- Search results: Enter opens the item (file runs, folder is entered, the search stays open for files); Ctrl+Enter reveals it in its folder.
+- Back / Forward and search results: leaving search results by a navigation (Enter on a folder result, Ctrl+Enter reveal) pushes a marker entry (`\u0001n` + `SearchSnap`: root, query, options, cursor item) instead of the root folder; going Back re-runs that search and puts the cursor on the item (`RestoreSearch`). History list shows it as `Search "q" in root`; recent-folders history skips it.
+- OneDrive badges on folders: folders carry no recall flag we can see (.NET and even Win32 hide the reparse flag of placeholders in this process), so `PaneView.DirCloud` scans the first level in the background: any file needing download = cloud icon, else the tick; Pinned folders come from the attribute. Results are cached per listing (`_dirGen`).
+- OneDrive Status column (`ColStatus`, header menu "OneDrive status", on by default; setting `nostatus` in `Settings.Columns` turns it off): between Ext and Size, only when the folder is inside OneDrive (`_inCloud`), not during search results. The cloud badge leaves the file icon while the column is visible (`_statusShown`). Address bar: favourite = filled star, home folder = filled house (`IsFavorite` / `IsHomePath`), menu items "Add to / Remove from favorites", "Set as Home folder".
+- System dialogs centred (`DialogCenter.cs`): the shell's `OperationStatusWindow` (progress + replace/skip) is created hidden ~300 ms before it is shown, gets its own position right before showing and its final size just after, so moving it once visible made it jump. A WinEvent hook (process-wide, out of context) cloaks `#32770` / `OperationStatusWindow` windows on create (DWMWA_CLOAK), and 40 ms after the last show/move event centres and uncloaks them. A dialog already visible when the hook sees it is left alone (no jump either way). Timeline measured with a temporary trace of events 0x8000-0x800B.
+
+- F7 = inline name row with a suggestion popup (`NewPopup.cs`, `PaneView.BeginNewItem`, `NewChoice`): folder by default, Up/Down pick ZIP-from-marked / Folder / ShellNew file types (`ShellNew.cs`: registry NullFile / FileName template / Data, plus built-in Text Document, Rich Text, MD because Win 11 no longer registers them); typing an extension narrows the list and picks the first match; a file type typed without extension gets its extension on Enter. `--newtypes <out>` diagnostic lists the types. `NativeMenu.Add` can take an icon.
+
+- F7 with marked items: the default suggestion is a ZIP of them (`ZipOps.CreateAt`, named after the item / folder, typed name is used), the empty-ZIP file type is hidden.
+
+- Address bar: forward button only exists while the forward stack is non-empty and slides in/out (`_fwdT`, `_fwdTimer`, the address box moves with it); history menus list each folder once (`HistoryList` returns raw indices); themed tooltips with shortcuts on the bar buttons (`UpdateTip`).
+
+- Address bar works like a browser omnibox: Enter on typed text that resolves as a path goes there; text that does not look like a path (no `\ / : ~ % .` start) starts an in-panel search in the folder that was shown (`BeginSearch(query)`, focus moves to the results); path-like text that does not resolve still says "Path not found". The hover search button was removed (Ctrl+F / Ctrl+G remain); Esc closes the search.
+
+- Omnibox, live: while editing the path (`AddrTextChanged`), the editor turns into the search box as soon as the text cannot be a path or a place (no `\ / :`, not `~ % .`, `Places.Resolve` fails): text and caret carry over, results appear while typing, Esc returns to the folder. Enter in such a search still navigates when the text resolves to a place (`_fromAddr`). Diagnostic `--addr "text"`.
+
+- Type-ahead with no match + Enter starts an in-panel search with the typed phrase (`HandleKey`, before the Esc/Back quick-search handling).
+
+- Rename with variables (`RenameMask.cs`: [N] [E] [C] [C:3] [C:2:10] [D] [T] [F] [N:U/L/T] [NOW], unknown [x] stays literal; `[E]` empty removes the preceding dot). `PaneRename.cs` + `RenamePopup.cs`: suggestions while a `[` is open (Up/Down highlight, Enter applies), live preview, hint line. F2 with 2+ marked items = multi-rename with one mask (default `[N].[E]`, counter follows the listed order, validation keeps the editor open on problems, two-step rename via temp names when names overlap). `--masktest <out>` diagnostic.
+
+## Version 1.0 (2026-12-15)
+
+Tag `v1.0` (`<Version>` 1.0.0 in Twin.csproj; F1 dialog title shows "Twin 1.0"). Release clean-up: no compiler warnings, no unused
+members/parameters/assignments (check: temporary `.editorconfig` with IDE0051/52/59/60 as warnings + `-p:EnforceCodeStyleInBuild=true`),
+dead code removed (`NewChoice.Special`, `RowScreenPoint`, `Palette.Header/Line`, unused parameters), `(char)92` literals replaced.
+Behaviour fixes in that pass: column-header clicks use the same hit test as the hover (`HeaderAt` -> `SortKeyOf`; the Bytes header
+sorts by size and highlights), quick-menu Rename on an unmarked item renames only that item (`BeginRename(marked: false)`) and with
+several marked items starts the multi-rename, the address bar's breadcrumbs use the space of the removed search button.
+`NativeMenu.AddSubmenu` is unused here but kept (shared component copied between the tray apps).
+
+## Startup flash (solved with the native open animation)
+
+- Win 11 plays the open animation only on a window's **first** show: hide/show, uncloak, or showing off-screen first never animates (measured). So the window cannot be prepared invisibly; the first show's surface must be dark in time.
+- `MainForm`: first show held until both panels have a listing (`SetVisibleCore`/`ShowWhenReady`, 2.5 s safety timer); on the first message with the window visible, `FillFirstFrame` fills the whole client area (panel rects included, `GetDCEx` without clip-children) with theme colours; `WM_WINDOWPOSCHANGED`+`SWP_SHOWWINDOW` then paints everything synchronously (`PaintNow`); `WM_ERASEBKGND` paints the surround colour.
+- Cause of the old flash: WinForms' WM_ACTIVATE handling (~10 ms) runs after the window is visible but before any erase, and DWM starts the animation from the still-white surface (always on a slow start). Class brush, cloak+uncloak, hide/re-show variants were all tried and measured.
+- `tools/FlashRec` = launch recorder: `dotnet build -c Release -o out`, then `BACK=1 [DUMP=dir/f] out/flashrec.exe <Twin.exe> 300` (grey backdrop; prints per-frame mean brightness; fade-in = gradual 128 -> 33, white flash = frames above 130). Needs an unlocked screen; run several launches, the flash is a race.
+
+## Not done yet
+
+Built-in viewer, directory tree (Alt+F10), column resizing, packing, brief/other view modes, per-file icons beyond exe/lnk,
+ReadyToRun for faster start. Drag & drop between panes: not wanted.
+
+## Gotchas
+
+- `SHFileOperation` runs on a pool thread with the form handle as owner; panes refresh afterwards (and by the watcher).
+- Sizes are in bytes with thousands grouping (like Salamander); dates `d MMM yyyy`.
+- Fonts are pixel-sized from `DeviceDpi` and rebuilt in `OnDpiChangedAfterParent`; never use `Control.Font` (WinForms rescales it).
+
+- One / two panels (Ctrl+P, also Ctrl+Shift+P, Ctrl card "Window", `Settings.SinglePane`, `MainForm.TogglePanes`; max 2 for now): removing keeps the active panel, the window shrinks/grows by one panel + gap (right panel: window also moves) so the visible panel keeps size and position; Tab and F5/F6 are disabled with one panel. Replaced the old Ctrl+F11 "maximize panel" (`_maxPane` = single mode).
+- Narrow panels hide columns from the right (Attr, Time, Date, Bytes, Size, Status, Ext) until the name keeps `Px(260)` (`PaneView.WantedCols`, cached in `_cols` by `Relayout`).
+- Auto panels: client width < Px(800) collapses to one panel (not saved), growing the window to >= Px(860) by hand brings it back (also after a Ctrl+P removal; `_lastCw` = growing only) (`MainForm.AutoPanes`, from OnLoad/OnResize; skipped while `TogglePanes` resizes the window). Only Ctrl+P adding a panel opens the active panel's folder (`ShowOther`); auto re-adding keeps each panel's own path/selection. With one panel cross-panel commands (F5/F6, Alt+O, Ctrl+U, Ctrl+;, Ctrl+Alt+n, Ctrl+Shift+arrows, Ctrl+F10, zip "extract to other panel") do nothing. MinimumSize is 360 wide.
+- Copies made next to the original (Ctrl+C/Ctrl+V in the same folder, or F5 with one panel = `DuplicateSelected`) produce "name - Copy.ext"; a single copy is selected and goes straight into inline rename (`PaneView.RefreshThenRename` -> `RenameWhenLoaded`, which renames only the cursor item). F6 does nothing with one panel.
+- Ctrl card is not shown when it does not fit the window with a margin (`HintOverlay.PlaceIn` returns false: full width + 32 px, height + 32 px). (The F-key bar experiments were reverted: the user meant the Ctrl card by "key bar".)
+- F-key bar is all or nothing again (re-applied after the Ctrl-card mix-up): hidden when the full key + label cells plus padding (24 px per cell + 32 px, scaled) do not fit (`KeyBar.FitsFully`, checked in `MainForm.OnLayout`; `_barWanted` = Ctrl+B setting; `--keybar` diagnostic).
+- Entering a folder (Enter, Ctrl+PgDn, double-click) always puts the cursor on ".." (`Open` navigates with focus ".."), going up puts it on the folder just left; Back/Forward still restore the remembered cursor (`_lastFocus`).
+
+## Releases and updates
+
+- Public repo `poulicek/twin` (MIT). `Twin.csproj` `<Version>` is the app version; release = push a tag `vX.Y.Z` -> `.github/workflows/release.yml` builds `Twin.exe` (single file, framework-dependent, needs the .NET 10 Desktop Runtime), `Twin-win-x64.zip` and the Inno Setup installer `Twin-Setup.exe` (`installer/Twin.iss`, per-user, one click, installs the runtime if missing) and publishes them as a **pre-release**. Installed copies only update after it is promoted: `gh release edit vX.Y.Z --prerelease=false --latest`.
+- `Updater.cs`: asks `GET /repos/poulicek/twin/releases/latest` (never drafts / pre-releases) one minute after start and every 12 h (`Settings.AutoUpdate`, default on; Ctrl+Shift+U checks now). Verifies the zip's SHA-256 (asset digest or `.sha256` asset), renames the running exe to `.old`, puts the new one in its place; the running window is not restarted (message in the active panel: restart Twin to use it). `Updater.CleanUp` deletes `.old`/`.new` at the next start. Log: `%LOCALAPPDATA%\Twin\update.log`. `InstallerAppId` must match `installer/Twin.iss`.
+- Everything in the repo must be about the project only: no personal names, employer, local paths or anecdotes (those go in the git-ignored `CLAUDE.local.md`). Commits use the repo-local identity `poulicek` + the GitHub noreply address.

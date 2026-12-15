@@ -1,0 +1,83 @@
+namespace Twin;
+
+// Suggestion list under the inline name editor of a new item: icon, type name, extension. Never takes focus (the editor keeps typing);
+// the pane drives the highlight with Up / Down, a click picks a row.
+internal sealed class NewPopup : Form
+{
+    private List<NewChoice> _items = new();
+    private int _sel;
+    private Font _f = null!, _small = null!;
+    public event Action<int>? Picked;
+
+    public NewPopup()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        AutoScaleMode = AutoScaleMode.None;
+    }
+
+    protected override bool ShowWithoutActivation => true;
+    protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } }      // NOACTIVATE | TOOLWINDOW
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4);
+    }
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+    private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
+    private int RowH => Px(28);
+
+    public void SetItems(List<NewChoice> items, int sel)
+    {
+        _items = items; _sel = sel;
+        float s = DeviceDpi / 96f;
+        _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
+        Invalidate();
+    }
+
+    // Sized for its rows and placed under (or, when there is no room, above) the editor.
+    public void PlaceAt(Rectangle editScreen, int minWidth)
+    {
+        float s = DeviceDpi / 96f;
+        _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
+        int w = minWidth;
+        foreach (var c in _items)
+            w = Math.Max(w, Px(44) + TextRenderer.MeasureText(c.Label, _f, Size.Empty, TextFormatFlags.NoPadding).Width + Px(70));
+        int h = _items.Count * RowH + Px(12);
+        var wa = Screen.FromRectangle(editScreen).WorkingArea;
+        int x = Math.Min(editScreen.X, wa.Right - w - Px(4));
+        int y = editScreen.Bottom + Px(4);
+        if (y + h > wa.Bottom) y = Math.Max(wa.Top, editScreen.Top - h - Px(4));
+        Bounds = new Rectangle(x, y, w, h);
+    }
+
+    private int RowAt(Point p) { int i = (p.Y - Px(6)) / RowH; return p.Y >= Px(6) && i >= 0 && i < _items.Count ? i : -1; }
+
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = RowAt(e.Location) >= 0 ? Cursors.Hand : Cursors.Default; }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && RowAt(e.Location) is var i and >= 0) Picked?.Invoke(i); }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; var p = Theme.P;
+        g.Clear(Theme.Blend(p.Dialog, p.Text, 0.03));
+        using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.12))) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        const TextFormatFlags nf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        int y = Px(6);
+        for (int i = 0; i < _items.Count; i++, y += RowH)
+        {
+            var c = _items[i];
+            var row = new Rectangle(Px(5), y, Width - Px(10), RowH);
+            if (i == _sel)
+            {
+                Gfx.FillRound(g, p.CursorOn, row, Px(5));
+                Gfx.StrokeRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.5), row, Px(5), 1f);
+            }
+            if (c.Icon != null) g.DrawImage(c.Icon, new Rectangle(row.X + Px(8), y + (RowH - Px(16)) / 2, Px(16), Px(16)));
+            var tr = new Rectangle(row.X + Px(34), y, row.Width - Px(34) - Px(60), RowH);
+            TextRenderer.DrawText(g, c.Label, _f, tr, p.Text, nf | TextFormatFlags.EndEllipsis);
+            if (c.Ext.Length > 0)
+                TextRenderer.DrawText(g, "." + c.Ext, _small, new Rectangle(row.Right - Px(64), y, Px(56), RowH), p.Dim, nf | TextFormatFlags.Right);
+        }
+    }
+}
