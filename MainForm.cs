@@ -340,10 +340,13 @@ internal sealed class MainForm : ThemedForm
         if (IsPreset(p)) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
         var i = _s.Favorites.FindIndex(f => string.Equals(f, p, StringComparison.OrdinalIgnoreCase));
         if (i >= 0) { _s.Favorites.RemoveAt(i); pane.ShowMessage("Removed from favorites"); }
-        else { _s.Favorites.Add(p); pane.ShowMessage(_s.Favorites.Count <= 9 ? $"Favorite added: Ctrl+Shift+F{_s.Favorites.Count}" : "Favorite added (places menu)"); }
+        else { _s.Favorites.Add(p); pane.ShowMessage(_s.Favorites.Count <= 9 ? $"Favorite added: {FavKey(_s.Favorites.Count)}" : "Favorite added (places menu)"); }
         _l.Invalidate(); _r.Invalidate();
         if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
     }
+
+    // Label of favourite n's key: plain Ctrl+Fn where Fn has no Ctrl meaning of its own (F3-F6 sort, F9 refresh need Shift).
+    private static string FavKey(int n) => n is 1 or 2 or 7 or 8 ? $"Ctrl+F{n}" : $"Ctrl+Shift+F{n}";
 
     // Keys the Ctrl card needs before the panel handles them (Ctrl+arrows would scroll the list otherwise).
     private bool HintKey(Keys keyData)
@@ -1038,7 +1041,7 @@ internal sealed class MainForm : ThemedForm
             for (int i = 0; i < favs.Count; i++)
             {
                 var ff = favs[i];
-                m.Add($"\u2605 {Places.NameOf(ff)}" + (i < 9 ? $"\tCtrl+Shift+F{i + 1}" : ""), () => pane.Navigate(ff), isChecked: string.Equals(ff, cur, StringComparison.OrdinalIgnoreCase));
+                m.Add($"\u2605 {Places.NameOf(ff)}" + (i < 9 ? $"\t{FavKey(i + 1)}" : ""), () => pane.Navigate(ff), isChecked: string.Equals(ff, cur, StringComparison.OrdinalIgnoreCase));
             }
         }
         var extra = Places.Extra();
