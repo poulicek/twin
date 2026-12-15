@@ -158,7 +158,7 @@ several marked items starts the multi-rename, the address bar's breadcrumbs use 
 ## Not done yet
 
 Built-in viewer, directory tree (Alt+F10), column resizing, packing, brief/other view modes, per-file icons beyond exe/lnk,
-ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to other windows (`PaneView.DragOut` -> `ShellDrag.cs`: shell data object via `IShellItemArray` + `SHDoDragDrop`, same as Explorer; never hand-build a FileDrop list, `GetFileDropList()` returns a copy; `--dragtest <out> <target folder> <files...>` drops on a folder without the mouse); panels are not drop targets.
+ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to other windows (`PaneView.DragOut` -> `ShellDrag.cs`: shell data object via `IShellItemArray` + `SHDoDragDrop`, same as Explorer; never hand-build a FileDrop list, `GetFileDropList()` returns a copy;); files can be dropped into a panel, see below.
 
 ## Gotchas
 
@@ -185,3 +185,5 @@ ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to
 - Exact also applies to content search (`[contents, exact]`): a whole line of the file must match the pattern (regex or `* ?` wildcards, case-insensitive; `FileContains(..., lineTest, ...)` reads lines), e.g. `*class KeyBar*`; plain text must equal a whole line. Menu item reads "Exact match".
 
 - Search options are three toggle buttons left of the close button (subfolders, contents, exact `.*`; `PaneView._rOpt`, `ToggleSearchOption`); the old options menu is gone. Options are per pane and reset to the defaults (subfolders on, others off) when a search starts (`_keepOptions` keeps them when restoring a search from history); no longer saved in settings.
+
+- Drop target (`PaneDrop.cs`): each panel is a native OLE `IDropTarget` (RegisterDragDrop, not WinForms `AllowDrop`) that forwards to the shell drop target of the folder under the mouse (folder / drive / `..` row, else the open folder), so copy/move/link rules, conflicts and virtual files (Outlook attachments) are the shell's. Own rules: moving into the same folder or a folder into itself is refused, search results only accept drops on folder rows, an open ZIP gets the files added (copy only). `IDropTargetHelper` draws the drag image. Diagnostic: `--shot x.png --drop x,y,keys,commit[,zip to open] "file|file" <dir> <right>` (panel pixels; keys 8 = Ctrl, 32 = Alt), result in `x.png.drop.txt`.

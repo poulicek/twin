@@ -141,7 +141,7 @@ internal sealed partial class PaneView : Control
         _edit.ForeColor = p.Text;
     }
 
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Metrics(); Relayout(); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Metrics(); Relayout(); RegisterDrop(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Metrics(); Relayout(); Invalidate(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); EnsureVisible(); }
 
@@ -1321,6 +1321,7 @@ internal sealed partial class PaneView : Control
         DrawBar(g, p);
         DrawHeader(g, p);
         DrawRows(g, p, e.ClipRectangle);
+        DrawDropMark(g, p);
         DrawStatus(g, p);
         if (_edit.Visible && _renaming)
         {

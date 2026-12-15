@@ -26,6 +26,7 @@ internal sealed class MainForm : ThemedForm
     private bool _maxPane;
     private string? _testFind;
     private Point? _testClick;
+    private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
     private bool _testHint, _testDlg, _testFavKey;
     private string? _testNewDir;
     private string? _testType, _testSearch, _testAddr;
@@ -149,6 +150,7 @@ internal sealed class MainForm : ThemedForm
             if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
             else if (args[i] == "--find" && i + 1 < args.Length) _testFind = args[++i];
             else if (args[i] == "--click" && i + 1 < args.Length) { var xy = args[++i].Split(','); _testClick = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
+            else if (args[i] == "--drop" && i + 2 < args.Length) { _testDrop = args[++i].Split(','); _testDropFiles = args[++i].Split('|'); }      // x,y,keys,commit(0/1)[,zip to open] file|file
             else if (args[i] == "--size" && i + 1 < args.Length) { var wh = args[++i].Split(','); shotSize = new Size(int.Parse(wh[0]), int.Parse(wh[1])); }
             else if (args[i] == "--newdir" && i + 1 < args.Length) _testNewDir = args[++i];
             else if (args[i] == "--type" && i + 1 < args.Length) _testType = args[++i];
@@ -252,6 +254,8 @@ internal sealed class MainForm : ThemedForm
                 try { _l.DebugClick(cp.X, cp.Y); }
                 catch (Exception ex) { File.WriteAllText(shot + ".exception.txt", ex.ToString()); }
             }
+            if (_testDrop is { Length: 5 } tz) { _l.Navigate(tz[4]); _testDrop = tz[..4]; t.Start(); return; }
+            if (_testDrop is { } td) { _testDrop = null; File.WriteAllText(shot + ".drop.txt", _l.DebugDrop(int.Parse(td[0]), int.Parse(td[1]), uint.Parse(td[2]), td[3] == "1", _testDropFiles)); t.Interval = td[3] == "1" ? 2500 : 100; t.Start(); return; }
             if (_testFavKey) { _s.Favorites.Clear(); _s.Favorites.Add(@"C:\Windows\System32"); Run(Keys.Control | Keys.Shift | Keys.D1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
             if (_testDlg) DarkDialog.Snapshot(this, shot + ".dlg.png");
             if (_testDlg) { using var hd = new HelpDialog(); hd.Show(this); Application.DoEvents(); using var hbm = new Bitmap(hd.Width, hd.Height); hd.DrawToBitmap(hbm, new Rectangle(0, 0, hd.Width, hd.Height)); hbm.Save(shot + ".help.png"); hd.Close(); }

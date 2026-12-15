@@ -18,7 +18,7 @@ internal static class ShellDrag
     }
 
     // IDataObject of the items (the caller releases it), or zero when one of them no longer exists.
-    private static IntPtr CreateData(IReadOnlyList<string> paths)
+    public static IntPtr CreateData(IReadOnlyList<string> paths)
     {
         var pidls = new List<IntPtr>();
         IShellItemArray? items = null;
@@ -41,35 +41,42 @@ internal static class ShellDrag
         }
     }
 
-    // Diagnostics (`--dragtest`): what a target sees in the data object, then a copy-drop of it on a folder's own shell drop target.
-    public static string Test(string folder, IReadOnlyList<string> paths)
+    // The shell's own drop target of a folder (the caller releases it), or null.
+    public static IDropTarget? FolderTarget(IntPtr hwnd, string folder)
     {
-        var sb = new System.Text.StringBuilder();
-        var data = CreateData(paths);
-        if (data == IntPtr.Zero) return "no data object";
-        IntPtr pidl = IntPtr.Zero;
+        if (SHParseDisplayName(folder, IntPtr.Zero, out var pidl, 0, out _) != 0) return null;
         try
         {
-            var com = (System.Runtime.InteropServices.ComTypes.IDataObject)Marshal.GetObjectForIUnknown(data);
-            var d = new DataObject(com);
-            sb.AppendLine("formats: " + string.Join(", ", d.GetFormats(false)));
-            sb.AppendLine("files: " + string.Join(" | ", d.GetData(DataFormats.FileDrop) as string[] ?? Array.Empty<string>()));
-            SHParseDisplayName(folder, IntPtr.Zero, out pidl, 0, out _);
-            SHCreateShellItemArrayFromIDLists(1, new[] { pidl }, out var dest);
-            var handler = new Guid("3981E225-F559-11D3-8E3A-00C04F6837D5");      // BHID_SFUIObject
-            var iid = typeof(IDropTarget).GUID;
-            int hr = dest.BindToHandler(IntPtr.Zero, ref handler, ref iid, out var pt);
-            sb.AppendLine($"drop target: 0x{hr:X8}");
-            if (hr != 0) return sb.ToString();
-            var target = (IDropTarget)Marshal.GetObjectForIUnknown(pt);
-            uint effect = Copy; hr = target.DragEnter(data, 9 /*MK_LBUTTON | MK_CONTROL*/, 0, ref effect);
-            sb.AppendLine($"enter: 0x{hr:X8} effect={effect}");
-            effect = Copy; hr = target.Drop(data, 8, 0, ref effect);
-            sb.AppendLine($"drop: 0x{hr:X8} effect={effect}");
-            for (int i = 0; i < 40; i++) { Application.DoEvents(); Thread.Sleep(50); }      // the shell may copy on another thread
+            var iidFolder = typeof(ShellMenu.IShellFolder).GUID; var iid = typeof(IDropTarget).GUID;
+            if (SHBindToParent(pidl, ref iidFolder, out var pf, out var child) != 0) return null;
+            var parent = (ShellMenu.IShellFolder)Marshal.GetObjectForIUnknown(pf); Marshal.Release(pf);
+            try
+            {
+                if (parent.GetUIObjectOf(hwnd, 1, new[] { child }, ref iid, IntPtr.Zero, out var pt) != 0) return null;
+                try { return (IDropTarget)Marshal.GetUniqueObjectForIUnknown(pt); } finally { Marshal.Release(pt); }
+            }
+            finally { Marshal.ReleaseComObject(parent); }
         }
-        finally { Marshal.Release(data); if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl); }
-        return sb.ToString();
+        finally { Marshal.FreeCoTaskMem(pidl); }
+    }
+
+    // The real files in a data object; none when it holds something else or virtual files.
+    public static string[] Files(IntPtr data)
+    {
+        var com = Marshal.GetUniqueObjectForIUnknown(data);
+        try
+        {
+            var d = new DataObject((System.Runtime.InteropServices.ComTypes.IDataObject)com);
+            return d.GetDataPresent(DataFormats.FileDrop, false) && d.GetData(DataFormats.FileDrop, false) is string[] f ? f : Array.Empty<string>();
+        }
+        catch { return Array.Empty<string>(); }
+        finally { Marshal.ReleaseComObject(com); }
+    }
+
+    public static IDropTargetHelper? CreateImageHelper()
+    {
+        try { return Type.GetTypeFromCLSID(new Guid("4657278A-411B-11D2-839A-00C04FD918D0")) is { } t ? Activator.CreateInstance(t) as IDropTargetHelper : null; }
+        catch { return null; }      // only the picture under the cursor is missing then
     }
 
     private const int DRAGDROP_S_DROP = 0x00040100;
@@ -81,7 +88,7 @@ internal static class ShellDrag
     }
 
     [ComImport, Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IDropTarget
+    internal interface IDropTarget
     {
         [PreserveSig] int DragEnter(IntPtr data, uint keys, long pt, ref uint effect);
         [PreserveSig] int DragOver(uint keys, long pt, ref uint effect);
@@ -89,7 +96,18 @@ internal static class ShellDrag
         [PreserveSig] int Drop(IntPtr data, uint keys, long pt, ref uint effect);
     }
 
+    [ComImport, Guid("4657278B-411B-11D2-839A-00C04FD918D0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IDropTargetHelper
+    {
+        [PreserveSig] int DragEnter(IntPtr hwnd, IntPtr data, ref Point pt, uint effect);
+        [PreserveSig] int DragLeave();
+        [PreserveSig] int DragOver(ref Point pt, uint effect);
+        [PreserveSig] int Drop(IntPtr data, ref Point pt, uint effect);
+        [PreserveSig] int Show(bool show);
+    }
+
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHParseDisplayName(string name, IntPtr bind, out IntPtr pidl, uint attrIn, out uint attrOut);
     [DllImport("shell32.dll")] private static extern int SHCreateShellItemArrayFromIDLists(uint count, IntPtr[] pidls, out IShellItemArray items);
+    [DllImport("shell32.dll")] private static extern int SHBindToParent(IntPtr pidl, ref Guid riid, out IntPtr ppv, out IntPtr pidlLast);
     [DllImport("shell32.dll")] private static extern int SHDoDragDrop(IntPtr hwnd, IntPtr data, IntPtr source, uint allowed, out uint effect);
 }

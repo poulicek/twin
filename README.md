@@ -1,7 +1,7 @@
 # Twin
 
 A minimal dual-pane file manager for Windows 11, modelled on Altap Salamander 4: same default keys, dark / light
-mode that follows Windows, full Unicode. Everything is a key press away, and files can be dragged out to other programs.
+mode that follows Windows, full Unicode. Everything is a key press away, and files can be dragged to and from other programs.
 
 ## Install
 

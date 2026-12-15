@@ -173,7 +173,7 @@ internal static class ShellMenu
     }
 
     [ComImport, Guid("000214E6-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellFolder
+    internal interface IShellFolder
     {
         [PreserveSig] int ParseDisplayName(IntPtr hwnd, IntPtr pbc, [MarshalAs(UnmanagedType.LPWStr)] string name, out uint eaten, out IntPtr pidl, ref uint attrs);
         [PreserveSig] int EnumObjects(IntPtr hwnd, int flags, out IntPtr enumIdList);
