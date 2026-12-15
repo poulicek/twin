@@ -158,7 +158,7 @@ several marked items starts the multi-rename, the address bar's breadcrumbs use 
 ## Not done yet
 
 Built-in viewer, directory tree (Alt+F10), column resizing, packing, brief/other view modes, per-file icons beyond exe/lnk,
-ReadyToRun for faster start. Drag & drop between panes: not wanted.
+ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to other windows (`PaneView.DragOut`, FileDrop; e.g. onto Outlook); panels are not drop targets.
 
 ## Gotchas
 
