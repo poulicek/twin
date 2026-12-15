@@ -98,7 +98,7 @@ internal sealed partial class PaneView : Control
     private int _hoverCrumb = -1, _hoverBtn = -1;
     private bool _dragThumb, _hoverThumb;
     private int _dragY, _dragTop;
-    private Point _dragFrom; private int _dragRow = -1;      // left button went down on a row: dragging the files out of the window starts after a few pixels
+    private Point _dragFrom; private string? _dragItem;      // left button went down on a row: dragging the files out of the window starts after a few pixels
     private readonly List<(string Dir, string Name)> _pending = new();
 
     public PaneView()
@@ -1169,6 +1169,7 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        _dragItem = null;
         Focus();
         if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
@@ -1224,7 +1225,7 @@ internal sealed partial class PaneView : Control
                 for (int i = a; i <= b; i++) if (Selectable(_items[i])) _items[i].Sel = true;
                 _cursor = idx;
             }
-            else { _cursor = idx; if (Selectable(_items[idx]) && !InZip) { _dragRow = idx; _dragFrom = e.Location; } }
+            else { _cursor = idx; if (e.Clicks == 1 && Selectable(_items[idx]) && !InZip) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; } }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         Invalidate();
@@ -1233,7 +1234,7 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        _dragRow = -1;
+        _dragItem = null;
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
         {
@@ -1243,19 +1244,13 @@ internal sealed partial class PaneView : Control
     }
 
     // Drag the marked items (or the one under the mouse) to other windows, e.g. onto an Outlook message to attach them.
-    private void DragOut(int row)
+    private void DragOut(string path)
     {
-        if (row >= _items.Count) return;
-        var it = _items[row];
-        var list = it.Sel ? Targets() : new List<Entry> { it };
-        var paths = list.Where(Selectable).Select(PathOf).Where(p => File.Exists(p) || Directory.Exists(p)).ToArray();
-        if (paths.Length == 0) return;
+        // by path: the list may have been reloaded since the button went down (new Entry objects)
+        bool marked = _items.Any(x => x.Sel && PathOf(x) == path);
+        var paths = marked ? Targets().Select(PathOf).ToList() : new List<string> { path };
         Capture = false;
-        var data = new DataObject();
-        data.SetFileDropList(new System.Collections.Specialized.StringCollection());
-        data.GetFileDropList().AddRange(paths);
-        DoDragDrop(data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
-        Refresh2();
+        if (ShellDrag.Run(Handle, paths)) Refresh2();
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -1267,10 +1262,10 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_dragRow >= 0 && (e.Button & MouseButtons.Left) != 0)
+        if (_dragItem is { } di && e.Button == MouseButtons.Left)
         {
             var ds = SystemInformation.DragSize;
-            if (Math.Abs(e.X - _dragFrom.X) >= ds.Width || Math.Abs(e.Y - _dragFrom.Y) >= ds.Height) { int r = _dragRow; _dragRow = -1; DragOut(r); return; }
+            if (Math.Abs(e.X - _dragFrom.X) >= ds.Width || Math.Abs(e.Y - _dragFrom.Y) >= ds.Height) { _dragItem = null; DragOut(di); return; }
         }
         if (_dragThumb)
         {

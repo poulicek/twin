@@ -12,6 +12,7 @@ internal static class Program
             var up = new Updater(false); var res = new List<string>(); up.Result += res.Add;
             up.CheckAsync(manual: true).GetAwaiter().GetResult(); File.WriteAllLines(args[1], res); return;
         }
+        if (args.Length >= 4 && args[0] == "--dragtest") { File.WriteAllText(args[1], ShellDrag.Test(args[2], args[3..])); return; }      // <out> <target folder> <files...>
         if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }
         if (args.Length == 3 && args[0] == "--ziptest")      // diagnostic: compress <path> and list the entries into <out>
         {
