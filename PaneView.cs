@@ -71,6 +71,7 @@ internal sealed partial class PaneView : Control
     // inside a .zip archive: (archive file, folder inside it with '/' separators)
     public (string Zip, string Inner)? ZipInfo => ZipPath.Split(_path);
     public bool InZip => ZipInfo != null;
+    public bool InOnline => OnlineDrive.Is(_path);                // a folder of the online OneDrive (onedrive:\...)
 
     private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
@@ -85,6 +86,7 @@ internal sealed partial class PaneView : Control
     private int _hoverIcon;                                           // 0 none, 1 copy path, 4 search options, 6 close search
     public Func<Keys, bool>? Intercept;                               // lets the main window grab keys first (Ctrl card navigation)
     public event Action<PaneView>? FavoriteToggled;
+    public event Action<PaneView, string>? OnlineLinkEntered;      // a OneDrive sharing link was typed in the address bar
     public Func<string, bool>? IsFavorite, IsHomePath;
     private readonly TextBox _edit = new() { Visible = false, BorderStyle = BorderStyle.None };
     private bool _renaming;
@@ -269,6 +271,7 @@ internal sealed partial class PaneView : Control
     {
         var list = new List<Entry>(256);
         if (ZipPath.Split(path) is { } zp) return (ZipOps.Read(zp.Zip, zp.Inner, filter), -1);
+        if (OnlineDrive.Is(path)) return (OnlineDrive.Read(path, filter), -1);
         if (path.Length == 0)
         {
             foreach (var d in DriveInfo.GetDrives())
@@ -358,7 +361,7 @@ internal sealed partial class PaneView : Control
     private void Watch(string path)
     {
         _watcher?.Dispose(); _watcher = null;
-        if (path.Length == 0 || ZipPath.Split(path) != null) return;
+        if (path.Length == 0 || ZipPath.Split(path) != null || OnlineDrive.Is(path)) return;
         try
         {
             _watcher = new FileSystemWatcher(path)
@@ -375,6 +378,7 @@ internal sealed partial class PaneView : Control
     public static string? Parent2(string p)
     {
         if (p.Length == 0) return null;
+        if (OnlineDrive.Is(p)) return OnlineDrive.Parent(p);
         var d = System.IO.Path.GetDirectoryName(p.TrimEnd('\\'));
         return d ?? "";
     }
@@ -387,7 +391,10 @@ internal sealed partial class PaneView : Control
         Navigate(up, leaf);
     }
 
-    public void GoRoot() { var root = System.IO.Path.GetPathRoot(_path); if (!string.IsNullOrEmpty(root)) Navigate(root); }
+    public void GoRoot()
+    {
+        if (OnlineDrive.Is(_path)) { var m = OnlineDrive.Split(_path).Mount; Navigate(m == null ? OnlineDrive.Root : OnlineDrive.Scheme + "\\" + m); return; }
+        var root = System.IO.Path.GetPathRoot(_path); if (!string.IsNullOrEmpty(root)) Navigate(root); }
     public event Action<PaneView, Point, bool>? HistoryRequested;     // (pane, screen point, back?)
     // nearest first, each folder once (and not the current one); Index = position in the raw stack for GoHistory
     public List<(string Path, int Index)> HistoryList(bool back)
@@ -420,6 +427,7 @@ internal sealed partial class PaneView : Control
         if (e.IsUp) { GoUp(); return; }
         var full = PathOf(e);
         if (e.IsDir) { Navigate(full, ".."); return; }
+        if (InOnline) { OpenOnline(full, e.Name); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi)
         {
@@ -428,6 +436,14 @@ internal sealed partial class PaneView : Control
             return;
         }
         try { Native.Open(full, _path); }
+        catch (Exception ex) { ShowMessage(ex.Message); }
+    }
+
+    // Enter on an online file: download a temporary copy and open it with its program (changes are not uploaded)
+    private async void OpenOnline(string full, string name)
+    {
+        ShowMessage("Downloading " + name + "…");
+        try { var tmp = await Task.Run(() => OnlineDrive.DownloadToTemp(full)); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
@@ -568,7 +584,7 @@ internal sealed partial class PaneView : Control
 
     public async void CalcDirSize(Entry e)
     {
-        if (!e.IsDir || e.IsUp || e.IsDrive) return;
+        if (!e.IsDir || e.IsUp || e.IsDrive || InOnline) return;
         var full = PathOf(e);
         e.DirSize = 0; Invalidate();
         long total = await Task.Run(() =>
@@ -587,7 +603,7 @@ internal sealed partial class PaneView : Control
 
     public void CalcDirSizes(bool selectedOnly)
     {
-        if (InZip) return;
+        if (InZip || InOnline) return;
         foreach (var e in _items) if (e.IsDir && Selectable(e) && (!selectedOnly || e.Sel)) CalcDirSize(e);
     }
 
@@ -812,7 +828,7 @@ internal sealed partial class PaneView : Control
     private void ShowProps()
     {
         var c = Current; var h = FindForm()!.Handle;
-        if (InZip) return;
+        if (InZip || InOnline) return;
         if (c != null && !c.IsUp) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
     }
 
@@ -826,7 +842,7 @@ internal sealed partial class PaneView : Control
 
     private void FollowLink()
     {
-        if (Current is not { IsDir: false } c || !c.Ext.Equals("lnk", StringComparison.OrdinalIgnoreCase)) return;
+        if (InOnline || Current is not { IsDir: false } c || !c.Ext.Equals("lnk", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
             var t = Type.GetTypeFromProgID("WScript.Shell")!;
@@ -889,7 +905,7 @@ internal sealed partial class PaneView : Control
         if (Current is not { IsUp: false, IsDrive: false } c) return;
         if (InZip) { ShowMessage("Cannot rename inside an archive"); return; }
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
-        if (several.Count > 1) { BeginMultiRename(several); return; }
+        if (several.Count > 1) { if (InOnline) { ShowMessage("Rename online items one at a time"); return; } BeginMultiRename(several); return; }
         _renaming = true;
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
@@ -942,7 +958,7 @@ internal sealed partial class PaneView : Control
     public void BeginNewItem(List<NewChoice> choices)
     {
         if (_path.Length == 0) return;
-        if (InZip) { BeginNewFolder(); return; }
+        if (InZip || InOnline) { BeginNewFolder(); return; }
         BeginNew(UniqueName("New folder"));
         _ncAll = _ncShown = choices; _ncCur = choices.FirstOrDefault(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
@@ -1060,6 +1076,7 @@ internal sealed partial class PaneView : Control
             if (text.IndexOfAny(new[] { ':', '*', '?', '"', '<', '>', '|' }) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
+                if (InOnline) { _ = CreateOnline(text); return; }
                 var full = System.IO.Path.Combine(_path, text);
                 if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); Navigate(_path, text, false); return; }
                 if (maker != null) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!); maker(full); } else Directory.CreateDirectory(full);
@@ -1075,6 +1092,7 @@ internal sealed partial class PaneView : Control
             if (text.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
+                if (InOnline) { _ = RenameOnline(PathOf(cur), text); return; }
                 var src = PathOf(cur); var dst = System.IO.Path.Combine(_path, text);
                 if (cur.IsDir) Directory.Move(src, dst); else File.Move(src, dst);
                 Navigate(_path, text, false);
@@ -1083,12 +1101,26 @@ internal sealed partial class PaneView : Control
         }
         else
         {
+            if (OnlineDrive.IsLink(text)) { OnlineLinkEntered?.Invoke(this, text.Trim().Trim('"')); return; }
             var r = Places.Resolve(text, _path);
             // like a browser's address bar: a path goes there, anything else is a search in the folder that was shown
             if (r != null) Navigate(r.Value.Dir, r.Value.Focus);
-            else if (LooksLikePath(text) || _path.Length == 0 || InZip) ShowMessage("Path not found: " + text);
+            else if (LooksLikePath(text) || _path.Length == 0 || InZip || InOnline) ShowMessage("Path not found: " + text);
             else { BeginSearch(text); Focus(); }
         }
+    }
+
+    private async Task CreateOnline(string name)
+    {
+        if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
+        try { await Task.Run(() => OnlineDrive.CreateFolder(_path, name)); Navigate(_path, name, false); }
+        catch (Exception ex) { ShowMessage(ex.Message); }
+    }
+
+    private async Task RenameOnline(string src, string name)
+    {
+        try { await Task.Run(() => OnlineDrive.Rename(src, name)); Navigate(_path, name, false); }
+        catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
     // ---- mouse --------------------------------------------------------------------------------------------------
@@ -1362,6 +1394,12 @@ internal sealed partial class PaneView : Control
         if (_edit.Visible && !_renaming) return;
         var parts = new List<(string Label, string Path)>();
         if (_path.Length == 0) parts.Add(("This PC", ""));
+        else if (OnlineDrive.Is(_path))
+        {
+            parts.Add(("OneDrive online", OnlineDrive.Root));
+            var acc = OnlineDrive.Root;
+            foreach (var s in OnlineDrive.Segments(_path)) { acc = OnlineDrive.Join(acc, s); parts.Add((s, acc)); }
+        }
         else
         {
             var root = System.IO.Path.GetPathRoot(_path) ?? "";
@@ -1375,10 +1413,10 @@ internal sealed partial class PaneView : Control
         if (_hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
         int left = box.X + Px(9);
         // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
-        var ic = _path.Length == 0 ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = _path.TrimEnd('\\').Length <= 2,
+        var ic = _path.Length == 0 || InOnline ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = _path.TrimEnd('\\').Length <= 2,
             Name = _path, Stem = _path, Attr = FileAttributes.System }, _path);     // System: always load this folder's own icon
         if (ic != null) g.DrawImage(ic, new Rectangle(left, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-        else if (_path.Length == 0) Gfx.Glyph(g, "", _icons, new Rectangle(left, box.Y, _icon, box.Height), p.Dim);
+        else if (_path.Length == 0 || InOnline) Gfx.Glyph(g, InOnline ? "\uE753" : "", _icons, new Rectangle(left, box.Y, _icon, box.Height), p.Dim);
         left += _icon + Px(6);
         int limit = _rCopy.X - Px(2);                   // the right end is reserved for the copy-path button
         int avail = limit - left;
@@ -1534,8 +1572,8 @@ internal sealed partial class PaneView : Control
         if (!it.IsUp && !it.IsDrive && !it.IsNew)
         {
             var sub = it.Sel ? fg : p.Dim;
-            if (ShowDate) TextRenderer.DrawText(g, it.Time.ToString("d MMM yyyy"), _small, new Rectangle(_xDate + Px(6), y, _wDate - Px(6), _rowH), sub, Gfx.Cell);
-            if (ShowTime) TextRenderer.DrawText(g, it.Time.ToString("HH:mm"), _small, new Rectangle(_xTime + Px(6), y, _wTime - Px(6), _rowH), sub, Gfx.Cell);
+            if (ShowDate && it.Time != default) TextRenderer.DrawText(g, it.Time.ToString("d MMM yyyy"), _small, new Rectangle(_xDate + Px(6), y, _wDate - Px(6), _rowH), sub, Gfx.Cell);
+            if (ShowTime && it.Time != default) TextRenderer.DrawText(g, it.Time.ToString("HH:mm"), _small, new Rectangle(_xTime + Px(6), y, _wTime - Px(6), _rowH), sub, Gfx.Cell);
             if (ShowAttr) TextRenderer.DrawText(g, AttrText(it.Attr), _small, new Rectangle(_xAttr + Px(6), y, _wAttr - Px(6), _rowH), sub, Gfx.Cell);
         }
     }

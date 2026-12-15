@@ -26,6 +26,27 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
+## OneDrive online (experimental)
+
+Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Paths look like
+`onedrive:\OneDrive\Documents` and work like any other path: type them in the address bar, add them to the favorites
+(Ctrl+D asks for a friendly name), open them in both panels and copy or move (F5 / F6) between a local folder and
+OneDrive, or between two online folders (server-side). Browse, open (a temporary copy, changes are not uploaded),
+rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
+
+- **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
+  Twin asks for a name and adds the folder as `onedrive:\<name>`; Delete on the list at `onedrive:\` forgets it again.
+  Files downloaded from such a link get the Windows "from the internet" mark.
+- **One-time setup:** sign-in needs an app registration of your own (it is free and takes a minute): in the Microsoft
+  Entra admin center create an app registration with *Supported account types* = *Personal Microsoft accounts only*,
+  add a *Mobile and desktop applications* redirect URI `http://localhost`, and copy the *Application (client) ID*.
+  Twin asks for it the first time you open `onedrive:\OneDrive` (or set `OnlineClientId` in `settings.json`).
+- **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived
+  loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
+  `%LOCALAPPDATA%\Twin\online.dat`; the sign-in token is only ever sent to `graph.microsoft.com`.
+  The address-bar places menu has *Sign out of OneDrive online*.
+- Not available online (yet): search, clipboard, share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
+
 ## Build
 
 .NET 10 SDK, Windows:

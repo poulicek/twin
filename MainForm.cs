@@ -141,6 +141,10 @@ internal sealed class MainForm : ThemedForm
     public MainForm(string[] args)
     {
         MainWindow = true;
+        OnlineDrive.Config = _s;
+        OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
+        OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive online",
+            "Paste the Application (client) ID of your own app registration (see README, \"OneDrive online\"):", "")) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
         // panes loaded, then exits (screen capture is useless while the session is locked).
         string? shot = null; Size? shotSize = null;
@@ -212,6 +216,7 @@ internal sealed class MainForm : ThemedForm
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
             p.ContextRequested += ShowContext;
+            p.OnlineLinkEntered += OpenOnlineLink;
             p.HistoryRequested += ShowNavHistory;
             p.ShowHidden = _s.ShowHidden;
             var cols = _s.Columns.Split(',');
@@ -231,8 +236,9 @@ internal sealed class MainForm : ThemedForm
         _bar.Clicked += k => Run(k);
 
         string home = Places.Home;
+        string Online(string p) => OnlineDrive.Is(p) && !OnlineAuth.SignedIn ? OnlineDrive.Root : p;       // no sign-in window at start-up
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
-            : (!string.IsNullOrEmpty(saved) ? saved : (Native.Known(Native.Documents) ?? home));
+            : (!string.IsNullOrEmpty(saved) ? Online(saved) : (Native.Known(Native.Documents) ?? home));
         _l.Navigate(Start(args.Length > 0 ? args[0] : "", _s.Left));
         _r.Navigate(Start(args.Length > 1 ? args[1] : "", _s.Right));
     }
@@ -310,7 +316,7 @@ internal sealed class MainForm : ThemedForm
         return Places.Quick().Concat(Places.Extra()).Any(x => string.Equals(x.Path.TrimEnd('\\'), p, StringComparison.OrdinalIgnoreCase));
     }
 
-    private List<string> Favs() => _s.Favorites.Where(f => Directory.Exists(f) && !IsPreset(f)).ToList();
+    private List<string> Favs() => _s.Favorites.Where(f => (OnlineDrive.Is(f) ? OnlineDrive.KnownMount(f) : Directory.Exists(f)) && !IsPreset(f)).ToList();
 
     private bool IsHome(string path) => string.Equals(path.TrimEnd('\\'), Places.HomeFolder(_s).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
@@ -343,8 +349,17 @@ internal sealed class MainForm : ThemedForm
         var p = pane.Path; if (p.Length == 0) return;
         if (IsPreset(p)) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
         var i = _s.Favorites.FindIndex(f => string.Equals(f, p, StringComparison.OrdinalIgnoreCase));
-        if (i >= 0) { _s.Favorites.RemoveAt(i); pane.ShowMessage("Removed from favorites"); }
-        else { _s.Favorites.Add(p); pane.ShowMessage(_s.Favorites.Count <= 9 ? $"Favorite added: {FavKey(_s.Favorites.Count)}" : "Favorite added (places menu)"); }
+        if (i >= 0) { _s.Favorites.RemoveAt(i); _s.FavoriteNames.Remove(p); pane.ShowMessage("Removed from favorites"); }
+        else
+        {
+            if (OnlineDrive.Is(p))
+            {
+                // an online folder has no name worth showing in menus: ask for a friendly one
+                var nm = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineDrive.DisplayName(p));
+                if (nm == null) return;
+                if (nm.Trim().Length > 0) _s.FavoriteNames[p] = nm.Trim();
+            }
+            _s.Favorites.Add(p); pane.ShowMessage(_s.Favorites.Count <= 9 ? $"Favorite added: {FavKey(_s.Favorites.Count)}" : "Favorite added (places menu)"); }
         _l.Invalidate(); _r.Invalidate();
         if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
     }
@@ -467,7 +482,7 @@ internal sealed class MainForm : ThemedForm
     private void UpdateTitle()
     {
         var p = _active.Path;
-        var name = p.Length == 0 ? "This PC" : (Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p);
+        var name = p.Length == 0 ? "This PC" : OnlineDrive.Is(p) ? (OnlineDrive.Leaf(p) is { Length: > 0 } on ? on : "OneDrive online") : (Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p);
         Text = name + " - Twin";
     }
 
@@ -562,9 +577,11 @@ internal sealed class MainForm : ThemedForm
             if (Is(k, '.')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
             if (Is(k, '/')) { Native.Terminal(_active.Path); return true; }
         }
+        if (_active.InOnline && k == Keys.Divide) { _active.ShowMessage("Not available in OneDrive online"); return true; }
         if (ctrl && !shift && !alt && k == Keys.Divide) { Native.Terminal(_active.Path); return true; }
         if (!ctrl && !shift && !alt && k == Keys.Divide && !_active.QuickActive) { Native.Terminal(_active.Path); return true; }
 
+        if (_active.InOnline && Array.IndexOf(OnlineBlocked, keyData) >= 0) { _active.ShowMessage("Not available in OneDrive online"); return true; }
         switch (keyData)
         {
             case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
@@ -615,11 +632,20 @@ internal sealed class MainForm : ThemedForm
         return false;
     }
 
+    // keys whose commands need a real local folder
+    private static readonly Keys[] OnlineBlocked =
+    {
+        Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
+        Keys.Shift | Keys.F3, Keys.Shift | Keys.F4, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Right, Keys.Control | Keys.Shift | Keys.Left,
+        Keys.Control | Keys.C, Keys.Control | Keys.Insert, Keys.Control | Keys.X, Keys.Control | Keys.V, Keys.Shift | Keys.Insert, Keys.Control | Keys.L,
+    };
+
     // ---- file operations ----------------------------------------------------------------------------------------
     private void RefreshBoth() { _l.Refresh2(); _r.Refresh2(); }
 
     private void ViewFile()
     {
+        if (_active.InOnline) { if (_active.Current is { IsDir: false, IsUp: false } oc) _active.Open(oc); return; }
         if (ZipBlock()) return;
         if (_active.Current is { IsDir: false } c) try { Native.Open(_active.PathOf(c), _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); }
         else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) _active.CalcDirSize(d);
@@ -665,6 +691,7 @@ internal sealed class MainForm : ThemedForm
     private async void DuplicateSelected()
     {
         var pane = _active; var items = pane.Targets();
+        if (pane.InOnline) { pane.ShowMessage("Not available in OneDrive online"); return; }
         if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
         var to = pane.Path; var h = Handle; var made = new List<string>();
         try
@@ -681,6 +708,11 @@ internal sealed class MainForm : ThemedForm
         var src = _active; var dst = Other;
         var items = src.Targets();
         if (items.Count == 0) return;
+        if (src.InOnline || dst.InOnline)
+        {
+            if (src.InZip || dst.InZip) { src.ShowMessage("Archives and OneDrive online cannot be combined"); return; }
+            OnlineTransfer(move); return;
+        }
         if (src.InZip || dst.InZip) { ZipTransfer(move); return; }
         if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
         string verb = move ? "Move" : "Copy";
@@ -703,9 +735,85 @@ internal sealed class MainForm : ThemedForm
     // ---- ZIP archives ------------------------------------------------------------------------------------------------
     private bool ZipBlock()
     {
-        if (!_active.InZip) return false;
-        _active.ShowMessage("Not available inside an archive");
+        if (!_active.InZip && !_active.InOnline) return false;
+        _active.ShowMessage(_active.InOnline ? "Not available in OneDrive online" : "Not available inside an archive");
         return true;
+    }
+
+    // ---- OneDrive online (onedrive:\) ------------------------------------------------------------------------------------
+    // Typed sharing link: open that folder as a first-level folder of onedrive:\ under a name the user chooses.
+    private async void OpenOnlineLink(PaneView pane, string link)
+    {
+        pane.ShowMessage("Opening the link…");
+        try
+        {
+            var m = await Task.Run(() => OnlineDrive.MountFromLink(link));
+            var known = OnlineDrive.Mounts().FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
+            if (known == null)
+            {
+                var name = DarkDialog.Prompt(this, "OneDrive link", "Name for this folder:", m.Name);
+                if (name == null) return;
+                m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(name));
+                OnlineDrive.AddMount(m);
+                known = m;
+            }
+            pane.Navigate(OnlineDrive.Scheme + "\\" + known.Name);
+        }
+        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+    }
+
+    private void SignOutOnline()
+    {
+        OnlineAuth.SignOut();
+        foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(OnlineDrive.Root);
+        _active.ShowMessage("Signed out of OneDrive online");
+    }
+
+    // F5 / F6 between a local folder and OneDrive (or two online folders): uploads, downloads or server-side copies
+    private async void OnlineTransfer(bool move)
+    {
+        var src = _active; var dst = Other; var items = src.Targets();
+        if (items.Count == 0) return;
+        bool NoMount(PaneView p) => p.InOnline && OnlineDrive.Split(p.Path).Mount == null;
+        if (src.Path.Length == 0 || dst.Path.Length == 0 || NoMount(src) || NoMount(dst)) { src.ShowMessage("Open a folder in both panels first"); return; }
+        string verb = move ? "Move" : "Copy", to = dst.Path; var h = Handle;
+        try
+        {
+            var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Select(i => i.Name)));
+            var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
+            if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
+            var head = $"{verb} {(items.Count == 1 ? "this item" : items.Count + " items")} to the other panel?";
+            if (clash.Count > 0) head += $"\n{clash.Count} item(s) already exist there and will be overwritten.";
+            if (!DarkDialog.Confirm(this, verb, head + "\n\n" + names, verb, clash.Count > 0)) return;
+            var list = items.Select(i => new OnlineDrive.Item(src.PathOf(i), i.IsDir, i.Time)).ToList();
+            var done = await Task.Run(() => OnlineDrive.Transfer(list, to, move, t => BeginInvoke(() => src.ShowMessage(t))));
+            if (move && !src.InOnline && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
+            src.ShowMessage($"{done.Count} item(s) {(move ? "moved" : "copied")}");
+        }
+        catch (Exception ex) { src.ShowMessage(ex.Message); }
+        src.ClearSelection();
+        RefreshBoth();
+    }
+
+    private async void DeleteOnline(List<Entry> items)
+    {
+        var src = _active;
+        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
+        if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
+        if (OnlineDrive.Split(src.Path).Mount == null)
+        {
+            // the list of locations: only forget the saved links, nothing is deleted on OneDrive
+            var links = items.Where(i => _s.OnlineMounts.Any(m => m.Name == i.Name)).ToList();
+            if (links.Count == 0) { src.ShowMessage("Your own OneDrive cannot be removed from the list"); return; }
+            if (!DarkDialog.Confirm(this, "Remove", "Remove these links from Twin? Nothing is deleted on OneDrive.\n\n" + names, "Remove", true)) return;
+            foreach (var l in links) { _s.OnlineMounts.RemoveAll(m => m.Name == l.Name); foreach (var f in _s.Favorites.Where(f => OnlineDrive.Is(f) && OnlineDrive.Split(f).Mount == l.Name).ToList()) { _s.Favorites.Remove(f); _s.FavoriteNames.Remove(f); } }
+            _s.Save(); RefreshBoth();
+            return;
+        }
+        if (!DarkDialog.Confirm(this, "Delete", "Delete from OneDrive? The items go to the OneDrive recycle bin.\n\n" + names, "Delete", true)) return;
+        try { foreach (var it in items) { var p = src.PathOf(it); await Task.Run(() => OnlineDrive.Delete(p)); } }
+        catch (Exception ex) { src.ShowMessage(ex.Message); }
+        RefreshBoth();
     }
 
     private async void ZipTransfer(bool move)
@@ -806,6 +914,7 @@ internal sealed class MainForm : ThemedForm
         var src = _active;
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
+        if (src.InOnline) { DeleteOnline(items); return; }
         if (src.InZip) { DeleteFromZip(items); return; }
         var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
         if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
@@ -826,7 +935,8 @@ internal sealed class MainForm : ThemedForm
     {
         var pane = _active;
         if (pane.Path.Length == 0) return;
-        if (pane.InZip) { pane.BeginNewFolder(); return; }
+        if (pane.InOnline && OnlineDrive.Split(pane.Path).Mount == null) { pane.ShowMessage("Open a OneDrive first (or paste a sharing link into the address bar)"); return; }
+        if (pane.InZip || pane.InOnline) { pane.BeginNewFolder(); return; }
         var marked = pane.Marked();
         var list = new List<NewChoice>();
         if (marked.Count > 0)
@@ -1039,6 +1149,9 @@ internal sealed class MainForm : ThemedForm
                 m.Add($"\u2605 {Places.NameOf(ff)}" + (i < 9 ? $"\t{FavKey(i + 1)}" : ""), () => pane.Navigate(ff), isChecked: string.Equals(ff, cur, StringComparison.OrdinalIgnoreCase));
             }
         }
+        m.AddSeparator();
+        m.Add("OneDrive online (no local copy)", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur));
+        if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive online", SignOutOnline);
         var extra = Places.Extra();
         if (extra.Count > 0)
         {
@@ -1083,7 +1196,7 @@ internal sealed class MainForm : ThemedForm
     // ---- context menus: the simple one is instant, the full Explorer menu (every shell extension) is slow ----------------
     private void ShowContext(PaneView pane, Point screen, ContextKind kind)
     {
-        if (kind == ContextKind.Quick) ShowQuick(pane, screen); else ShowShell(pane, screen, kind);
+        if (kind == ContextKind.Quick || pane.InOnline) ShowQuick(pane, screen); else ShowShell(pane, screen, kind);
     }
 
     private void ShowQuick(PaneView pane, Point screen)
@@ -1095,6 +1208,27 @@ internal sealed class MainForm : ThemedForm
         bool single = targets.Count == 1;
         bool clip = Clipboard.ContainsFileDropList();
         using var m = new NativeMenu();
+        if (pane.InOnline)
+        {
+            if (targets.Count > 0)
+            {
+                m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
+                m.Add("Rename\tF2", pane.BeginRename, single);
+                m.Add("Delete\tDel", () => DeleteItems(false, targets));
+                if (!_maxPane)
+                {
+                    m.AddSeparator();
+                    m.Add("Copy to the other panel\tF5", () => CopyMove(false));
+                    m.Add("Move to the other panel\tF6", () => CopyMove(true));
+                }
+                m.AddSeparator();
+            }
+            m.Add("New folder\tF7", MakeDir);
+            m.Add("Refresh\tCtrl+R", pane.Refresh2);
+            if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive online", SignOutOnline); }
+            m.Show(Handle, screen);
+            return;
+        }
         if (pane.InZip)
         {
             if (targets.Count > 0)

@@ -79,7 +79,7 @@ internal sealed partial class PaneView
 
     public void BeginSearch()
     {
-        if (_path.Length == 0 && !_search || InZip) return;
+        if (_path.Length == 0 && !_search || InZip || InOnline) return;
         if (!_search)
         {
             _search = true; _sRoot = _path;
@@ -102,7 +102,7 @@ internal sealed partial class PaneView
     // the text and caret carry over, results appear while typing, Esc goes back to the folder.
     private void AddrTextChanged(object? s, EventArgs e)
     {
-        if (_renaming || _newEntry != null || !_edit.Visible || _search || InZip || _path.Length == 0) return;
+        if (_renaming || _newEntry != null || !_edit.Visible || _search || InZip || InOnline || _path.Length == 0) return;
         var t = _edit.Text;
         if (t.Trim().Length == 0 || LooksLikePath(t) || Places.Resolve(t.Trim(), _path) != null) return;
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }

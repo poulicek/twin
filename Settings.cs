@@ -27,6 +27,9 @@ internal sealed class Settings
     public Dictionary<string, string> HotPaths { get; set; } = new();
     public List<string> Favorites { get; set; } = new();
     public string? HomePath { get; set; }                         // the one "home" folder (Ctrl+.); null = the user profile folder
+    public string? OnlineClientId { get; set; }                   // application (client) ID of the user's own app registration (online OneDrive)
+    public List<OnlineMount> OnlineMounts { get; set; } = new();  // folders opened from sharing links
+    public Dictionary<string, string> FavoriteNames { get; set; } = new();     // friendly names of favourites (path -> name)
 
     private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "settings.json");
 

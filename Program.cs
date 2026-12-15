@@ -12,6 +12,17 @@ internal static class Program
             var up = new Updater(false); var res = new List<string>(); up.Result += res.Add;
             up.CheckAsync(manual: true).GetAwaiter().GetResult(); File.WriteAllLines(args[1], res); return;
         }
+        if (args.Length == 2 && args[0] == "--onlinetest")      // diagnostic: path syntax of the online OneDrive, no network
+        {
+            var l = new List<string>();
+            foreach (var t in new[] { "onedrive:", "OneDrive:\\", "od:/Docs//x", "onedrive:\\OneDrive\\a\\..\\b", "onedrive:\\OneDrive\\x\\y", "C:\\Windows" })
+            {
+                var p = OnlineDrive.Parse(t);
+                l.Add($"{t} -> {p ?? "null"}" + (p == null ? "" : $" | parent={OnlineDrive.Parent(p)} | leaf={OnlineDrive.Leaf(p)} | split={OnlineDrive.Split(p)}"));
+            }
+            foreach (var u in new[] { "https://1drv.ms/f/s!Abc", "https://onedrive.live.com/?id=1", "https://evil.example/1drv.ms", "http://1drv.ms/x", "C:\\x" }) l.Add($"{u} link={OnlineDrive.IsLink(u)}");
+            File.WriteAllLines(args[1], l); return;
+        }
         if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }
         if (args.Length == 3 && args[0] == "--ziptest")      // diagnostic: compress <path> and list the entries into <out>
         {
