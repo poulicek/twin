@@ -195,7 +195,7 @@ internal sealed class MainForm : ThemedForm
         Controls.Add(_l); Controls.Add(_r); Controls.Add(_split); Controls.Add(_bar);
         _barWanted = _s.ShowKeyBar || args.Contains("--keybar");
         _maxPane = _s.SinglePane; ApplyMinSize();
-        PaneView.SearchSub = _s.SearchSub && !_argNoSub; PaneView.SearchContent = _s.SearchContent || _argContent; PaneView.SearchExact = _s.SearchExact || _argExact;
+        foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
         _active = _s.ActivePane == 1 ? _r : _l;
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
@@ -252,7 +252,7 @@ internal sealed class MainForm : ThemedForm
                 try { _l.DebugClick(cp.X, cp.Y); }
                 catch (Exception ex) { File.WriteAllText(shot + ".exception.txt", ex.ToString()); }
             }
-            if (_testFavKey) { _s.Favorites.Clear(); _s.Favorites.Add(@"C:\Windows\System32"); Run(Keys.Control | Keys.Shift | Keys.F1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
+            if (_testFavKey) { _s.Favorites.Clear(); _s.Favorites.Add(@"C:\Windows\System32"); Run(Keys.Control | Keys.Shift | Keys.D1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
             if (_testDlg) DarkDialog.Snapshot(this, shot + ".dlg.png");
             if (_testDlg) { using var hd = new HelpDialog(); hd.Show(this); Application.DoEvents(); using var hbm = new Bitmap(hd.Width, hd.Height); hd.DrawToBitmap(hbm, new Rectangle(0, 0, hd.Width, hd.Height)); hbm.Save(shot + ".help.png"); hd.Close(); }
             if (_testHint) { ShowHint(); Application.DoEvents(); using var hb = new Bitmap(_hint.Width, _hint.Height); _hint.DrawToBitmap(hb, new Rectangle(0, 0, hb.Width, hb.Height)); hb.Save(shot + ".hint.png"); }
@@ -345,18 +345,17 @@ internal sealed class MainForm : ThemedForm
         if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
     }
 
-    // Label of favourite n's key: plain Ctrl+Fn where Fn has no Ctrl meaning of its own (F3-F6 sort, F9 refresh need Shift).
-    private static string FavKey(int n) => n is 1 or 2 or 7 or 8 ? $"Ctrl+F{n}" : $"Ctrl+Shift+F{n}";
+    private static string FavKey(int n) => $"Ctrl+Shift+{n}";
 
     // Keys the Ctrl card needs before the panel handles them (Ctrl+arrows would scroll the list otherwise).
     private bool HintKey(Keys keyData)
     {
         var k = keyData & Keys.KeyCode;
         var mods = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
-        // favourites: Ctrl+Shift+F1..F9 any time; plain Ctrl+Fn too while the card shows them (or when Fn has no Ctrl meaning)
-        if (k >= Keys.F1 && k <= Keys.F9 && (mods == (Keys.Control | Keys.Shift) || mods == Keys.Control && (_hint.Visible || k is Keys.F1 or Keys.F2 or Keys.F7 or Keys.F8)))
+        // favourites: Ctrl+Shift+1..9 (also while the card is up)
+        if (k >= Keys.D1 && k <= Keys.D9 && mods == (Keys.Control | Keys.Shift))
         {
-            var favs = Favs(); int fi = k - Keys.F1;
+            var favs = Favs(); int fi = k - Keys.D1;
             _hintBlocked = true; _hint.Visible = false;
             if (fi < favs.Count) _active.Navigate(favs[fi]); else _active.ShowMessage("No favorite on this key");
             return true;
@@ -400,10 +399,10 @@ internal sealed class MainForm : ThemedForm
             if (p == null) { left.Add(new(n.ToString(), "not set", null, true)); continue; }
             left.Add(new(n.ToString(), Places.NameOf(p), () => _active.Navigate(p)));
         }
-        // favourites have their own keys (Ctrl+Shift+F1..F9, shown here as F1..F9), the digits stay with the preset folders
+        // favourites have their own keys (Ctrl+Shift+1..9, shown here as Shift+1..9), the digits stay with the preset folders
         var favs = Favs();
         var favRows = new List<HintOverlay.Row>();
-        for (int i = 0; i < favs.Count && i < 9; i++) { var f = favs[i]; favRows.Add(new("F" + (i + 1), Places.NameOf(f), () => _active.Navigate(f))); }
+        for (int i = 0; i < favs.Count && i < 9; i++) { var f = favs[i]; favRows.Add(new("\u21E7" + (i + 1), Places.NameOf(f), () => _active.Navigate(f))); }
         var go = new List<HintOverlay.Row>
         {
             new(";", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
@@ -472,7 +471,6 @@ internal sealed class MainForm : ThemedForm
     {
         base.OnFormClosing(e);
         _s.Left = _l.Path; _s.Right = _r.Path;
-        _s.SearchSub = PaneView.SearchSub; _s.SearchContent = PaneView.SearchContent; _s.SearchExact = PaneView.SearchExact;
         _s.LeftSort = _l.SortKey; _s.LeftDesc = _l.SortDesc; _s.RightSort = _r.SortKey; _s.RightDesc = _r.SortDesc;
         _s.ActivePane = _active == _r ? 1 : 0; _s.Split = _ratio; _s.Theme = Theme.Mode;
         _s.Maximized = WindowState == FormWindowState.Maximized;
@@ -542,22 +540,15 @@ internal sealed class MainForm : ThemedForm
         if (_maxPane && (k >= Keys.D0 && k <= Keys.D9 && alt && (ctrl || shift)
             || Array.IndexOf(CrossKeys, keyData) >= 0
             || ctrl && !shift && !alt && Is(k, ';'))) return true;
-        // hot paths: Ctrl+n / Shift+n go, Ctrl+Alt+n in the other panel, Ctrl+Shift+n defines
+        // hot paths: Ctrl+n / Shift+n go, Ctrl+Alt+n in the other panel, Ctrl+Alt+Shift+n defines; Ctrl+Shift+n = favourite n
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
         {
             int n = k - Keys.D0;
-            if (ctrl && shift && !alt) { if (_active.Path.Length > 0) { _s.HotPaths[n.ToString()] = _active.Path; _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
+            if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _s.HotPaths[n.ToString()] = _active.Path; _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
+            if (ctrl && shift) { var fv = Favs(); if (n >= 1 && n <= fv.Count) _active.Navigate(fv[n - 1]); else _active.ShowMessage("No favorite on this key"); return true; }
             if (shift && !ctrl && (alt || _active.QuickActive)) return false;
             if (ctrl && alt || shift && alt) { if (Places.Hot(_s, n) is { } po) Other.Navigate(po); return true; }
             if (Places.Hot(_s, n) is { } p) { _active.Navigate(p); return true; }
-            return true;
-        }
-        // favourites: Ctrl+Shift+F1..F9
-        if (ctrl && shift && !alt && k >= Keys.F1 && k <= Keys.F9)
-        {
-            var favs = Favs();
-            int fi = k - Keys.F1;
-            if (fi < favs.Count) _active.Navigate(favs[fi]);
             return true;
         }
         // punctuation keys are matched by the character they type on the current keyboard layout (Czech: ; is not Oem1)

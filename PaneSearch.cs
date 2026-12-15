@@ -17,20 +17,11 @@ internal sealed partial class PaneView
         public volatile bool Done;
     }
 
-    // TextBox whose right-click raises an event (to show the search options instead of the standard edit menu)
-    private sealed class SearchBox : TextBox
-    {
-        public event Action? OptionsRequested;
-        protected override void WndProc(ref Message m)
-        {
-            if (m.Msg == 0x007B) { OptionsRequested?.Invoke(); return; }      // WM_CONTEXTMENU
-            base.WndProc(ref m);
-        }
-    }
-
-    public static bool SearchSub = true, SearchContent = false, SearchExact = false;       // options (shared by both panels, saved in settings)
-    private readonly SearchBox _sbox = new() { Visible = false, BorderStyle = BorderStyle.None };
+    public bool SearchSub = true, SearchContent = false, SearchExact = false;       // options of the current search session (reset to these defaults when a search starts)
+    public void SetSearchOptions(bool sub, bool content, bool exact) { SearchSub = sub; SearchContent = content; SearchExact = exact; _keepOptions = true; }      // diagnostics
+    private readonly TextBox _sbox = new() { Visible = false, BorderStyle = BorderStyle.None };
     private bool _sContent;
+    private bool _keepOptions;      // the next search starts with the options as they are (restoring a search from history)
     private readonly System.Windows.Forms.Timer _sDebounce = new() { Interval = 140 };
     private readonly System.Windows.Forms.Timer _sPump = new() { Interval = 80 };
     private CancellationTokenSource? _sCts;
@@ -66,6 +57,7 @@ internal sealed partial class PaneView
         if (!_snaps.TryGetValue(key, out var s)) return;
         EndSearch(false);
         SearchSub = s.Sub; SearchContent = s.Content; SearchExact = s.Exact;
+        _keepOptions = true;
         await LoadAsync(s.Root, null, false, false);
         BeginSearch(s.Query);
         _sFocusFull = s.Focus;
@@ -80,7 +72,6 @@ internal sealed partial class PaneView
         Controls.Add(_sbox);
         _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); };
         _sbox.KeyDown += SearchKey;
-        _sbox.OptionsRequested += ShowSearchOptions;
         _sbox.GotFocus += (_, _) => Invalidate();
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
@@ -89,7 +80,12 @@ internal sealed partial class PaneView
     public void BeginSearch()
     {
         if (_path.Length == 0 && !_search || InZip) return;
-        if (!_search) { _search = true; _sRoot = _path; }
+        if (!_search)
+        {
+            _search = true; _sRoot = _path;
+            if (!_keepOptions) { SearchSub = true; SearchContent = false; SearchExact = false; }      // every search session starts with the defaults
+            _keepOptions = false;
+        }
         _sbox.Font = Ui.Font(13f * DeviceDpi / 96f);
         _sbox.BackColor = Theme.P.Field; _sbox.ForeColor = Theme.P.Text;
         _sbox.Visible = true;
@@ -128,15 +124,10 @@ internal sealed partial class PaneView
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
-    // Options (button at the right end of the search box, or right-click in the box).
-    private void ShowSearchOptions()
+    private void ToggleSearchOption(int i)
     {
-        using var m = new NativeMenu();
-        m.Add("Include subfolders", () => { SearchSub = !SearchSub; OptionsChanged(); }, true, SearchSub);
-        m.Add("Search in file contents", () => { SearchContent = !SearchContent; OptionsChanged(); }, true, SearchContent);
-        m.Add("Exact match (* ? wildcards, regular expression)", () => { SearchExact = !SearchExact; OptionsChanged(); }, true, SearchExact);
-        m.Show(Handle, PointToScreen(new Point(_rSearchBtn.X, _rSearchBtn.Bottom + Px(2))));
-        _sbox.Focus();
+        if (i == 0) SearchSub = !SearchSub; else if (i == 1) SearchContent = !SearchContent; else SearchExact = !SearchExact;
+        OptionsChanged();
     }
 
     private void OptionsChanged()
@@ -149,7 +140,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        int h = _sbox.PreferredHeight, left = Px(36), right = Px(64);
+        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * 4 + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
@@ -363,9 +354,17 @@ internal sealed partial class PaneView
     private void DrawSearchBar(Graphics g, Palette p)
     {
         var box = _rAddr;
-        bool custom = !SearchSub || SearchContent || SearchExact;      // options differ from the default: show it
-        if (_hoverIcon == 4) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rSearchBtn, -Px(1), -Px(4)), Px(4));
-        Gfx.Glyph(g, "\uE71C", _icons, _rSearchBtn, custom ? p.AccentText : _hoverIcon == 4 ? p.Text : p.Dim);
+        bool[] on = { SearchSub, SearchContent, SearchExact };
+        string[] glyph = { "\uE8B7", "\uE8A5", "\uE9D5" };
+        for (int i = 0; i < 3; i++)
+        {
+            var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4));
+            if (on[i]) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
+            else if (_hoverIcon == 11 + i) Gfx.FillRound(g, p.Hover, r, Px(4));
+            var ink = on[i] ? p.AccentText : _hoverIcon == 11 + i ? p.Text : p.Dim;
+            if (i == 2) TextRenderer.DrawText(g, ".*", _font, _rOpt[i], ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);      // regular-expression style label
+            else Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], ink);
+        }
         if (_hoverIcon == 6) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
         Gfx.Glyph(g, "\uE711", _icons, _rCopy, _hoverIcon == 6 ? p.Text : p.Dim);      // close search
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);

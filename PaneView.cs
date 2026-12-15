@@ -78,7 +78,8 @@ internal sealed partial class PaneView : Control
     private int _xPath, _wPath;                         // search results: relative folder of each hit, in its own column when there is room
     private int _xStatus, _wStatus, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
     private int _xExt, _xSize, _xBytes, _xDate, _xTime, _xAttr, _wExt, _wSize, _wBytes, _wDate, _wTime, _wAttr, _gutter;
-    private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy, _rSearchBtn;
+    private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
+    private readonly Rectangle[] _rOpt = new Rectangle[3];      // search mode: option toggles (subfolders, contents, exact)
     private bool _hoverAddr;
     private string _hoverHdr = "";                                     // title of the hovered column header ("" none)
     private int _hoverIcon;                                           // 0 none, 1 copy path, 4 search options, 6 close search
@@ -199,7 +200,7 @@ internal sealed partial class PaneView : Control
         _rAddr = new Rectangle(ax, by, Math.Max(Px(40), Width - ax - Px(8)), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
-        _rSearchBtn = new Rectangle(_rCopy.X - Px(28), _rCopy.Y, Px(28), _rCopy.Height);      // search mode: options button, left of close
+        for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rCopy.X - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // left of the close button
         PlaceSearchBox();
     }
 
@@ -1144,7 +1145,7 @@ internal sealed partial class PaneView : Control
     private void UpdateTip(int btn, int icon)
     {
         string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", _ => "" };
-        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 4 => "Search options", 6 => "Close search (Esc)", _ => "" };
+        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 13 => "Exact match (* ? wildcards, regular expression)", 6 => "Close search (Esc)", _ => "" };
         if (t == _tipText) return;
         _tipText = t;
         _tip.Hide(this);
@@ -1188,7 +1189,7 @@ internal sealed partial class PaneView : Control
             }
             if (!_rAddr.Contains(e.Location)) return;
             if (_search && _rCopy.Contains(e.Location)) { EndSearch(true); return; }      // in search mode the copy slot is the close button
-            if (_search && _rSearchBtn.Contains(e.Location)) { ShowSearchOptions(); return; }
+            if (_search) for (int i = 0; i < 3; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
             if (_path.Length > 0 && _rCopy.Contains(e.Location)) { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); return; }
             for (int i = 0; i < _crumbs.Count; i++)
                 if (_crumbs[i].R.Contains(e.Location)) { if (_crumbs[i].Path.Length > 0 || _path.Length == 0) Navigate(_crumbs[i].Path); return; }
@@ -1261,7 +1262,7 @@ internal sealed partial class PaneView : Control
         {
             hb = ButtonAt(e.Location);
             ha = _rAddr.Contains(e.Location);
-            if (ha && _path.Length > 0) hi = _search ? (_rCopy.Contains(e.Location) ? 6 : _rSearchBtn.Contains(e.Location) ? 4 : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
+            if (ha && _path.Length > 0) hi = _search ? (_rCopy.Contains(e.Location) ? 6 : Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
             if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
         }
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;

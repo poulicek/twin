@@ -15,7 +15,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("Ctrl+\\", "Root of the drive"), ("Alt+← · Alt+→", "History back / forward"), ("Alt+F12", "Recent folders"),
                 ("Ctrl+;", "Same folder as the other panel"), ("Ctrl+.", "Home folder"), ("Alt+O", "Open this folder in the other panel"),
                 ("Ctrl+G · Shift+F7", "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ("Alt+F1 · Alt+F2 · Shift+F9", "Places menu"),
-                ("Ctrl+1 … 9", "Preset folders (Ctrl+Shift+n sets one)"), ("Ctrl+F1 … F9", "Favorite folders (add Shift for F3 – F6, F9)"), ("Ctrl+D", "Favorite on / off"),
+                ("Ctrl+1 … 9", "Preset folders (Ctrl+Alt+Shift+n sets one)"), ("Ctrl+Shift+1 … 9", "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
             }),
         },
         new[]

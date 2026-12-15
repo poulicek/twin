@@ -110,7 +110,7 @@ internal static class Places
     public static string? Hot(Settings s, int n)
     {
         if (s.HotPaths.TryGetValue(n.ToString(), out var p) && Ok(p) != null) return p;
-        var order = Quick();          // the presets only: favourites have their own Ctrl+Shift+F keys
+        var order = Quick();          // the presets only: favourites have their own Ctrl+Shift+1..9 keys
         int i = (n == 0 ? 10 : n) - 1;
         return i < order.Count ? order[i].Path : null;
     }

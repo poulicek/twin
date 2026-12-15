@@ -16,7 +16,7 @@ Installed copies are published by `Publish.ps1` (local) or the GitHub release wo
 - `Native.cs` – known folders (Downloads etc.), `SHFileOperation` (copy/move/delete: one native progress dialog, conflict
   prompts, Recycle Bin), properties, `ShellIcons` (extension icons without disk access; exe/lnk/ico/url/scr per file in background).
 - `ShellMenu.cs` – real Explorer context menu via IContextMenu/2/3 (owner forwards WM_INITMENUPOPUP etc. from `MainForm.WndProc`).
-- `Places.cs` – quick places, hot paths (Ctrl+1..9, Ctrl+Shift+n sets), `Resolve()` for typed paths (`~`, `%ENV%`, `shell:downloads`, `downloads`, relative, file → its folder).
+- `Places.cs` – quick places, hot paths (Ctrl+1..9, Ctrl+Alt+Shift+n sets), `Resolve()` for typed paths (`~`, `%ENV%`, `shell:downloads`, `downloads`, relative, file → its folder).
 - `Theme.cs` – palettes, follows the Windows apps theme (`Mode` auto/dark/light, Ctrl+Shift+T cycles), accent from DWM, dark title bar,
   dark native menus via uxtheme ordinals 135/136. `NativeMenu.cs`, `DarkDialog.cs`, `KeyBar.cs`, `Settings.cs` (`%LOCALAPPDATA%\Twin\settings.json`).
 
@@ -79,8 +79,8 @@ step down; Enter / double-click = go to it and close; Esc closes. Layout is manu
 
 ## Round 8
 
-- Favourites no longer take digit slots: presets keep Ctrl+1..9, favourites are Ctrl+Shift+F1..F9 (card shows them as F1..F9, places menu lists them); preset folders (`IsPreset`) cannot be favourites.
-- Ctrl card: arrows highlight, **releasing Ctrl confirms** (`HintOverlay.Kbd`), first row "Do nothing" is preselected (no Esc); favourite keys are handled in `MainForm.HintKey` (Ctrl+Shift+F1..F9 always, Ctrl+F1..F9 while the card is up).
+- Favourites no longer take digit slots: presets keep Ctrl+1..9, favourites are Ctrl+Shift+1..9 (card shows them as ⇧1..9; Ctrl+Alt+Shift+n now sets a preset, places menu lists them); preset folders (`IsPreset`) cannot be favourites.
+- Ctrl card: arrows highlight, **releasing Ctrl confirms** (`HintOverlay.Kbd`), first row "Do nothing" is preselected (no Esc); favourite keys are handled in `MainForm.HintKey` (Ctrl+Shift+1..9).
 - The address bar's folder icon is the places button (no separate toolbar button); `ShellIcons` keeps the generic icon when a per-item load fails; Properties uses `SHObjectProperties` (ShellExecuteEx gave "Unspecified error" for the profile folder).
 
 ## Round 9
@@ -183,3 +183,5 @@ ReadyToRun for faster start. Drag & drop between panes: not wanted.
 - Search results get a **Path** column (relative folder of each hit, header "Path", `Cols.Path`) when the panel is wide enough: priority right after Size, so Bytes/Date/Time/Attr drop first; the Ext column is not shown for results. Narrow panels keep the dim folder text after the name. Diagnostic `--sexact`.
 - Search option **Exact name** (`PaneView.SearchExact`, filter-button menu, saved as `Settings.SearchExact`; status shows `[exact]`): the whole name must match the query, as a regular expression when it contains regex syntax (`^ $ + ( ) { } | [ ] \`), else as a wildcard pattern (`* ?`, no wildcard = same name). Invalid regex = `[invalid pattern]`, no results. Names only (ignored in content mode). `BuildMatcher(q, exact, out bad)`.
 - Exact also applies to content search (`[contents, exact]`): a whole line of the file must match the pattern (regex or `* ?` wildcards, case-insensitive; `FileContains(..., lineTest, ...)` reads lines), e.g. `*class KeyBar*`; plain text must equal a whole line. Menu item reads "Exact match".
+
+- Search options are three toggle buttons left of the close button (subfolders, contents, exact `.*`; `PaneView._rOpt`, `ToggleSearchOption`); the old options menu is gone. Options are per pane and reset to the defaults (subfolders on, others off) when a search starts (`_keepOptions` keeps them when restoring a search from history); no longer saved in settings.

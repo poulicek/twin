@@ -22,9 +22,6 @@ internal sealed class Settings
     public bool ShowKeyBar { get; set; }
     public bool SinglePane { get; set; }                   // one panel instead of two (Ctrl+P)
     public bool AutoUpdate { get; set; } = true;           // install promoted GitHub releases in the background (restart to use)
-    public bool SearchSub { get; set; } = true;            // in-panel search: include subfolders
-    public bool SearchContent { get; set; }                // in-panel search: look inside file contents instead of names
-    public bool SearchExact { get; set; }                  // in-panel search: whole name must match (wildcards / regular expression)
     public string Columns { get; set; } = "ext,size,date,time";
     public string Editor { get; set; } = "notepad.exe";
     public Dictionary<string, string> HotPaths { get; set; } = new();
