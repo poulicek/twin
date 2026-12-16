@@ -783,6 +783,7 @@ internal sealed class MainForm : ThemedForm
 
     private void SignOutOnline()
     {
+        if (!DarkDialog.Confirm(this, "Sign out", "Sign out of OneDrive Online?\n\nPanels showing OneDrive go back to a local folder. Your files are not touched; you can sign in again later.", "Sign out", false)) return;
         OnlineAuth.SignOut();
         foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(Places.Home);
         _active.ShowMessage("Signed out of OneDrive Online");
