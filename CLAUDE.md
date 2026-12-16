@@ -202,3 +202,13 @@ ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to
 - Later: F4 = "Open with…" (`Native.OpenWith` = `SHOpenWithDialog`, the old "openas" verb silently did nothing), Edit stays on Ctrl+Shift+E and in the full Explorer menu but is gone from the quick menu.
 - Swapped again: F3 = Open with…, F4 = Share (F3 stays blocked online along with F4).
 - F3 on a folder opens it in File Explorer; the quick menu no longer has "Show in File Explorer" for folders (Ctrl+E still works).
+
+## Agent skills
+
+### Issue tracker
+
+Issues are GitHub Issues of `poulicek/twin`, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
