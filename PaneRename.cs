@@ -141,6 +141,22 @@ internal sealed partial class PaneView
         return false;
     }
 
+    // The items have their new names on disk: a folder is read again with the cursor on the first one; search results stay open and only
+    // show the new names (also when they no longer match the search), so the cursor and the marks stay where they are.
+    private void Renamed(List<(Entry E, string New)> items)
+    {
+        if (!_sShowing) { Navigate(_path, items.Count > 0 ? items[0].New : null, false); return; }
+        foreach (var (e, name) in items)
+        {
+            string old = System.IO.Path.Combine(e.Folder ?? "", e.Name), now = System.IO.Path.Combine(e.Folder ?? "", name);
+            e.Rename(name);
+            if (!e.IsDir) continue;
+            foreach (var x in _items)      // hits inside a renamed folder
+                if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = now + f[old.Length..];
+        }
+        Invalidate();
+    }
+
     // Enter in multi mode: validate, then rename (two steps through temporary names when new names collide with old ones)
     private bool CommitMulti(List<Entry> targets, string mask)
     {
@@ -166,8 +182,8 @@ internal sealed partial class PaneView
                 foreach (var t in tmp) Mv(t.E, t.Tmp, System.IO.Path.Combine(RnFolder(t.E), t.New));
             }
             else foreach (var p in pairs) Mv(p.E, PathOf(p.E), System.IO.Path.Combine(RnFolder(p.E), p.New));
-            foreach (var n in names) _pending.Add((_path, n));
-            Navigate(_path, names.Count > 0 ? names[0] : null, false);
+            if (!_sShowing) foreach (var n in names) _pending.Add((_path, n));      // keep the marks over the reload
+            Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }
         return true;

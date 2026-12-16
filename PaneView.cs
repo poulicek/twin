@@ -19,6 +19,13 @@ internal sealed class Entry
     public bool Sel;
     public bool IsNew;      // placeholder row while a new folder is being named
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
+
+    public void Rename(string name)
+    {
+        Name = Stem = name; Ext = "";
+        int i = IsDir ? -1 : name.LastIndexOf('.');
+        if (i > 0 && i < name.Length - 1) { Stem = name[..i]; Ext = name[(i + 1)..]; }
+    }
 }
 
 // One file panel, drawn as a rounded Win 11 style card: address row (back / forward, the folder icon as places button,
@@ -1046,10 +1053,10 @@ internal sealed partial class PaneView : Control
             if (text.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
-                if (InOnline) { _ = RenameOnline(PathOf(cur), text); return; }
-                var src = PathOf(cur); var dst = System.IO.Path.Combine(_path, text);
+                if (InOnline) { _ = RenameOnline(cur, text); return; }
+                var src = PathOf(cur); var dst = System.IO.Path.Combine(RnFolder(cur), text);
                 if (cur.IsDir) Directory.Move(src, dst); else File.Move(src, dst);
-                Navigate(_path, text, false);
+                Renamed(new() { (cur, text) });
             }
             catch (Exception ex) { ShowMessage(ex.Message); }
         }
@@ -1072,10 +1079,11 @@ internal sealed partial class PaneView : Control
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
-    private async Task RenameOnline(string src, string name)
+    private async Task RenameOnline(Entry e, string name)
     {
         using var busy = Busy("Renaming…");
-        try { await Task.Run(() => OnlineDrive.Rename(src, name)); Navigate(_path, name, false); }
+        var src = PathOf(e);
+        try { await Task.Run(() => OnlineDrive.Rename(src, name)); Renamed(new() { (e, name) }); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
