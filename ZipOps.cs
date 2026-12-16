@@ -50,7 +50,12 @@ internal static class ZipOps
         try { var za = new ZipArchive(fs, ZipArchiveMode.Read, false, ZipNames.Any); _ = za.Entries; return za; } catch { fs.Dispose(); throw; }
     }
 
-    private static string N(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');      // some tools write backslashes
+    private static string N(ZipArchiveEntry e)      // some tools write backslashes, some "./" before every name
+    {
+        var n = e.FullName.Replace('\\', '/');
+        while (n.StartsWith("./")) n = n[2..];
+        return n;
+    }
 
     // The file entry of this name. An archive can hold the very same name twice; the later one counts.
     private static ZipArchiveEntry? Find(ZipArchive za, string name) =>
@@ -297,7 +302,7 @@ internal static class ZipOps
     {
         var first = paths[0].TrimEnd('\\');
         var dir = Path.GetDirectoryName(first)!;
-        string baseName = paths.Count == 1 ? Path.GetFileNameWithoutExtension(first) : Path.GetFileName(dir.TrimEnd('\\'));
+        string baseName = paths.Count == 1 ? (Directory.Exists(first) ? Path.GetFileName(first) : Path.GetFileNameWithoutExtension(first)) : Path.GetFileName(dir.TrimEnd('\\'));
         if (string.IsNullOrEmpty(baseName)) baseName = "Archive";
         var target = Path.Combine(dir, Transfer.FreeName(baseName + ".zip", false, n => Path.Exists(Path.Combine(dir, n)), first: true));
         CreateAt(target, paths, progress);

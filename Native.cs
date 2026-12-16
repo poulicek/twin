@@ -58,6 +58,7 @@ internal static class Native
     public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
     {
         var paths = from.ToList();
+        if (func != FO_COPY && paths.Find(p => Path.GetPathRoot(p) is { } root && root.TrimEnd('\\') == p.TrimEnd('\\')) is { } drive) throw new IOException($"A whole drive cannot be moved or deleted: {drive}");
         if (paths.Append(to ?? "").FirstOrDefault(Unusable) is { } odd)
         {
             if (func != FO_DELETE || recycle) throw new IOException(WhyUnusable(odd));
@@ -65,14 +66,24 @@ internal static class Native
             paths.RemoveAll(Unusable);
             if (paths.Count == 0) return true;
         }
-        if (recycle && !RecycleBin.Takes(paths)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
+        // one that is not there any more would stop Windows from doing anything, without a word
+        var gone = paths.Where(p => !Path.Exists(p)).ToList(); paths = paths.Except(gone).ToList();
+        bool done = paths.Count == 0 || FileOp(owner, func, paths, to, recycle, noConfirm, recycle && !RecycleBin.Takes(paths));
+        return gone.Count > 0 ? throw Missing(gone) : done;
+    }
+    public static FileNotFoundException Missing(List<string> gone) => new($"No longer there: {Path.GetFileName(gone[0].TrimEnd('\\'))}" + (gone.Count > 1 ? $" and {gone.Count - 1} more" : ""));
+
+    private static bool FileOp(IntPtr owner, int func, List<string> paths, string? to, bool recycle, bool noConfirm, bool forGood)
+    {
+        if (forGood) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
         var op = new SHFILEOPSTRUCT
         {
             hwnd = owner,
             wFunc = (uint)func,
             pFrom = string.Join("\0", paths) + "\0",
             pTo = to == null ? null : to + "\0",
-            fFlags = (ushort)(0x200 | (recycle ? 0x40 | 0x4000 /*warn when it cannot be recycled*/ : 0) | (noConfirm ? 0x10 : 0)),
+            // 0x2000: without it Windows takes "page_files" along with "page.htm" (and the other way round), also when it deletes
+            fFlags = (ushort)(0x200 | 0x2000 | (recycle ? 0x40 | 0x4000 /*warn when it cannot be recycled*/ : 0) | (noConfirm ? 0x10 : 0)),
         };
         int r = SHFileOperationW(ref op);
         return r == 0 && op.fAnyOperationsAborted == 0;

@@ -153,6 +153,12 @@ internal static class OnlineDrive
         return t.GetAwaiter().GetResult();
     }
 
+    private static void Pause(TimeSpan time, bool stoppable)
+    {
+        if (!stoppable || _work == null) { Wait(time); return; }
+        for (var t = System.Diagnostics.Stopwatch.StartNew(); t.Elapsed < time;) { CheckStop(); Thread.Sleep(200); }
+    }
+
     private static string Text(HttpResponseMessage r) => Await(ct => r.Content.ReadAsStringAsync(ct), false, Silence);
 
     // ---- HTTP --------------------------------------------------------------------------------------------------------
@@ -164,7 +170,7 @@ internal static class OnlineDrive
         bool force = false, refreshed = false;
         for (int attempt = 0; ; attempt++)
         {
-            CheckStop();
+            if (stoppable) CheckStop();
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
             if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(force));
             HttpResponseMessage r;
@@ -174,7 +180,7 @@ internal static class OnlineDrive
             if ((int)r.StatusCode is 429 or 503 or 504 && attempt < 4)
             {
                 var wait = r.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 << attempt);
-                r.Dispose(); Wait(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait); continue;
+                r.Dispose(); Pause(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait, stoppable); continue;
             }
             return r;
         }
@@ -370,7 +376,7 @@ internal static class OnlineDrive
             using var r = Send(HttpMethod.Get, monitor, null, auth: false);
             if ((int)r.StatusCode is 303 or 302) return;
             Check(r);
-            CheckStop();
+            if (_work?.Cancelled == true) throw new OnlineException("no longer waited for, OneDrive may still finish this copy");
             using var d = JsonDocument.Parse(Text(r));
             var st = d.RootElement.TryGetProperty("status", out var s) ? s.GetString() : "";
             if (st == "completed") return;

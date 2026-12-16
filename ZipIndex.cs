@@ -71,12 +71,12 @@ internal sealed class ZipIndex
         var ix = new ZipIndex { Start = start, _end = s.Length, _mark = at + e, _comment = end[(e + 22)..(e + 22 + U16(20))] };
         var list = new byte[length]; s.Position = start; s.ReadExactly(list);
         for (int i = 0, n = 0; n < count; n++) { var r = Record.At(list, i); if (r.Offset < 0 || r.Offset >= start) throw Damaged(); ix.Records.Add(r); i += r.Raw.Length; }
-        if (ix.Records.Count == 0) { ix._empty = new byte[s.Length - start]; s.Position = start; s.ReadExactly(ix._empty); }
+        if (ix.Records.Count == 0 && start == ix._mark) { ix._empty = new byte[s.Length - start]; s.Position = start; s.ReadExactly(ix._empty); }
         return ix;
     }
 
     // Where new files go. An empty archive is only a list: nothing can be lost, and some programs take a file that begins with one for empty.
-    public long Room(Stream s) { if (Records.Count == 0) s.SetLength(Start); return s.Length; }
+    public long Room(Stream s) { if (_empty.Length > 0) s.SetLength(Start); return s.Length; }
 
     // The records of a list (without the end mark).
     public static List<Record> Parse(byte[] list)

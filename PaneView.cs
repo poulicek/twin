@@ -439,7 +439,7 @@ internal sealed partial class PaneView : Control
     private void SelectByMask(bool select)
     {
         var f = FindForm();
-        var m = DarkDialog.Prompt(f!, select ? "Select" : "Deselect", select ? "Select files matching (e.g. *.txt):" : "Deselect files matching:", "*.*");
+        var m = DarkDialog.Prompt(f!, select ? "Select" : "Deselect", select ? "Select files matching (e.g. *.txt;*.md):" : "Deselect files matching:", "*.*");
         if (string.IsNullOrWhiteSpace(m)) return;
         var rx = MaskRegex(m);
         foreach (var e in _items) if (Selectable(e) && !e.IsDir && rx.IsMatch(e.Name)) e.Sel = select;

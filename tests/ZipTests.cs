@@ -247,4 +247,18 @@ public class ZipTests
             Assert.IsFalse(PaneLocation.Exists(_zip + "\\nothing")); CollectionAssert.AreEqual(bad, File.ReadAllBytes(_zip));
         }
     }
+
+    [TestMethod] public void Names_that_begin_with_a_dot_folder()
+    {
+        Make(("./a", A), ("./d/c", C)); CollectionAssert.AreEquivalent(new[] { "a", "d" }, ZipOps.Read(_zip, "", null).Select(e => e.Name).ToArray()); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
+        Assert.IsTrue(ZipOps.Extract(_zip, new[] { ("a", false, to, "a"), ("d", true, to, "d") }).All(x => x == null)); Assert.IsTrue(File.Exists(to + "\\d\\c")); ZipOps.Delete(_zip, new[] { ("a", false) }); Holds(("./d/c", C));
+    }
+
+    [TestMethod] public void A_folder_with_a_dot_in_its_name_gives_it_to_the_archive() { Directory.CreateDirectory(_dir + "\\v1.2.3"); Assert.AreEqual("v1.2.3.zip", Path.GetFileName(ZipOps.Compress(new[] { _dir + "\\v1.2.3" }))); Assert.AreEqual("f.zip", Path.GetFileName(ZipOps.Compress(new[] { FileOf("f.txt", A) }))); }
+
+    [TestMethod] public void An_archive_that_only_looks_empty_is_not_wiped()
+    {
+        Make(("a", A)); var b = File.ReadAllBytes(_zip); Array.Clear(b, b.Length - 14, 14); Make2(b); try { ZipOps.Add(_zip, new[] { (FileOf("c1", C), "c", false) }); } catch (Exception ex) when (ex is IOException or InvalidDataException) { }
+        CollectionAssert.AreEqual(b[..(b.Length - 22)], File.ReadAllBytes(_zip)[..(b.Length - 22)]);
+    }
 }

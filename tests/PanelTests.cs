@@ -269,4 +269,21 @@ public class DiskTests
     }
 
     [TestMethod] public void Programs_and_scripts_are_not_opened_for_editing() { foreach (var f in new[] { "a.exe", "a.PY", "a.ps1", "a.bat", "a.msi" }) Assert.IsTrue(Native.Runs(f), f); foreach (var f in new[] { "a.txt", "a.docx", "a.png", "a" }) Assert.IsFalse(Native.Runs(f), f); }
+
+    [TestMethod] public void A_web_page_and_its_folder_are_two_items()
+    {
+        void Page() { File.WriteAllText(_dir + @"\page.htm", "x"); Directory.CreateDirectory(_dir + @"\page_files"); File.WriteAllText(_dir + @"\page_files\i.png", "x"); } Directory.CreateDirectory(_dir + @"\to");
+        Page(); Assert.IsTrue(Native.FileOp(0, Native.FO_DELETE, new[] { _dir + @"\page.htm" }, null, noConfirm: true)); Assert.IsTrue(File.Exists(_dir + @"\page_files\i.png")); Assert.IsFalse(File.Exists(_dir + @"\page.htm"));
+        Page(); Assert.IsTrue(Native.FileOp(0, Native.FO_DELETE, new[] { _dir + @"\page_files" }, null, noConfirm: true)); Assert.IsTrue(File.Exists(_dir + @"\page.htm"));
+        Page(); Assert.IsTrue(Native.FileOp(0, Native.FO_MOVE, new[] { _dir + @"\page.htm" }, _dir + @"\to", noConfirm: true)); Assert.IsTrue(Directory.Exists(_dir + @"\page_files"));
+    }
+
+    [TestMethod] public void One_that_is_gone_does_not_stop_the_others()
+    {
+        foreach (var n in new[] { "a", "b" }) File.WriteAllText(_dir + "\\" + n, n); Directory.CreateDirectory(_dir + @"\to"); var all = new[] { "a", "gone", "b" }.Select(n => _dir + "\\" + n).ToArray();
+        StringAssert.Contains(Assert.ThrowsExactly<FileNotFoundException>(() => Native.FileOp(0, Native.FO_COPY, all, _dir + @"\to")).Message, "gone"); Assert.HasCount(2, Directory.GetFiles(_dir + @"\to"));
+        Assert.ThrowsExactly<FileNotFoundException>(() => Native.FileOp(0, Native.FO_DELETE, all, null, noConfirm: true)); Assert.IsEmpty(Directory.GetFiles(_dir));
+    }
+
+    [TestMethod] public void A_whole_drive_is_never_deleted_or_moved() { foreach (var d in new[] { @"Q:\", "Q:", @"\\nobody\share" }) foreach (int f in new[] { Native.FO_DELETE, Native.FO_MOVE }) StringAssert.Contains(Assert.ThrowsExactly<IOException>(() => Native.FileOp(0, f, new[] { d }, _dir)).Message, "whole drive"); }
 }

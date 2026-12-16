@@ -247,4 +247,10 @@ public sealed class SearchTests
 
     [TestMethod]
     public void AHitWithADotAtTheEndStays() { Files("note"); File.WriteAllText(@"\\?\" + _dir + @"\note.", ""); var (h, s, l) = Run(new SearchQuery(_dir, "note")); Assert.HasCount(2, h); s.DropGone(l); Assert.HasCount(2, l); }
+
+    [TestMethod]
+    public void OldCzechTextIsFoundOnAnyWindows()
+    {
+        File.WriteAllBytes(Path.Combine(_dir, "old.txt"), System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1250)!.GetBytes("velmi žluťoučký kůň")); Finds("žluťoučký kůň", "old.txt", content: true); Assert.AreEqual(1251, Search.PageFor("привет"));
+    }
 }

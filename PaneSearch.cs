@@ -201,8 +201,9 @@ internal sealed partial class PaneView
         else
         {
             var shown = _items.Where(x => !x.IsUp).Concat(_again ?? new()).ToList();
-            var gone = await Task.Run(() => results.Gone(shown));
+            var was = shown.ToDictionary(x => x, PathOf); var gone = await Task.Run(() => results.Gone(shown));
             if (_results != results || IsDisposed) return;
+            gone.RemoveWhere(x => PathOf(x) != was[x]);      // renamed meanwhile
             if (gone.Count > 0) { _list.Keep(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
         }
         _view.Keep(); Invalidate();

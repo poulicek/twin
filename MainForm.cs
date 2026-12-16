@@ -583,6 +583,14 @@ internal sealed class MainForm : ThemedForm
         return ToUnicodeEx(vk, scan, new byte[256], sb, sb.Capacity, 4, hkl) == 1 ? sb[0] : '\0';
     }
 
+    // Does this key with Shift (Czech, French: digits) or with AltGr (German: brackets) type something?
+    private static bool Types(Keys k, bool altGr)
+    {
+        var hkl = GetKeyboardLayout(0); var state = new byte[256]; foreach (var m in altGr ? new[] { Keys.ControlKey, Keys.Menu } : new[] { Keys.ShiftKey }) state[(int)m] = 0x80;
+        var sb = new System.Text.StringBuilder(4);
+        return ToUnicodeEx((uint)k, MapVirtualKeyEx((uint)k, 0, hkl), state, sb, sb.Capacity, 4, hkl) == 1 && (altGr ? !char.IsControl(sb[0]) : char.IsDigit(sb[0]));
+    }
+
     private static bool Is(Keys k, char c) => KeyChar(k) == c ||
         (c == ';' && (k == Keys.Oem1 || k == Keys.Oem3)) ||          // ';' sits on a different key on Czech / US layouts
         (c == '.' && k == Keys.OemPeriod);
@@ -614,6 +622,7 @@ internal sealed class MainForm : ThemedForm
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
         {
             int n = k - Keys.D0;
+            if (shift && !ctrl && !alt && Types(k, false) || ctrl && alt && !shift && GetAsyncKeyState((int)Keys.RMenu) < 0 && Types(k, true)) return false;      // it is typed text
             if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _saved.SetHot(n, _active.Path); _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
             if (ctrl && shift) { GoFavorite(n); return true; }
             if (shift && !ctrl && (alt || _active.QuickActive)) return false;
@@ -706,7 +715,7 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    private void OpenTerminal() { if (_active.InOnline) _active.ShowMessage(_active.Where.Refusal!); else Native.Terminal(_active.Path); }
+    private void OpenTerminal() { if (_active.Where.Refusal != null) _active.ShowMessage(_active.Where.Refusal!); else Native.Terminal(_active.Path); }
 
     private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
 
@@ -784,7 +793,7 @@ internal sealed class MainForm : ThemedForm
         {
             // marked items: the default is a ZIP of them (named after the item / the folder), the empty-ZIP file type is left out
             var paths = marked.Select(pane.PathOf).ToList();
-            string stem = marked.Count == 1 ? Path.GetFileNameWithoutExtension(paths[0].TrimEnd('\\')) : Path.GetFileName(pane.Path.TrimEnd('\\'));
+            string stem = marked.Count == 1 ? marked[0].Stem : Path.GetFileName(pane.Path.TrimEnd('\\'));
             if (string.IsNullOrEmpty(stem)) stem = "Archive";
             list.Add(new NewChoice
             {
@@ -971,6 +980,19 @@ internal sealed class MainForm : ThemedForm
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
         var (path, results) = (pane.Path, pane.InResults);
         m.StillValid = () => { if (pane.Path == path && pane.InResults == results) return true; pane.ShowMessage("The panel shows something else now"); return false; };
+        if (onItem && cur!.IsDrive)      // a drive is not a file: nothing here may delete, move or pack it
+        {
+            var drive = pane.PathOf(cur);
+            m.Add("Open\tEnter", () => pane.Open(cur));
+            m.Add("Open in File Explorer", () => OpenInExplorer(drive));
+            m.Add("Open in Terminal", () => Native.Terminal(drive));
+            m.AddSeparator();
+            m.Add("Properties\tAlt+Enter", () => Native.Properties(Handle, drive));
+            m.AddSeparator();
+            m.Add("Show more options\tShift+F10", () => ShowShell(pane, screen, ContextKind.Full));
+            m.Show(Handle, screen);
+            return;
+        }
         if (pane.InOnline)
         {
             if (targets.Count > 0)

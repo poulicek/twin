@@ -47,6 +47,7 @@ internal sealed class Search
     {
         if (OnlinePath.Is(q.Root)) q = q with { Exact = false };      // OneDrive's search knows no patterns
         Query = q;
+        _old = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(PageFor(q.Text))));
         _match = Matcher(q, out bool bad); BadPattern = bad;
         _first = q.Content || q.Exact ? new[] { "" } : q.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
@@ -202,15 +203,24 @@ internal sealed class Search
     }
 
     // How a file without a mark at its start is read: UTF-8, what is not valid there by the code page of Windows; UTF-16 shows by its many zeros.
-    private static System.Text.Encoding TextOf(FileStream fs, string needle)
+    private System.Text.Encoding TextOf(FileStream fs, string needle)
     {
         var head = new byte[4096]; int n = fs.ReadAtLeast(head, head.Length, false); fs.Position = 0;
         int low = 0, high = 0; for (int i = 0; i + 1 < n; i += 2) { if (head[i] == 0) high++; if (head[i + 1] == 0) low++; }
         if (low > n / 5 && high < n / 50) return System.Text.Encoding.Unicode;
         if (high > n / 5 && low < n / 50) return System.Text.Encoding.BigEndianUnicode;
-        return needle.All(char.IsAscii) ? System.Text.Encoding.UTF8 : Utf8OrAnsi.Value;      // (the fallback is slow in programs and pictures)
+        return needle.All(char.IsAscii) ? System.Text.Encoding.UTF8 : _old.Value;      // (the fallback is slow in programs and pictures)
     }
-    private static readonly Lazy<System.Text.Encoding> Utf8OrAnsi = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(GetACP())));
+    private readonly Lazy<System.Text.Encoding> _old;
+
+    // The code page of Windows, or, when the text cannot be written in it (Czech on an English Windows), the first one in which it can.
+    internal static int PageFor(string needle)
+    {
+        int own = GetACP();
+        foreach (int page in new[] { own, 1250, 1252, 1251, 1253, 1254, 1257 })
+            if (page != 65001 && System.Text.CodePagesEncodingProvider.Instance.GetEncoding(page) is { } e && e.GetString(e.GetBytes(needle)) == needle) return page;
+        return own;
+    }
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern int GetACP();
 
     internal sealed class Ansi(int page) : System.Text.DecoderFallback

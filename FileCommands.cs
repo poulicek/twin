@@ -48,15 +48,16 @@ internal sealed class FileCommands
         if (move) from = Outermost(from);
         if (!await Task.Run(() => Directory.Exists(to))) throw new DirectoryNotFoundException("The folder is no longer there: " + to);      // Windows would make a file of that name
         int func = move ? Native.FO_MOVE : Native.FO_COPY;
+        var gone = await Task.Run(() => from.Where(p => !Path.Exists(p)).ToList()); from = from.Except(gone).ToList();      // the others go on, then it is said
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var first = new List<string>(); var again = new List<string>();
         foreach (var p in from) (names.Add(OnlinePath.Leaf(p)) ? first : again).Add(p);
-        if (!await Shell(func, first, to)) return false;
+        if (first.Count > 0 && !await Shell(func, first, to)) return false;
         foreach (var p in again)
         {
             var name = Transfer.FreeName(OnlinePath.Leaf(p), Directory.Exists(p), n => names.Contains(n) || Path.Exists(Path.Combine(to, n))); names.Add(name);
             if (!await Shell(func, new[] { p }, Path.Combine(to, name))) return false;
         }
-        return true;
+        return gone.Count > 0 ? throw Native.Missing(gone) : true;
     }
 
     // Everything else: to or from an archive or OneDrive. `question` is asked in any case, otherwise only when files would be overwritten.
@@ -81,6 +82,7 @@ internal sealed class FileCommands
         _gone.AddRange(r.Gone);
         var odd = r.Originals.Where(Native.Unusable).ToList(); r.Originals.RemoveAll(Native.Unusable); r.Kept.AddRange(odd);
         foreach (var p in odd) r.Failed.Add((OnlinePath.Leaf(p), "copied, but the original is still there: " + Native.WhyUnusable(p)));
+        r.Originals.RemoveAll(p => !Path.Exists(p));
         if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true) && await Task.Run(() => r.Originals.Where(Path.Exists).ToList()) is { Count: > 0 } kept)
         {
             r.Kept.AddRange(kept); r.Failed.Add(("Originals", $"copied, but {kept.Count} of them could not be removed"));
@@ -106,15 +108,16 @@ internal sealed class FileCommands
         var h = _owner.Handle;
         return Task.Run(() =>
         {
-            var made = new List<string>();
+            var made = new List<string>(); var gone = new List<string>();
             foreach (var p in paths)
             {
+                if (!Path.Exists(p)) { gone.Add(p); continue; }
                 var src = p.TrimEnd('\\'); bool isDir = Directory.Exists(src); var dir = Path.GetDirectoryName(src)!;
                 var name = CopyName(isDir ? Path.GetFileName(src) : Path.GetFileNameWithoutExtension(src), isDir ? "" : Path.GetExtension(src), n => Path.Exists(Path.Combine(dir, n)));
                 var copy = Path.Combine(dir, name);
                 if (Native.FileOp(h, Native.FO_COPY, new[] { p }, copy, false, true)) made.Add(copy);
             }
-            return made;
+            return gone.Count > 0 ? throw Native.Missing(gone) : made;
         });
     }
 
@@ -135,7 +138,7 @@ internal sealed class FileCommands
             if (online || zip)
             {
                 using var busy1 = src.Busy(move ? "Moving…" : "Copying…"); using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
-                if (await Carry(from, to, move, src, verb, online ? question : null, Names(items)) == null) return;
+                if (await Carry(from, to, move, src, verb, question, Names(items)) == null) return;
             }
             else
             {
