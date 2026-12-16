@@ -15,12 +15,14 @@ internal static class Program
         if (args.Length == 2 && args[0] == "--onlinetest")      // diagnostic: path syntax of the online OneDrive, no network
         {
             var l = new List<string>();
-            foreach (var t in new[] { "onedrive:", "OneDrive:\\", "od:/Docs//x", "onedrive:\\OneDrive\\a\\..\\b", "onedrive:\\OneDrive\\x\\y", "C:\\Windows" })
+            foreach (var t in new[] { "onedrive:", "OneDrive:\\", "od:/Docs//x", "onedrive:\\OneDrive\\a\\..\\b", "onedrive:\\OneDrive\\x\\y", "onedrive:\\?Photos", "onedrive:\\?Photos\\Trip\\a.jpg", "C:\\Windows" })
             {
                 var p = OnlineDrive.Parse(t);
                 l.Add($"{t} -> {p ?? "null"}" + (p == null ? "" : $" | parent={OnlineDrive.Parent(p)} | leaf={OnlineDrive.Leaf(p)} | split={OnlineDrive.Split(p)}"));
             }
             foreach (var u in new[] { "https://1drv.ms/f/s!Abc", "https://onedrive.live.com/?id=1", "https://evil.example/1drv.ms", "http://1drv.ms/x", "C:\\x" }) l.Add($"{u} link={OnlineDrive.IsLink(u)}");
+            OnlineDrive.Config = new Settings { OnlineMounts = { new OnlineMount { Name = "Photos" } } };
+            foreach (var o in new[] { "onedrive:\\OneDrive\\Docs", "onedrive:\\Photos\\Trip", "onedrive:\\OneDrive", "onedrive:\\", "C:\\x" }) l.Add($"migrate {o} -> {OnlineDrive.MigrateOld(o)}");
             File.WriteAllLines(args[1], l); return;
         }
         if (args.Length == 2 && args[0] == "--authtest")      // diagnostic: a pending sign-in must not block SignedIn, and Esc (CancelSignIn) must end it

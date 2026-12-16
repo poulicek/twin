@@ -236,9 +236,16 @@ internal sealed class MainForm : ThemedForm
         _bar.Clicked += k => Run(k);
 
         string home = Places.Home;
-        string Online(string p) => OnlineDrive.Is(p) && !OnlineAuth.SignedIn ? OnlineDrive.Root : p;       // no sign-in window at start-up
+        if (!_s.OnlinePathsV2)
+        {
+            _s.Favorites = _s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
+            _s.FavoriteNames = _s.FavoriteNames.ToDictionary(kv => OnlineDrive.MigrateOld(kv.Key), kv => kv.Value);
+            _s.Left = OnlineDrive.MigrateOld(_s.Left); _s.Right = OnlineDrive.MigrateOld(_s.Right);
+            _s.OnlinePathsV2 = true;
+        }
+        string Online(string p) => OnlineDrive.Is(p) && !OnlineAuth.SignedIn ? "" : p;       // no sign-in window at start-up: an online folder is only restored while signed in
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
-            : (!string.IsNullOrEmpty(saved) ? Online(saved) : (Native.Known(Native.Documents) ?? home));
+            : (!string.IsNullOrEmpty(Online(saved)) ? saved : (Native.Known(Native.Documents) ?? home));
         _l.Navigate(Start(args.Length > 0 ? args[0] : "", _s.Left));
         _r.Navigate(Start(args.Length > 1 ? args[1] : "", _s.Right));
     }
@@ -742,7 +749,7 @@ internal sealed class MainForm : ThemedForm
     }
 
     // ---- OneDrive Online (onedrive:\) ------------------------------------------------------------------------------------
-    // Typed sharing link: open that folder as a first-level folder of onedrive:\ under a name the user chooses.
+    // Typed sharing link: the folder opens at once, named by OneDrive (a second link to the same folder reuses it); it is remembered in the settings.
     private async void OpenOnlineLink(PaneView pane, string link)
     {
         pane.ShowMessage("Opening the link…");
@@ -750,23 +757,29 @@ internal sealed class MainForm : ThemedForm
         {
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link));
             var known = OnlineDrive.Mounts().FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
-            if (known == null)
-            {
-                var name = DarkDialog.Prompt(this, "OneDrive link", "Name for this folder:", m.Name);
-                if (name == null) return;
-                m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(name));
-                OnlineDrive.AddMount(m);
-                known = m;
-            }
-            pane.Navigate(OnlineDrive.Scheme + "\\" + known.Name);
+            if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
+            pane.Navigate(OnlineDrive.Scheme + "\\" + OnlineDrive.SharedMark + known.Name);
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
+    }
+
+    // Forgets the folders opened from sharing links (and their favorites). Nothing is deleted on OneDrive.
+    private void ForgetSharedLinks()
+    {
+        if (_s.OnlineMounts.Count == 0) return;
+        var names = string.Join("\n", _s.OnlineMounts.Take(8).Select(m => "   " + m.Name));
+        if (!DarkDialog.Confirm(this, "Shared links", "Forget these shared folders in Twin? Nothing is deleted on OneDrive.\n\n" + names, "Forget", true)) return;
+        bool Shared(string p) => OnlineDrive.Is(p) && OnlineDrive.Split(p).Mount != null;
+        foreach (var f in _s.Favorites.Where(Shared).ToList()) { _s.Favorites.Remove(f); _s.FavoriteNames.Remove(f); }
+        _s.OnlineMounts.Clear(); _s.Save();
+        foreach (var p in new[] { _l, _r }) if (Shared(p.Path)) p.Navigate(OnlineDrive.Root);
+        RefreshBoth();
     }
 
     private void SignOutOnline()
     {
         OnlineAuth.SignOut();
-        foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(OnlineDrive.Root);
+        foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(Places.Home);
         _active.ShowMessage("Signed out of OneDrive Online");
     }
 
@@ -775,8 +788,7 @@ internal sealed class MainForm : ThemedForm
     {
         var src = _active; var dst = Other; var items = src.Targets();
         if (items.Count == 0) return;
-        bool NoMount(PaneView p) => p.InOnline && OnlineDrive.Split(p.Path).Mount == null;
-        if (src.Path.Length == 0 || dst.Path.Length == 0 || NoMount(src) || NoMount(dst)) { src.ShowMessage("Open a folder in both panels first"); return; }
+        if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
         string verb = move ? "Move" : "Copy", to = dst.Path; var h = Handle;
         try
         {
@@ -801,16 +813,6 @@ internal sealed class MainForm : ThemedForm
         var src = _active;
         var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
         if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-        if (OnlineDrive.Split(src.Path).Mount == null)
-        {
-            // the list of locations: only forget the saved links, nothing is deleted on OneDrive
-            var links = items.Where(i => _s.OnlineMounts.Any(m => m.Name == i.Name)).ToList();
-            if (links.Count == 0) { src.ShowMessage("Your own OneDrive cannot be removed from the list"); return; }
-            if (!DarkDialog.Confirm(this, "Remove", "Remove these links from Twin? Nothing is deleted on OneDrive.\n\n" + names, "Remove", true)) return;
-            foreach (var l in links) { _s.OnlineMounts.RemoveAll(m => m.Name == l.Name); foreach (var f in _s.Favorites.Where(f => OnlineDrive.Is(f) && OnlineDrive.Split(f).Mount == l.Name).ToList()) { _s.Favorites.Remove(f); _s.FavoriteNames.Remove(f); } }
-            _s.Save(); RefreshBoth();
-            return;
-        }
         if (!DarkDialog.Confirm(this, "Delete", "Delete from OneDrive? The items go to the OneDrive recycle bin.\n\n" + names, "Delete", true)) return;
         try { foreach (var it in items) { var p = src.PathOf(it); await Task.Run(() => OnlineDrive.Delete(p)); } }
         catch (Exception ex) { src.ShowMessage(ex.Message); }
@@ -936,7 +938,6 @@ internal sealed class MainForm : ThemedForm
     {
         var pane = _active;
         if (pane.Path.Length == 0) return;
-        if (pane.InOnline && OnlineDrive.Split(pane.Path).Mount == null) { pane.ShowMessage("Open a OneDrive first (or paste a sharing link into the address bar)"); return; }
         if (pane.InZip || pane.InOnline) { pane.BeginNewFolder(); return; }
         var marked = pane.Marked();
         var list = new List<NewChoice>();
@@ -1151,8 +1152,9 @@ internal sealed class MainForm : ThemedForm
             }
         }
         m.AddSeparator();
-        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Join(OnlineDrive.Root, OnlineDrive.HomeName)), isChecked: OnlineDrive.Is(cur));
+        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur));
         if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
+        if (_s.OnlineMounts.Count > 0) m.Add("Forget shared links…", ForgetSharedLinks);
         var extra = Places.Extra();
         if (extra.Count > 0)
         {

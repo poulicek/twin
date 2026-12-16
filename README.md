@@ -28,14 +28,15 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 
 ## OneDrive Online (experimental)
 
-Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Paths look like
-`onedrive:\OneDrive\Documents` and work like any other path: type them in the address bar, add them to the favorites
+Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Your own drive is the root, so paths look like
+`onedrive:\Documents\Reports` and work like any other path: type them in the address bar, add them to the favorites
 (Ctrl+D asks for a friendly name), open them in both panels and copy or move (F5 / F6) between a local folder and
 OneDrive, or between two online folders (server-side). Browse, open (a temporary copy, changes are not uploaded),
 rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
-  Twin asks for a name and adds the folder as `onedrive:\<name>`; Delete on the list at `onedrive:\` forgets it again.
+  The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a
+  folder of your own drive), and is remembered for the history and favorites. *Forget shared links…* in the places menu removes them.
   Files downloaded from such a link get the Windows "from the internet" mark.
 - **No setup:** Twin ships with its own app registration (a public client, no secret). To use a registration of your own instead, set
   `OnlineClientId` in `settings.json` (*Personal Microsoft accounts only*, *Mobile and desktop applications* redirect URI `http://localhost`).

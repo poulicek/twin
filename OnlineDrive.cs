@@ -9,8 +9,8 @@ namespace Twin;
 
 internal sealed class OnlineException : Exception { public OnlineException(string message) : base(message) { } }
 
-// A place in a OneDrive that appears as a first-level folder of "onedrive:\": the own drive ("OneDrive", built in) or a
-// folder opened from a sharing link (saved in settings.json under the name the user gave it).
+// A place in a OneDrive: the own drive (`Home`, the root of "onedrive:\") or a folder opened from a sharing link (saved in settings.json;
+// it lives at "onedrive:\?Name", a first segment no real folder can have because OneDrive names cannot contain "?").
 internal sealed class OnlineMount
 {
     public string Name { get; set; } = "";
@@ -27,6 +27,7 @@ internal static class OnlineDrive
     public const string Scheme = "onedrive:";
     public const string Root = "onedrive:\\";
     public const string HomeName = "OneDrive";
+    public const char SharedMark = '?';      // "onedrive:\?Name\..." = a folder opened from a sharing link
     private const string Graph = "https://graph.microsoft.com/v1.0/";
 
     public static Settings? Config;                                     // set by MainForm
@@ -40,11 +41,11 @@ internal static class OnlineDrive
 
     public static string[] Segments(string path) => path[Scheme.Length..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
 
-    // "onedrive:\Mount\a\b" -> ("Mount", "a/b"); the root has no mount
+    // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\?Shared\a" -> ("Shared", "a")
     public static (string? Mount, string Rel) Split(string path)
     {
         var s = Segments(path);
-        return s.Length == 0 ? (null, "") : (s[0], string.Join("/", s.Skip(1)));
+        return s.Length > 0 && s[0].Length > 1 && s[0][0] == SharedMark ? (s[0][1..], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
     }
 
     public static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
@@ -56,7 +57,7 @@ internal static class OnlineDrive
         return s.Length == 0 ? "" : s.Length == 1 ? Root : Scheme + "\\" + string.Join("\\", s.Take(s.Length - 1));
     }
 
-    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "") : System.IO.Path.GetFileName(path.TrimEnd('\\'));
+    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark) : System.IO.Path.GetFileName(path.TrimEnd('\\'));
 
     // typed text ("onedrive:", "od:/Docs/x", ".." allowed) -> canonical path, or null when it is not an online path
     public static string? Parse(string text)
@@ -79,6 +80,17 @@ internal static class OnlineDrive
         Uri.TryCreate(text.Trim().Trim('"'), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
         && (u.Host.Equals("1drv.ms", StringComparison.OrdinalIgnoreCase) || u.Host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase));
 
+    // Paths saved while the own drive was the first-level folder "OneDrive" and links were plain first-level names (`onedrive:\OneDrive\x`, `onedrive:\Photos\x`).
+    public static string MigrateOld(string path)
+    {
+        if (!Is(path)) return path;
+        var s = Segments(path);
+        if (s.Length == 0) return path;
+        if (s[0].Equals(HomeName, StringComparison.OrdinalIgnoreCase)) s = s.Skip(1).ToArray();
+        else if (Config?.OnlineMounts.Any(m => m.Name.Equals(s[0], StringComparison.OrdinalIgnoreCase)) == true) s[0] = SharedMark + s[0];
+        return s.Length == 0 ? Root : Scheme + "\\" + string.Join("\\", s);
+    }
+
     // ---- mounts ------------------------------------------------------------------------------------------------------
     public static List<OnlineMount> Mounts()
     {
@@ -87,19 +99,19 @@ internal static class OnlineDrive
         return l;
     }
 
-    private static OnlineMount? Find(string name) => Mounts().FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+    private static OnlineMount? Find(string? name) => name == null ? Home : Mounts().FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    public static bool KnownMount(string path) => Split(path).Mount is not { } m || Find(m) != null;
+    public static bool KnownMount(string path) => Find(Split(path).Mount) != null;
 
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
     public static string DisplayName(string path)
     {
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var (m, rel) = Split(path);
-        return m == null ? "OneDrive Online" : rel.Length == 0 ? m : m + " › " + rel.Split('/').Last();
+        return rel.Length == 0 ? m ?? "OneDrive Online" : (m ?? "OneDrive") + " › " + rel.Split('/').Last();
     }
 
-    // Opens a sharing link of a folder as a new first-level folder; `name` = the display name proposed for it.
+    // The folder a sharing link points to (a new mount; its name comes from OneDrive).
     public static OnlineMount MountFromLink(string link)
     {
         var enc = "u!" + Convert.ToBase64String(Encoding.UTF8.GetBytes(link.Trim().Trim('"'))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -140,7 +152,7 @@ internal static class OnlineDrive
     private static string Url(string path, string suffix = "")
     {
         var (mn, rel) = Split(path);
-        var m = mn == null ? throw new OnlineException("Choose a OneDrive first") : Find(mn) ?? throw new OnlineException("Unknown OneDrive location: " + mn);
+        var m = Find(mn) ?? throw new OnlineException("Unknown OneDrive location: " + mn);
         var (d, i) = Ids(m);
         var b = Graph + "drives/" + Uri.EscapeDataString(d) + "/items/" + Uri.EscapeDataString(i);
         return rel.Length == 0 ? b + suffix : b + ":/" + EscapePath(rel) + ":" + suffix;
@@ -149,7 +161,7 @@ internal static class OnlineDrive
     private static (string Drive, string Id) ItemIds(string path)
     {
         var (mn, rel) = Split(path);
-        if (rel.Length == 0 && mn != null && Find(mn) is { } m) return Ids(m);
+        if (rel.Length == 0 && Find(mn) is { } m) return Ids(m);
         var j = Get(Url(path) + "?$select=id,parentReference");
         return (j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "", j.GetProperty("id").GetString() ?? "");
     }
@@ -214,11 +226,6 @@ internal static class OnlineDrive
     public static List<Entry> Read(string path, Regex? filter)
     {
         var list = new List<Entry>();
-        if (Split(path).Mount == null)
-        {
-            foreach (var m in Mounts()) list.Add(new Entry { IsDir = true, Name = m.Name, Stem = m.Name });
-            return list;
-        }
         string? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem";
         while (url != null)
         {
@@ -332,7 +339,7 @@ internal static class OnlineDrive
     }
 
     // files that come from somebody else's link carry the "from the internet" mark, like a browser download
-    private static bool Marked(string path) => !string.Equals(Split(path).Mount, HomeName, StringComparison.OrdinalIgnoreCase);
+    private static bool Marked(string path) => Split(path).Mount != null;
 
     private static string SafeName(string name)
     {

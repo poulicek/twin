@@ -393,7 +393,7 @@ internal sealed partial class PaneView : Control
 
     public void GoRoot()
     {
-        if (OnlineDrive.Is(_path)) { var m = OnlineDrive.Split(_path).Mount; Navigate(m == null ? OnlineDrive.Root : OnlineDrive.Scheme + "\\" + m); return; }
+        if (OnlineDrive.Is(_path)) { var m = OnlineDrive.Split(_path).Mount; Navigate(m == null ? OnlineDrive.Root : OnlineDrive.Scheme + "\\" + OnlineDrive.SharedMark + m); return; }
         var root = System.IO.Path.GetPathRoot(_path); if (!string.IsNullOrEmpty(root)) Navigate(root); }
     public event Action<PaneView, Point, bool>? HistoryRequested;     // (pane, screen point, back?)
     // nearest first, each folder once (and not the current one); Index = position in the raw stack for GoHistory
@@ -1398,7 +1398,7 @@ internal sealed partial class PaneView : Control
         {
             parts.Add(("OneDrive Online", OnlineDrive.Root));
             var acc = OnlineDrive.Root;
-            foreach (var s in OnlineDrive.Segments(_path)) { acc = OnlineDrive.Join(acc, s); parts.Add((s, acc)); }
+            foreach (var s in OnlineDrive.Segments(_path)) { acc = OnlineDrive.Join(acc, s); parts.Add((s.TrimStart(OnlineDrive.SharedMark), acc)); }
         }
         else
         {
