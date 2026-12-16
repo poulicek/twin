@@ -32,7 +32,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
-    <Compile Remove="tools/**" />
+    <Compile Remove="tools/**;tests/**" />
+    <InternalsVisibleTo Include="Twin.Tests" />
   </ItemGroup>
 
 </Project>

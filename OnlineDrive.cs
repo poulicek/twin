@@ -197,36 +197,50 @@ internal static class OnlineDrive
     }
 
     // ---- search -------------------------------------------------------------------------------------------------------
-    // OneDrive's own search (Graph `search(q=...)`: the whole folder tree on the server, a few requests): it matches whole words / word
-    // starts in names and, with `content`, in the files' texts. No regular expressions or wildcards. In name mode the hits are narrowed to
-    // names that satisfy `match` (so a hit that only matched by its content is dropped); `sub` = false keeps only the folder itself.
-    // `query` is what Graph is asked for (wildcard characters removed). Hits go to `hit` as they arrive.
-    public static void Search(string root, bool sub, bool content, string query, Func<string, bool> match, Action<Entry> hit, int max, CancellationToken ct)
+    // OneDrive's own search (Graph `search(q=...)`: the whole tree below `root` on the server, a few requests, read as they are needed). It matches
+    // whole words / word starts in names and in the files' texts; which of its hits count is Twin's decision (Search.cs).
+    public static IEnumerable<Entry> Search(string root, string text) =>
+        Hits(Pages(Url(root, "/search(q='" + Uri.EscapeDataString(text.Replace("'", "''")) + "')") + "?$top=200"), DrivePath(root));
+
+    private static IEnumerable<JsonElement> Pages(string? url)
     {
-        if (query.Trim().Length == 0) return;
-        int n = 0;
-        string rootRel = OnlinePath.Split(root).Rel;
-        string? url = Url(root, "/search(q='" + Uri.EscapeDataString(query.Trim().Replace("'", "''")) + "')") + "?$top=200";
-        while (url != null && n < max)
+        while (url != null)
         {
-            ct.ThrowIfCancellationRequested();
             var j = Get(url);
-            foreach (var v in j.GetProperty("value").EnumerateArray())
-            {
-                var e = Parse(v);
-                if (content ? e.IsDir : !match(e.Name)) continue;
-                string folder = "";
-                if (v.TryGetProperty("parentReference", out var pr) && pr.TryGetProperty("path", out var pp) && pp.GetString() is { } ps)
-                {
-                    int k = ps.IndexOf("root:", StringComparison.Ordinal); var rel = k >= 0 ? ps[(k + 5)..].Trim('/') : "";
-                    folder = rel.StartsWith(rootRel, StringComparison.OrdinalIgnoreCase) ? rel[rootRel.Length..].Trim('/') : "";
-                }
-                if (!sub && folder.Length > 0) continue;
-                e.Folder = folder.Replace('/', '\\');
-                hit(e); if (++n >= max) break;
-            }
+            yield return j;
             url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
         }
+    }
+
+    // Graph's answer as entries with the folder relative to the searched one, whose path inside its drive is `rootInDrive`.
+    public static IEnumerable<Entry> Hits(IEnumerable<JsonElement> pages, string rootInDrive)
+    {
+        foreach (var v in pages.SelectMany(p => p.GetProperty("value").EnumerateArray()))
+        {
+            var e = Parse(v);
+            var folder = ParentInDrive(v);
+            bool below = rootInDrive.Length == 0 || folder.Equals(rootInDrive, StringComparison.OrdinalIgnoreCase) || folder.StartsWith(rootInDrive + "/", StringComparison.OrdinalIgnoreCase);
+            e.Folder = below ? folder[rootInDrive.Length..].Trim('/').Replace('/', '\\') : "";
+            yield return e;
+        }
+    }
+
+    // "/drives/x/root:/My%20Files/Sub" -> "My Files/Sub"
+    private static string ParentInDrive(JsonElement v)
+    {
+        if (!v.TryGetProperty("parentReference", out var pr) || !pr.TryGetProperty("path", out var pp) || pp.GetString() is not { } s) return "";
+        int k = s.IndexOf("root:", StringComparison.Ordinal);
+        return k < 0 ? "" : Uri.UnescapeDataString(s[(k + 5)..]).Trim('/');
+    }
+
+    // Where a folder is inside its drive. A folder opened from a sharing link is the root of its own paths, but somewhere inside the owner's drive.
+    private static string DrivePath(string path)
+    {
+        var (mount, rel) = OnlinePath.Split(path);
+        if (mount == null) return rel;
+        var j = Get(Url(OnlinePath.RootOf(mount)) + "?$select=name,root,parentReference");
+        if (j.TryGetProperty("root", out _)) return rel;
+        return (ParentInDrive(j) + "/" + j.GetProperty("name").GetString() + "/" + rel).Trim('/');
     }
 
     // The address of an item on the OneDrive website (opens in the browser).
@@ -239,17 +253,11 @@ internal static class OnlineDrive
 
     private static Entry Parse(JsonElement v)
     {
-        var name = v.GetProperty("name").GetString() ?? "";
         bool dir = v.TryGetProperty("folder", out _) || (v.TryGetProperty("remoteItem", out var ri) && ri.TryGetProperty("folder", out _));
-        var e = new Entry { Name = name, IsDir = dir };
+        var e = new Entry { IsDir = dir };
+        e.Rename(v.GetProperty("name").GetString() ?? "");
         if (v.TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) e.Time = dt.ToLocalTime();
-        if (dir) e.Stem = name;
-        else
-        {
-            e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
-            int i = name.LastIndexOf('.');
-            if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
-        }
+        if (!dir) e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
         return e;
     }
 

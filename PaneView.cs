@@ -20,7 +20,7 @@ internal sealed class Entry
     public bool IsNew;      // placeholder row while a new folder is being named
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
 
-    public void Rename(string name)
+    public void Rename(string name)      // sets Name, Stem and Ext (IsDir must be known: a folder has no extension)
     {
         Name = Stem = name; Ext = "";
         int i = IsDir ? -1 : name.LastIndexOf('.');
@@ -47,7 +47,8 @@ internal sealed partial class PaneView : Control
     private IDisposable? _loadBusy;      // indicator of the listing in progress (ended as soon as another navigation starts)
     private int _gen;
     private long _free = -1;
-    private readonly Stack<string> _back = new(), _fwd = new();
+    private readonly Stack<Visit> _back = new(), _fwd = new();
+    private Visit? _leaving;      // what the navigation in progress leaves (the results of a search or the folder)
     private double _fwdT;                                              // 0..1: how far the forward button has slid in
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
@@ -178,8 +179,8 @@ internal sealed partial class PaneView : Control
 
     private Cols WantedCols()
     {
-        bool results = _search && _sShowing;
-        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && _inCloud && !(_search && _sShowing) ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
+        bool results = InResults;
+        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && _inCloud && !results ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - Gutter - Px(26) - Px(260);
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
@@ -231,13 +232,13 @@ internal sealed partial class PaneView : Control
     // ---- navigation / loading -----------------------------------------------------------------------------------
     public void Navigate(string path, string? focus = null, bool push = true)
     {
-        if (path.Length > 0 && path[0] == SearchMark) { RestoreSearch(path); return; }
-        _backMark = push ? SnapshotSearch() : null;      // leaving search results: Back returns to them
+        _leaving = push ? Here() : null;      // leaving search results: Back returns to them
         EndSearch(false); _ = LoadAsync(path, focus, push, false);
     }
     // reload, then rename the new item inline (copy-paste into the same folder, F5 with one panel)
     public void RefreshThenRename(string name) { RenameWhenLoaded(name); Refresh2(); }
-    public void Refresh2() { if (_search && _sShowing) { PruneSearch(); return; } _ = LoadAsync(_path, Current?.Name, false, true); }
+    // Something may have changed on disk (removed: what Twin deleted or moved away). Reload is what the user asks for.
+    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (_results is { } r) { DropGone(r, removed); return; } _ = LoadAsync(_path, Current?.Name, false, true); }
 
     public void SetFilter(string mask)
     {
@@ -250,7 +251,7 @@ internal sealed partial class PaneView : Control
     public IEnumerable<string> History()
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _path };
-        foreach (var p in _back) if (p.Length > 0 && p[0] != SearchMark && seen.Add(p)) yield return p;
+        foreach (var v in _back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
     private async Task LoadAsync(string path, string? focus, bool push, bool keepSel)
@@ -290,9 +291,9 @@ internal sealed partial class PaneView : Control
         if (!same && _loaded)
         {
             if (curName != null) _lastFocus[_path] = curName;
-            if (push) { _back.Push(_backMark ?? _path); _fwd.Clear(); }
+            if (push) { _back.Push(_leaving ?? new(_path)); _fwd.Clear(); }
         }
-        _backMark = null;
+        _leaving = null;
         _dirGen++;
         if (PaneLocation.ParentOf(path) != null) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
         if (sel != null) foreach (var e in list) if (sel.Contains(e.Name)) e.Sel = true;
@@ -354,13 +355,14 @@ internal sealed partial class PaneView : Control
     public void GoRoot() { if (_loc.Root is { } root) Navigate(root); }
 
     public event Action<PaneView, Point, bool>? HistoryRequested;     // (pane, screen point, back?)
-    // nearest first, each folder once (and not the current one); Index = position in the raw stack for GoHistory
-    public List<(string Path, int Index)> HistoryList(bool back)
+    // nearest first, each folder or search once (and not the current folder); Index = position in the raw stack for GoHistory
+    public List<(string Label, int Index)> HistoryList(bool back)
     {
         var res = new List<(string, int)>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _path };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!InResults) seen.Add(new Visit(_path).Label);
         int i = 0;
-        foreach (var p in (back ? _back : _fwd)) { if (seen.Add(p)) res.Add((p, i)); i++; }
+        foreach (var v in (back ? _back : _fwd)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
         return res;
     }
 
@@ -369,13 +371,13 @@ internal sealed partial class PaneView : Control
     {
         var from = back ? _back : _fwd; var to = back ? _fwd : _back;
         if (n < 0 || n >= from.Count) return;
-        to.Push(_path);
+        to.Push(Here());
         for (int i = 0; i < n; i++) to.Push(from.Pop());
-        Navigate(from.Pop(), null, false);
+        Return(from.Pop());
     }
 
-    public void GoBack() { if (_back.Count > 0) { _fwd.Push(_path); Navigate(_back.Pop(), null, false); } }
-    public void GoForward() { if (_fwd.Count > 0) { _back.Push(_path); Navigate(_fwd.Pop(), null, false); } }
+    public void GoBack() => GoHistory(true, 0);
+    public void GoForward() => GoHistory(false, 0);
 
     public string PathOf(Entry e) => e.IsDrive ? e.Name : e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name);
 
@@ -405,22 +407,21 @@ internal sealed partial class PaneView : Control
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
-    // Find files / Ctrl+Shift+arrow: put the cursor on a file (going to its folder first) and set its selection mark.
-    public void Locate(string full, bool select)
+    // Ctrl+Shift+arrow, link target: put the cursor on a file (going to its folder first).
+    public void Locate(string full)
     {
         var dir = System.IO.Path.GetDirectoryName(full); var name = System.IO.Path.GetFileName(full);
         if (dir == null) return;
-        if (_loaded && string.Equals(dir, _path, StringComparison.OrdinalIgnoreCase)) { SelectByName(name, select); return; }
-        if (select) _pending.Add((dir, name));
+        if (_loaded && string.Equals(dir, _path, StringComparison.OrdinalIgnoreCase)) { SelectByName(name); return; }
         Navigate(dir, name);
     }
 
-    private void SelectByName(string name, bool select)
+    private void SelectByName(string name)
     {
         int i = _items.FindIndex(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
         if (i < 0) { ShowMessage("Not in the list (hidden or changed): " + name); return; }
         _cursor = i; _qs = "";
-        if (!_items[i].IsUp && !_items[i].IsDrive) _items[i].Sel = select;
+        if (!_items[i].IsUp && !_items[i].IsDrive) _items[i].Sel = false;
         EnsureVisible(); Invalidate();
     }
 
@@ -464,7 +465,7 @@ internal sealed partial class PaneView : Control
             int c = cmp.Compare(x, y);
             return c != 0 ? c : cmp.Compare(a.Name, b.Name);
         }
-        if (_search && _sShowing && SortKey == "name") { _items.Sort(SearchCmp); return; }
+        if (_results is { } r && SortKey == "name") { _items.Sort(r.Compare); return; }
         _items.Sort(Cmp);
     }
 
@@ -687,7 +688,7 @@ internal sealed partial class PaneView : Control
         }
         if (k == Keys.Escape && _qs.Length > 0) { _qs = ""; Invalidate(); return true; }
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
-        if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && _path.Length > 0 && !_search
+        if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
             && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, StringComparison.CurrentCultureIgnoreCase)))
         { var q = _qs; _qs = ""; BeginSearch(q); return true; }
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
@@ -804,7 +805,7 @@ internal sealed partial class PaneView : Control
             dynamic sh = Activator.CreateInstance(t)!;
             string target = sh.CreateShortcut(PathOf(c)).TargetPath;
             if (Directory.Exists(target)) Navigate(target);
-            else if (File.Exists(target)) Locate(target, false);
+            else if (File.Exists(target)) Locate(target);
             else ShowMessage("Link target not found");
         }
         catch (Exception ex) { ShowMessage(ex.Message); }
@@ -983,7 +984,7 @@ internal sealed partial class PaneView : Control
     public void BeginPathEdit()
     {
         if (_search) { _sbox.Focus(); _sbox.SelectAll(); return; }
-        if (_path.Length > 0 && !InZip)      // the address bar is the search box: the path is selected, anything else typed searches
+        if (!InZip)      // the address bar is the search box: the path is selected, anything else typed searches
         {
             BeginSearch(); _sbox.Text = _path; _sbox.SelectAll();
             return;
@@ -1285,7 +1286,7 @@ internal sealed partial class PaneView : Control
         {
             hb = ButtonAt(e.Location);
             ha = _rAddr.Contains(e.Location);
-            if (ha && _path.Length > 0) hi = _search ? (_rCopy.Contains(e.Location) ? 6 : Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
+            if (ha && (_search || _path.Length > 0)) hi = _search ? (_rCopy.Contains(e.Location) ? 6 : Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
             if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
         }
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
@@ -1489,7 +1490,7 @@ internal sealed partial class PaneView : Control
             if (cl != Cloud.None && !_statusShown) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
         int tx = ix + _icon + Px(8);
-        bool inSearch = _search && _sShowing && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
+        bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
         string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
@@ -1578,7 +1579,7 @@ internal sealed partial class PaneView : Control
         string text; Color col = p.Dim;
         if (_busy > 0) { text = _msg.Length > 0 ? _msg : _busyText; col = p.AccentText; }
         else if (_msg.Length > 0) { text = _msg; col = p.SelText; }
-        else if (_search && _sShowing) { text = SearchStatus(); col = p.AccentText; }
+        else if (_results is { } found) { text = SearchStatus(found); col = p.AccentText; }
         else if (_qs.Length > 0) { text = "Search: " + _qs; col = p.AccentText; }
         else
         {

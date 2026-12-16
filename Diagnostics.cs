@@ -54,8 +54,9 @@ internal static class Diagnostics
             try
             {
                 if (!OnlineAuth.SignedIn) throw new Exception("not signed in (this diagnostic never opens a sign-in)");
-                var q = args[2]; var rx = new System.Text.RegularExpressions.Regex(System.Text.RegularExpressions.Regex.Escape(q), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                OnlineDrive.Search("onedrive:\\Documents", true, args[1] == "content", q, n => rx.IsMatch(n), e => hits.Add(e.Folder + "\\" + e.Name), 50, CancellationToken.None);
+                var search = Search.Start(new SearchQuery("onedrive:\\Documents", args[2], Content: args[1] == "content"), true); var found = new List<Entry>();
+                while (search.Running) { Thread.Sleep(50); search.Take(found); }
+                hits.AddRange(found.Select(search.Query.PathOf)); if (search.Error != null) hits.Add("ERROR " + search.Error);
             }
             catch (Exception e) { hits.Add("ERROR " + e.Message); }
             File.WriteAllText(Path.Combine(Path.GetTempPath(), "twin-onlinesearch.txt"), $"{sw.ElapsedMilliseconds} ms\r\n" + string.Join("\r\n", hits)); return true;

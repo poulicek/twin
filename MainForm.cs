@@ -25,7 +25,6 @@ internal sealed class MainForm : ThemedForm
     private readonly FileCommands _files;
     private double _ratio;
     private bool _maxPane;
-    private string? _testFind;
     private Point? _testClick;
     private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
     private int _testBusy;
@@ -33,7 +32,6 @@ internal sealed class MainForm : ThemedForm
     private string? _testNewDir;
     private string? _testType, _testSearch, _testAddr;
     private bool _argContent, _argNoSub, _argExact;
-    private FindForm? _find;
     private readonly HintOverlay _hint = new();
     private readonly System.Windows.Forms.Timer _hintTimer = new() { Interval = 60 };
     private long _ctrlSince;
@@ -153,7 +151,6 @@ internal sealed class MainForm : ThemedForm
         for (int i = 0; i < args.Length; i++)
         {
             if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
-            else if (args[i] == "--find" && i + 1 < args.Length) _testFind = args[++i];
             else if (args[i] == "--click" && i + 1 < args.Length) { var xy = args[++i].Split(','); _testClick = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
             else if (args[i] == "--drop" && i + 2 < args.Length) { _testDrop = args[++i].Split(','); _testDropFiles = args[++i].Split('|'); }      // x,y,keys,commit(0/1)[,zip to open] file|file
             else if (args[i] == "--size" && i + 1 < args.Length) { var wh = args[++i].Split(','); shotSize = new Size(int.Parse(wh[0]), int.Parse(wh[1])); }
@@ -286,15 +283,7 @@ internal sealed class MainForm : ThemedForm
             if (_testDlg) { using var hd = new HelpDialog(); hd.Show(this); Application.DoEvents(); using var hbm = new Bitmap(hd.Width, hd.Height); hd.DrawToBitmap(hbm, new Rectangle(0, 0, hd.Width, hd.Height)); hbm.Save(shot + ".help.png"); hd.Close(); }
             if (_testHint) { ShowHint(); Application.DoEvents(); using var hb = new Bitmap(_hint.Width, _hint.Height); _hint.DrawToBitmap(hb, new Rectangle(0, 0, hb.Width, hb.Height)); hb.Save(shot + ".hint.png"); }
             Snap(shot);
-            if (_testFind != null)
-            {
-                ShowFind();
-                _find!.RunForTest(_testFind, shot + ".find.png");
-                var t2 = new System.Windows.Forms.Timer { Interval = 4000 };
-                t2.Tick += (_, _) => { t2.Stop(); Snap(shot + ".after.png"); Close(); };
-                t2.Start();
-            }
-            else Close();
+            Close();
         };
         t.Start();
     }
@@ -449,7 +438,7 @@ internal sealed class MainForm : ThemedForm
             new(L(Cmd.Search), "Search here", _active.BeginSearch),
             new("", "This folder"),                                // an empty key = group heading
             new("D", "Favorite on/off", () => ToggleFavorite(_active)),
-            new(L(Cmd.Refresh), "Refresh", _active.Refresh2),
+            new(L(Cmd.Refresh), "Refresh", _active.Reload),
         };
         var files = new List<HintOverlay.Row>
         {
@@ -630,10 +619,9 @@ internal sealed class MainForm : ThemedForm
             case Cmd.Places: ShowPlaces(_active); break;
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.BeginSearch(); break;
-            case Cmd.Find: ShowFind(); break;
             case Cmd.History: ShowHistory(); break;
             case Cmd.OpenInExplorer: if (_active.Path.Length > 0) OpenInExplorer(_active.Path); break;
-            case Cmd.Refresh: _active.Refresh2(); break;
+            case Cmd.Refresh: _active.Reload(); break;
             case Cmd.OpenInOther: Other.Navigate(_active.Path); break;
             case Cmd.LocateRight: LocateInOther(true); break;
             case Cmd.LocateLeft: LocateInOther(false); break;
@@ -643,7 +631,7 @@ internal sealed class MainForm : ThemedForm
             case Cmd.DirSizesMarked: _active.CalcDirSizes(false); break;
             case Cmd.Filter: Filter(); break;
             case Cmd.DriveInfo: DriveInfoDialog(); break;
-            case Cmd.Hidden: _s.ShowHidden = _l.ShowHidden = _r.ShowHidden = !_s.ShowHidden; RefreshBoth(); break;
+            case Cmd.Hidden: _s.ShowHidden = _l.ShowHidden = _r.ShowHidden = !_s.ShowHidden; _l.Reload(); _r.Reload(); break;
             case Cmd.TogglePanels: TogglePanes(); break;
             case Cmd.Maximize: WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
             case Cmd.Minimize: WindowState = FormWindowState.Minimized; break;
@@ -656,7 +644,7 @@ internal sealed class MainForm : ThemedForm
     }
 
     // ---- file operations ----------------------------------------------------------------------------------------
-    private void RefreshBoth() { _l.Refresh2(); _r.Refresh2(); }
+    private void RefreshBoth(IReadOnlyCollection<string>? removed = null) { _l.Refresh2(removed); _r.Refresh2(removed); }
 
     // Ctrl+E: open File Explorer with the item under the cursor selected (search results too); on ".." the current folder itself.
     private void RevealInExplorer()
@@ -813,7 +801,7 @@ internal sealed class MainForm : ThemedForm
         var o = _active == _l ? _r : _l;
         if (_active.Current is not { IsUp: false } c) return;
         var full = _active.PathOf(c);
-        if (c.IsDir) o.Navigate(full); else o.Locate(full, false);
+        if (c.IsDir) o.Navigate(full); else o.Locate(full);
         // the arrow toward the other panel also activates it
         if (towardRight == (_active == _l)) o.Focus();
     }
@@ -831,18 +819,6 @@ internal sealed class MainForm : ThemedForm
     }
 
     private void ShowHelp() { using var d = new HelpDialog(); d.ShowDialog(this); }
-
-    private FindForm? ShowFind()
-    {
-        if (_find != null && !_find.IsDisposed) { _find.SetLookIn(_active.Path); _find.Activate(); return _find; }
-        _find = new FindForm(_active.Path,
-            (full, select) => _active.Locate(full, select),
-            full => { _active.Locate(full, false); Activate(); _active.Focus(); },
-            Icon);
-        _find.FormClosed += (_, _) => _find = null;
-        _find.Show(this);
-        return _find;
-    }
 
     // ---- places (system folders, hot paths, drives) --------------------------------------------------------------
     // A small Segoe Fluent glyph as a menu icon (only a few significant entries get one).
@@ -915,10 +891,10 @@ internal sealed class MainForm : ThemedForm
         if (list.Count == 0) return;
         pane.Focus();
         using var m = new NativeMenu();
-        foreach (var (p, idx) in list)
+        foreach (var (label, idx) in list)
         {
             int n = idx;
-            m.Add(pane.HistoryLabel(p), () => pane.GoHistory(back, n));
+            m.Add(label, () => pane.GoHistory(back, n));
         }
         m.Show(Handle, screen);
     }
@@ -968,7 +944,7 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
             m.Add(Commands.Menu("New folder", Cmd.New), MakeDir);
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive Online", SignOutOnline); }
             m.Show(Handle, screen);
             return;
@@ -985,7 +961,7 @@ internal sealed class MainForm : ThemedForm
             }
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip);
             m.Add(Commands.Menu("Extract all to a folder", Cmd.Extract), () => _files.Extract(false));
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Show(Handle, screen);
             return;
         }
@@ -1027,7 +1003,7 @@ internal sealed class MainForm : ThemedForm
         {
             m.Add(Commands.Menu("New", Cmd.New), MakeDir, pane.Path.Length > 0);
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);

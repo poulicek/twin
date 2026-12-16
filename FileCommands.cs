@@ -7,9 +7,12 @@ internal sealed class FileCommands
     private readonly Form _owner;
     private readonly Func<PaneView> _active;
     private readonly Func<PaneView?> _other;
-    private readonly Action _refresh;
+    private readonly Action<IReadOnlyCollection<string>?> _refresh;      // both panels; the OneDrive items that are gone (search results there cannot look)
 
-    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action refresh) { _owner = owner; _active = active; _other = other; _refresh = refresh; }
+    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh) { _owner = owner; _active = active; _other = other; _refresh = refresh; }
+
+    private readonly List<string> _gone = new();
+    private void Refresh() { var gone = _gone.ToArray(); _gone.Clear(); _refresh(gone); }
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
     private static string Names(List<Entry> items)
@@ -31,6 +34,7 @@ internal sealed class FileCommands
     private async Task<List<string>> TransferOnline(List<OnlineDrive.Item> items, string to, bool move, PaneView reporter)
     {
         var done = await Task.Run(() => OnlineDrive.Transfer(items, to, move, t => _owner.BeginInvoke(() => reporter.ShowMessage(t))));
+        if (move) _gone.AddRange(done.Where(OnlinePath.Is));
         var local = done.Where(p => !OnlinePath.Is(p)).ToList();
         if (move && local.Count > 0) await RecycleSources(local);
         return done;
@@ -74,14 +78,14 @@ internal sealed class FileCommands
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         if (online && zip) { src.ShowMessage("Archives and OneDrive Online cannot be combined"); return; }
         if (src.InZip && dst.InZip) { src.ShowMessage("Copying between archives is not supported"); return; }
-        if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
+        if (dst.Path.Length == 0) { src.ShowMessage("Open a folder in the other panel first"); return; }      // the source may be results found on all drives
         try
         {
             if (!await (online ? OnlineCopy(src, dst, items, move) : zip ? ZipCopy(src, dst, items, move) : LocalCopy(src, dst, items, move))) return;
         }
         catch (Exception ex) { src.ShowMessage(ex.Message); }
         src.ClearSelection();
-        _refresh();
+        Refresh();
     }
 
     // Each returns false when the user said no.
@@ -138,7 +142,7 @@ internal sealed class FileCommands
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList(), pane.Path); }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
-        if (made.Count == 1) pane.RefreshThenRename(Path.GetFileName(made[0])); else _refresh();
+        if (made.Count == 1) pane.RefreshThenRename(Path.GetFileName(made[0])); else Refresh();
     }
 
     // ---- delete --------------------------------------------------------------------------------------------------------
@@ -156,12 +160,12 @@ internal sealed class FileCommands
         using var busy = src.InOnline ? src.Busy("Deleting…") : null;
         try
         {
-            if (src.InOnline) await Task.Run(() => paths.ForEach(OnlineDrive.Delete));
+            if (src.InOnline) foreach (var p in paths) { await Task.Run(() => OnlineDrive.Delete(p)); _gone.Add(p); }
             else if (src.ZipInfo is { } zip) await Task.Run(() => ZipOps.Delete(zip.Zip, zip.Inner, ZipItems(items)));
             else await Delete(paths, recycle: !permanent);
         }
         catch (Exception ex) { src.ShowMessage(ex.Message); }
-        _refresh();
+        Refresh();
     }
 
     // ---- ZIP archives --------------------------------------------------------------------------------------------------
@@ -178,7 +182,7 @@ internal sealed class FileCommands
         {
             var made = await Task.Run(() => ZipOps.Compress(paths));
             src.ClearSelection();
-            _refresh();
+            Refresh();
             src.Navigate(src.Path, Path.GetFileName(made), false);
             src.RenameWhenLoaded(Path.GetFileName(made));
         }
@@ -213,7 +217,7 @@ internal sealed class FileCommands
         }
         catch (Exception ex) { src.ShowMessage(ex.Message); return; }
         src.ClearSelection();
-        _refresh();
+        Refresh();
         if (!here && last != null && !src.InZip) src.Navigate(src.Path, Path.GetFileName(last), false);
         src.ShowMessage("Extracted");
     }
@@ -272,7 +276,7 @@ internal sealed class FileCommands
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
         if (clip.Cut) Clip.Clear();
-        if (onlyCopies && made.Count == 1) { pane.RefreshThenRename(Path.GetFileName(made[0])); _other()?.Refresh2(); } else _refresh();
+        if (onlyCopies && made.Count == 1) { pane.RefreshThenRename(Path.GetFileName(made[0])); _other()?.Refresh2(); } else Refresh();
     }
 
     // Items dropped on a OneDrive folder `dir` of a panel (local files are uploaded, OneDrive items copied or moved on the server).
@@ -299,7 +303,7 @@ internal sealed class FileCommands
             ok = true;
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
-        _refresh();
+        Refresh();
         return ok;
     }
 }

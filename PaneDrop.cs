@@ -29,10 +29,10 @@ internal sealed partial class PaneView
         if (i >= 0 && i < _items.Count && !InZip)
         {
             var it = _items[i];
-            string? dir = it.IsUp ? (_sShowing ? null : _loc.Parent) : it.IsDir || it.IsDrive ? PathOf(it) : null;
+            string? dir = it.IsUp ? (InResults ? null : _loc.Parent) : it.IsDir || it.IsDrive ? PathOf(it) : null;
             if (!string.IsNullOrEmpty(dir)) { row = i; return dir; }
         }
-        if (_path.Length == 0 || _sShowing) return null;      // This PC and search results are not a place of their own
+        if (_path.Length == 0 || InResults) return null;      // This PC and search results are not a place of their own
         row = WholePanel; return _path;
     }
 

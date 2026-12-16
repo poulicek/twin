@@ -18,7 +18,8 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
 - One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).
-- In-panel search (`Ctrl+F`) by name or content, with Back returning to the results.
+- In-panel search (`Ctrl+F`) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
+  regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`).
 - Rename with variables (`[N]`, `[E]`, `[C:3]`, `[D]`…) for one or many items (`F2`), inline new folder / file
   (`F7`) with type suggestions.
@@ -45,14 +46,16 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
   loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
   `%LOCALAPPDATA%\Twin\online.dat`; the sign-in token is only ever sent to `graph.microsoft.com`.
   The address-bar places menu has *Sign out of OneDrive Online*.
-- Not available online (yet): search, clipboard, share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
+- **Search and clipboard:** `Ctrl+F` uses OneDrive's own search (whole words and word starts); `Ctrl+C` / `X` / `V` work between OneDrive and local folders.
+- Not available online (yet): share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
 
 ## Build
 
 .NET 10 SDK, Windows:
 
 ```powershell
-dotnet build -c Release
+dotnet build Twin.csproj -c Release
+dotnet test tests/Twin.Tests.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1   # installs to %LOCALAPPDATA%\Twin
 ```
 

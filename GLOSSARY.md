@@ -1,0 +1,21 @@
+# Twin
+
+A dual-pane file manager: each panel shows one place and works on the items in it.
+
+## Language
+
+**Place**:
+What a panel can show: This PC, a folder, a ZIP archive or a OneDrive Online folder.
+_Avoid_: location, directory, source
+
+**Search**:
+A text to look for with its options, in a place and what lies below it. Its results fill the panel but are not a place of their own.
+_Avoid_: find, query, filter (a filter only hides items of the open folder)
+
+**Hit**:
+An item a search found. It stays where it is; renaming, moving or deleting it acts on the item in its own folder.
+_Avoid_: match, result row
+
+**Online-only file**:
+A file in a synced OneDrive folder whose contents are not on this device; reading it would download it.
+_Avoid_: placeholder, cloud file, OneDrive Online (that is the drive opened without syncing)

@@ -145,7 +145,7 @@ internal sealed partial class PaneView
     // show the new names (also when they no longer match the search), so the cursor and the marks stay where they are.
     private void Renamed(List<(Entry E, string New)> items)
     {
-        if (!_sShowing) { Navigate(_path, items.Count > 0 ? items[0].New : null, false); return; }
+        if (!InResults) { Navigate(_path, items.Count > 0 ? items[0].New : null, false); return; }
         foreach (var (e, name) in items)
         {
             string old = System.IO.Path.Combine(e.Folder ?? "", e.Name), now = System.IO.Path.Combine(e.Folder ?? "", name);
@@ -182,7 +182,7 @@ internal sealed partial class PaneView
                 foreach (var t in tmp) Mv(t.E, t.Tmp, System.IO.Path.Combine(RnFolder(t.E), t.New));
             }
             else foreach (var p in pairs) Mv(p.E, PathOf(p.E), System.IO.Path.Combine(RnFolder(p.E), p.New));
-            if (!_sShowing) foreach (var n in names) _pending.Add((_path, n));      // keep the marks over the reload
+            if (!InResults) foreach (var n in names) _pending.Add((_path, n));      // keep the marks over the reload
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }

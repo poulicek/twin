@@ -4,7 +4,7 @@ internal enum Cmd
 {
     Help, Rename, OpenWith, Share, Copy, Move, New, NewFile, Delete, DeleteForever, Edit, Reveal,
     Cut, ClipCopy, Paste, Compress, Extract,
-    SwitchPanel, PlacesLeft, PlacesRight, Places, ChangeDir, Search, Find, History, OpenInExplorer, Refresh,
+    SwitchPanel, PlacesLeft, PlacesRight, Places, ChangeDir, Search, History, OpenInExplorer, Refresh,
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Theme, Update,
@@ -50,7 +50,6 @@ internal static class Commands
         new(Cmd.Places, new[] { S | Keys.F9 }),
         new(Cmd.ChangeDir, new[] { C | Keys.G, S | Keys.F7 }),
         new(Cmd.Search, new[] { C | Keys.F }),
-        new(Cmd.Find, new[] { A | Keys.F7 }, Needs.NotOnline),
         new(Cmd.History, new[] { A | Keys.F12 }),
         new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Needs.NotOnline),
         new(Cmd.Refresh, new[] { C | Keys.R, C | Keys.F9 }),

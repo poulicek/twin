@@ -27,6 +27,9 @@ Older notes below name methods that moved here; this section wins.
 - `PaneLocation.cs` - what kind of place a path is (This PC / folder / ZIP / OneDrive Online) and what follows: parent, root, breadcrumbs, title, listing, can it be watched, why a command is refused. `PaneView.Where` is the panel's location. A new kind of place starts here; do not test path prefixes elsewhere.
 - `OnlinePath.cs` - the `onedrive:` path rules (pure text). `OnlineDrive.cs` is only the network client and the opened links.
 - `Commands.cs` - one table: command -> keys, needs real files / not online, needs two panels. The key handler, key bar, F1 list, Ctrl card and menus read the keys from it, so changing a key is one line. `MainForm.Do(Cmd)` runs a command and applies those rules. Keys for moving, marking and sorting in a list stay in `PaneView.HandleKey`; hot paths and punctuation keys in `MainForm.Run`.
+- `Search.cs` - one search: `SearchQuery` (where, text, options; also what Back / Forward keep) and `Search` (Start / Take / Compare / DropGone / Stop): matching, disk crawl, file contents, OneDrive's answers, order, what is gone. No window needed; `PaneSearch.cs` is only the box, its options and the result list. New search behaviour starts with a test in `tests/SearchTests.cs`. `Ctrl+R` in results searches again (`PaneView.Reload`), `Refresh2` only drops hits that are gone.
+- `tests/` - MSTest project (`dotnet test tests/Twin.Tests.csproj -c Release`), run by the release workflow before the build. Twin itself stays without packages.
+- `GLOSSARY.md` - the words to use: place, search, hit, online-only file.
 - `FileCommands.cs` - copy / move / delete / compress / extract / clipboard / drop on OneDrive, for all kinds of places. `Clip.cs` - what was cut or copied (Windows clipboard format + the private OneDrive list).
 - `Diagnostics.cs` - the windowless command-line checks (`--locationtest <out>`, `--onlinetest`, ...); the `--shot` family is in `MainForm`.
 
@@ -39,17 +42,9 @@ Alt+F1 / Alt+F2 places menu (left / right) · Ctrl+1..9 hot paths · Ctrl+F3/F4/
 Ctrl+C/X/V + Ctrl/Shift+Ins clipboard · Alt+Enter properties · Ctrl+Shift+C copy paths · Ctrl+U swap panels · Alt+O other panel here ·
 Ctrl+R refresh · Ctrl+H hidden on/off · Shift+F10 / Apps / right-click shell menu · Shift+↑/↓ select while moving.
 
-## Find files (Alt+F7, `FindForm.cs`)
-
-Modeless window: name mask (`;`/`,` separated, no wildcard = contains), optional text (UTF-8/BOM, chunked, 256 MB cap), look-in
-(empty = all fixed drives), subfolders, match case. Pool-thread search -> ConcurrentQueue -> 120 ms timer -> virtual owner-drawn ListView.
-Symlinks/junctions are not followed (AppData loops); OneDrive placeholders are. **Space on a result** = select that file in the
-active panel (`PaneView.Locate`, navigates to its folder if needed, `_pending` applies the mark after the load), mark it in the list,
-step down; Enter / double-click = go to it and close; Esc closes. Layout is manual in `OnLayout` (anchors + AutoScale broke at 125 %+).
-
 ## Round 2 (Win 11 redesign)
 
-- Panes are rounded cards (Mica window, `Theme.Surround` gap colour); `Controls.cs` has ThemedForm/FieldBox/RoundButton/ModernCheck; Find + dialogs use them.
+- Panes are rounded cards (Mica window, `Theme.Surround` gap colour); `Controls.cs` has ThemedForm/FieldBox/RoundButton; dialogs use them.
 - Right-click = fast `NativeMenu` quick menu (`MainForm.ShowQuick`); Shift+right-click / Shift+F10 / "Show more options" = full Explorer menu; Alt+Shift+F10 = folder menu.
 - OneDrive: badges from file attributes (online-only cloud, local ring+tick, pinned filled tick; roots in `Places.CloudRoots`), menu items run `attrib +P/-U`. "Syncing" state is not exposed by attributes.
 - Extra keys: Ctrl+; Documents, Ctrl+. other panel's folder, Ctrl+G, Ctrl+W, Ctrl+F10 compare, Ctrl+P one/two panels, Ctrl+F12 filter,
@@ -85,7 +80,7 @@ step down; Enter / double-click = go to it and close; Esc closes. Layout is manu
 
 - Inline editor bug: hiding the TextBox fires LostFocus while still Visible -> it cancelled the new-folder row mid-commit (then "renamed" the wrong item). `_closing` guard in `PaneView`; test with `--shot x.png --newdir "Name" <leftdir> <right>`.
 - Address bar: no Up button; folder icon (own shell icon) instead of cloud; hover shows search + copy-path buttons (favourites: `Settings.Favorites`, Ctrl+D / places menu checkbox; presets own Ctrl+1..9).
-- Ctrl card arrow keys go through `PaneView.Intercept` (the pane used to eat Ctrl+arrows). Find: no Look-in field (uses the active folder), Find button on row 1, `BufferedList` for flicker.
+- Ctrl card arrow keys go through `PaneView.Intercept` (the pane used to eat Ctrl+arrows).
 
 ## Round 8
 
@@ -116,9 +111,9 @@ Public repo `poulicek/twin`, branch `main`. Commit after each round.
 
 ## In-panel search (merged from the experiment branch)
 
-`PaneSearch.cs` (partial PaneView). Ctrl+F (or text typed in the address bar that is not a path) = search box in the address bar (X closes, filter button = options), the panel becomes the result list (`Entry.Folder` = relative folder, dim after the name). Alt+F7 still opens the old Find dialog. `--search "q"` diagnostic.
+`PaneSearch.cs` (partial PaneView). Ctrl+F (or text typed in the address bar that is not a path) = search box in the address bar (X closes, filter button = options), the panel becomes the result list (`Entry.Folder` = relative folder, dim after the name). `--search "q"` diagnostic.
 
-- Search options (`PaneView.SearchSub` / `SearchContent`, saved in Settings): filter button at the right of the search box or right-click in it; content mode skips OneDrive placeholders. Diagnostics `--nosub`, `--scontent`.
+- Content search skips online-only files and says how many. Diagnostics `--nosub`, `--scontent`.
 
 - Round 11: Size column is friendly (KB/MB, default); exact bytes = optional "Size in bytes" column (`ColBytes`, setting id `bytes`). A vertical scrollbar gets its own gutter (`PaneView.Gutter`) instead of covering the row frame. Startup: see "Startup flash" below. Esc clears the marked items first, then closes the search.
 
@@ -129,7 +124,7 @@ Public repo `poulicek/twin`, branch `main`. Commit after each round.
 - Ctrl card commands are grouped (Navigate / Panel, Files / Archives / Window); a `HintOverlay.Row` with an empty key is a non-selectable group heading. New-folder placeholder row no longer asks the shell for an icon (it used the parent folder's custom icon).
 
 - Search results: Enter opens the item (file runs, folder is entered, the search stays open for files); Ctrl+Enter reveals it in its folder.
-- Back / Forward and search results: leaving search results by a navigation (Enter on a folder result, Ctrl+Enter reveal) pushes a marker entry (`\u0001n` + `SearchSnap`: root, query, options, cursor item) instead of the root folder; going Back re-runs that search and puts the cursor on the item (`RestoreSearch`). History list shows it as `Search "q" in root`; recent-folders history skips it.
+- Back / Forward and search results: leaving search results by a navigation (Enter on a folder result, Ctrl+Enter reveal) pushes the search itself (`PaneView.Visit`: folder, `SearchQuery`, cursor item) instead of the root folder; going Back re-runs it and puts the cursor on the item (`Return`), Forward works the same way. History list shows it as `Search "q" in root`; recent-folders history skips it.
 - OneDrive badges on folders: folders carry no recall flag we can see (.NET and even Win32 hide the reparse flag of placeholders in this process), so `PaneView.DirCloud` scans the first level in the background: any file needing download = cloud icon, else the tick; Pinned folders come from the attribute. Results are cached per listing (`_dirGen`).
 - OneDrive Status column (`ColStatus`, header menu "OneDrive status", on by default; setting `nostatus` in `Settings.Columns` turns it off): between Ext and Size, only when the folder is inside OneDrive (`_inCloud`), not during search results. The cloud badge leaves the file icon while the column is visible (`_statusShown`). Address bar: favourite = filled star, home folder = filled house (`IsFavorite` / `IsHomePath`), menu items "Add to / Remove from favorites", "Set as Home folder".
 - System dialogs centred (`DialogCenter.cs`): the shell's `OperationStatusWindow` (progress + replace/skip) is created hidden ~300 ms before it is shown, gets its own position right before showing and its final size just after, so moving it once visible made it jump. A WinEvent hook (process-wide, out of context) cloaks `#32770` / `OperationStatusWindow` windows on create (DWMWA_CLOAK), and 40 ms after the last show/move event centres and uncloaks them. A dialog already visible when the hook sees it is left alone (no jump either way). Timeline measured with a temporary trace of events 0x8000-0x800B.
@@ -190,8 +185,7 @@ ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to
 - Everything in the repo must be about the project only: no personal names, employer, local paths or anecdotes (those go in the git-ignored `CLAUDE.local.md`). Commits use the repo-local identity `poulicek` + the GitHub noreply address.
 - `Twin.exe --updatetest <out>` = one manual update check, result written to `<out>` (tested end to end by building a 0.9.0 copy into a scratch folder: it downloaded v1.0.0, verified the hash and swapped the exe).
 - Search results get a **Path** column (relative folder of each hit, header "Path", `Cols.Path`) when the panel is wide enough: priority right after Size, so Bytes/Date/Time/Attr drop first; the Ext column is not shown for results. Narrow panels keep the dim folder text after the name. Diagnostic `--sexact`.
-- Search option **Exact name** (`PaneView.SearchExact`, filter-button menu, saved as `Settings.SearchExact`; status shows `[exact]`): the whole name must match the query, as a regular expression when it contains regex syntax (`^ $ + ( ) { } | [ ] \`), else as a wildcard pattern (`* ?`, no wildcard = same name). Invalid regex = `[invalid pattern]`, no results. Names only (ignored in content mode). `BuildMatcher(q, exact, out bad)`.
-- Exact also applies to content search (`[contents, exact]`): a whole line of the file must match the pattern (regex or `* ?` wildcards, case-insensitive; `FileContains(..., lineTest, ...)` reads lines), e.g. `*class KeyBar*`; plain text must equal a whole line. Menu item reads "Exact match".
+- Exact option: the whole name (with the contents option: a whole line) must match; a regular expression when it contains regex syntax (`^ $ + ( ) { } | [ ] \`), else `* ?` wildcards. `;` separates alternatives only in a plain name search.
 
 - Search options are three toggle buttons left of the close button (subfolders, contents, exact `.*`; `PaneView._rOpt`, `ToggleSearchOption`); the old options menu is gone. Options are per pane and reset to the defaults (subfolders on, others off) when a search starts (`_keepOptions` keeps them when restoring a search from history); no longer saved in settings.
 

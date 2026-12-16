@@ -121,18 +121,11 @@ internal sealed class PaneLocation
         return (list, free);
     }
 
-    private static Entry Make(ref FileSystemEntry fe)
+    public static Entry Make(ref FileSystemEntry fe)
     {
-        var name = fe.FileName.ToString();
         bool dir = fe.IsDirectory;
-        var e = new Entry { Name = name, IsDir = dir, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
-        if (dir) e.Stem = name;
-        else
-        {
-            e.Size = fe.Length;
-            int i = name.LastIndexOf('.');
-            if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
-        }
+        var e = new Entry { IsDir = dir, Size = dir ? -1 : fe.Length, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
+        e.Rename(fe.FileName.ToString());
         return e;
     }
 }

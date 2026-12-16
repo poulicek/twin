@@ -1,0 +1,218 @@
+using System.Text.Json;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Twin;
+
+[assembly: Parallelize(Scope = ExecutionScope.MethodLevel)]
+
+namespace Twin.Tests;
+
+// Search through its interface: what is found, in which order, and what drops out. Files are real (a temporary folder), OneDrive is recorded answers.
+[TestClass]
+public sealed class SearchTests
+{
+    private string _dir = "";
+
+    [TestInitialize]
+    public void MakeFolder() { _dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_dir); }
+
+    [TestCleanup]
+    public void DeleteFolder() => Directory.Delete(_dir, true);
+
+    private void Files(params string[] names) { foreach (var n in names) File_(n, ""); }
+
+    private void File_(string name, string text)
+    {
+        var p = Path.Combine(_dir, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, text);
+    }
+
+    private static (List<string> Hits, Search Search, List<Entry> Entries) Run(SearchQuery q, bool hidden = true, Search.OnlineHits? online = null)
+    {
+        var s = Search.Start(q, hidden, online); var l = new List<Entry>();
+        var end = DateTime.UtcNow.AddSeconds(20);
+        while (s.Running) { Assert.IsTrue(DateTime.UtcNow < end, "the search does not end"); s.Take(l); Thread.Sleep(2); }
+        l.Sort(s.Compare);
+        return (l.Select(e => Path.Combine(e.Folder ?? "", e.Name)).ToList(), s, l);
+    }
+
+    private void Finds(string text, string expected, bool sub = true, bool content = false, bool exact = false, bool hidden = true) =>
+        Assert.AreEqual(expected, string.Join("|", Run(new SearchQuery(_dir, text, sub, content, exact), hidden).Hits));
+
+    // ---- names ----
+
+    [TestMethod]
+    public void AllWordsMustBeInTheName()
+    {
+        Files("report 2024.txt", "2024 final report.txt", "report.txt");
+        Finds("report 2024", "report 2024.txt|2024 final report.txt");
+    }
+
+    [TestMethod]
+    public void CaseDoesNotMatter() { Files("ReadMe.md"); Finds("readme", "ReadMe.md"); }
+
+    [TestMethod]
+    public void WildcardsCoverTheWholeName() { Files("a.cs", "a.csproj", "b.txt"); Finds("*.cs", "a.cs"); Finds("?.txt", "b.txt"); }
+
+    [TestMethod]
+    public void SemicolonSeparatesAlternatives() { Files("a.cs", "b.txt", "c.md"); Finds("*.cs;*.txt", "a.cs|b.txt"); Finds(" *.md ; ; a ", "a.cs|c.md"); }
+
+    [TestMethod]
+    public void SemicolonAndWordsCombine() { Files("red car.txt", "red bus.txt", "blue car.txt", "boat.md"); Finds("red car;*.md", "red car.txt|boat.md"); }
+
+    [TestMethod]
+    public void BestHitsComeFirst()
+    {
+        Files("my note.txt", "note.txt", "notebook.txt", "b\\note.txt", "a\\note.txt");
+        Finds("note", "note.txt|a\\note.txt|b\\note.txt|notebook.txt|my note.txt");
+    }
+
+    [TestMethod]
+    public void TheFullNameComesFirst() { Files("twin.csproj", "twin.csproj.bak", "my twin.csproj"); Finds("twin.csproj", "twin.csproj|twin.csproj.bak|my twin.csproj"); }
+
+    [TestMethod]
+    public void FoldersAreFoundToo() { Files("x\\deep\\file.txt"); Finds("deep", "x\\deep"); }
+
+    [TestMethod]
+    public void WithoutSubfolders() { Files("hit.txt", "x\\hit.txt"); Finds("hit", "hit.txt", sub: false); }
+
+    [TestMethod]
+    public void HiddenFilesFollowTheSetting()
+    {
+        Files("hit1.txt", "hit2.txt"); File.SetAttributes(Path.Combine(_dir, "hit2.txt"), FileAttributes.Hidden);
+        Finds("hit", "hit1.txt|hit2.txt"); Finds("hit", "hit1.txt", hidden: false);
+    }
+
+    [TestMethod]
+    public void NothingToLookFor() { Files("a;b.txt"); Finds("", ""); Finds(" ; ", ""); }
+
+    [TestMethod]
+    public void AllDrivesNeedTwoCharacters()
+    {
+        Assert.IsFalse(new SearchQuery("", "a").CanRun); Assert.IsTrue(new SearchQuery("", "ab").CanRun); Assert.IsTrue(new SearchQuery("C:\\", "a").CanRun);
+    }
+
+    // ---- exact ----
+
+    [TestMethod]
+    public void ExactMatchesTheWholeName() { Files("log.txt", "log.txt.bak", "log1.txt", "log22.txt"); Finds("log.txt", "log.txt", exact: true); Finds("log?.txt", "log1.txt", exact: true); }
+
+    [TestMethod]
+    public void ExactWithARegularExpression() { Files("log.txt", "log1.txt", "log22.txt"); Finds("log\\d+\\.txt", "log1.txt|log22.txt", exact: true); }
+
+    [TestMethod]
+    public void ExactTakesASemicolonLiterally() { Files("a;b.txt", "a", "b.txt"); Finds("a;b.txt", "a;b.txt", exact: true); }
+
+    [TestMethod]
+    public void BadPatternIsReported()
+    {
+        Files("a.txt");
+        var (hits, s, _) = Run(new SearchQuery(_dir, "(", Exact: true));
+        Assert.IsTrue(s.BadPattern); Assert.IsEmpty(hits); Assert.IsNull(s.Error);
+    }
+
+    // ---- contents ----
+
+    [TestMethod]
+    public void ContentsIgnoreCaseAndNames() { File_("a.txt", "one Needle two"); File_("needle.txt", "nothing"); File_("x\\b.txt", "needle"); Finds("NEEDLE", "a.txt|x\\b.txt", content: true); }
+
+    [TestMethod]
+    public void ContentsTakeTheTextAsItIs() { File_("a.txt", "x; y*"); File_("b.txt", "x"); File_("c.txt", "y"); Finds("x; y*", "a.txt", content: true); }
+
+    [TestMethod]
+    public void ContentsAcrossABlock()
+    {
+        foreach (var at in new[] { 65530, 65536, 131070 }) File_($"{at}.txt", new string('.', at) + "needle" + new string('.', 100));
+        Finds("needle", "131070.txt|65530.txt|65536.txt", content: true);
+    }
+
+    [TestMethod]
+    public void ExactContentsMatchAWholeLine() { File_("a.txt", "x\nclass KeyBar : Control\n"); File_("b.txt", "my class KeyBar"); Finds("class KeyBar*", "a.txt", content: true, exact: true); }
+
+    // ---- after something changed ----
+
+    [TestMethod]
+    public void DeletedFilesDropOut()
+    {
+        Files("hit1.txt", "x\\hit2.txt");
+        var (_, s, hits) = Run(new SearchQuery(_dir, "hit"));
+        File.Delete(Path.Combine(_dir, "x", "hit2.txt"));
+        s.DropGone(hits);
+        Assert.AreEqual("hit1.txt", hits.Single().Name);
+    }
+
+    [TestMethod]
+    public void MissingFolderIsAnError() => Assert.IsNotNull(Run(new SearchQuery(Path.Combine(_dir, "nope"), "a")).Search.Error);
+
+    [TestMethod]
+    public void AStoppedSearchEnds()
+    {
+        Files(Enumerable.Range(0, 50).Select(i => $"f{i}.txt").ToArray());
+        var s = Search.Start(new SearchQuery(_dir, "f"), true); s.Stop();
+        var l = new List<Entry>(); var end = DateTime.UtcNow.AddSeconds(10);
+        while (s.Running && DateTime.UtcNow < end) { s.Take(l); Thread.Sleep(2); }
+        Assert.IsFalse(s.Running); Assert.IsNull(s.Error);
+    }
+
+    [TestMethod]
+    public void AStoppedSearchEndsWithoutAHit()      // typing starts a new search at every pause; the old ones must not go on reading the disk
+    {
+        var s = Search.Start(new SearchQuery(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Guid.NewGuid().ToString()), true);
+        Thread.Sleep(100); s.Stop();
+        var l = new List<Entry>(); var end = DateTime.UtcNow.AddMilliseconds(1000);
+        while (s.Running && DateTime.UtcNow < end) { s.Take(l); Thread.Sleep(2); }
+        Assert.IsFalse(s.Running);
+    }
+
+    // ---- OneDrive (recorded answers) ----
+
+    private static string Item(string name, string parent, bool folder = false) =>
+        $"{{\"name\":\"{name}\",\"size\":5,\"lastModifiedDateTime\":\"2026-01-02T03:04:05Z\",{(folder ? "\"folder\":{}" : "\"file\":{}")},\"parentReference\":{{\"path\":\"/drives/d1/root:{parent}\"}}}}";
+
+    private static Search.OnlineHits Recorded(string rootInDrive, params string[] items) =>
+        (_, _) => OnlineDrive.Hits(items.Select(i => JsonDocument.Parse($"{{\"value\":[{i}]}}").RootElement), rootInDrive);
+
+    [TestMethod]
+    public void OneDriveHitsKnowTheirFolder()
+    {
+        var (hits, s, entries) = Run(new SearchQuery("onedrive:\\My Files", "car"), online: Recorded("My Files",
+            Item("car.txt", "/My%20Files"), Item("car2.txt", "/My%20Files/%C5%A0koda/Old"), Item("mycar", "/My Files", folder: true)));
+        Assert.AreEqual("car.txt|Škoda\\Old\\car2.txt|mycar", string.Join("|", hits));
+        Assert.AreEqual("onedrive:\\My Files\\Škoda\\Old\\car2.txt", s.Query.PathOf(entries[1]));
+    }
+
+    [TestMethod]
+    public void SharedFolderPathsStartAtTheFolder() =>      // the folder behind the link is /Public/Photos in the owner's drive
+        Assert.AreEqual("a.jpg|2024\\ab.jpg", string.Join("|", Run(new SearchQuery("onedrive:\\?Photos", "a"), online: Recorded("Public/Photos", Item("a.jpg", "/Public/Photos"), Item("ab.jpg", "/Public/Photos/2024"))).Hits));
+
+    [TestMethod]
+    public void OneDriveNamesAreNarrowed()      // its search also answers with files that only contain the word
+    {
+        var answer = Recorded("", Item("car.txt", ""), Item("notes.txt", ""), Item("car.md", "/x"));
+        Assert.AreEqual("x\\car.md|car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car"), online: answer).Hits));
+        Assert.AreEqual("car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Sub: false), online: answer).Hits));
+        Assert.AreEqual("car.txt|notes.txt|x\\car.md", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Content: true), online: answer).Hits));
+        Assert.AreEqual("x\\car.md|car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Exact: true), online: answer).Hits));      // it knows no patterns
+    }
+
+    [TestMethod]
+    public void OneDriveIsAskedPerAlternative()
+    {
+        var asked = new List<string>();
+        var (hits, _, _) = Run(new SearchQuery("onedrive:\\", "*.cs;*.txt"), online: (_, t) => { asked.Add(t); return OnlineDrive.Hits(new[] { JsonDocument.Parse($"{{\"value\":[{Item("a.cs", "")},{Item("b.txt", "")}]}}").RootElement }, ""); });
+        Assert.AreEqual(".cs|.txt", string.Join("|", asked)); Assert.AreEqual("a.cs|b.txt", string.Join("|", hits));      // found twice, shown once
+    }
+
+    [TestMethod]
+    public void OnlyWhatWasRemovedLeavesOneDriveHits()
+    {
+        var (_, s, hits) = Run(new SearchQuery("onedrive:\\", "a"), online: Recorded("", Item("a.txt", ""), Item("a1.txt", "/x"), Item("ax.txt", "/x/y"), Item("a2.txt", "/xy")));
+        s.DropGone(hits); Assert.HasCount(4, hits);
+        s.DropGone(hits, new[] { "onedrive:\\a.txt" }); Assert.HasCount(3, hits);
+        s.DropGone(hits, new[] { "onedrive:\\X" }); Assert.AreEqual("a2.txt", hits.Single().Name);      // a folder takes its contents along
+    }
+
+    [TestMethod]
+    public void OneDriveErrorIsReported() =>
+        Assert.AreEqual("No connection to OneDrive", Run(new SearchQuery("onedrive:\\", "a"), online: (_, _) => throw new IOException("No connection to OneDrive")).Search.Error);
+}
