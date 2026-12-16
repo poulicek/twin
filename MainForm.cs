@@ -588,7 +588,8 @@ internal sealed class MainForm : ThemedForm
     {
         var hkl = GetKeyboardLayout(0); var state = new byte[256]; foreach (var m in altGr ? new[] { Keys.ControlKey, Keys.Menu } : new[] { Keys.ShiftKey }) state[(int)m] = 0x80;
         var sb = new System.Text.StringBuilder(4);
-        return ToUnicodeEx((uint)k, MapVirtualKeyEx((uint)k, 0, hkl), state, sb, sb.Capacity, 4, hkl) == 1 && (altGr ? !char.IsControl(sb[0]) : char.IsDigit(sb[0]));
+        int n = ToUnicodeEx((uint)k, MapVirtualKeyEx((uint)k, 0, hkl), state, sb, sb.Capacity, 4, hkl);
+        return altGr ? n < 0 || n == 1 && !char.IsControl(sb[0]) : n == 1 && char.IsDigit(sb[0]);      // (< 0: an accent that waits for its letter)
     }
 
     private static bool Is(Keys k, char c) => KeyChar(k) == c ||
@@ -615,6 +616,8 @@ internal sealed class MainForm : ThemedForm
         }
         if (ctrl && k != Keys.ControlKey) { _hintBlocked = true; _hint.Visible = false; }     // a real shortcut: the hint card has done its job
 
+        if (k >= Keys.D0 && k <= Keys.D9)
+            if (shift && !ctrl && !alt && Types(k, false) || ctrl && alt && !shift && GetAsyncKeyState((int)Keys.RMenu) < 0 && Types(k, true)) return false;      // it is typed text
         // with one panel the commands that involve the other panel do nothing
         if (_maxPane && (k >= Keys.D0 && k <= Keys.D9 && alt && (ctrl || shift)
             || ctrl && !shift && !alt && Is(k, '.'))) return true;
@@ -622,7 +625,6 @@ internal sealed class MainForm : ThemedForm
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
         {
             int n = k - Keys.D0;
-            if (shift && !ctrl && !alt && Types(k, false) || ctrl && alt && !shift && GetAsyncKeyState((int)Keys.RMenu) < 0 && Types(k, true)) return false;      // it is typed text
             if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _saved.SetHot(n, _active.Path); _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
             if (ctrl && shift) { GoFavorite(n); return true; }
             if (shift && !ctrl && (alt || _active.QuickActive)) return false;
@@ -1001,7 +1003,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
                 m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
                 m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-                m.Add(Commands.Menu("Rename", Cmd.Rename), pane.BeginRename, single);
+                m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(false), single);
                 m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
                 if (!_maxPane)
                 {
