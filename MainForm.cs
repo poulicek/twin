@@ -655,7 +655,7 @@ internal sealed class MainForm : ThemedForm
     {
         Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
         Keys.Shift | Keys.F3, Keys.Shift | Keys.F4, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Right, Keys.Control | Keys.Shift | Keys.Left,
-        Keys.Control | Keys.C, Keys.Control | Keys.Insert, Keys.Control | Keys.X, Keys.Control | Keys.V, Keys.Shift | Keys.Insert, Keys.Control | Keys.L,
+        Keys.Control | Keys.L,
     };
 
     // ---- file operations ----------------------------------------------------------------------------------------
@@ -1039,6 +1039,15 @@ internal sealed class MainForm : ThemedForm
     {
         var items = only ?? _active.Targets();
         if (items.Count == 0) return;
+        _onlineClip = null;
+        if (_active.InOnline)
+        {
+            // OneDrive items cannot be on the Windows clipboard as files: Twin keeps the list itself until something else is copied
+            _onlineClip = new OnlineClip(items.Select(i => new OnlineDrive.Item(_active.PathOf(i), i.IsDir, i.Time)).ToList(), cut);
+            Clipboard.Clear();
+            _active.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s) from OneDrive");
+            return;
+        }
         var sc = new System.Collections.Specialized.StringCollection();
         if (_active.ZipInfo is { } zi)
         {
@@ -1073,9 +1082,43 @@ internal sealed class MainForm : ThemedForm
         }
     }
 
+    private sealed record OnlineClip(List<OnlineDrive.Item> Items, bool Cut);
+    private OnlineClip? _onlineClip;
+
+    // Ctrl+V into / from OneDrive: `items` are online paths or local files (`localFiles` = the same local paths, recycled after a move).
+    private async void PasteOnline(List<OnlineDrive.Item> items, bool move, List<string>? localFiles)
+    {
+        var pane = _active; string to = pane.Path; var h = Handle;
+        if (to.Length == 0 || pane.InZip) return;
+        using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
+        try
+        {
+            if (OnlineDrive.Is(to))
+            {
+                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Select(i => OnlineDrive.Leaf(i.Path))));
+                if (clash.Count > 0 && !DarkDialog.Confirm(this, "Paste", $"{clash.Count} item(s) already exist there and will be overwritten.\n\n" + string.Join("\n", clash.Take(6).Select(c => "   " + c)), "Overwrite", true)) return;
+            }
+            var done = await Task.Run(() => OnlineDrive.Transfer(items, to, move, t => BeginInvoke(() => pane.ShowMessage(t))));
+            if (move && localFiles != null && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
+            pane.ShowMessage(done.Count == 0 ? "Nothing to paste here (same folder)" : $"{done.Count} item(s) {(move ? "moved" : "copied")}");
+            if (move) { _onlineClip = null; Clipboard.Clear(); }
+        }
+        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        RefreshBoth();
+    }
+
     private async void ClipPaste()
     {
         if (_active.Path.Length == 0) return;
+        if (Clipboard.ContainsFileDropList()) _onlineClip = null;      // something newer came from outside
+        if (_onlineClip != null) { PasteOnline(_onlineClip.Items, _onlineClip.Cut, null); return; }
+        if (_active.InOnline && Clipboard.ContainsFileDropList())
+        {
+            var lf = Clipboard.GetFileDropList().Cast<string>().ToList();
+            bool lcut = Clipboard.GetDataObject()?.GetData("Preferred DropEffect") is MemoryStream lm && lm.Length >= 4 && (BitConverter.ToInt32(lm.ToArray(), 0) & 2) != 0;
+            PasteOnline(lf.Select(f => new OnlineDrive.Item(f, Directory.Exists(f), Directory.Exists(f) ? Directory.GetLastWriteTime(f) : File.GetLastWriteTime(f))).ToList(), lcut, lf);
+            return;
+        }
         if (!Clipboard.ContainsFileDropList())
         {
             // Salamander: Ctrl+V with a path on the clipboard goes there
@@ -1228,7 +1271,7 @@ internal sealed class MainForm : ThemedForm
         List<Entry> targets = new();
         if (onItem) { targets = pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
         bool single = targets.Count == 1;
-        bool clip = Clipboard.ContainsFileDropList();
+        bool clip = Clipboard.ContainsFileDropList() || _onlineClip != null;
         using var m = new NativeMenu();
         if (pane.InOnline)
         {
@@ -1236,6 +1279,8 @@ internal sealed class MainForm : ThemedForm
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
                 m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
+                m.Add("Cut\tCtrl+X", () => ClipCopy(true, targets));
+                m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
                 m.Add("Rename\tF2", pane.BeginRename, single);
                 m.Add("Delete\tDel", () => DeleteItems(false, targets));
                 if (!_maxPane)
@@ -1246,6 +1291,7 @@ internal sealed class MainForm : ThemedForm
                 }
                 m.AddSeparator();
             }
+            m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
             m.Add("New folder\tF7", MakeDir);
             m.Add("Refresh\tCtrl+R", pane.Refresh2);
