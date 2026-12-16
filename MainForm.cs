@@ -1091,16 +1091,21 @@ internal sealed class MainForm : ThemedForm
         var pane = _active; string to = pane.Path; var h = Handle;
         if (to.Length == 0 || pane.InZip) return;
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
+        bool InPlace(OnlineDrive.Item i) => !move && OnlineDrive.Is(i.Path) && string.Equals(OnlineDrive.Parent(i.Path).TrimEnd('\\'), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         try
         {
             if (OnlineDrive.Is(to))
             {
-                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Select(i => OnlineDrive.Leaf(i.Path))));
+                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Where(i => !InPlace(i)).Select(i => OnlineDrive.Leaf(i.Path))));
                 if (clash.Count > 0 && !DarkDialog.Confirm(this, "Paste", $"{clash.Count} item(s) already exist there and will be overwritten.\n\n" + string.Join("\n", clash.Take(6).Select(c => "   " + c)), "Overwrite", true)) return;
             }
-            var done = await Task.Run(() => OnlineDrive.Transfer(items, to, move, t => BeginInvoke(() => pane.ShowMessage(t))));
+            // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
+            var same = items.Where(InPlace).ToList();
+            if (same.Count > 0) { items = items.Where(i => !same.Contains(i)).ToList(); await Task.Run(() => { foreach (var s in same) OnlineDrive.Duplicate(s); }); }
+            var done = items.Count == 0 ? new List<string>() : await Task.Run(() => OnlineDrive.Transfer(items, to, move, t => BeginInvoke(() => pane.ShowMessage(t))));
+            if (same.Count > 0) done.AddRange(same.Select(s => s.Path));
             if (move && localFiles != null && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
-            pane.ShowMessage(done.Count == 0 ? "Nothing to paste here (same folder)" : $"{done.Count} item(s) {(move ? "moved" : "copied")}");
+            pane.ShowMessage(done.Count == 0 ? "Nothing to paste here" : $"{done.Count} item(s) {(move ? "moved" : "copied")}");
             if (move) { _onlineClip = null; Clipboard.Clear(); }
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }

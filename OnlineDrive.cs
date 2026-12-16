@@ -348,6 +348,18 @@ internal static class OnlineDrive
         return done;
     }
 
+    // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
+    public static string Duplicate(Item it)
+    {
+        var dir = Parent(it.Path); var leaf = Leaf(it.Path);
+        var have = Names(dir);
+        int dot = it.IsDir ? -1 : leaf.LastIndexOf('.');
+        string stem = dot > 0 ? leaf[..dot] : leaf, ext = dot > 0 ? leaf[dot..] : "";
+        string name; for (int n = 1; ; n++) { name = $"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}"; if (!have.Contains(name)) break; }
+        CloudToCloud(it, dir, name, false);
+        return name;
+    }
+
     private static void CloudToCloud(Item it, string destDir, string name, bool move)
     {
         var (sd, _) = ItemIds(it.Path); var (dd, did) = ItemIds(destDir);
