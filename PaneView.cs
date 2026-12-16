@@ -36,6 +36,7 @@ internal sealed partial class PaneView : Control
     private int _cursor, _top;
     private bool _loaded, _inCloud;
     private bool _loadError;      // the last listing failed (see StartOnline)
+    private IDisposable? _loadBusy;      // indicator of the listing in progress (ended as soon as another navigation starts)
     private int _gen;
     private long _free = -1;
     private readonly Stack<string> _back = new(), _fwd = new();
@@ -250,7 +251,8 @@ internal sealed partial class PaneView : Control
         int gen = ++_gen;
         CancelEdit(false);
         _loadError = false;
-        using var busy = OnlineDrive.Is(path) ? Busy("Loading from OneDrive Online…") : null;
+        _loadBusy?.Dispose();      // a newer navigation ends the indicator of the one it replaces at once (the old request is only abandoned, its answer is dropped)
+        _loadBusy = OnlineDrive.Is(path) ? Busy("Loading from OneDrive Online…") : null;
         try
         {
             bool hidden = ShowHidden; var flt = _filter;
@@ -269,6 +271,8 @@ internal sealed partial class PaneView : Control
             }
             _loadError = true; ShowMessage(ex.Message);
         }
+        catch { }      // the listing of a navigation that was replaced meanwhile failed: nobody waits for it
+        finally { if (gen == _gen) { _loadBusy?.Dispose(); _loadBusy = null; } }
     }
 
     private static (List<Entry>, long) Read(string path, bool showHidden, Regex? filter)

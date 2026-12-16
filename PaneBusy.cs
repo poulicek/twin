@@ -56,7 +56,7 @@ internal sealed partial class PaneView
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
-    public void DebugBusy() { Apply("onedrive:\\Documents", new List<Entry>(), -1, null, false, false); Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
+    public void DebugBusy() { Apply("onedrive:\\Documents", new List<Entry>(), -1, null, false, false); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
 
     // Start-up: the panel shows the saved online folder at once (empty, with the indicator) and fills it when OneDrive answers.
     // If the folder cannot be read (signed out, offline, deleted) the panel goes to `fallback`.
