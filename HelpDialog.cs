@@ -28,7 +28,7 @@ internal sealed class HelpDialog : ThemedForm
             }),
             new Sec("Files", new[]
             {
-                ("F2 · Shift+F6", "Rename (variables [N] [C] [D]…, several marked items at once)"), ("F3", "Share"), ("F4 · Ctrl+Shift+E", "Edit (the program Windows uses for editing the file type)"), ("Ctrl+E", "Show the item in File Explorer"), ("Shift+F4", "New file"),
+                ("F2 · Shift+F6", "Rename (variables [N] [C] [D]…, several marked items at once)"), ("F3", "Share"), ("F4", "Open with…"), ("Ctrl+Shift+E", "Edit (the program Windows uses for editing the file type)"), ("Ctrl+E", "Show the item in File Explorer"), ("Shift+F4", "New file"),
                 ("F5", "Copy"), ("F6", "Move"), ("F7", "New folder / file / ZIP from selection"), ("F8 · Del", "Recycle"), ("Shift+Del", "Delete permanently"),
                 ("Ctrl+C · X · V", "Clipboard (paste in the same folder makes a copy)"), ("Alt+Enter", "Properties"),
                 ("Alt+Ins · Alt+Shift+Ins", "Copy full name · name"),

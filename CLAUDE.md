@@ -199,3 +199,4 @@ ReadyToRun for faster start. Drag & drop: files can be dragged out of a panel to
 - Shortcuts swapped (user request): Ctrl+. = same folder as the other panel, Ctrl+; = Home folder (older notes above say the opposite).
 
 - Keys changed: F3 = Share, F4 = Edit (Ctrl+Shift+E too). Edit runs the shell verb "edit" (the editor Windows has registered for the type), falling back to a normal Open; `Settings.Editor` was removed. The old F3 "view / folder size" is gone (Space still calculates a folder size). Older notes above still say F3 view / F4 share.
+- Later: F4 = "Open with…" (`Native.OpenWith` = `SHOpenWithDialog`, the old "openas" verb silently did nothing), Edit stays on Ctrl+Shift+E and in the full Explorer menu but is gone from the quick menu.

@@ -606,7 +606,7 @@ internal sealed class MainForm : ThemedForm
             case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
             case Keys.F1: ShowHelp(); return true;
             case Keys.F3: ShareSelected(); return true;
-            case Keys.F4: EditFile(); return true;
+            case Keys.F4: OpenWithSelected(); return true;
             case Keys.Control | Keys.E: RevealInExplorer(); return true;
             case Keys.Control | Keys.Shift | Keys.E: EditFile(); return true;
             case Keys.F5: CopyMove(false); return true;
@@ -673,6 +673,13 @@ internal sealed class MainForm : ThemedForm
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
         }
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
+    }
+
+    // F4: the "Open with" dialog for the file under the cursor.
+    private void OpenWithSelected()
+    {
+        if (ZipBlock()) return;
+        if (_active.Current is { IsDir: false, IsUp: false } c) Native.OpenWith(Handle, _active.PathOf(c));
     }
 
     private void EditFile(string? path = null)
@@ -1320,7 +1327,7 @@ internal sealed class MainForm : ThemedForm
             var first = targets[0]; var full = pane.PathOf(first);
             if (single && first.IsDir) m.Add("Open in File Explorer", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
             else m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single && !first.IsDir) { m.Add("Open with…", () => Native.OpenWith(Handle, full)); m.Add("Edit\tF4", () => EditFile(full)); }
+            if (single && !first.IsDir) { m.Add("Open with…\tF4", () => Native.OpenWith(Handle, full)); }
             if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
             if (single) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
             m.AddSeparator();

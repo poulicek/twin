@@ -68,8 +68,15 @@ internal static class Native
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool SHObjectProperties(IntPtr hwnd, uint type, string obj, string? page);
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct OPENASINFO { public string File; public string? Class; public uint Flags; }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHOpenWithDialog(IntPtr hwnd, ref OPENASINFO info);
+
+    // The "Open with" dialog (list of programs, "always use this app"); the chosen program opens the file.
     public static void OpenWith(IntPtr owner, string path)
     {
+        var oi = new OPENASINFO { File = path, Flags = 1 /*ALLOW_REGISTRATION*/ | 4 /*EXEC*/ };
+        int hr = SHOpenWithDialog(owner, ref oi);
+        if (hr == 0 || hr == unchecked((int)0x800704C7)) return;      // done, or cancelled by the user
         var sei = new SHELLEXECUTEINFO
         {
             cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0, hwnd = owner,
