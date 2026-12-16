@@ -38,42 +38,40 @@ internal sealed partial class PaneView : Control
     public event Action<PaneView, Point>? PlacesRequested;
     public event Action<PaneView, Point, ContextKind>? ContextRequested;
 
-    private List<Entry> _items = new();
+    private readonly PaneList _list = new();
+    private List<Entry> _items => _list.Items;
+    private int _cursor { get => _list.Cursor; set => _list.Cursor = value; }
+    private readonly Navigation _nav;
     private PaneLocation _loc = PaneLocation.ThisPc;      // where this panel is; _path = its path
     private string _path => _loc.Path;
-    private int _cursor, _top;
-    private bool _loaded, _inCloud;
-    private bool _loadError;      // the last listing failed (see StartOnline)
-    private IDisposable? _loadBusy;      // indicator of the listing in progress (ended as soon as another navigation starts)
-    private int _gen;
+    private int _top;
+    private bool _inCloud;
+    private IDisposable? _loadBusy;      // indicator of the listing in progress
     private long _free = -1;
-    private readonly Stack<Visit> _back = new(), _fwd = new();
-    private Visit? _leaving;      // what the navigation in progress leaves (the results of a search or the folder)
     private double _fwdT;                                              // 0..1: how far the forward button has slid in
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
     {
-        if (!IsHandleCreated) { _fwdT = _fwd.Count > 0 ? 1 : 0; return; }
+        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; return; }
         if (!_fwdTimer.Enabled) _fwdTimer.Start();
     }
     private void FwdTick()
     {
-        double target = _fwd.Count > 0 ? 1 : 0;
+        double target = _nav.Forward.Count > 0 ? 1 : 0;
         _fwdT = target > _fwdT ? Math.Min(target, _fwdT + 0.16) : Math.Max(target, _fwdT - 0.16);
         if (_fwdT == target) _fwdTimer.Stop();
         Relayout(); Invalidate(new Rectangle(0, 0, Width, _barH));
     }
     private readonly Dictionary<string, string> _lastFocus = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<string> _prevSel = new(StringComparer.OrdinalIgnoreCase);
     private Regex? _filter;
     private string _filterText = "";
 
-    public string SortKey { get; set; } = "name";
-    public bool SortDesc { get; set; }
+    public string SortKey { get => _list.SortKey; set => _list.SortKey = value; }
+    public bool SortDesc { get => _list.SortDesc; set => _list.SortDesc = value; }
     public bool ShowHidden { get; set; } = true;
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
-    public Entry? Current => _cursor >= 0 && _cursor < _items.Count ? _items[_cursor] : null;
+    public Entry? Current => _list.Current;
     public bool Editing => _edit.Visible || _sbox.Focused;
     public bool QuickActive => _qs.Length > 0;
     public bool ContextOnItem { get; private set; }
@@ -113,10 +111,13 @@ internal sealed partial class PaneView : Control
     private bool _dragThumb, _hoverThumb;
     private int _dragY, _dragTop;
     private Point _dragFrom; private string? _dragItem;      // left button went down on a row: dragging the files out of the window starts after a few pixels
-    private readonly List<(string Dir, string Name)> _pending = new();
 
     public PaneView()
     {
+        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
+        _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
+        _nav.Failed += ShowMessage;
+        _nav.Waiting += path => { _loadBusy?.Dispose(); _loadBusy = path != null && OnlinePath.Is(path) ? Busy("Loading from OneDrive Online…") : null; };
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
         Metrics();
@@ -128,7 +129,7 @@ internal sealed partial class PaneView : Control
         _edit.KeyDown += EditKey;
         _edit.LostFocus += (_, _) => { if (_edit.Visible && !_closing) CancelEdit(false); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
-        _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); if (!_edit.Visible) Refresh2(); };
+        _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); };
     }
@@ -232,13 +233,28 @@ internal sealed partial class PaneView : Control
     // ---- navigation / loading -----------------------------------------------------------------------------------
     public void Navigate(string path, string? focus = null, bool push = true)
     {
-        _leaving = push ? Here() : null;      // leaving search results: Back returns to them
-        EndSearch(false); _ = LoadAsync(path, focus, push, false);
+        CancelEdit(false);
+        if (!InResults) EndSearch(false);      // results stay until the place has opened
+        _nav.Go(path, focus, push ? Here() : null);
     }
-    // reload, then rename the new item inline (copy-paste into the same folder, F5 with one panel)
-    public void RefreshThenRename(string name) { RenameWhenLoaded(name); Refresh2(); }
+
+    // The first place of the panel (a saved one may be gone). An online folder opens at once, empty, and fills when OneDrive answers.
+    public void Start(string path, string otherwise)
+    {
+        if (OnlinePath.Is(path)) Show(path, new(), -1, null);
+        _nav.Start(path, otherwise);
+    }
+
+    // Something new is at `full`: when the panel still shows that folder, the cursor goes there (rename: its name can be edited at once).
+    public void Arrived(string full, bool rename = false)
+    {
+        var dir = PaneLocation.ParentOf(full) ?? "";
+        if (!InResults && !_nav.Going && PaneLocation.Same(dir, _path)) _nav.Refresh(OnlinePath.Leaf(full), rename);
+        else ShowMessage($"Created {OnlinePath.Leaf(full)} in {dir}");
+    }
+
     // Something may have changed on disk (removed: what Twin deleted or moved away). Reload is what the user asks for.
-    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (_results is { } r) { DropGone(r, removed); return; } _ = LoadAsync(_path, Current?.Name, false, true); }
+    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (_results is { } r) { DropGone(r, removed); return; } _nav.Refresh(); }
 
     public void SetFilter(string mask)
     {
@@ -251,81 +267,54 @@ internal sealed partial class PaneView : Control
     public IEnumerable<string> History()
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _path };
-        foreach (var v in _back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
+        foreach (var v in _nav.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
-    private async Task LoadAsync(string path, string? focus, bool push, bool keepSel)
+    private void OnArrived(Navigation.Arrival a)
     {
-        int gen = ++_gen;
-        CancelEdit(false);
-        _loadError = false;
-        _loadBusy?.Dispose();      // a newer navigation ends the indicator of the one it replaces at once (the old request is only abandoned, its answer is dropped)
-        _loadBusy = OnlinePath.Is(path) ? Busy("Loading from OneDrive Online…") : null;
-        try
+        if (a.Refreshed)
         {
-            bool hidden = ShowHidden; var flt = _filter;
-            var (list, free) = await Task.Run(() => PaneLocation.Of(path).List(hidden, flt));
-            if (gen != _gen || IsDisposed) return;
-            Apply(path, list, free, focus, push, keepSel);
+            if (InResults) return;
+            _dirGen++;
+            _list.Renew(WithUp(a.Path, a.Items));
+            _free = a.Free; _loc = PaneLocation.Of(a.Path);
+            bool there = a.Focus != null && _list.Focus(a.Focus);
+            EnsureVisible(); Relayout(); Invalidate();
+            if (_watcher == null) Watch();
+            Navigated?.Invoke(this);
+            if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
+            return;
         }
-        catch (Exception ex) when (gen == _gen && !IsDisposed)
+        CancelEdit(false);      // a name being edited belongs to the folder that is left
+        EndSearch(false);
+        Show(a.Path, a.Items, a.Free, a.Focus);
+        if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
-            if (!_loaded)
-            {
-                var up = PaneLocation.ParentOf(path);
-                _loaded = true;                       // avoid a fallback loop; "" (This PC) cannot fail
-                if (up != null) _ = LoadAsync(up, null, false, false);
-                return;
-            }
-            _loadError = true; ShowMessage(ex.Message);
+            SetSearchOptions(q.Sub, q.Content, q.Exact);
+            BeginSearch(q.Text);
+            _focusHit = v.Focus;
         }
-        catch { }      // the listing of a navigation that was replaced meanwhile failed: nobody waits for it
-        finally { if (gen == _gen) { _loadBusy?.Dispose(); _loadBusy = null; } }
     }
 
-    private void Apply(string path, List<Entry> list, long free, string? focus, bool push, bool keepSel)
+    private static List<Entry> WithUp(string path, List<Entry> items)
     {
-        bool same = string.Equals(path, _path, StringComparison.OrdinalIgnoreCase) && _loaded;
-        if (!same) CancelEdit(false);      // a name being edited belongs to the folder that is left
-        string? curName = Current?.Name;
-        HashSet<string>? sel = same && keepSel ? _items.Where(x => x.Sel).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
-        if (!same && _loaded)
-        {
-            if (curName != null) _lastFocus[_path] = curName;
-            if (push) { _back.Push(_leaving ?? new(_path)); _fwd.Clear(); }
-        }
-        _leaving = null;
+        if (PaneLocation.ParentOf(path) != null) items.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
+        return items;
+    }
+
+    private void Show(string path, List<Entry> items, long free, string? focus)
+    {
+        if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
         _dirGen++;
-        if (PaneLocation.ParentOf(path) != null) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
-        if (sel != null) foreach (var e in list) if (sel.Contains(e.Name)) e.Sel = true;
-        _items = list;
-        _loc = PaneLocation.Of(path); _free = free; _loaded = true; _qs = "";
+        _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
-        Sort();
-        string? want = focus ?? (same ? curName : _lastFocus.GetValueOrDefault(path));
-        int idx = want == null ? 0 : _items.FindIndex(x => string.Equals(x.Name, want, StringComparison.OrdinalIgnoreCase));
-        _cursor = idx >= 0 ? idx : (same ? Math.Min(_cursor, _items.Count - 1) : 0);
-        if (_pending.Count > 0)
-        {
-            foreach (var pd in _pending.Where(x => string.Equals(x.Dir, path, StringComparison.OrdinalIgnoreCase)))
-            {
-                var it = _items.FirstOrDefault(x => string.Equals(x.Name, pd.Name, StringComparison.OrdinalIgnoreCase));
-                if (it != null && !it.IsUp) it.Sel = true;
-            }
-            _pending.Clear();
-        }
-        if (!same) _top = Math.Max(0, _cursor - VisRows / 2);
+        _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
+        _top = Math.Max(0, _cursor - VisRows / 2);
         EnsureVisible();
         Watch();
-        SyncFwd();
+        Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
-        if (_renameAfter != null)
-        {
-            var rn = _renameAfter; _renameAfter = null;
-            if (_items.FindIndex(x => string.Equals(x.Name, rn, StringComparison.OrdinalIgnoreCase)) is var ri and >= 0 && IsHandleCreated)
-            { _cursor = ri; EnsureVisible(); BeginInvoke(() => { if (Current?.Name == rn) BeginRename(false); }); }
-        }
     }
 
     private void Watch()
@@ -361,20 +350,17 @@ internal sealed partial class PaneView : Control
     {
         var res = new List<(string, int)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (!InResults) seen.Add(new Visit(_path).Label);
+        if (!InResults) seen.Add(new Navigation.Visit(_path).Label);
         int i = 0;
-        foreach (var v in (back ? _back : _fwd)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
+        foreach (var v in (back ? _nav.Back : _nav.Forward)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
         return res;
     }
 
-    // Jump to the n-th entry (0 = nearest) of the back or forward list, keeping both stacks consistent.
+    // Jump to the n-th entry (0 = nearest) of the back or forward list, once that place has opened.
     public void GoHistory(bool back, int n)
     {
-        var from = back ? _back : _fwd; var to = back ? _fwd : _back;
-        if (n < 0 || n >= from.Count) return;
-        to.Push(Here());
-        for (int i = 0; i < n; i++) to.Push(from.Pop());
-        Return(from.Pop());
+        CancelEdit(false);
+        _nav.Jump(back, n, Here());
     }
 
     public void GoBack() => GoHistory(true, 0);
@@ -388,23 +374,18 @@ internal sealed partial class PaneView : Control
         if (e.IsUp) { GoUp(); return; }
         var full = PathOf(e);
         if (e.IsDir) { Navigate(full, ".."); return; }
-        if (InOnline) { OpenOnline(full, e); return; }
+        if (InOnline) { OpenCopy("Downloading " + e.Name + "…", () => OnlineDrive.CopyToOpen(full, e.Time)); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
-        if (ZipInfo is { } zi)
-        {
-            try { var tmp = ZipOps.CopyToOpen(zi.Zip, zi.Inner.Length == 0 ? e.Name : zi.Inner + "/" + e.Name); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
-            catch (Exception ex) { ShowMessage(ex.Message); }
-            return;
-        }
+        if (ZipInfo is { } zi) { OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, zi.Inner.Length == 0 ? e.Name : zi.Inner + "/" + e.Name)); return; }
         try { Native.Open(full, _path); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
-    // Enter on an online file: download a temporary copy and open it with its program (read-only: changes are not uploaded)
-    private async void OpenOnline(string full, Entry e)
+    // Enter on a file online or in an archive: a temporary copy opens with its program (read-only: changes do not go back)
+    private async void OpenCopy(string text, Func<string> copy)
     {
-        using var busy = Busy("Downloading " + e.Name + "…");
-        try { var tmp = await Task.Run(() => OnlineDrive.CopyToOpen(full, e.Time)); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
+        using var busy = Busy(text);
+        try { var tmp = await Task.Run(copy); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
@@ -413,13 +394,13 @@ internal sealed partial class PaneView : Control
     {
         var dir = System.IO.Path.GetDirectoryName(full); var name = System.IO.Path.GetFileName(full);
         if (dir == null) return;
-        if (_loaded && string.Equals(dir, _path, StringComparison.OrdinalIgnoreCase)) { SelectByName(name); return; }
+        if (_nav.Started && !InResults && PaneLocation.Same(dir, _path)) { SelectByName(name); return; }
         Navigate(dir, name);
     }
 
     private void SelectByName(string name)
     {
-        int i = _items.FindIndex(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+        int i = _list.Find(name);
         if (i < 0) { ShowMessage("Not in the list (hidden or changed): " + name); return; }
         _cursor = i; _qs = "";
         if (!_items[i].IsUp && !_items[i].IsDrive) _items[i].Sel = false;
@@ -431,69 +412,15 @@ internal sealed partial class PaneView : Control
     {
         if (toggle && SortKey == key) SortDesc = !SortDesc;
         else { SortKey = key; SortDesc = false; }
-        var cur = Current?.Name;
-        Sort();
-        if (cur != null) { int i = _items.FindIndex(x => x.Name == cur); if (i >= 0) _cursor = i; }
+        _list.Sort();
         EnsureVisible(); Invalidate(); Navigated?.Invoke(this);
     }
 
-    private void Sort()
-    {
-        var cmp = StringComparer.CurrentCultureIgnoreCase;
-        int Cmp(Entry a, Entry b)
-        {
-            if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
-            if (a.IsDir != b.IsDir) return a.IsDir ? -1 : 1;
-            int r = 0;
-            switch (SortKey)
-            {
-                case "ext": if (!a.IsDir) r = cmp.Compare(a.Ext, b.Ext); break;
-                case "size": if (!a.IsDir || a.IsDrive) r = a.Size.CompareTo(b.Size); break;
-                case "date": r = a.Time.CompareTo(b.Time); break;
-            }
-            if (SortDesc) r = -r;
-            return r != 0 ? r : NameCmp(a, b) * (SortDesc && SortKey == "name" ? -1 : 1);
-        }
-        // names that start with the same text: the shorter one first ("report.txt" before "report copy.txt"), otherwise normal culture order
-        int NameCmp(Entry a, Entry b)
-        {
-            string x = a.IsDir ? a.Name : a.Stem, y = b.IsDir ? b.Name : b.Stem;
-            if (x.Length != y.Length)
-            {
-                var (s, l) = x.Length < y.Length ? (x, y) : (y, x);
-                if (l.StartsWith(s, StringComparison.CurrentCultureIgnoreCase)) return x.Length < y.Length ? -1 : 1;
-            }
-            int c = cmp.Compare(x, y);
-            return c != 0 ? c : cmp.Compare(a.Name, b.Name);
-        }
-        if (_results is { } r && SortKey == "name") { _items.Sort(r.Compare); return; }
-        _items.Sort(Cmp);
-    }
-
     // ---- selection ----------------------------------------------------------------------------------------------
-    public List<Entry> Targets()
-    {
-        var sel = _items.Where(x => x.Sel).ToList();
-        if (sel.Count > 0) return sel;
-        var c = Current;
-        return c != null && !c.IsUp && !c.IsDrive ? new List<Entry> { c } : new List<Entry>();
-    }
-
-    private static bool Selectable(Entry e) => !e.IsUp && !e.IsDrive;
-
-    public void ClearSelection()
-    {
-        var names = _items.Where(x => x.Sel).Select(x => x.Name).ToList();
-        if (names.Count > 0) _prevSel = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in _items) e.Sel = false;
-        Invalidate();
-    }
-
-    public void RestoreSelection()
-    {
-        foreach (var e in _items) if (_prevSel.Contains(e.Name) && Selectable(e)) e.Sel = true;
-        Invalidate();
-    }
+    public List<Entry> Targets() => _list.Targets();
+    private static bool Selectable(Entry e) => PaneList.Selectable(e);
+    public void ClearSelection() { _list.Unmark(); Invalidate(); }
+    public void RestoreSelection() { _list.Remark(); Invalidate(); }
 
     public void MarkWhere(Func<Entry, bool> pred)
     {
@@ -505,7 +432,7 @@ internal sealed partial class PaneView : Control
 
     private static Regex MaskRegex(string mask)
     {
-        var parts = mask.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
+        var parts = mask.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(m => m == "*.*" ? "*" : m).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
         return new Regex(string.Join("|", parts), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
@@ -848,12 +775,9 @@ internal sealed partial class PaneView : Control
         int h = _edit.PreferredHeight, pad = Px(8);
         _edit.SetBounds(box.X + pad, box.Y + (box.Height - h) / 2, Math.Max(Px(20), box.Width - 2 * pad), h);
         _edit.Visible = true; _edit.Focus();
+        _nav.Hold();      // the rows stay where they are while a name is typed
         Invalidate();
     }
-
-    private string? _renameAfter;
-    // after the next listing that contains `name`: put the cursor on it and start renaming (used for a freshly created archive)
-    public void RenameWhenLoaded(string name) => _renameAfter = name;
 
     // F2: the item under the cursor, or all marked items at once (one mask); marked = false renames only the cursor item
     public void BeginRename() => BeginRename(true);
@@ -877,29 +801,27 @@ internal sealed partial class PaneView : Control
     // F7: a placeholder folder row at the top of the list, named in place (Enter creates it, Esc discards it).
     public void BeginNewFolder() => BeginNew("New folder");
 
-    private Action<string>? _newMaker;           // creates the file for a new-file row (null = a folder)
-    public List<Entry> Marked() => _items.Where(x => x.Sel).ToList();
+    public List<Entry> Marked() => _list.Marked;
 
-    // a placeholder row at the top of the list, named in place (Enter creates it, Esc discards it); `make` creates a file instead of a folder
-    public void BeginNew(string name, string ext = "", Action<string>? make = null)
+    // a placeholder row at the top of the list, named in place (Enter creates it, Esc discards it)
+    private void BeginNew(string name)
     {
         if (_path.Length == 0) return;
         if (InZip) { ShowMessage("Cannot create items inside an archive"); return; }
         CancelEdit(false);
-        _newMaker = make;
-        var ne = new Entry { IsDir = make == null, IsNew = true, Name = name, Ext = ext, Stem = ext.Length > 0 && name.EndsWith("." + ext, StringComparison.OrdinalIgnoreCase) ? name[..^(ext.Length + 1)] : name };
+        var ne = new Entry { IsDir = true, IsNew = true, Name = name, Stem = name };
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
         _items.Insert(at, ne); _newEntry = ne; _cursor = at; _renaming = true; _qs = "";
         EnsureVisible(); Invalidate();
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
         _edit.Text = name;
-        if (make == null) _edit.SelectAll(); else _edit.Select(0, ne.Stem.Length);
+        _edit.SelectAll();
     }
 
     // ---- suggestions while naming a new item (type chosen with Up / Down, or by typing an extension) ----
     private List<NewChoice>? _ncAll, _ncShown;
-    private NewChoice? _ncCur;
+    private NewChoice? _ncCur, _ncPicked;      // what the typed name makes; what was suggested or picked (NewName.cs)
     private string _ncStem = "";
     private bool _ncSet;
     private NewPopup? _pop;
@@ -917,11 +839,11 @@ internal sealed partial class PaneView : Control
         if (_path.Length == 0) return;
         if (InZip || InOnline) { BeginNewFolder(); return; }
         BeginNew(UniqueName("New folder"));
-        _ncAll = _ncShown = choices; _ncCur = choices.FirstOrDefault(c => c.IsFolder); _ncStem = "New folder";
+        _ncAll = _ncShown = choices; _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
         _pop ??= new NewPopup();
         _pop.Picked += PopPicked;
-        if (choices.FirstOrDefault(c => c.IsDefault) is { } dc && dc != _ncCur) ApplyChoice(dc, true);
+        if (choices.FirstOrDefault(c => c.IsDefault) is { } dc) ApplyChoice(dc, true);
         RefreshPop();
         _pop.PlaceAt(_edit.RectangleToScreen(_edit.ClientRectangle), Px(300));
         _pop.Show(FindForm());
@@ -929,17 +851,16 @@ internal sealed partial class PaneView : Control
 
     private void RefreshPop() { if (_pop != null && _ncShown != null) _pop.SetItems(_ncShown, _ncShown.IndexOf(_ncCur!)); }
     private void PopPicked(int i) { if (_ncShown != null && i < _ncShown.Count) { ApplyChoice(_ncShown[i], true); RefreshPop(); } }
-    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _edit.TextChanged -= NewTextChanged; _ncAll = _ncShown = null; _ncCur = null; }
+    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _edit.TextChanged -= NewTextChanged; _ncAll = _ncShown = null; _ncCur = _ncPicked = null; }
 
     private void ApplyChoice(NewChoice c, bool setText)
     {
         var prev = _ncCur; _ncCur = c;
         if (_newEntry != null) { _newEntry.IsDir = c.IsFolder; _newEntry.Ext = c.IsFolder ? "" : c.Ext; }
-        _newMaker = c.IsFolder ? null : c.Make;
         if (setText)
         {
-            string t = _edit.Text;
-            if (prev != null && !prev.IsFolder && prev.Ext.Length > 0 && t.EndsWith("." + prev.Ext, StringComparison.OrdinalIgnoreCase)) t = t[..^(prev.Ext.Length + 1)];
+            _ncPicked = c;
+            string full = NewName.As(c, _edit.Text, prev ?? c), t = c.IsFolder ? full : full[..^(c.Ext.Length + 1)];
             string def = c.IsFolder ? "New folder" : c.DefaultStem ?? "New " + c.Label;
             bool untouched = string.Equals(t, _ncStem, StringComparison.OrdinalIgnoreCase) || string.Equals(t, UniqueName(_ncStem), StringComparison.OrdinalIgnoreCase);
             string stem = untouched ? def : t;
@@ -954,20 +875,13 @@ internal sealed partial class PaneView : Control
         Invalidate();
     }
 
-    // typing an extension narrows the suggestions to the matching types and picks the first one
+    // typing an extension narrows the suggestions; a complete one decides the type
     private void NewTextChanged(object? s, EventArgs e)
     {
         if (_ncSet || _ncAll == null) return;
-        string t = _edit.Text; int d = t.LastIndexOf('.');
-        string ext = d >= 0 ? t[(d + 1)..] : "";
-        var cur = _ncCur;
-        if (ext.Length == 0 || cur != null && cur.Ext.Length > 0 && cur.Ext.Equals(ext, StringComparison.OrdinalIgnoreCase)) { if (_ncShown != _ncAll) { _ncShown = _ncAll; } }
-        else
-        {
-            var m = _ncAll.Where(c => !c.IsFolder && c.Ext.StartsWith(ext, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (m.Count > 0) { _ncShown = m; if (!m.Contains(_ncCur!)) ApplyChoice(m[0], false); }
-            else _ncShown = _ncAll;
-        }
+        var now = NewName.Decide(_edit.Text, _ncPicked!, _ncAll).Choice;
+        if (now != _ncCur) ApplyChoice(now, false);
+        _ncShown = NewName.Suggest(_edit.Text, now, _ncAll);
         RefreshPop();
     }
 
@@ -975,8 +889,8 @@ internal sealed partial class PaneView : Control
     {
         HidePop();
         if (_newEntry == null) return;
-        _items.Remove(_newEntry); _newEntry = null;
-        _cursor = Math.Clamp(_cursor, 0, Math.Max(0, _items.Count - 1));
+        var e = _newEntry; _newEntry = null;
+        _list.Keep(l => l.Remove(e));
     }
 
     private static bool LooksLikePath(string t) =>
@@ -1016,6 +930,7 @@ internal sealed partial class PaneView : Control
         EndRnUi();
         DropNewEntry();
         if (focus) Focus();
+        _nav.Release();
         Invalidate();
     }
 
@@ -1026,24 +941,31 @@ internal sealed partial class PaneView : Control
         bool renaming = _renaming;
         var cur = _rnItem;
         bool isNew = _newEntry != null;
-        var maker = _newMaker; _newMaker = null;
-        var nc = _ncCur;
+        var nc = _ncAll == null ? null : NewName.Decide(text, _ncPicked!, _ncAll).Choice;
+        if (nc != null) text = NewName.Decide(text, _ncPicked!, _ncAll!).Name;
+        bool typed = _edit.Text.Trim().Length > 0;
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
         EndRnUi();
         Focus();
+        _nav.Release();
         if (isNew)
         {
             DropNewEntry(); Invalidate();
-            if (maker != null && text.Length > 0 && text.LastIndexOf('.') <= 0 && nc != null && nc.Ext.Length > 0) text += "." + nc.Ext;      // a file type without an extension typed
-            if (text.Length == 0) return;
+            if (!typed) return;
             if (text.IndexOfAny(new[] { ':', '*', '?', '"', '<', '>', '|' }) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
                 if (InOnline) { _ = CreateOnline(text); return; }
                 var full = System.IO.Path.Combine(_path, text);
-                if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); Navigate(_path, text, false); return; }
-                if (maker != null) { Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!); maker(full); } else Directory.CreateDirectory(full);
-                Navigate(_path, text.Split('\\', '/')[0], false);
+                if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); _list.Focus(text); EnsureVisible(); return; }
+                if (nc is not { IsFolder: false }) Directory.CreateDirectory(full);
+                else
+                {
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+                    if (nc.Pack is { } pack) { pack(full); return; }
+                    nc.Make?.Invoke(full);
+                }
+                Arrived(System.IO.Path.Combine(_path, text.Split('\\', '/')[0]));
             }
             catch (Exception ex) { ShowMessage(ex.Message); }
             return;
@@ -1076,8 +998,8 @@ internal sealed partial class PaneView : Control
     private async Task CreateOnline(string name)
     {
         if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
-        using var busy = Busy("Creating the folder…");
-        try { await Task.Run(() => OnlineDrive.CreateFolder(_path, name)); Navigate(_path, name, false); }
+        using var busy = Busy("Creating the folder…"); var dir = _path;
+        try { await Task.Run(() => OnlineDrive.CreateFolder(dir, name)); Arrived(OnlinePath.Join(dir, name)); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
@@ -1151,7 +1073,7 @@ internal sealed partial class PaneView : Control
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
     }
 
-    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _fwd.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : -1;
+    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : -1;
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
@@ -1168,10 +1090,12 @@ internal sealed partial class PaneView : Control
     {
         base.OnMouseDown(e);
         _dragItem = null;
+        var hit = _edit.Visible && e.Y >= RowsTop && RowAt(e.Y) is var at and >= 0 && at < _items.Count ? _items[at] : null;
         Focus();
         if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
         if (_edit.Visible) CancelEdit(true);
+        if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowsTop + (now - _top) * _rowH + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
         if (e.Y < _barH)
         {
             if (e.Button == MouseButtons.Right && ButtonAt(e.Location) is var rb && rb is 0 or 1)
@@ -1352,7 +1276,7 @@ internal sealed partial class PaneView : Control
 
     private void DrawBar(Graphics g, Palette p)
     {
-        DrawNav(g, p, _rBack, "", _back.Count > 0, 0);
+        DrawNav(g, p, _rBack, "", _nav.Back.Count > 0, 0);
         if (_fwdT > 0.02) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
         var box = _rAddr;

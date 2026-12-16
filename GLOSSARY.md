@@ -8,6 +8,10 @@ A dual-pane file manager: each panel shows one place and works on the items in i
 What a panel can show: This PC, a folder, a ZIP archive or a OneDrive Online folder.
 _Avoid_: location, directory, source
 
+**Saved place**:
+A place the user keeps for quick access: the home folder, a hot path (a number key) or a favorite. It stays saved when it cannot be reached.
+_Avoid_: bookmark, preset
+
 **Search**:
 A text to look for with its options, in a place and what lies below it. Its results fill the panel but are not a place of their own.
 _Avoid_: find, query, filter (a filter only hides items of the open folder)

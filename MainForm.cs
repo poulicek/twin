@@ -17,12 +17,14 @@ internal sealed class SplitBar : Control
 internal sealed class MainForm : ThemedForm
 {
     private readonly Settings _s = Settings.Load();
+    private readonly SavedPlaces _saved;
     private readonly PaneView _l = new(), _r = new();
     private readonly KeyBar _bar = new();
     private bool _barWanted;                                   // Ctrl+B setting; the bar is still hidden when it would not fit
     private readonly SplitBar _split = new();
     private PaneView _active;
     private readonly FileCommands _files;
+    private readonly RunningWork _work = new();
     private double _ratio;
     private bool _maxPane;
     private Point? _testClick;
@@ -104,7 +106,7 @@ internal sealed class MainForm : ThemedForm
         _inToggle = true;
         try
         {
-            _maxPane = !_maxPane; _s.SinglePane = _maxPane;
+            _maxPane = !_maxPane; bool single = _maxPane; _s.Change(s => s.SinglePane = single);
             if (!wasMax)
             {
                 var wa = Screen.FromControl(this).WorkingArea;
@@ -139,6 +141,7 @@ internal sealed class MainForm : ThemedForm
 
     public MainForm(string[] args)
     {
+        _saved = new(_s);
         MainWindow = true;
         OnlineDrive.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
@@ -173,6 +176,7 @@ internal sealed class MainForm : ThemedForm
         args = rest.ToArray();
         if (shot != null)
         {
+            _s.KeepFile = true;      // a picture must not change the user's settings
             _s.X = int.MinValue; _s.Maximized = false; _s.W = shotSize?.Width ?? 1100; _s.H = shotSize?.Height ?? 680;
             Shown += (_, _) => RunShot(shot);
         }
@@ -202,7 +206,7 @@ internal sealed class MainForm : ThemedForm
         _maxPane = _s.SinglePane; ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
         _active = _s.ActivePane == 1 ? _r : _l;
-        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth);
+        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work);
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
         {
@@ -210,6 +214,7 @@ internal sealed class MainForm : ThemedForm
             if (row.Do is { } act) BeginInvoke(act);
         };
         _hintTimer.Start();
+        _closeTimer.Tick += (_, _) => { if (Working || !CanFocus) return; _closeTimer.Stop(); ShutdownBlockReasonDestroy(Handle); Close(); };
         foreach (var p in new[] { _l, _r })
         {
             p.Activated += pane => { _active = pane; UpdateTitle(); };
@@ -223,7 +228,7 @@ internal sealed class MainForm : ThemedForm
             var cols = _s.Columns.Split(',');
             p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus");
             p.ColumnsRequested += ShowColumns;
-            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = IsFav; p.IsHomePath = IsHome; p.Intercept = HintKey;
+            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.Intercept = HintKey;
         }
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
@@ -239,20 +244,23 @@ internal sealed class MainForm : ThemedForm
         string home = Places.Home;
         if (!_s.OnlinePathsV2)
         {
-            _s.Favorites = _s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
-            _s.FavoriteNames = _s.FavoriteNames.ToDictionary(kv => OnlineDrive.MigrateOld(kv.Key), kv => kv.Value);
-            _s.Left = OnlineDrive.MigrateOld(_s.Left); _s.Right = OnlineDrive.MigrateOld(_s.Right);
-            _s.OnlinePathsV2 = true;
+            _s.Change(s =>
+            {
+                if (s.OnlinePathsV2) return;
+                s.Favorites = s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
+                s.FavoriteNames = s.FavoriteNames.ToDictionary(kv => OnlineDrive.MigrateOld(kv.Key), kv => kv.Value);
+                s.Left = OnlineDrive.MigrateOld(s.Left); s.Right = OnlineDrive.MigrateOld(s.Right);
+                s.OnlinePathsV2 = true;
+            });
         }
-        string Online(string p) => OnlinePath.Is(p) ? "" : p;
-        // A saved online folder opens at once as an empty list with the loading indicator (only while signed in: no sign-in window at start-up).
+        // A folder that is gone opens as the nearest one above it, one whose drive is missing as the home folder (the panel says so). A saved online folder opens at once as an empty list with the loading indicator (only while signed in: no sign-in window at start-up).
         void Open(PaneView p, string arg, string saved)
         {
-            if (string.IsNullOrEmpty(arg) && OnlinePath.Is(saved) && OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved)) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
-            else p.Navigate(Start(arg, saved));
+            string otherwise = Native.Known(Native.Documents) ?? home;
+            if (arg.Length > 0 && Places.Resolve(arg, Environment.CurrentDirectory) is { } r) saved = r.Dir;
+            else if (saved.Length == 0 || OnlinePath.Is(saved) && !(OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved))) saved = otherwise;
+            p.Start(saved, OnlinePath.Is(saved) || OnlinePath.Is(_saved.Home) ? otherwise : _saved.Home);
         }
-        string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
-            : (!string.IsNullOrEmpty(Online(saved)) ? saved : (Native.Known(Native.Documents) ?? home));
         Open(_l, args.Length > 0 ? args[0] : "", _s.Left);
         Open(_r, args.Length > 1 ? args[1] : "", _s.Right);
     }
@@ -276,7 +284,7 @@ internal sealed class MainForm : ThemedForm
             }
             if (_testDrop is { Length: 5 } tz) { _l.Navigate(tz[4]); _testDrop = tz[..4]; t.Start(); return; }
             if (_testDrop is { } td) { _testDrop = null; File.WriteAllText(shot + ".drop.txt", _l.DebugDrop(int.Parse(td[0]), int.Parse(td[1]), uint.Parse(td[2]), td[3] == "1", _testDropFiles)); t.Interval = td[3] == "1" ? 2500 : 100; t.Start(); return; }
-            if (_testFavKey) { _s.Favorites.Clear(); _s.Favorites.Add(@"C:\Windows\System32"); Run(Keys.Control | Keys.Shift | Keys.D1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
+            if (_testFavKey) { _s.Change(s => s.Favorites = new() { @"C:\Windows\System32" }); Run(Keys.Control | Keys.Shift | Keys.D1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
             if (_testBusy == 1) { _l.DebugBusy(); t.Interval = 3000; _testBusy = 2; t.Start(); return; }
             if (_testBusy == 2) { File.WriteAllText(shot + ".busy.txt", _l.BusyStats()); Snap(shot + ".busy.png"); _l.Navigate(@"C:\Windows\Fonts"); t.Interval = 800; _testBusy = 0; t.Start(); return; }      // leaving the loading folder must end the indicator
             if (_testDlg) DarkDialog.Snapshot(this, shot + ".dlg.png");
@@ -300,6 +308,7 @@ internal sealed class MainForm : ThemedForm
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e); _active.Focus();
+        if (_s.Problem is { } problem) BeginInvoke(() => DarkDialog.Info(this, "Settings", problem));
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
@@ -323,11 +332,10 @@ internal sealed class MainForm : ThemedForm
         return Places.Quick().Concat(Places.Extra()).Any(x => PaneLocation.Same(x.Path, path));
     }
 
-    private List<string> Favs() => _s.Favorites.Where(f => (OnlinePath.Is(f) ? OnlineDrive.KnownMount(f) : Directory.Exists(f)) && !IsPreset(f)).ToList();
+    private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) _active.Navigate(p); else _active.ShowMessage("No favorite on this key"); }
 
-    private bool IsHome(string path) => PaneLocation.Same(path, Places.HomeFolder(_s));
-
-    private bool IsFav(string path) => _s.Favorites.Contains(path, StringComparer.OrdinalIgnoreCase);
+    // Other windows may have saved places meanwhile.
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); }
 
     // F4: share the selected items (or the one under the cursor) through the shell's Share command.
     private void ShareSelected()
@@ -341,31 +349,33 @@ internal sealed class MainForm : ThemedForm
     private void ToggleHome(PaneView pane)
     {
         var p = pane.Path; if (p.Length == 0) return;
-        if (IsHome(p))
+        if (_saved.IsHome(p))
         {
-            if (_s.HomePath == null) { pane.ShowMessage("This is your home folder (Ctrl+;)"); return; }
-            _s.HomePath = null; pane.ShowMessage("Home reset to the user folder");
+            if (!_saved.OwnHome) { pane.ShowMessage("This is your home folder (Ctrl+;)"); return; }
+            _saved.SetHome(null); pane.ShowMessage("Home reset to the user folder");
         }
-        else { _s.HomePath = p; pane.ShowMessage("Home folder set (Ctrl+;)"); }
+        else { _saved.SetHome(p); pane.ShowMessage("Home folder set (Ctrl+;)"); }
         _l.Invalidate(); _r.Invalidate();
+        if (_hint.Visible) ShowHint();
     }
 
     private void ToggleFavorite(PaneView pane)
     {
         var p = pane.Path; if (p.Length == 0) return;
         if (IsPreset(p)) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
-        var i = _s.Favorites.FindIndex(f => string.Equals(f, p, StringComparison.OrdinalIgnoreCase));
-        if (i >= 0) { _s.Favorites.RemoveAt(i); _s.FavoriteNames.Remove(p); pane.ShowMessage("Removed from favorites"); }
+        if (_saved.IsFavorite(p)) { _saved.Remove(p); pane.ShowMessage("Removed from favorites"); }
         else
         {
+            string? name = null;
             if (OnlinePath.Is(p))
             {
                 // an online folder has no name worth showing in menus: ask for a friendly one
-                var nm = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineDrive.DisplayName(p));
-                if (nm == null) return;
-                if (nm.Trim().Length > 0) _s.FavoriteNames[p] = nm.Trim();
+                name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineDrive.DisplayName(p));
+                if (name == null) return;
             }
-            _s.Favorites.Add(p); pane.ShowMessage(_s.Favorites.Count <= 9 ? $"Favorite added: {FavKey(_s.Favorites.Count)}" : "Favorite added (places menu)"); }
+            int n = _saved.Add(p, name?.Trim());
+            pane.ShowMessage(n <= 9 ? $"Favorite added: {FavKey(n)}" : "Favorite added (places menu)");
+        }
         _l.Invalidate(); _r.Invalidate();
         if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
     }
@@ -380,9 +390,8 @@ internal sealed class MainForm : ThemedForm
         // favourites: Ctrl+Shift+1..9 (also while the card is up)
         if (k >= Keys.D1 && k <= Keys.D9 && mods == (Keys.Control | Keys.Shift))
         {
-            var favs = Favs(); int fi = k - Keys.D1;
             _hintBlocked = true; _hint.Visible = false;
-            if (fi < favs.Count) _active.Navigate(favs[fi]); else _active.ShowMessage("No favorite on this key");
+            GoFavorite(k - Keys.D0);
             return true;
         }
         if (!_hint.Visible || mods != Keys.Control) return false;
@@ -420,19 +429,17 @@ internal sealed class MainForm : ThemedForm
         var left = new List<HintOverlay.Row> { new("\u2013", "Do nothing") };      // first and selected by default: release Ctrl to cancel
         for (int n = 1; n <= 9; n++)
         {
-            var p = Places.Hot(_s, n);
+            var p = _saved.Hot(n);
             if (p == null) { left.Add(new(n.ToString(), "not set", null, true)); continue; }
             left.Add(new(n.ToString(), Places.NameOf(p), () => _active.Navigate(p)));
         }
         // favourites have their own keys (Ctrl+Shift+1..9, shown here as Shift+1..9), the digits stay with the preset folders
-        var favs = Favs();
-        var favRows = new List<HintOverlay.Row>();
-        for (int i = 0; i < favs.Count && i < 9; i++) { var f = favs[i]; favRows.Add(new("\u21E7" + (i + 1), Places.NameOf(f), () => _active.Navigate(f))); }
+        var favRows = _saved.Favorites().Take(9).Select(f => new HintOverlay.Row("\u21E7" + f.Number, f.Name, () => _active.Navigate(f.Path), !f.There)).ToList();      // dim = cannot be reached now
         static string L(Cmd c) => Commands.Letter(c);
         var go = new List<HintOverlay.Row>
         {
             new(".", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
-            new(";", "Home", () => _active.Navigate(Places.HomeFolder(_s))),
+            new(";", "Home", () => _active.Navigate(_saved.Home)),
             new("\\", "Root of the drive", _active.GoRoot),
             new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),
             new(L(Cmd.Search), "Search here", _active.BeginSearch),
@@ -491,16 +498,40 @@ internal sealed class MainForm : ThemedForm
         Text = PaneLocation.TitleOf(_active.Path) + " - Twin";
     }
 
+    // ---- closing while file work is running -----------------------------------------------------------------------
+    // The work runs in this process and would be cut off: an archive that is being changed would be lost. So closing waits for it.
+    private bool _closeWhenDone;      // (then _closeTimer looks whether the work is done)
+    private readonly System.Windows.Forms.Timer _closeTimer = new() { Interval = 300 };
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool ShutdownBlockReasonCreate(IntPtr h, string reason);
+    [DllImport("user32.dll")] private static extern bool ShutdownBlockReasonDestroy(IntPtr h);
+
+    private bool Working => _work.Any || Native.ShellAtWork();      // (a drop or the Explorer menu: the shell copies on its own)
+
+    private bool MayClose(CloseReason why)
+    {
+        if (!Working) return true;
+        string what = _work.Any ? _work.What : "copying";
+        _closeTimer.Stop(); _closeWhenDone = why == CloseReason.WindowsShutDown;
+        if (_closeWhenDone) { ShutdownBlockReasonCreate(Handle, "Twin is still " + what); _closeTimer.Start(); return false; }      // Windows waits (or asks), then Twin closes on its own
+        if (!DarkDialog.Confirm(this, "Twin", $"Twin is still {what}. Closing now would cut it off.", "Close when finished", no: "Keep open")) return false;
+        if (!Working) return true;      // finished while the question was open
+        _closeWhenDone = true; _closeTimer.Start();
+        _active.ShowMessage($"Closing when finished ({what})");
+        return false;
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (!MayClose(e.CloseReason)) { e.Cancel = true; return; }
         base.OnFormClosing(e);
-        _s.Left = _l.Path; _s.Right = _r.Path;
-        _s.LeftSort = _l.SortKey; _s.LeftDesc = _l.SortDesc; _s.RightSort = _r.SortKey; _s.RightDesc = _r.SortDesc;
-        _s.ActivePane = _active == _r ? 1 : 0; _s.Split = _ratio; _s.Theme = Theme.Mode;
-        _s.Maximized = WindowState == FormWindowState.Maximized;
-        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
-        _s.X = b.X; _s.Y = b.Y; _s.W = b.Width; _s.H = b.Height;
-        _s.Save();
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
+        _s.Change(s =>
+        {
+            s.Left = _l.Path; s.Right = _r.Path;
+            s.LeftSort = _l.SortKey; s.LeftDesc = _l.SortDesc; s.RightSort = _r.SortKey; s.RightDesc = _r.SortDesc;
+            s.ActivePane = _active == _r ? 1 : 0; s.Split = _ratio; s.Maximized = max;
+            s.X = b.X; s.Y = b.Y; s.W = b.Width; s.H = b.Height;
+        });
     }
 
     protected override void WndProc(ref Message m)
@@ -568,18 +599,18 @@ internal sealed class MainForm : ThemedForm
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
         {
             int n = k - Keys.D0;
-            if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _s.HotPaths[n.ToString()] = _active.Path; _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
-            if (ctrl && shift) { var fv = Favs(); if (n >= 1 && n <= fv.Count) _active.Navigate(fv[n - 1]); else _active.ShowMessage("No favorite on this key"); return true; }
+            if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _saved.SetHot(n, _active.Path); _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
+            if (ctrl && shift) { GoFavorite(n); return true; }
             if (shift && !ctrl && (alt || _active.QuickActive)) return false;
-            if (ctrl && alt || shift && alt) { if (Places.Hot(_s, n) is { } po) Other.Navigate(po); return true; }
-            if (Places.Hot(_s, n) is { } p) { _active.Navigate(p); return true; }
+            if (ctrl && alt || shift && alt) { if (_saved.Hot(n) is { } po) Other.Navigate(po); return true; }
+            if (_saved.Hot(n) is { } p) { _active.Navigate(p); return true; }
             return true;
         }
         // punctuation keys are matched by the character they type on the current keyboard layout (Czech: ; is not Oem1)
         if (ctrl && !shift && !alt)
         {
             if (Is(k, '.')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
-            if (Is(k, ';')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
+            if (Is(k, ';')) { _active.Navigate(_saved.Home); return true; }
             if (Is(k, '/')) { OpenTerminal(); return true; }
         }
         if (k == Keys.Divide && !shift && !alt && (ctrl || !_active.QuickActive)) { OpenTerminal(); return true; }
@@ -631,14 +662,15 @@ internal sealed class MainForm : ThemedForm
             case Cmd.DirSizesMarked: _active.CalcDirSizes(false); break;
             case Cmd.Filter: Filter(); break;
             case Cmd.DriveInfo: DriveInfoDialog(); break;
-            case Cmd.Hidden: _s.ShowHidden = _l.ShowHidden = _r.ShowHidden = !_s.ShowHidden; _l.Reload(); _r.Reload(); break;
+            case Cmd.Hidden: bool hidden = !_s.ShowHidden; _s.Change(s => s.ShowHidden = hidden); _l.ShowHidden = _r.ShowHidden = hidden; _l.Reload(); _r.Reload(); break;
             case Cmd.TogglePanels: TogglePanes(); break;
             case Cmd.Maximize: WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
             case Cmd.Minimize: WindowState = FormWindowState.Minimized; break;
-            case Cmd.KeyBar: _s.ShowKeyBar = _barWanted = !_barWanted; PerformLayout(); break;
+            case Cmd.KeyBar: bool bar = _barWanted = !_barWanted; _s.Change(s => s.ShowKeyBar = bar); PerformLayout(); break;
             case Cmd.Theme:
                 Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");
-                _active.ShowMessage("Theme: " + Theme.Mode); break;
+                var mode = Theme.Mode; _s.Change(s => s.Theme = mode);
+                _active.ShowMessage("Theme: " + mode); break;
             case Cmd.Update: _active.ShowMessage("Checking for updates..."); _ = (_updater ??= new Updater(_s.AutoUpdate)).CheckAsync(manual: true); break;
         }
     }
@@ -687,7 +719,7 @@ internal sealed class MainForm : ThemedForm
         {
             var full = Path.Combine(_active.Path, n.Trim());
             if (!File.Exists(full)) File.Create(full).Dispose();
-            _active.Navigate(_active.Path, n.Trim(), false);
+            _active.Arrived(full);
             EditFile(full);
         }
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
@@ -742,7 +774,7 @@ internal sealed class MainForm : ThemedForm
             list.Add(new NewChoice
             {
                 Label = marked.Count == 1 ? "ZIP archive from the selected item" : $"ZIP archive from {marked.Count} items", Ext = "zip", Icon = ShellIcons.ForExt("zip").Icon,
-                IsDefault = true, DefaultStem = stem, Make = p => ZipOps.CreateAt(p, paths),
+                IsDefault = true, DefaultStem = stem, Pack = p => _files.PackAs(pane, p, paths),
             });
         }
         list.Add(new NewChoice { Label = "Folder", Icon = ShellIcons.FolderIcon(), IsFolder = true });
@@ -759,7 +791,8 @@ internal sealed class MainForm : ThemedForm
         void Item(string text, Func<bool> get, Action<bool> set) => m.Add(text, () =>
         {
             set(!get());
-            _s.Columns = string.Join(",", new[] { _l.ColExt ? "ext" : "", _l.ColSize ? "size" : "", _l.ColBytes ? "bytes" : "", _l.ColDate ? "date" : "", _l.ColTime ? "time" : "", _l.ColAttr ? "attr" : "", _l.ColStatus ? "" : "nostatus" }.Where(x => x.Length > 0));
+            var cols = string.Join(",", new[] { _l.ColExt ? "ext" : "", _l.ColSize ? "size" : "", _l.ColBytes ? "bytes" : "", _l.ColDate ? "date" : "", _l.ColTime ? "time" : "", _l.ColAttr ? "attr" : "", _l.ColStatus ? "" : "nostatus" }.Where(x => x.Length > 0));
+            _s.Change(s => s.Columns = cols);
             _r.ColExt = _l.ColExt; _r.ColSize = _l.ColSize; _r.ColBytes = _l.ColBytes; _r.ColDate = _l.ColDate; _r.ColTime = _l.ColTime; _r.ColAttr = _l.ColAttr; _r.ColStatus = _l.ColStatus;
             _l.ApplyColumns(); _r.ApplyColumns();
         }, true, get());
@@ -789,9 +822,9 @@ internal sealed class MainForm : ThemedForm
     private void CompareDirs()
     {
         if (_l.Path.Length == 0 || _r.Path.Length == 0) return;
-        var a = _l.Items.Where(e => !e.IsDir && !e.IsUp).ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
-        var b = _r.Items.Where(e => !e.IsDir && !e.IsUp).ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
-        bool Diff(Entry e, Dictionary<string, Entry> other) => !other.TryGetValue(e.Name, out var o) || e.Time > o.Time.AddSeconds(2) || e.Size != o.Size;
+        var a = _l.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
+        var b = _r.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
+        bool Diff(Entry e, Dictionary<string, Entry> other) => !other.TryGetValue(PaneList.Key(e), out var o) || e.Time > o.Time.AddSeconds(2) || e.Size != o.Size;
         _l.MarkWhere(e => Diff(e, b)); _r.MarkWhere(e => Diff(e, a));
         _active.ShowMessage("Marked files that are missing, newer or different in the other panel");
     }
@@ -843,26 +876,22 @@ internal sealed class MainForm : ThemedForm
         var cur = pane.Path;
         if (cur.Length > 0)
         {
-            m.Add(IsFav(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(IsFav(cur) ? "\uE735" : "\uE734"));
-            m.Add(IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
+            m.Add(_saved.IsFavorite(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(_saved.IsFavorite(cur) ? "\uE735" : "\uE734"));
+            m.Add(_saved.IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
             m.AddSeparator();
         }
         for (int n = 1; n <= 9; n++)
         {
-            var p = Places.Hot(_s, n);
+            var p = _saved.Hot(n);
             if (p == null) continue;
-            var name = _s.HotPaths.ContainsKey(n.ToString()) ? p : Places.NameOf(p);
+            var name = _saved.OwnHot(n) && !OnlinePath.Is(p) ? p : Places.NameOf(p);
             m.Add($"{name}\tCtrl+{n}", () => pane.Navigate(p), isChecked: string.Equals(p, cur, StringComparison.OrdinalIgnoreCase));
         }
-        var favs = Favs();
+        var favs = _saved.Favorites();
         if (favs.Count > 0)
         {
             m.AddSeparator();
-            for (int i = 0; i < favs.Count; i++)
-            {
-                var ff = favs[i];
-                m.Add($"\u2605 {Places.NameOf(ff)}" + (i < 9 ? $"\t{FavKey(i + 1)}" : ""), () => pane.Navigate(ff), isChecked: string.Equals(ff, cur, StringComparison.OrdinalIgnoreCase));
-            }
+            foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{FavKey(f.Number)}" : ""), () => pane.Navigate(f.Path), f.There, PaneLocation.Same(f.Path, cur));
         }
         m.AddSeparator();
         m.Add("OneDrive Online", () => pane.Navigate(OnlinePath.Root), isChecked: OnlinePath.Is(cur) && OnlinePath.Split(cur).Mount == null, icon: MenuGlyph("\uE753"));      // own drive only; a shared link is a place of its own

@@ -21,7 +21,12 @@ internal static class OnlineAuth
     private static readonly object Gate = new(), Flow = new();
     private static string? _access, _refresh;
     private static DateTime _expires;
-    private static bool _loaded;
+    private static string _account = "";                 // made anew at every sign-in and kept next to the token: tells another account (also one another window signed in to)
+    private static DateTime _stamp;                       // the token file as this window knows it
+    private static bool _read;
+
+    // Changes with the account: what was learned about the old one (its drive) does not count any more.
+    public static string Account { get { lock (Gate) { Load(); return _account; } } }
 
     public static Action<string> OpenBrowser = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });      // the system default browser (replaced by the diagnostic)
     public static Func<string?>? AskClientId;            // set by MainForm: asks for the application (client) ID (runs on the UI thread)
@@ -36,8 +41,9 @@ internal static class OnlineAuth
     {
         lock (Gate)
         {
-            _access = _refresh = null; _expires = default; _loaded = true;
+            _access = _refresh = null; _expires = default; _account = ""; _read = true;
             try { File.Delete(StorePath); } catch { }
+            _stamp = Stamp();
         }
     }
 
@@ -60,6 +66,8 @@ internal static class OnlineAuth
             if (rt != null && Refresh(clientId, rt)) { lock (Gate) return _access!; }
             try { SignIn(clientId); }
             catch (OnlineException ex) { _lastFailure = ex.Message; throw; }
+            catch (Exception ex) { _lastFailure = "Sign-in failed: " + ex.Message; throw new OnlineException(_lastFailure, offline: true); }      // no browser could be opened
+            finally { _cancel = null; _pendingUrl = null; }
             lock (Gate) return _access!;
         }
     }
@@ -84,7 +92,7 @@ internal static class OnlineAuth
         {
             var id = AskClientId?.Invoke()?.Trim();
             if (!Guid.TryParse(id, out _)) throw new OnlineException("OneDrive needs the application (client) ID of your own app registration - see the README");
-            s.OnlineClientId = id; s.Save();
+            s.Change(x => x.OnlineClientId = id);
         }
         return s.OnlineClientId!;
     }
@@ -115,8 +123,8 @@ internal static class OnlineAuth
             var left = deadline - DateTime.UtcNow;
             bool got;
             try { got = left > TimeSpan.Zero && next.Wait(left, cts.Token); }
-            catch (OperationCanceledException) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in cancelled", offline: true); }
-            if (!got) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in timed out", offline: true); }
+            catch (OperationCanceledException) { throw new OnlineException("Sign-in cancelled", offline: true); }
+            if (!got) throw new OnlineException("Sign-in timed out", offline: true);
             var ctx = next.Result;
             var q = ctx.Request.QueryString;
             bool mine = ctx.Request.HttpMethod == "GET" && q["state"] == state && (q["code"] != null || q["error"] != null);
@@ -134,9 +142,8 @@ internal static class OnlineAuth
             }
             catch { }
         }
-        _cancel = null; _pendingUrl = null;
         if (code == null) throw new OnlineException("Sign-in failed: " + error, offline: true);
-        Token(Form(("client_id", clientId), ("scope", Scopes), ("code", code), ("redirect_uri", redirect), ("grant_type", "authorization_code"), ("code_verifier", verifier)));
+        Token(Form(("client_id", clientId), ("scope", Scopes), ("code", code), ("redirect_uri", redirect), ("grant_type", "authorization_code"), ("code_verifier", verifier)), Guid.NewGuid().ToString("N"));
         Notify?.Invoke("Signed in to OneDrive");
     }
 
@@ -146,7 +153,7 @@ internal static class OnlineAuth
         catch (OnlineException ex) when (ex.Data.Contains("grant")) { return false; }     // refresh token expired / revoked: sign in again
     }
 
-    private static void Token(string body)
+    private static void Token(string body, string? account = null)      // account: a new sign-in
     {
         HttpResponseMessage r;
         try { r = Http.PostAsync(Authority + "token", new StringContent(body, Encoding.ASCII, "application/x-www-form-urlencoded")).GetAwaiter().GetResult(); }
@@ -165,6 +172,8 @@ internal static class OnlineAuth
             var access = root.GetProperty("access_token").GetString(); int secs = root.GetProperty("expires_in").GetInt32();
             lock (Gate)
             {
+                if (account != null) _account = account;
+                else { Load(); if (_refresh == null) throw new OnlineException("Signed out of OneDrive", offline: true); }      // signed out while the token was renewed: do not bring it back
                 _access = access; _expires = DateTime.UtcNow.AddSeconds(secs);
                 if (root.TryGetProperty("refresh_token", out var rt) && rt.GetString() is { Length: > 0 } nr) { _refresh = nr; Save(); }
             }
@@ -174,24 +183,37 @@ internal static class OnlineAuth
     // ---- storage ----
     private static void Load()
     {
-        if (_loaded) return;
-        _loaded = true;
+        var now = Stamp();
+        if (_read && now == _stamp) return;
+        _read = true; _stamp = now;      // first time, or another window has signed in, signed out or renewed the token
+        string? refresh = null, account = "";
         try
         {
             if (File.Exists(StorePath))
-                _refresh = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(StorePath), null, DataProtectionScope.CurrentUser));
+            {
+                var kept = Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(StorePath), null, DataProtectionScope.CurrentUser)).Split('\n');
+                refresh = kept[0]; account = kept.Length > 1 ? kept[1] : "";
+            }
         }
-        catch { _refresh = null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _read = false; return; }      // another window is writing it: what is known stays, look again next time
+        catch { }      // not readable on this account: signed out
+        if (refresh == null || account != _account) _access = null;
+        _refresh = refresh; _account = account;
     }
+
+    private static DateTime Stamp() { try { return File.GetLastWriteTimeUtc(StorePath); } catch { return default; } }
 
     private static void Save()
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(StorePath)!);
-            File.WriteAllBytes(StorePath, ProtectedData.Protect(Encoding.UTF8.GetBytes(_refresh!), null, DataProtectionScope.CurrentUser));
+            var fresh = StorePath + ".new";      // other windows never see half of it
+            File.WriteAllBytes(fresh, ProtectedData.Protect(Encoding.UTF8.GetBytes(_refresh + "\n" + _account), null, DataProtectionScope.CurrentUser));
+            File.Move(fresh, StorePath, overwrite: true);
         }
         catch { }
+        _stamp = Stamp();
     }
 
     private static string B64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');

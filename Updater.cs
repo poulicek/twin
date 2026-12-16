@@ -50,10 +50,17 @@ internal sealed class Updater : IDisposable
         _timer.Start();
     }
 
+    // The version of the exe in place: a newer one than the running one after an update.
+    private static Version OnDisk()
+    {
+        try { var v = System.Diagnostics.FileVersionInfo.GetVersionInfo(ExePath); return new Version(v.FileMajorPart, v.FileMinorPart, v.FileBuildPart); }
+        catch { return Current; }
+    }
+
     // Removes the previous exe left behind by an update (it could not be deleted while it was running).
     public static void CleanUp()
     {
-        try { File.Delete(ExePath + ".old"); } catch { /* still running in another window: next start */ }
+        foreach (var old in Directory.GetFiles(Path.GetDirectoryName(ExePath)!, Path.GetFileName(ExePath) + ".old*")) try { File.Delete(old); } catch { /* still running in another window: next start */ }
         try { File.Delete(ExePath + ".new"); } catch { }
     }
 
@@ -77,6 +84,8 @@ internal sealed class Updater : IDisposable
             if (!Version.TryParse(tag.TrimStart('v', 'V'), out var latest)) throw new InvalidDataException($"unexpected tag '{tag}'");
             latest = new Version(latest.Major, latest.Minor, Math.Max(latest.Build, 0));
             if (latest <= Current) { Done(manual, $"You have the latest version ({Current})."); return; }
+
+            if (latest <= OnDisk()) { if (manual) Result?.Invoke($"Twin {latest} is installed - restart Twin to use it."); return; }      // by this window or another one
 
             string? url = null, digest = null, hashUrl = null;
             foreach (var asset in root.GetProperty("assets").EnumerateArray())
@@ -112,9 +121,11 @@ internal sealed class Updater : IDisposable
                 entry.ExtractToFile(fresh, overwrite: true);
             }
 
-            File.Move(exe, exe + ".old", overwrite: true);
+            var old = exe + ".old";
+            for (int i = 2; File.Exists(old); i++) { try { File.Delete(old); break; } catch { old = exe + ".old" + i; } }      // an earlier version may still be running from it
+            File.Move(exe, old);
             try { File.Move(fresh, exe); }
-            catch { File.Move(exe + ".old", exe); throw; }        // put the running version back
+            catch { File.Move(old, exe); throw; }        // put the running version back
 
             Log($"{latest} installed");
             SyncInstalledVersion(latest);

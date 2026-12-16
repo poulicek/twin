@@ -109,15 +109,5 @@ internal sealed partial class PaneView
     }
 
     public string BusyStats() => string.Join("\r\n", _busyFrames.Zip(_busyFrames.Skip(1), (a, b) => (b - a).ToString("0.0")));
-    public void DebugBusy() { _busyLog = true; Apply("onedrive:\\Documents", new List<Entry>(), -1, null, false, false); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
-
-    // Start-up: the panel shows the saved online folder at once (empty, with the indicator) and fills it when OneDrive answers.
-    // If the folder cannot be read (signed out, offline, deleted) the panel goes to `fallback`.
-    public async void StartOnline(string path, string fallback)
-    {
-        Apply(path, new List<Entry>(), -1, null, false, false);
-        _loadError = false;
-        await LoadAsync(path, null, false, false);
-        if (_loadError && string.Equals(_path, path, StringComparison.OrdinalIgnoreCase)) Navigate(fallback, null, false);
-    }
+    public void DebugBusy() { _busyLog = true; Show("onedrive:\\Documents", new(), -1, null); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
 }

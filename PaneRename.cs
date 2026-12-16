@@ -127,19 +127,19 @@ internal sealed partial class PaneView
         return false;
     }
 
-    // The items have their new names on disk: a folder is read again with the cursor on the first one; search results stay open and only
+    // The items have their new names on disk: a folder is read again; search results stay open and only
     // show the new names (also when they no longer match the search), so the cursor and the marks stay where they are.
     private void Renamed(List<(Entry E, string New)> items)
     {
-        if (!InResults) { Navigate(_path, items.Count > 0 ? items[0].New : null, false); return; }
         foreach (var (e, name) in items)
         {
             string old = System.IO.Path.Combine(e.Folder ?? "", e.Name), now = System.IO.Path.Combine(e.Folder ?? "", name);
-            e.Rename(name);
-            if (!e.IsDir) continue;
+            e.Rename(name);      // the cursor and the marks stay on it
+            if (!InResults || !e.IsDir) continue;
             foreach (var x in _items)      // hits inside a renamed folder
                 if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = now + f[old.Length..];
         }
+        if (!InResults) { _nav.Refresh(renamed: true); return; }
         if (_again != null) StartSearch(true);      // the new hits may still have the old names
         else if (_sPump.Enabled && items.Count > 0) _focusHit = PathOf(items[0].E);      // stay on it when the finished list is sorted
         Invalidate();
@@ -152,11 +152,10 @@ internal sealed partial class PaneView
         var plan = RnPlan(targets, names);
         if (Renaming.Problem(plan) is { } problem) { ShowMessage(problem); return false; }
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }
-        EndRnUi(); Focus();
+        EndRnUi(); Focus(); _nav.Release();
         try
         {
             Renaming.Run(plan);
-            if (!InResults) foreach (var n in names) _pending.Add((_path, n));      // keep the marks over the reload
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }

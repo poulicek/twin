@@ -7,9 +7,10 @@ internal sealed class FileCommands
     private readonly Form _owner;
     private readonly Func<PaneView> _active;
     private readonly Func<PaneView?> _other;
+    private readonly RunningWork _work;                                  // every command here is in it while it runs (closing the window waits)
     private readonly Action<IReadOnlyCollection<string>?> _refresh;      // both panels; the OneDrive items that are gone (search results there cannot look)
 
-    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh) { _owner = owner; _active = active; _other = other; _refresh = refresh; }
+    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh, RunningWork work) { _work = work; _owner = owner; _active = active; _other = other; _refresh = refresh; }
 
     private readonly List<string> _gone = new();
     private void Refresh() { var gone = _gone.ToArray(); _gone.Clear(); _refresh(gone); }
@@ -27,6 +28,9 @@ internal sealed class FileCommands
     private Task<bool> Shell(int func, IEnumerable<string> from, string? to) { var h = _owner.Handle; return Task.Run(() => Native.FileOp(h, func, from, to)); }
 
     private Task<bool> Delete(IEnumerable<string> paths, bool recycle) { var h = _owner.Handle; return Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
+
+    // Work on an archive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
+    private Task<T> OnArchive<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
 
     // Folder to folder. Search results can share a name: the second one arrives as "name (2).ext".
     private async Task<bool> ShellCopy(List<string> from, string to, bool move)
@@ -57,10 +61,15 @@ internal sealed class FileCommands
         }
         else if (question != null && !DarkDialog.Confirm(_owner, title, question + "\n\n" + names, title)) overwrite = null;
         if (overwrite is not { } yes) return null;
-        var r = await Task.Run(() => plan.Run(yes, t => _owner.BeginInvoke(() => pane.ShowMessage(t))));
+        Action<string> say = t => _owner.BeginInvoke(() => pane.ShowMessage(t));
+        bool archive = PaneLocation.Of(to).Kind == LocationKind.Zip || items.Any(i => !OnlinePath.Is(i.Path) && PaneLocation.Of(PaneLocation.ParentOf(i.Path) ?? "").Kind == LocationKind.Zip);
+        Transfer.Result r;
+        try { r = archive ? await OnArchive(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p)) : await Task.Run(() => plan.Run(yes, say)); }
+        catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
+        if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
         _gone.AddRange(r.Gone);
         if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true)) r.Failed.Add(("Originals", "copied, but not all of them were removed"));
-        _owner.BeginInvoke(() => pane.ShowMessage($"{r.Done} item(s) {(move ? "moved" : "copied")}" + (r.Skipped > 0 ? $", {r.Skipped} skipped" : "")));      // after the progress texts
+        _owner.BeginInvoke(() => pane.ShowMessage((r.Cancelled && r.Left.Count > 0 ? "Cancelled: " : "") + $"{r.Done} item(s) {(move ? "moved" : "copied")}" + (r.Skipped > 0 ? $", {r.Skipped} skipped" : "")));      // after the progress texts
         if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, $"{r.Failed.Count} item(s) had a problem:\n\n" + string.Join("\n", r.Failed.Take(8).Select(x => $"   {x.Name}: {x.Problem}")) + (r.Failed.Count > 8 ? $"\n… and {r.Failed.Count - 8} more" : ""));
         return r;
     }
@@ -96,6 +105,7 @@ internal sealed class FileCommands
     // ---- copy / move to the other panel (F5 / F6) --------------------------------------------------------------------
     public async void CopyMove(bool move, List<Entry>? only = null)
     {
+        using var work = _work.Start(move ? "moving" : "copying");
         var src = _active();
         if (_other() is not { } dst) { if (!move) DuplicateSelected(); return; }
         var items = only ?? src.Targets();
@@ -127,18 +137,21 @@ internal sealed class FileCommands
     // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
     private async void DuplicateSelected()
     {
+        using var work = _work.Start("copying");
         var pane = _active(); var items = pane.Targets();
         if (pane.InOnline) { pane.ShowMessage(pane.Where.Refusal!); return; }
         if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList()); }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
-        if (made.Count == 1 && PaneLocation.Same(Path.GetDirectoryName(made[0])!, pane.Path)) pane.RefreshThenRename(Path.GetFileName(made[0])); else Refresh();
+        Refresh();
+        if (made.Count == 1) pane.Arrived(made[0], rename: true);
     }
 
     // ---- delete --------------------------------------------------------------------------------------------------------
     public async void DeleteItems(bool permanent, List<Entry>? only = null)
     {
+        using var work = _work.Start("deleting");
         var src = _active();
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
@@ -152,7 +165,11 @@ internal sealed class FileCommands
         try
         {
             if (online) foreach (var p in paths) { await Task.Run(() => OnlineDrive.Delete(p)); _gone.Add(p); }
-            else if (zip is { } z) await Task.Run(() => ZipOps.Delete(z.Zip, items.Select(i => (z.Inner.Length == 0 ? i.Name : z.Inner + "/" + i.Name, i.IsDir)).ToList()));
+            else if (zip is { } z)
+            {
+                var names = items.Select(i => (z.Inner.Length == 0 ? i.Name : z.Inner + "/" + i.Name, i.IsDir)).ToList();
+                await OnArchive(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
+            }
             else await Delete(paths, recycle: !permanent);
         }
         catch (Exception ex) { src.ShowMessage(ex.Message); }
@@ -168,16 +185,25 @@ internal sealed class FileCommands
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
         var paths = items.Select(src.PathOf).ToList();
-        src.ShowMessage("Compressing…");
-        try
-        {
-            var made = await Task.Run(() => ZipOps.Compress(paths));
-            src.ClearSelection();
-            Refresh();
-            src.Navigate(src.Path, Path.GetFileName(made), false);
-            src.RenameWhenLoaded(Path.GetFileName(made));
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
+        if (await Pack(src, paths, p => ZipOps.Compress(paths, p), "Compressing…") is not { } made) return;
+        src.ClearSelection();
+        Refresh();
+        src.Arrived(made, rename: true);
+    }
+
+    // F7 with marked items: they become an archive of the typed name.
+    public async void PackAs(PaneView pane, string target, List<string> paths)
+    {
+        if (await Pack(pane, paths, p => { ZipOps.CreateAt(target, paths, p); return target; }, "Compressing…") is { } made) { Refresh(); pane.Arrived(made); }
+    }
+
+    // null = stopped or failed: there is no archive then
+    private async Task<string?> Pack(PaneView pane, List<string> paths, Func<IWorkProgress, string> make, string text)
+    {
+        using var work = _work.Start("compressing"); using var busy = pane.Busy(text);
+        var dir = Path.GetDirectoryName(paths[0].TrimEnd('\\')) ?? "";
+        try { return await OnArchive(ProgressWindow.Doing.Copying, dir, dir, paths.Count, make); }
+        catch (Exception ex) { pane.ShowMessage(ex.Message); return null; }
     }
 
     public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
@@ -188,8 +214,8 @@ internal sealed class FileCommands
         var src = _active();
         var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(IsZip).Select(src.PathOf).ToList();
         if (zips.Count == 0) { src.ShowMessage("Select a .zip file first"); return; }
-        bool inside = src.InZip; var at = src.Path; string? last = null;
-        src.ShowMessage("Extracting…");
+        bool inside = src.InZip; string? last = null;
+        using var work = _work.Start("extracting"); using var busy = src.Busy("Extracting…");
         try
         {
             foreach (var zip in zips)
@@ -197,19 +223,21 @@ internal sealed class FileCommands
                 var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineDrive.Item(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList());
                 var to = here ? Path.GetDirectoryName(zip)! : ZipOps.FolderFor(zip);
                 if (!here) Directory.CreateDirectory(to);
-                if (await Carry(items, to, false, src, "Extract") == null) break;
-                last = to;
+                var r = await Carry(items, to, false, src, "Extract");
+                if (r is not { Done: > 0 }) { if (!here) try { Directory.Delete(to); } catch { } }      // (only while it is empty)
+                else last = to;
+                if (r is null or { Cancelled: true }) break;
             }
         }
         catch (Exception ex) { src.ShowMessage(ex.Message); Refresh(); return; }
-        if (last == null) { src.ShowMessage("Nothing extracted"); return; }
+        if (last == null) { src.ShowMessage("Nothing extracted"); Refresh(); return; }
         src.ClearSelection();
         Refresh();
-        if (!here && !inside && src.Path == at) src.Navigate(at, Path.GetFileName(last), false);
+        if (!here && !inside) src.Arrived(last);
     }
 
     // ---- clipboard -----------------------------------------------------------------------------------------------------
-    public void Copy(bool cut, List<Entry>? only = null)
+    public async void Copy(bool cut, List<Entry>? only = null)
     {
         var src = _active();
         var items = only ?? src.Targets();
@@ -219,10 +247,12 @@ internal sealed class FileCommands
         {
             // from an archive: unpack to a temp folder and put those files on the clipboard (always a copy)
             cut = false;
+            using var busy = src.Busy("Copying…");
             try
             {
-                var tmp = TempCopies.Default.NewFolder("clip");
-                var r = Transfer.Plan(Items(src, items), tmp, false).Run(true);
+                var tmp = TempCopies.Default.NewFolder("clip"); var from = Items(src, items);
+                var r = await OnArchive(ProgressWindow.Doing.Copying, src.ZipInfo!.Value.Zip, tmp, from.Count, p => Transfer.Plan(from, tmp, false).Run(true, null, p));
+                if (r.Cancelled && r.Left.Count > 0) { src.ShowMessage("Cancelled"); return; }
                 if (r.Failed.Count > 0) { src.ShowMessage($"{r.Failed[0].Name}: {r.Failed[0].Problem}"); return; }
                 Clip.SetFiles(r.Targets, cut);
             }
@@ -234,8 +264,9 @@ internal sealed class FileCommands
 
     public async void Paste()
     {
-        var pane = _active();
-        if (pane.Path.Length == 0) return;
+        var pane = _active(); var dir = pane.Path;      // the panel may show something else by the time the copy is done
+        if (dir.Length == 0) return;
+        using var work = _work.Start("pasting");
         if (Clip.Get() is not { } clip)
         {
             // Salamander: Ctrl+V with a path on the clipboard goes there
@@ -244,7 +275,7 @@ internal sealed class FileCommands
         }
         if (pane.InOnline || pane.InZip || clip.Online != null)
         {
-            if (await PasteItems(pane, pane.Path, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;
+            if (await PasteItems(pane, dir, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;
             // what did not arrive stays cut
             if (r.Left.Count == 0) Clip.Clear(); else if (clip.Online != null) Clip.SetOnline(r.Left, true); else Clip.SetFiles(r.Left.Select(i => i.Path), true);
             return;
@@ -253,9 +284,9 @@ internal sealed class FileCommands
         try
         {
             // copying into the folder the item is already in makes a copy ("name - Copy.ext") instead of asking to overwrite; moving there does nothing
-            var here = clip.Paths.ToLookup(f => PaneLocation.Same(Path.GetDirectoryName(f.TrimEnd('\\')) ?? "", pane.Path));
+            var here = clip.Paths.ToLookup(f => PaneLocation.Same(Path.GetDirectoryName(f.TrimEnd('\\')) ?? "", dir));
             var from = here[false].ToList(); onlyCopies = from.Count == 0;
-            all = from.Count == 0 || await ShellCopy(from, pane.Path, clip.Cut);
+            all = from.Count == 0 || await ShellCopy(from, dir, clip.Cut);
             if (!clip.Cut) made = await Duplicate(here[true]);
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
@@ -264,7 +295,8 @@ internal sealed class FileCommands
             var left = all ? new() : clip.Paths.Where(Path.Exists).ToList();
             if (left.Count == 0) Clip.Clear(); else Clip.SetFiles(left, true);
         }
-        if (onlyCopies && made.Count == 1) { pane.RefreshThenRename(Path.GetFileName(made[0])); _other()?.Refresh2(); } else Refresh();
+        Refresh();
+        if (onlyCopies && made.Count == 1) pane.Arrived(made[0], rename: true);
     }
 
     // Items dropped on a OneDrive folder or an open archive, `dir`.
@@ -273,7 +305,7 @@ internal sealed class FileCommands
     // From or to OneDrive or an archive. null = the user said no, or it failed.
     private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineDrive.Item> items, bool move)
     {
-        using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
+        using var busy = pane.Busy((move ? "Moving" : "Copying") + "…"); using var work = _work.Start(move ? "moving" : "copying");
         Transfer.Result? r = null;
         try
         {

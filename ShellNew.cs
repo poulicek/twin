@@ -107,5 +107,6 @@ internal sealed class NewChoice
     public Bitmap? Icon;
     public bool IsFolder, IsDefault;
     public string? DefaultStem;        // name suggested instead of "New <label>"
+    public Action<string>? Pack;       // the ZIP of the marked items: made in the background
     public Action<string>? Make;       // creates the file at the given path (file types)
 }

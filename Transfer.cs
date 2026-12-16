@@ -17,6 +17,7 @@ internal sealed class Transfer
 
     public sealed class Result
     {
+        public bool Cancelled;                                  // the user stopped it: what did not arrive is in Left
         public int Done, Skipped;                               // chosen items of which something arrived; files left out because they exist
         public List<string> Originals = new();                  // local items to put into the Recycle Bin (a move)
         public List<string> Gone = new();                       // OneDrive items that are not there any more
@@ -66,13 +67,13 @@ internal sealed class Transfer
         for (int i = 2; ; i++) if ($"{stem} ({i}){ext}" is var n && !taken(n)) return n;
     }
 
-    // Every item gets its turn; afterwards the first problem is thrown (so that a move keeps the original). Without a connection it stops at once.
+    // Every item gets its turn; afterwards the first problem is thrown (so that a move keeps the original). Without a connection, or when the user wants to stop, it ends at once.
     public static void Each<T>(IEnumerable<T> items, Func<T, string> name, Action<T> act)
     {
         string? first = null; int problems = 0;
         foreach (var item in items)
             try { act(item); }
-            catch (Exception ex) when (ex is not OnlineException { Offline: true }) { first ??= name(item) + ": " + ex.Message; problems++; }
+            catch (Exception ex) when (ex is not (OnlineException { Offline: true } or OperationCanceledException)) { first ??= name(item) + ": " + ex.Message; problems++; }
         if (first != null) throw new IOException(first + (problems > 1 ? $" (and {problems - 1} more)" : ""));
     }
 
@@ -111,37 +112,37 @@ internal sealed class Transfer
     }
 
     // ---- carrying out ------------------------------------------------------------------------------------------------
-    // overwrite = the answer for all Clashes. Throws only when nothing was changed (an archive takes everything or nothing).
-    public Result Run(bool overwrite, Action<string>? say = null)
+    // overwrite = the answer for all Clashes. Throws only when nothing was changed (an archive takes everything or nothing; also when stopped).
+    public Result Run(bool overwrite, Action<string>? say = null, IWorkProgress? progress = null)
     {
         var steps = _top.SelectMany(n => n.Steps).Where(n => n.State == State.Waiting).ToList();
         if (!overwrite) { foreach (var n in steps.Where(n => n.Clash)) n.State = State.Skipped; steps.RemoveAll(n => n.Clash); }
-        if (_to.Archive is { } into) Pack(into, steps);
+        if (_to.Archive is { } into) Pack(into, steps, progress);
         else
         {
-            foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => ZipPath.Split(n.Item.Path)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList());
+            foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => ZipPath.Split(n.Item.Path)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList(), progress);
             Online(steps.Where(n => n.State == State.Waiting).ToList(), say);
         }
-        var r = new Result { Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)) };
+        var r = new Result { Cancelled = progress?.Cancelled == true, Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)) };
         foreach (var n in _top)
         {
             if (n.Complete || n.Steps.Any(s => s.State == State.Arrived)) { r.Done++; r.Targets.Add(Join(n.Dir, n.Name)); }
             foreach (var s in n.Steps.Where(s => s.State != State.Arrived)) { r.Left.Add(s.Item); if (s.State == State.Failed) r.Failed.Add((OnlinePath.Leaf(s.Item.Path), s.Problem)); }
         }
-        if (_move) RemoveOriginals(r);
+        if (_move) RemoveOriginals(r, progress);
         return r;
     }
 
-    private static void Pack((string Zip, string Inner) into, List<Node> steps)
+    private static void Pack((string Zip, string Inner) into, List<Node> steps, IWorkProgress? progress)
     {
         if (steps.Count == 0) return;
-        ZipOps.Add(into.Zip, steps.Select(n => (n.Item.Path, Join(n.Dir, n.Name)[(into.Zip.Length + 1)..].Replace('\\', '/'), n.Clash)).ToList());
+        ZipOps.Add(into.Zip, steps.Select(n => (n.Item.Path, Join(n.Dir, n.Name)[(into.Zip.Length + 1)..].Replace('\\', '/'), n.Clash)).ToList(), progress);
         foreach (var n in steps) n.State = State.Arrived;
     }
 
-    private static void Unpack(string zip, List<Node> steps)
+    private static void Unpack(string zip, List<Node> steps, IWorkProgress? progress)
     {
-        var answers = ZipOps.Extract(zip, steps.Select(n => (ZipPath.Split(n.Item.Path)!.Value.Inner, n.Item.IsDir, n.Dir, n.Name)).ToList());
+        var answers = ZipOps.Extract(zip, steps.Select(n => (ZipPath.Split(n.Item.Path)!.Value.Inner, n.Item.IsDir, n.Dir, n.Name)).ToList(), progress);
         for (int i = 0; i < steps.Count; i++) if (answers[i] is { } problem) steps[i].Fail(problem); else steps[i].State = State.Arrived;
     }
 
@@ -163,7 +164,7 @@ internal sealed class Transfer
         }
     }
 
-    private void RemoveOriginals(Result r)
+    private void RemoveOriginals(Result r, IWorkProgress? progress)
     {
         var fromZip = new Dictionary<string, List<(string, bool)>>(StringComparer.OrdinalIgnoreCase);
         foreach (var n in _top.SelectMany(n => n.Arrived))
@@ -185,7 +186,7 @@ internal sealed class Transfer
             else r.Originals.Add(path);
         }
         foreach (var (zip, entries) in fromZip)
-            try { ZipOps.Delete(zip, entries); }
+            try { ZipOps.Delete(zip, entries, progress); }
             catch (Exception ex) { r.Failed.Add((Path.GetFileName(zip), "extracted, but still in the archive: " + ex.Message)); }
     }
 }

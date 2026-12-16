@@ -20,24 +20,7 @@ internal sealed partial class PaneView
 
     public void SetSearchOptions(bool sub, bool content, bool exact) { _query = _query with { Sub = sub, Content = content, Exact = exact }; _keepOptions = true; }      // diagnostics
 
-    // ---- Back / Forward: a visited place is a folder or the results of a search in it --------------------------------
-    private sealed record Visit(string Path, SearchQuery? Search = null, string? Focus = null)
-    {
-        public string Label => Search?.Title ?? (Path.Length == 0 ? "This PC" : Path);
-    }
-
-    private Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsUp: false } c ? PathOf(c) : null) : new(_path);
-
-    private async void Return(Visit v)
-    {
-        if (v.Search is not { } q) { Navigate(v.Path, null, false); return; }
-        EndSearch(false);
-        await LoadAsync(v.Path, null, false, false);
-        if (_path != v.Path || _search) return;      // the folder is gone, or something else was opened meanwhile
-        SetSearchOptions(q.Sub, q.Content, q.Exact);
-        BeginSearch(q.Text);
-        _focusHit = v.Focus;
-    }
+    private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsUp: false } c ? PathOf(c) : null) : new(_path);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
@@ -120,6 +103,9 @@ internal sealed partial class PaneView
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
+    // The plain folder again instead of the results: nothing marked, the cursor where it was before.
+    private void BackToFolder() { _list.Clear(); _top = 0; _nav.Refresh(_lastFocus.GetValueOrDefault(_path)); }
+
     // Leaves search mode. restore = put the plain folder listing back (Esc); false when a navigation is about to replace the list anyway.
     public void EndSearch(bool restore)
     {
@@ -127,7 +113,7 @@ internal sealed partial class PaneView
         bool had = InResults;
         _sDebounce.Stop(); LeaveResults();
         _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = "";
-        if (restore && had) _ = LoadAsync(_path, null, false, false);
+        if (restore && had) BackToFolder();
         if (restore) Focus();
         Invalidate();
     }
@@ -139,7 +125,9 @@ internal sealed partial class PaneView
             case Keys.Escape: e.SuppressKeyPress = true; if (_items.Any(x => x.Sel)) ClearSelection(); else EndSearch(true); break;      // marked items first, then the search
             case Keys.Enter:
                 e.SuppressKeyPress = true;
+                if (_sbox.Text.Trim().Length == 0) break;      // nothing to look for: the item under the cursor is not what Enter is about here
                 if (!e.Control && GoFromBox()) break;
+                if (_sDebounce.Enabled || !InResults) { _sDebounce.Stop(); RunSearch(_sbox.Text); Focus(); break; }      // just typed: look first
                 Focus(); if (e.Control) RevealCurrent(); else if (Current is { IsUp: false } c0) Open(c0); break;
             case Keys.Down: case Keys.Up: case Keys.PageDown: case Keys.PageUp:
                 e.SuppressKeyPress = true; Focus();
@@ -149,7 +137,7 @@ internal sealed partial class PaneView
         }
     }
 
-    private void LeaveResults() { _sPump.Stop(); _results?.Stop(); _results = null; _again = null; _focusHit = null; }
+    private void LeaveResults() { _sPump.Stop(); _results?.Stop(); _results = null; _list.Best = null; _again = null; _focusHit = null; }
 
     private void RunSearch(string text)
     {
@@ -157,7 +145,7 @@ internal sealed partial class PaneView
         if (_query.CanRun && !IsPathText(_query.Text)) { StartSearch(); return; }
         bool had = InResults;
         LeaveResults();
-        if (had) _ = LoadAsync(_path, null, false, false);
+        if (had) BackToFolder();
         Invalidate();
     }
 
@@ -165,9 +153,10 @@ internal sealed partial class PaneView
     private void StartSearch(bool again = false)
     {
         LeaveResults();
-        _gen++;                                   // a folder load still in flight must not overwrite the results
-        _results = Search.Start(_query, ShowHidden);
-        if (again) _again = new(); else { _items = new(); _cursor = 0; _top = 0; }
+        if (!again && _results == null && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
+        _nav.Cancel();                            // a folder still being read must not overwrite the results
+        _results = Search.Start(_query, ShowHidden); _list.Best = _results.Compare;
+        if (again) _again = new(); else { _list.Clear(); _top = 0; }
         _sPump.Start();
         Invalidate();
     }
@@ -189,16 +178,10 @@ internal sealed partial class PaneView
         if (_again is { } hits)
         {
             _again = null;
-            if (s.Error == null)      // offline: better the old hits than none
-            {
-                var marked = _items.Where(x => x.Sel).Select(PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                foreach (var x in hits) x.Sel = marked.Contains(PathOf(x));
-                _items = hits;
-            }
+            if (s.Error == null) _list.Renew(hits);      // offline: better the old hits than none
         }
-        Sort();
-        int i = at == null ? -1 : _items.FindIndex(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
-        _cursor = i >= 0 ? i : Math.Clamp(_cursor, 0, Math.Max(0, _items.Count - 1));
+        else _list.Sort();
+        if (at == null || !_list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase))) _cursor = at == null ? 0 : _cursor;
         EnsureVisible(); Invalidate();
     }
 
@@ -214,11 +197,8 @@ internal sealed partial class PaneView
     // After file operations the results stay; the items that are gone drop out (removed: what Twin deleted or moved away on OneDrive).
     private void DropGone(Search results, IReadOnlyCollection<string>? removed)
     {
-        var cur = Current;
-        results.DropGone(_items, removed);
+        _list.Keep(l => results.DropGone(l, removed));
         if (_again != null) results.DropGone(_again, removed);
-        int i = cur == null ? -1 : _items.IndexOf(cur);
-        _cursor = i >= 0 ? i : Math.Clamp(_cursor, 0, Math.Max(0, _items.Count - 1));
         EnsureVisible(); Invalidate();
     }
 

@@ -22,6 +22,8 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`).
 - Nothing is overwritten without asking: one question for the whole copy or move (*Overwrite*, *Skip these*, *Cancel*), also for ZIP archives and OneDrive Online.
+- Longer changes to a ZIP archive show the Windows progress window; *Cancel* leaves the archive as it was. Closing Twin while it copies or packs offers to close when finished.
+- Favorites, home and number keys can point to OneDrive Online and ZIP archives too, and are shared by all open windows.
 - Rename with variables (`[N]`, `[E]`, `[C:3]`, `[D]`…) for one or many items (`F2`), inline new folder / file
   (`F7`) with type suggestions.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.

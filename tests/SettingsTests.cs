@@ -1,0 +1,66 @@
+namespace Twin.Tests;
+
+// The settings file with several windows, and the places saved in it.
+[TestClass]
+public class SettingsTests
+{
+    private string _dir = "", _file = "";
+    [TestInitialize] public void Before() { _dir = Directory.CreateTempSubdirectory("twin-set").FullName; _file = Path.Combine(_dir, "settings.json"); }
+    [TestCleanup] public void After() => Directory.Delete(_dir, true);
+    private Settings Load() => Settings.Load(_file);
+
+    [TestMethod] public void Two_windows_keep_each_others_places()
+    {
+        var a = Load(); var b = Load(); var pa = new SavedPlaces(a); var pb = new SavedPlaces(b);
+        Assert.AreEqual(1, pa.Add(@"C:\one", null)); Assert.AreEqual(2, pb.Add(@"C:\two", "Two")); pa.SetHome(@"C:\h"); pb.SetHot(3, @"C:\hot");
+        a.Change(s => s.W = 900); b.Change(s => s.W = 800);      // closing
+        var c = Load();
+        CollectionAssert.AreEqual(new[] { @"C:\one", @"C:\two" }, c.Favorites); Assert.AreEqual(@"C:\h", c.HomePath); Assert.AreEqual(@"C:\hot", c.HotPaths["3"]); Assert.AreEqual(800, c.W); Assert.AreEqual("Two", c.FavoriteNames[@"C:\two"]);
+        a.Refresh(); Assert.AreEqual(@"C:\two", pa.FavoriteAt(2));
+        pa.Remove(@"C:\one"); b.Refresh(); Assert.IsFalse(pb.IsFavorite(@"C:\one"));
+    }
+
+    [TestMethod] public void A_damaged_file_is_put_aside()
+    {
+        File.WriteAllText(_file, "{ \"Favorites\": [ \"C:\\\\x\""); var s = Load();
+        Assert.IsNotNull(s.Problem); s.Change(x => x.W = 5);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(_dir, "settings.damaged.json")), "C:\\\\x"); Assert.AreEqual(5, Load().W);
+    }
+
+    [TestMethod] public void A_file_that_cannot_be_read_is_not_overwritten_and_the_change_is_made_up_for()
+    {
+        Load().Change(x => x.Favorites.Add("a")); Settings s;
+        using (new FileStream(_file, FileMode.Open, FileAccess.Read, FileShare.None)) { s = Load(); Assert.IsNotNull(s.Problem); s.Change(x => x.Favorites.Add("b")); }
+        s.Change(x => x.W = 7);
+        var now = Load(); CollectionAssert.AreEqual(new[] { "a", "b" }, now.Favorites); Assert.AreEqual(7, now.W);
+    }
+
+    [TestMethod] public void A_picture_run_changes_nothing() { var s = Load(); s.KeepFile = true; s.Change(x => x.W = 1); Assert.AreEqual(1, s.W); Assert.IsFalse(File.Exists(_file)); }
+
+    [TestMethod] public void Opened_links_are_kept_only_with_a_place_in_them()
+    {
+        var s = Load(); s.OnlineMounts.Add(new() { Name = "A" }); s.OnlineMounts.Add(new() { Name = "B" });
+        new SavedPlaces(s).Add(@"onedrive:\?A\x", null); new SavedPlaces(s).SetHome(@"onedrive:\?B");
+        Assert.HasCount(2, Load().OnlineMounts); new SavedPlaces(s).SetHome(null);
+        Assert.AreEqual("A", Load().OnlineMounts.Single().Name); Assert.HasCount(2, s.OnlineMounts);
+    }
+
+    [TestMethod] public void Every_kind_of_place_can_be_home()
+    {
+        var p = new SavedPlaces(Load());
+        foreach (var path in new[] { @"onedrive:\Docs", @"C:\a.zip\in", @"X:\gone" }) { p.SetHome(path); Assert.AreEqual(path, p.Home); Assert.IsTrue(p.IsHome(path + "\\")); p.SetHot(2, path); Assert.AreEqual(path, p.Hot(2)); }
+        p.SetHome(null); Assert.AreEqual(Places.Home, p.Home);
+    }
+
+    [TestMethod] public void A_missing_favorite_keeps_its_number()
+    {
+        var p = new SavedPlaces(Load()); p.Add(Path.Combine(_dir, "gone"), null); p.Add(_dir, null);
+        var f = p.Favorites(); Assert.IsFalse(f[0].There); Assert.IsTrue(f[1].There); Assert.AreEqual(2, f[1].Number); Assert.AreEqual(_dir, p.FavoriteAt(2));
+    }
+
+    [TestMethod] public void A_drive_that_does_not_answer_is_not_waited_for()
+    {
+        var t = System.Diagnostics.Stopwatch.StartNew(); var r = SavedPlaces.There(new[] { "a", "b" }, x => { if (x == "b") return false; Thread.Sleep(3000); return false; });
+        Assert.IsLessThan(1500, t.ElapsedMilliseconds); CollectionAssert.AreEqual(new[] { true, false }, r);
+    }
+}

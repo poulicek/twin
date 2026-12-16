@@ -1,7 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Twin;
 
+// What Twin remembers, in settings.json. Several windows can be open, so nobody writes the whole file from memory: `Change` applies one
+// change to this window's values and to what the file holds at that moment, and takes over the saved places other windows have added.
+// A file that cannot be understood is put aside (settings.damaged.json), one that cannot be read right now is not written.
 internal sealed class Settings
 {
     public string Left { get; set; } = "";
@@ -31,26 +35,89 @@ internal sealed class Settings
     public bool OnlinePathsV2 { get; set; }                       // saved onedrive: paths were converted to the layout with the own drive as root
     public Dictionary<string, string> FavoriteNames { get; set; } = new();     // friendly names of favourites (path -> name)
 
-    private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "settings.json");
+    [JsonIgnore] public bool KeepFile;                            // diagnostics: changes stay in memory
+    [JsonIgnore] public string? Problem { get; private set; }     // what to tell the user about the file
+    [JsonIgnore] public string? File { get; private set; }        // null = only in memory
 
-    public static Settings Load()
+    public static string DefaultFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "settings.json");
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private readonly List<Action<Settings>> _waiting = new();     // changes the file has not got yet
+    private (DateTime, long) _seen;                                       // the file as this window knows it
+
+    public static Settings Load(string? file = null)
     {
-        try { if (File.Exists(FilePath)) return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath)) ?? new(); }
-        catch { }
-        return new Settings();
+        file ??= DefaultFile;
+        Settings s; string? problem = null;
+        try { s = Read(file, ref problem) ?? new(); } catch { s = new(); problem = "The settings could not be read, the defaults are used for now"; }
+        s.File = file; s.Problem = problem; s._seen = Stamp(file);
+        return s;
     }
 
-    public void Save()
+    private static (DateTime, long) Stamp(string file) { try { var f = new FileInfo(file); return (f.LastWriteTimeUtc, f.Exists ? f.Length : 0); } catch { return default; } }
+
+    // null = there is no file, or a damaged one (now put aside). Throws when it cannot be read at the moment.
+    private static Settings? Read(string file, ref string? problem)
     {
+        for (int attempt = 0; ; attempt++)
+            try
+            {
+                if (!System.IO.File.Exists(file)) return null;
+                var s = JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(file)) ?? throw new JsonException();
+                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.FavoriteNames ??= new();
+                return s;
+            }
+            catch (JsonException)
+            {
+                var aside = Path.ChangeExtension(file, ".damaged.json");
+                System.IO.File.Move(file, aside, overwrite: true);
+                problem = "The settings were damaged and start anew; the old ones are in " + aside;
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 5) { Thread.Sleep(30); }
+    }
+
+    private Settings Copy() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this))!;
+
+    // The one way to keep something. The same change runs twice, on this window's values and on the file's.
+    public void Change(Action<Settings> change)
+    {
+        var before = File == null || KeepFile ? null : Copy();      // what a missing file starts from
+        change(this);
+        if (before == null) return;
+        _waiting.Add(change);
+        using var one = new Mutex(false, "Twin.settings"); bool mine = false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            // Folders opened from sharing links are not remembered, unless a favorite points into them.
-            var all = OnlineMounts;
-            OnlineMounts = all.Where(m => Favorites.Any(f => OnlinePath.Is(f) && string.Equals(OnlinePath.Split(f).Mount, m.Name, StringComparison.OrdinalIgnoreCase))).ToList();
-            try { File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true })); }
-            finally { OnlineMounts = all; }
+            try { mine = one.WaitOne(2000); } catch (AbandonedMutexException) { mine = true; }
+            string? problem = null;
+            var now = Read(File!, ref problem) ?? before;
+            foreach (var c in _waiting) c(now);
+            now.OnlineMounts = Join(now.OnlineMounts, OnlineMounts).Where(m => now.Points(m)).ToList();      // folders opened from sharing links are not remembered, unless a saved place is in them
+            Directory.CreateDirectory(Path.GetDirectoryName(File!)!);
+            using (var f = new FileStream(File + ".new", FileMode.Create)) { JsonSerializer.Serialize(f, now, Json); f.Flush(true); }
+            for (int attempt = 0; ; attempt++)
+                try { System.IO.File.Move(File + ".new", File!, overwrite: true); break; }      // never a half-written file
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20) { Thread.Sleep(25); }      // a virus scanner or a synchronisation is looking at it
+            _waiting.Clear(); _seen = Stamp(File!); TakeOver(now);
         }
-        catch { }
+        catch { }      // kept for the next change
+        finally { if (mine) one.ReleaseMutex(); }
     }
+
+    // Another window may have saved places: take them over. Cheap when nothing changed.
+    public void Refresh()
+    {
+        if (File == null || KeepFile || Stamp(File) == _seen) return;
+        try { string? problem = null; if (Read(File, ref problem) is { } now) { _seen = Stamp(File); foreach (var c in _waiting) c(now); TakeOver(now); } } catch { }
+    }
+
+    private void TakeOver(Settings now)
+    {
+        Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
+        OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
+    }
+
+    private static List<OnlineMount> Join(List<OnlineMount> a, List<OnlineMount> b) => a.Concat(b).DistinctBy(m => m.Name.ToLowerInvariant()).ToList();
+
+    private bool Points(OnlineMount m) => Favorites.Concat(HotPaths.Values).Append(HomePath ?? "").Any(p => OnlinePath.Is(p) && string.Equals(OnlinePath.Split(p).Mount, m.Name, StringComparison.OrdinalIgnoreCase));
 }

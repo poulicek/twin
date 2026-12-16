@@ -62,6 +62,16 @@ internal static class Native
         return r == 0 && op.fAnyOperationsAborted == 0;
     }
 
+    // A progress or question window of the shell is open in this process: it is still copying, moving or deleting.
+    public static bool ShellAtWork()
+    {
+        for (IntPtr h = IntPtr.Zero; (h = FindWindowExW(IntPtr.Zero, h, "OperationStatusWindow", null)) != IntPtr.Zero;)
+            if (GetWindowThreadProcessId(h, out uint pid) != 0 && pid == (uint)Environment.ProcessId) return true;
+        return false;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string? title);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+
     // SHObjectProperties opens the real Properties sheet for any path (ShellExecuteEx "properties" failed with "Unspecified error" for
     // the profile folder); the old verb call stays as a fallback, with its own error UI suppressed.
     public static void Properties(IntPtr owner, string path)
@@ -158,20 +168,18 @@ internal static class Native
         catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { WorkingDirectory = dir, UseShellExecute = true }); } catch { } }
     }
 
-    // OneDrive: "Always keep on this device" (+P) / "Free up space" (+U), applied with attrib.exe (also recursive for folders).
-    public static void CloudPin(IEnumerable<string> paths, bool keep)
+    // OneDrive: "Always keep on this device" (pinned) / "Free up space" (unpinned), for a folder with everything in it, hidden files too.
+    public static Task CloudPin(IEnumerable<string> paths, bool keep)
     {
-        foreach (var p in paths)
+        const int Pinned = 0x80000, Unpinned = 0x100000;
+        var all = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true };
+        void Mark(FileSystemInfo i)
         {
-            try
-            {
-                var psi = new ProcessStartInfo("attrib.exe") { UseShellExecute = false, CreateNoWindow = true };
-                psi.ArgumentList.Add(keep ? "+P" : "+U"); psi.ArgumentList.Add(keep ? "-U" : "-P"); psi.ArgumentList.Add(p);
-                if (Directory.Exists(p)) { psi.ArgumentList.Add("/S"); psi.ArgumentList.Add("/D"); }
-                Process.Start(psi);
-            }
-            catch { }
+            try { i.Attributes = (FileAttributes)((int)i.Attributes & ~(Pinned | Unpinned) | (keep ? Pinned : Unpinned)); } catch { }      // no rights, or in use
+            if (i is DirectoryInfo { LinkTarget: null } d) try { foreach (var x in d.EnumerateFileSystemInfos("*", all)) Mark(x); } catch { }
         }
+        var list = paths.ToList();
+        return Task.Run(() => { foreach (var p in list) Mark(Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p)); });
     }
 
     public static void Open(string path, string? workDir = null)

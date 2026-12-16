@@ -29,7 +29,11 @@ internal static class OnlineDrive
 
     public static Settings? Config;                                     // set by MainForm
     private static readonly OnlineMount Home = new() { Name = HomeName };
-    private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
+    // The way to OneDrive. Everything above it (addresses, paging, retries, uploads in pieces) is the same for the tests, which answer themselves.
+    internal static HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
+    internal static Func<bool, string> Token = OnlineAuth.GetToken;      // true = the last one was refused
+    internal static Func<string> Account = () => OnlineAuth.Account;
+    internal static Action<TimeSpan> Wait = Thread.Sleep;
 
     public readonly record struct Item(string Path, bool IsDir, DateTime Time)
     {
@@ -90,16 +94,19 @@ internal static class OnlineDrive
         return n;
     }
 
-    public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); }      // for this session; saved only while a favorite points into it (Settings.Save)
+    public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); }      // for this session; saved only while a saved place is in it (Settings.Change)
+
+    private sealed record OwnDrive(string Account, string Drive, string Root);
+    private static OwnDrive? _home;      // the own drive of the account it was asked for
 
     private static (string Drive, string Item) Ids(OnlineMount m)
     {
-        if (m.DriveId.Length == 0)
-        {
-            m.DriveId = Get(Graph + "me/drive?$select=id").GetProperty("id").GetString() ?? "";
-            m.ItemId = Get(Graph + "me/drive/root?$select=id").GetProperty("id").GetString() ?? "";
-        }
-        return (m.DriveId, m.ItemId);
+        if (m != Home) return (m.DriveId, m.ItemId);
+        Token(false);      // signs in when needed: only then it is known whose drive it is
+        var account = Account(); var h = _home;
+        if (h == null || h.Account != account)
+            _home = h = new(account, Get(Graph + "me/drive?$select=id").GetProperty("id").GetString() ?? "", Get(Graph + "me/drive/root?$select=id").GetProperty("id").GetString() ?? "");
+        return (h.Drive, h.Root);
     }
 
     private static string EscapePath(string rel) => string.Join("/", rel.Split('/').Select(Uri.EscapeDataString));
@@ -131,7 +138,7 @@ internal static class OnlineDrive
         for (int attempt = 0; ; attempt++)
         {
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
-            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OnlineAuth.GetToken(force));
+            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(force));
             HttpResponseMessage r;
             try { r = Http.Send(req, HttpCompletionOption.ResponseHeadersRead); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive", offline: true); }
@@ -139,7 +146,7 @@ internal static class OnlineDrive
             if ((int)r.StatusCode is 429 or 503 or 504 && attempt < 4)
             {
                 var wait = r.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2 << attempt);
-                r.Dispose(); Thread.Sleep(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait); continue;
+                r.Dispose(); Wait(wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait); continue;
             }
             return r;
         }

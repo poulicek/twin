@@ -42,9 +42,6 @@ internal static class Places
         return false;
     }
 
-    // The folder Ctrl+; goes to: the one the user marked as home, else the user profile folder.
-    public static string HomeFolder(Settings s) => Ok(s.HomePath) ?? Home;
-
     // Folder with the synced SharePoint libraries: "<Home>\<organisation>" (next to "OneDrive - <organisation>"), else a library
     // mount point from the OneDrive registry data. null when nothing is synced.
     private static string? _sharePoint; private static bool _spDone;
@@ -104,15 +101,6 @@ internal static class Places
         Add("Program Files", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
         Add("Windows", Environment.GetFolderPath(Environment.SpecialFolder.Windows));
         return l;
-    }
-
-    // Hot path n (1..9, 0 = 10th). Falls back to the default order when the user has not set one.
-    public static string? Hot(Settings s, int n)
-    {
-        if (s.HotPaths.TryGetValue(n.ToString(), out var p) && Ok(p) != null) return p;
-        var order = Quick();          // the presets only: favourites have their own Ctrl+Shift+1..9 keys
-        int i = (n == 0 ? 10 : n) - 1;
-        return i < order.Count ? order[i].Path : null;
     }
 
     public static string NameOf(string path)

@@ -1,0 +1,67 @@
+using System.Net;
+using System.Net.Http;
+
+namespace Twin.Tests;
+
+// The OneDrive client against answers made up here: no network, no account.
+[TestClass]
+[DoNotParallelize]
+public class OnlineDriveTests
+{
+    private sealed class Fake(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override HttpResponseMessage Send(HttpRequestMessage r, CancellationToken c) { string body = ""; if (r.Content != null) { using var s = new StreamReader(r.Content.ReadAsStream(c), System.Text.Encoding.Latin1); body = s.ReadToEnd(); } return answer(r, body); }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) => Task.FromResult(Send(r, c));
+    }
+
+    private readonly List<string> _log = new(); private readonly List<TimeSpan> _waits = new(); private string _account = "";
+    private readonly (HttpClient, Func<bool, string>, Func<string>, Action<TimeSpan>, Settings?) _real = (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = f => f ? "new" : "old"; OnlineDrive.Account = () => _account; OnlineDrive.Wait = _waits.Add; OnlineDrive.Config = new(); }
+    [TestCleanup] public void After() => (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config) = _real;
+
+    private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
+    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineDrive.Http = new(new Fake((r, body) =>
+    {
+        var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body.Length}");
+        return rest(u, r) ?? (u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{_account}\"}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : Ok("{\"value\":[]}"));
+    }));
+
+    [TestMethod] public void A_folder_is_read_page_by_page()
+    {
+        Answers((u, _) => u.Contains("page2") ? Ok("{\"value\":[{\"name\":\"b.txt\",\"size\":5}]}") : u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a\",\"folder\":{}}],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/page2\"}") : null);
+        var l = OnlineDrive.Read(@"onedrive:\x", null); Assert.AreEqual("a,b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[0].IsDir); Assert.AreEqual(5, l[1].Size);
+    }
+
+    [TestMethod] public void Another_account_means_another_drive()
+    {
+        Answers((_, _) => null); OnlineDrive.Read(@"onedrive:\", null); OnlineDrive.Read(@"onedrive:\", null); var first = _account;
+        Assert.AreEqual(1, _log.Count(x => x.Contains("/me/drive?")));
+        _account = Guid.NewGuid().ToString(); _log.Clear(); OnlineDrive.Read(@"onedrive:\", null);
+        Assert.IsTrue(_log[^1].Contains("D-" + _account)); Assert.IsFalse(_log.Any(x => x.Contains(first)));
+    }
+
+    [TestMethod] public void Busy_servers_are_asked_again_later()
+    {
+        int n = 0; Answers((u, _) => { if (!u.Contains("/children") || ++n > 2) return null; var r = Ok("", HttpStatusCode.TooManyRequests); if (n == 1) r.Headers.Add("Retry-After", "7"); return r; });
+        OnlineDrive.Read(@"onedrive:\", null); CollectionAssert.AreEqual(new[] { 7.0, 4.0 }, _waits.Select(w => w.TotalSeconds).ToArray());
+    }
+
+    [TestMethod] public void A_refused_token_is_renewed_once()
+    {
+        Answers((u, r) => u.Contains("/children") && r.Headers.Authorization!.Parameter == "old" ? Ok("", HttpStatusCode.Unauthorized) : null); OnlineDrive.Read(@"onedrive:\", null); Assert.IsTrue(_log[^1].Contains("[new]"));
+        Answers((u, _) => u.Contains("/children") ? Ok("", HttpStatusCode.Unauthorized) : null); Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Read(@"onedrive:\", null));
+    }
+
+    [TestMethod] public void A_large_file_goes_up_in_pieces_without_the_token()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-up").FullName;
+        try
+        {
+            var f = Path.Combine(dir, "big.bin"); File.WriteAllBytes(f, new byte[25 << 20]); long got = 0;
+            Answers((u, r) => { if (u.Contains("createUploadSession")) return Ok("{\"uploadUrl\":\"https://upload.example/x\"}"); if (!u.Contains("upload.example")) return null; got += r.Content!.Headers.ContentLength ?? 0; return Ok("{}", got < 25 << 20 ? HttpStatusCode.Accepted : HttpStatusCode.Created); });
+            OnlineDrive.Cloud.Upload(f, @"onedrive:\x", "big.bin");
+            var up = _log.Where(x => x.Contains("upload.example")).ToList(); Assert.HasCount(3, up); Assert.IsTrue(up.All(x => x.Contains("[]"))); Assert.AreEqual(25 << 20, got);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

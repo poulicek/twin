@@ -33,6 +33,14 @@ internal sealed class PaneLocation
         : OnlinePath.Is(path) ? OnlinePath.Parent(path)
         : System.IO.Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
 
+    // The nearest folder above `path` that exists; null when not even its drive is there (it may come back).
+    public static string? Nearest(string path)
+    {
+        if (path.Length == 0 || OnlinePath.Is(path)) return null;
+        for (var up = ParentOf(path); up is { Length: > 0 }; up = ParentOf(up)) if (Directory.Exists(up) || Of(up).Kind == LocationKind.Zip) return up;
+        return null;
+    }
+
     public string? Parent => ParentOf(Path);
 
     public string? Root => Kind switch

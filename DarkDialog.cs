@@ -9,7 +9,7 @@ internal sealed class DarkDialog : ThemedForm
     private readonly RoundButton? _cancel, _other;      // _other: a second answer between the two
     private readonly int _wDesign;
 
-    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460, string? other = null)
+    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460, string? other = null, string no = "Cancel")
     {
         Text = title;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -25,7 +25,7 @@ internal sealed class DarkDialog : ThemedForm
         if (other != null) { _other = new RoundButton { Text = other, DialogResult = DialogResult.Ignore }; Controls.Add(_other); }
         if (cancel)
         {
-            _cancel = new RoundButton { Text = "Cancel", DialogResult = DialogResult.Cancel };
+            _cancel = new RoundButton { Text = no, DialogResult = DialogResult.Cancel };
             Controls.Add(_cancel); CancelButton = _cancel;
         }
         ApplyLayout();
@@ -58,10 +58,13 @@ internal sealed class DarkDialog : ThemedForm
             y = _box.Bottom + Px(18);
         }
         else y += Px(6);
-        int bh = Px(28), bw = Px(84), gap = Px(8);
-        _ok.SetBounds(w - pad - bw - (_cancel != null ? bw + gap : 0) - (_other != null ? bw + gap : 0), y, bw, bh);
-        _other?.SetBounds(w - pad - 2 * bw - gap, y, bw, bh);
-        _cancel?.SetBounds(w - pad - bw, y, bw, bh);
+        int bh = Px(28), gap = Px(8), right = w - pad;
+        foreach (var b in new[] { _cancel, _other, _ok })      // from the right; a long answer gets a wider button
+        {
+            if (b == null) continue;
+            int bw = Math.Max(Px(84), TextRenderer.MeasureText(b.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
+            b.SetBounds(right - bw, y, bw, bh); right -= bw + gap;
+        }
         var want = new Size(w, y + bh + pad + Px(2));
         if (ClientSize != want) ClientSize = want;
     }
@@ -82,9 +85,9 @@ internal sealed class DarkDialog : ThemedForm
         return d.ShowDialog(owner) == DialogResult.OK ? d._box!.Text : null;
     }
 
-    public static bool Confirm(IWin32Window owner, string title, string message, string ok = "OK", bool danger = false)
+    public static bool Confirm(IWin32Window owner, string title, string message, string ok = "OK", bool danger = false, string no = "Cancel")
     {
-        using var d = new DarkDialog(title, message, null, ok, danger, true);
+        using var d = new DarkDialog(title, message, null, ok, danger, true, no: no);
         return d.ShowDialog(owner) == DialogResult.OK;
     }
 
