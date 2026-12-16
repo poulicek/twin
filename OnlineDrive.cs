@@ -137,7 +137,7 @@ internal static class OnlineDrive
         return n;
     }
 
-    public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); Config.Save(); }
+    public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); }      // for this session; saved only while a favorite points into it (Settings.Save)
 
     private static (string Drive, string Item) Ids(OnlineMount m)
     {

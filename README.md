@@ -36,7 +36,7 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
 
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
   The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a
-  folder of your own drive), and is remembered for the history and favorites. *Forget shared links…* in the places menu removes them.
+  folder of your own drive), and is not remembered after Twin closes unless you add it to your favorites.
   Files downloaded from such a link get the Windows "from the internet" mark.
 - **No setup:** Twin ships with its own app registration (a public client, no secret). To use a registration of your own instead, set
   `OnlineClientId` in `settings.json` (*Personal Microsoft accounts only*, *Mobile and desktop applications* redirect URI `http://localhost`).

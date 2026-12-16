@@ -249,7 +249,7 @@ internal sealed class MainForm : ThemedForm
         // A saved online folder opens at once as an empty list with the loading indicator (only while signed in: no sign-in window at start-up).
         void Open(PaneView p, string arg, string saved)
         {
-            if (string.IsNullOrEmpty(arg) && OnlineDrive.Is(saved) && OnlineAuth.SignedIn) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
+            if (string.IsNullOrEmpty(arg) && OnlineDrive.Is(saved) && OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved)) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
             else p.Navigate(Start(arg, saved));
         }
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
@@ -773,19 +773,6 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
 
-    // Forgets the folders opened from sharing links (and their favorites). Nothing is deleted on OneDrive.
-    private void ForgetSharedLinks()
-    {
-        if (_s.OnlineMounts.Count == 0) return;
-        var names = string.Join("\n", _s.OnlineMounts.Take(8).Select(m => "   " + m.Name));
-        if (!DarkDialog.Confirm(this, "Shared links", "Forget these shared folders in Twin? Nothing is deleted on OneDrive.\n\n" + names, "Forget", true)) return;
-        bool Shared(string p) => OnlineDrive.Is(p) && OnlineDrive.Split(p).Mount != null;
-        foreach (var f in _s.Favorites.Where(Shared).ToList()) { _s.Favorites.Remove(f); _s.FavoriteNames.Remove(f); }
-        _s.OnlineMounts.Clear(); _s.Save();
-        foreach (var p in new[] { _l, _r }) if (Shared(p.Path)) p.Navigate(OnlineDrive.Root);
-        RefreshBoth();
-    }
-
     private void SignOutOnline()
     {
         OnlineAuth.SignOut();
@@ -1166,7 +1153,6 @@ internal sealed class MainForm : ThemedForm
         m.AddSeparator();
         m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur) && OnlineDrive.Split(cur).Mount == null);      // own drive only; a shared link is a place of its own
         if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
-        if (_s.OnlineMounts.Count > 0) m.Add("Forget shared links…", ForgetSharedLinks);
         var extra = Places.Extra();
         if (extra.Count > 0)
         {
