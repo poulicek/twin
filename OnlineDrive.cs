@@ -235,22 +235,76 @@ internal static class OnlineDrive
             var j = Get(url);
             foreach (var v in j.GetProperty("value").EnumerateArray())
             {
-                var name = v.GetProperty("name").GetString() ?? "";
-                bool dir = v.TryGetProperty("folder", out _) || (v.TryGetProperty("remoteItem", out var ri) && ri.TryGetProperty("folder", out _));
-                var e = new Entry { Name = name, IsDir = dir };
-                if (v.TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) e.Time = dt.ToLocalTime();
-                if (dir) e.Stem = name;
-                else
-                {
-                    e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
-                    int i = name.LastIndexOf('.');
-                    if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
-                }
-                if (filter == null || dir || filter.IsMatch(name)) list.Add(e);
+                var e = Parse(v);
+                if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
             }
             url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
         }
         return list;
+    }
+
+    // ---- search -------------------------------------------------------------------------------------------------------
+    // Names: the folder tree is walked level by level and each name is tested with `match` (substring / wildcard / pattern like a local
+    // search). Contents: OneDrive's own search (words in files, folder-wide); `match` is not used there. Hits go to `hit` as they are found.
+    public static void Search(string root, bool sub, bool content, string query, Func<string, bool> match, Action<Entry> hit, int max, CancellationToken ct)
+    {
+        int n = 0;
+        if (content)
+        {
+            string rootRel = Split(root).Rel;
+            string? url = Url(root, "/search(q='" + Uri.EscapeDataString(query.Replace("'", "''")) + "')") + "?$top=200";
+            while (url != null && n < max)
+            {
+                ct.ThrowIfCancellationRequested();
+                var j = Get(url);
+                foreach (var v in j.GetProperty("value").EnumerateArray())
+                {
+                    if (v.TryGetProperty("folder", out _)) continue;
+                    var e = Parse(v);
+                    string folder = "";
+                    if (v.TryGetProperty("parentReference", out var pr) && pr.TryGetProperty("path", out var pp) && pp.GetString() is { } ps)
+                    {
+                        int k = ps.IndexOf("root:", StringComparison.Ordinal); var rel = k >= 0 ? ps[(k + 5)..].Trim('/') : "";
+                        folder = rel.StartsWith(rootRel, StringComparison.OrdinalIgnoreCase) ? rel[rootRel.Length..].Trim('/') : "";
+                    }
+                    e.Folder = folder.Replace('/', '\\');
+                    hit(e); if (++n >= max) break;
+                }
+                url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
+            }
+            return;
+        }
+        var todo = new Queue<string>(); todo.Enqueue("");
+        while (todo.Count > 0 && n < max)
+        {
+            ct.ThrowIfCancellationRequested();
+            var rel = todo.Dequeue();
+            var dir = rel.Length == 0 ? root : root.TrimEnd('\\') + "\\" + rel;
+            List<Entry> list;
+            try { list = Read(dir, null); } catch (OnlineException) when (rel.Length > 0) { continue; }      // one unreadable sub-folder must not end the search
+            foreach (var e in list)
+            {
+                e.Folder = rel;
+                if (match(e.Name)) { hit(e); if (++n >= max) return; }
+                if (e.IsDir && sub) todo.Enqueue(rel.Length == 0 ? e.Name : rel + "\\" + e.Name);
+            }
+        }
+    }
+
+    private static Entry Parse(JsonElement v)
+    {
+        var name = v.GetProperty("name").GetString() ?? "";
+        bool dir = v.TryGetProperty("folder", out _) || (v.TryGetProperty("remoteItem", out var ri) && ri.TryGetProperty("folder", out _));
+        var e = new Entry { Name = name, IsDir = dir };
+        if (v.TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) e.Time = dt.ToLocalTime();
+        if (dir) e.Stem = name;
+        else
+        {
+            e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
+            int i = name.LastIndexOf('.');
+            if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
+        }
+        return e;
     }
 
     public static void CreateFolder(string parent, string name) =>

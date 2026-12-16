@@ -25,6 +25,18 @@ internal static class Program
             foreach (var o in new[] { "onedrive:\\OneDrive\\Docs", "onedrive:\\Photos\\Trip", "onedrive:\\OneDrive", "onedrive:\\", "C:\\x" }) l.Add($"migrate {o} -> {OnlineDrive.MigrateOld(o)}");
             File.WriteAllLines(args[1], l); return;
         }
+        if (args.Length == 3 && args[0] == "--onlinesearch")      // diagnostic: OneDrive search below Documents; args: names|content query. Needs an existing sign-in.
+        {
+            OnlineDrive.Config = new Settings(); var hits = new List<string>(); var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                if (!OnlineAuth.SignedIn) throw new Exception("not signed in (this diagnostic never opens a sign-in)");
+                var q = args[2]; var rx = new System.Text.RegularExpressions.Regex(System.Text.RegularExpressions.Regex.Escape(q), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                OnlineDrive.Search("onedrive:\\Documents", true, args[1] == "content", q, n => rx.IsMatch(n), e => hits.Add(e.Folder + "\\" + e.Name), 50, CancellationToken.None);
+            }
+            catch (Exception e) { hits.Add("ERROR " + e.Message); }
+            File.WriteAllText(Path.Combine(Path.GetTempPath(), "twin-onlinesearch.txt"), $"{sw.ElapsedMilliseconds} ms\r\n" + string.Join("\r\n", hits)); return;
+        }
         if (args.Length == 2 && args[0] == "--authtest")      // diagnostic: a pending sign-in must not block SignedIn, and Esc (CancelSignIn) must end it
         {
             var log = new List<string>(); OnlineAuth.StoreDir = Path.Combine(Path.GetTempPath(), "twin-authtest"); OnlineDrive.Config = new Settings(); OnlineAuth.OpenBrowser = u => log.Add("browser asked to open " + u.Length + " chars");

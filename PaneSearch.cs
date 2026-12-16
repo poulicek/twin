@@ -15,6 +15,7 @@ internal sealed partial class PaneView
     {
         public readonly ConcurrentQueue<Entry> Queue = new();
         public volatile bool Done;
+        public volatile string? Error;      // online search failed (signed out, offline)
     }
 
     public bool SearchSub = true, SearchContent = false, SearchExact = false;       // options of the current search session (reset to these defaults when a search starts)
@@ -80,7 +81,7 @@ internal sealed partial class PaneView
 
     public void BeginSearch()
     {
-        if (_path.Length == 0 && !_search || InZip || InOnline) return;
+        if (_path.Length == 0 && !_search || InZip) return;
         if (!_search)
         {
             _search = true; _sRoot = _path;
@@ -109,7 +110,7 @@ internal sealed partial class PaneView
 
     private void UpdateCue()
     {
-        var leaf = System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
+        var leaf = OnlineDrive.Is(_sRoot) ? (OnlineDrive.Leaf(_sRoot) is { Length: > 0 } ol ? ol : "OneDrive Online") : System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
         bool plain = !SearchContent && !SearchExact;
         string what = SearchContent ? (SearchExact ? "Exact lines in files of " : "Text in files of ") : SearchExact ? "Exact name in " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)") + (plain ? ", or enter a path" : ""));      // native placeholder: the box is opaque, a drawn hint hid behind it
@@ -229,7 +230,13 @@ internal sealed partial class PaneView
         _sPump.Start();
         Task.Run(() =>
         {
-            try { Crawl(root, hidden, match, sub, needle, lineTest, st, cts.Token); } catch { }
+            try
+            {
+                if (OnlineDrive.Is(root)) OnlineDrive.Search(root, sub, needle != null, q, match, st.Queue.Enqueue, MaxHits, cts.Token);
+                else Crawl(root, hidden, match, sub, needle, lineTest, st, cts.Token);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { st.Error = ex.Message; }
             finally { st.Done = true; }
         });
         Invalidate();
@@ -314,6 +321,7 @@ internal sealed partial class PaneView
         if (st.Done && st.Queue.IsEmpty)
         {
             _sPump.Stop(); _sBusy = false;
+            if (st.Error != null) ShowMessage(st.Error);
             var cur = Current;
             Sort();
             if (cur != null) { int i = _items.IndexOf(cur); if (i >= 0) _cursor = i; }
