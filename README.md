@@ -16,7 +16,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - Two panels (or one – `Ctrl+P`; the window follows its width), Tab switches, `F5` / `F6` copy and move to the other
   panel with a plain confirmation (with one panel `F5` duplicates the item and opens its name for editing).
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
-- Address bar with breadcrumbs that also works like an omnibox: a path goes there, other text searches in the folder.
+- One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).
 - In-panel search (`Ctrl+F`) by name or content, with Back returning to the results.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`).

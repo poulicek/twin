@@ -113,7 +113,6 @@ internal sealed partial class PaneView : Control
         Controls.Add(_edit);
         InitSearch();
         _fwdTimer.Tick += (_, _) => FwdTick();
-        _edit.TextChanged += AddrTextChanged;
         InitRename();
         InitTips();
         _edit.KeyDown += EditKey;
@@ -1034,6 +1033,12 @@ internal sealed partial class PaneView : Control
 
     public void BeginPathEdit()
     {
+        if (_search) { _sbox.Focus(); _sbox.SelectAll(); return; }
+        if (_path.Length > 0 && !InZip && !InOnline)      // the address bar is the search box: the path is selected, anything else typed searches
+        {
+            BeginSearch(); _sbox.Text = _path; _sbox.SelectAll();
+            return;
+        }
         _renaming = false;
         ShowEdit(_rAddr);
         _edit.Text = _path; _edit.SelectAll();

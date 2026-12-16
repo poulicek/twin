@@ -73,6 +73,7 @@ internal sealed partial class PaneView
         _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); };
         _sbox.KeyDown += SearchKey;
         _sbox.GotFocus += (_, _) => Invalidate();
+        _sbox.LostFocus += (_, _) => { if (_search && !_sShowing && !_rAddr.Contains(PointToClient(Cursor.Position))) EndSearch(false); };      // nothing to show: close, like an address editor
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
     }
@@ -83,6 +84,7 @@ internal sealed partial class PaneView
         if (!_search)
         {
             _search = true; _sRoot = _path;
+            _fromAddr = true;      // one box for both: text that is also a place (an alias, a sub-folder) navigates on Enter
             if (!_keepOptions) { SearchSub = true; SearchContent = false; SearchExact = false; }      // every search session starts with the defaults
             _keepOptions = false;
         }
@@ -98,18 +100,6 @@ internal sealed partial class PaneView
     // search started from the address bar: the typed text is the query, focus goes to the result list
     private bool _fromAddr;
 
-    // The address bar editor turns into the search box as soon as the typed text can no longer be a path (like a browser's omnibox):
-    // the text and caret carry over, results appear while typing, Esc goes back to the folder.
-    private void AddrTextChanged(object? s, EventArgs e)
-    {
-        if (_renaming || _newEntry != null || !_edit.Visible || _search || InZip || InOnline || _path.Length == 0) return;
-        var t = _edit.Text;
-        if (t.Trim().Length == 0 || LooksLikePath(t) || Places.Resolve(t.Trim(), _path) != null) return;
-        _closing = true; try { _edit.Visible = false; } finally { _closing = false; }
-        BeginSearch(t);
-        _fromAddr = true;
-    }
-
     public void BeginSearch(string query)
     {
         BeginSearch();
@@ -120,8 +110,25 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
+        bool plain = !SearchContent && !SearchExact;
         string what = SearchContent ? (SearchExact ? "Exact lines in files of " : "Text in files of ") : SearchExact ? "Exact name in " : "Search in ";
-        SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)"));      // native placeholder: the box is opaque, a drawn hint hid behind it
+        SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)") + (plain ? ", or enter a path" : ""));      // native placeholder: the box is opaque, a drawn hint hid behind it
+    }
+
+    // Path-looking text (a pasted path, ~, %ENV%, a link) is an address, not a name to search - unless the options say it is a pattern or a text.
+    private bool IsPathText(string q) => !SearchContent && !SearchExact && (OnlineDrive.IsLink(q) || q.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || q == "~" || q.StartsWith("~\\") || q.StartsWith("~/") || q.StartsWith("%") && q.IndexOf('%', 1) > 0 || q == ".." || q == ".");      // (a leading dot alone is a search: ".pdf")
+
+    // Enter in the box: an address goes there. True when it was handled.
+    private bool GoFromBox()
+    {
+        var t = _sbox.Text.Trim().Trim('"');
+        if (t.Length == 0) return false;
+        if (OnlineDrive.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
+        bool pathy = IsPathText(t);
+        if (!pathy && !(_fromAddr && !SearchContent && !SearchExact)) return false;
+        if (Places.Resolve(t, _sRoot) is { } pr) { Navigate(pr.Dir, pr.Focus); return true; }
+        if (pathy) { ShowMessage("Path not found: " + t); return true; }
+        return false;
     }
 
     private void ToggleSearchOption(int i)
@@ -163,8 +170,7 @@ internal sealed partial class PaneView
             case Keys.Escape: e.SuppressKeyPress = true; if (_items.Any(x => x.Sel)) ClearSelection(); else EndSearch(true); break;      // marked items first, then the search
             case Keys.Enter:
                 e.SuppressKeyPress = true;
-                // search that grew out of the address bar: text that is also a place (an alias, a sub-folder) still navigates there
-                if (_fromAddr && !e.Control && Places.Resolve(_sbox.Text.Trim(), _sRoot) is { } pr) { Navigate(pr.Dir, pr.Focus); break; }
+                if (!e.Control && GoFromBox()) break;
                 Focus(); if (e.Control) RevealCurrent(); else if (Current is { IsUp: false } c0) Open(c0); break;
             case Keys.Down: case Keys.Up: case Keys.PageDown: case Keys.PageUp:
                 e.SuppressKeyPress = true; Focus();
@@ -206,7 +212,7 @@ internal sealed partial class PaneView
     {
         _sCts?.Cancel(); _sCts = null; _sState = null;
         q = q.Trim();
-        if (q.Length == 0)
+        if (q.Length == 0 || IsPathText(q))
         {
             _sBusy = false; _sPump.Stop();
             if (_sShowing) { _sShowing = false; _ = LoadAsync(_path, null, false, false); }
@@ -373,6 +379,12 @@ internal sealed partial class PaneView
     private string SearchStatus() => (SearchContent ? (SearchExact ? "[contents, exact] " : "[contents] ") : SearchExact ? "[exact] " : "") + (SearchExact && _sBad ? "[invalid pattern] " : "") + (SearchSub ? "" : "[this folder] ") + (_sBusy ? "Searching…  " : "") + (_items.Count >= MaxHits ? $"{MaxHits:N0}+ found" : $"{_items.Count:N0} found");
 
     // debug: --search "query"
-    public void DebugAddr(string q) { BeginPathEdit(); _edit.Text = q; }
+    public void DebugAddr(string q)      // diagnostic: --addr "text" (a trailing "\n" presses Enter); "" shows the box as the address bar opens it
+    {
+        BeginPathEdit();
+        bool enter = q.EndsWith("\n"); q = q.TrimEnd('\n');
+        if (q.Length > 0) { _sbox.Text = q; _sDebounce.Stop(); RunSearch(q); }
+        if (enter && !GoFromBox()) { Focus(); }
+    }
     public void DebugSearch(string q) { BeginSearch(); _sbox.Text = q; _sDebounce.Stop(); RunSearch(q); }
 }

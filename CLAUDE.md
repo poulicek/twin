@@ -130,9 +130,8 @@ Public repo `poulicek/twin`, branch `main`. Commit after each round.
 
 - Address bar: forward button only exists while the forward stack is non-empty and slides in/out (`_fwdT`, `_fwdTimer`, the address box moves with it); history menus list each folder once (`HistoryList` returns raw indices); themed tooltips with shortcuts on the bar buttons (`UpdateTip`).
 
-- Address bar works like a browser omnibox: Enter on typed text that resolves as a path goes there; text that does not look like a path (no `\ / : ~ % .` start) starts an in-panel search in the folder that was shown (`BeginSearch(query)`, focus moves to the results); path-like text that does not resolve still says "Path not found". The hover search button was removed (Ctrl+F / Ctrl+G remain); Esc closes the search.
 
-- Omnibox, live: while editing the path (`AddrTextChanged`), the editor turns into the search box as soon as the text cannot be a path or a place (no `\ / :`, not `~ % .`, `Places.Resolve` fails): text and caret carry over, results appear while typing, Esc returns to the folder. Enter in such a search still navigates when the text resolves to a place (`_fromAddr`). Diagnostic `--addr "text"`.
+- One box for address and search (`BeginPathEdit` opens the search box `_sbox` with the path selected when the pane is a real folder; Ctrl+F opens the same box empty; This PC / ZIP / online folders still use the plain `_edit` path editor). Path-looking text (`IsPathText`: `\ / :`, `~`, `%ENV%`, a OneDrive link; not a bare leading dot, so `.pdf` searches; not when the content / exact option is on) never starts a search; Enter goes there (`GoFromBox`), a place name or sub-folder also navigates (`_fromAddr`). A box that only holds an address closes when it loses focus (`_sbox.LostFocus`, unless the mouse is on the bar for its buttons). `--addr "text"` (trailing newline = Enter) tests it.
 
 - Type-ahead with no match + Enter starts an in-panel search with the typed phrase (`HandleKey`, before the Esc/Back quick-search handling).
 
