@@ -1164,7 +1164,7 @@ internal sealed class MainForm : ThemedForm
             }
         }
         m.AddSeparator();
-        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur));
+        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur) && OnlineDrive.Split(cur).Mount == null);      // own drive only; a shared link is a place of its own
         if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
         if (_s.OnlineMounts.Count > 0) m.Add("Forget shared links…", ForgetSharedLinks);
         var extra = Places.Extra();

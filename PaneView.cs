@@ -333,7 +333,7 @@ internal sealed partial class PaneView : Control
         }
         _backMark = null;
         _dirGen++;
-        if (path.Length > 0 && !OnlineDrive.IsMountRoot(path)) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
+        if (path.Length > 0 && !OnlineDrive.IsOnlineRoot(path)) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
         if (sel != null) foreach (var e in list) if (sel.Contains(e.Name)) e.Sel = true;
         _items = list;
         _path = path; _free = free; _loaded = true; _qs = "";
@@ -385,7 +385,7 @@ internal sealed partial class PaneView : Control
     public static string? Parent2(string p)
     {
         if (p.Length == 0) return null;
-        if (OnlineDrive.Is(p)) return OnlineDrive.IsMountRoot(p) ? null : OnlineDrive.Parent(p);
+        if (OnlineDrive.Is(p)) return OnlineDrive.IsOnlineRoot(p) ? null : OnlineDrive.Parent(p);
         var d = System.IO.Path.GetDirectoryName(p.TrimEnd('\\'));
         return d ?? "";
     }
