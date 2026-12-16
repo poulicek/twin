@@ -35,6 +35,9 @@ internal static class Clip
         return _online ?? (Clipboard.GetDataObject() is { } d ? Read(d) : null);
     }
 
+    // The local files on the Windows clipboard, whoever put them there.
+    public static IEnumerable<string> Files() => Clipboard.GetFileDropList().Cast<string>();
+
     public static void Clear() { _online = null; Clipboard.Clear(); }
 
     // The first line of the text on the clipboard (Ctrl+V with a path goes there), or null.

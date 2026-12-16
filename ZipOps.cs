@@ -131,17 +131,13 @@ internal static class ZipOps
         }
     }
 
-    // One file of the archive into a temp folder (to open it with its program).
-    public static string ExtractToTemp(string zip, string innerFile)
-    {
-        var stamp = File.GetLastWriteTimeUtc(zip).Ticks ^ zip.GetHashCode();
-        var dir = Path.Combine(Path.GetTempPath(), "Twin", "zip", stamp.ToString("X"));
-        var target = SafeTarget(dir, innerFile);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var za = ZipFile.OpenRead(zip);
-        Put(za.Entries.FirstOrDefault(x => string.Equals(N(x), innerFile, StringComparison.OrdinalIgnoreCase)) ?? throw new FileNotFoundException(innerFile), target, Zone(zip));
-        return target;
-    }
+    // One file of the archive as a temporary copy (to open it with its program).
+    public static string CopyToOpen(string zip, string innerFile) =>
+        TempCopies.Default.ToOpen($"{zip}|{File.GetLastWriteTimeUtc(zip).Ticks}|{innerFile}", innerFile[(innerFile.LastIndexOf('/') + 1)..], target =>
+        {
+            using var za = ZipFile.OpenRead(zip);
+            Put(za.Entries.FirstOrDefault(x => string.Equals(N(x), innerFile, StringComparison.OrdinalIgnoreCase)) ?? throw new FileNotFoundException(innerFile), target, Zone(zip));
+        });
 
     private static void AddTree(ZipArchive za, string path, string entryName, bool replace = true)
     {

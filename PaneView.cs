@@ -387,11 +387,11 @@ internal sealed partial class PaneView : Control
         if (e.IsUp) { GoUp(); return; }
         var full = PathOf(e);
         if (e.IsDir) { Navigate(full, ".."); return; }
-        if (InOnline) { OpenOnline(full, e.Name); return; }
+        if (InOnline) { OpenOnline(full, e); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi)
         {
-            try { var tmp = ZipOps.ExtractToTemp(zi.Zip, zi.Inner.Length == 0 ? e.Name : zi.Inner + "/" + e.Name); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
+            try { var tmp = ZipOps.CopyToOpen(zi.Zip, zi.Inner.Length == 0 ? e.Name : zi.Inner + "/" + e.Name); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
             catch (Exception ex) { ShowMessage(ex.Message); }
             return;
         }
@@ -399,11 +399,11 @@ internal sealed partial class PaneView : Control
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
-    // Enter on an online file: download a temporary copy and open it with its program (changes are not uploaded)
-    private async void OpenOnline(string full, string name)
+    // Enter on an online file: download a temporary copy and open it with its program (read-only: changes are not uploaded)
+    private async void OpenOnline(string full, Entry e)
     {
-        using var busy = Busy("Downloading " + name + "…");
-        try { var tmp = await Task.Run(() => OnlineDrive.DownloadToTemp(full)); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
+        using var busy = Busy("Downloading " + e.Name + "…");
+        try { var tmp = await Task.Run(() => OnlineDrive.CopyToOpen(full, e.Time)); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 

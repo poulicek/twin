@@ -17,7 +17,7 @@ internal sealed class OnlineData : IDataObject
 
     // replaced by the diagnostic (--onlinedrag), which has no OneDrive
     public static Func<string, List<Entry>> ListDir = p => OnlineDrive.Read(p, null);
-    public static Func<string, string> Download = OnlineDrive.DownloadToTemp;
+    public static Func<string, string> Download = OnlineDrive.CopyToDrag;
 
     private readonly List<Src> _roots;
     private List<(string Rel, Src Item)>? _files;      // every file and folder with its path below the dragged items
@@ -70,7 +70,7 @@ internal sealed class OnlineData : IDataObject
             if (i < 0 || i >= files.Count || files[i].Item.IsDir) throw new COMException("No such item", DV_E_FORMATETC);
             string temp;
             try { temp = Download(files[i].Item.Path); } catch (Exception ex) { throw new COMException(ex.Message, E_NOTIMPL); }
-            var fs = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var fs = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
             medium = new STGMEDIUM { tymed = Stream, unionmember = Marshal.GetComInterfaceForObject<FileIStream, IStream>(new FileIStream(fs)) };
             return;
         }

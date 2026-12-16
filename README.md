@@ -32,7 +32,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Your own drive is the root, so paths look like
 `onedrive:\Documents\Reports` and work like any other path: type them in the address bar, add them to the favorites
 (Ctrl+D asks for a friendly name), open them in both panels and copy or move (F5 / F6) between a local folder and
-OneDrive, or between two online folders (server-side). Browse, open (a temporary copy, changes are not uploaded),
+OneDrive, or between two online folders (server-side). Browse, open (a read-only temporary copy, changes are not uploaded),
 rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.

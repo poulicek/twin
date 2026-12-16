@@ -235,7 +235,7 @@ internal sealed class FileCommands
             cut = false;
             try
             {
-                var tmp = Path.Combine(Path.GetTempPath(), "Twin", "clip", Guid.NewGuid().ToString("N"));
+                var tmp = TempCopies.Default.NewFolder("clip");
                 ZipOps.Extract(zi.Zip, zi.Inner, ZipItems(items), tmp);
                 Clip.SetFiles(items.Select(i => Path.Combine(tmp, i.Name)), cut);
             }

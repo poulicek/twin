@@ -2,6 +2,8 @@ namespace Twin;
 
 internal static class Program
 {
+    private static void CleanTemp() { try { TempCopies.Default.CleanUp(Clip.Files); } catch { } }
+
     [STAThread]
     private static void Main(string[] args)
     {
@@ -21,6 +23,13 @@ internal static class Program
             catch { }
         };
         Updater.CleanUp();
+        bool real = !args.Contains("--shot");      // a screenshot run leaves the temporary copies alone
+        if (real)
+        {
+            var t = new Thread(CleanTemp) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
+            t.SetApartmentState(ApartmentState.STA); t.Start();      // STA: it may have to look at the clipboard
+        }
         Application.Run(new MainForm(args));
+        if (real) CleanTemp();
     }
 }

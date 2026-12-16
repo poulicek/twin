@@ -1,6 +1,5 @@
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -327,7 +326,7 @@ internal static class OnlineDrive
         if (!string.Equals(sd, dd, StringComparison.OrdinalIgnoreCase))
         {
             // different drives: through a temporary copy
-            var tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Twin", "online", Guid.NewGuid().ToString("N"));
+            var tmp = TempCopies.Default.NewFolder("transfer");
             try { DownloadTree(it.Path, it.IsDir, it.Time, tmp, name, false); UploadTree(System.IO.Path.Combine(tmp, name), destDir, name); }
             finally { try { Directory.Delete(tmp, true); } catch { } }
             if (move) Delete(it.Path);
@@ -392,8 +391,12 @@ internal static class OnlineDrive
             if (loc != null) r1 = Send(HttpMethod.Get, loc, null, auth: false); else Check(r0);
             Check(r1);
             var part = target + ".part";
-            using (var fs = File.Create(part)) r1.Content.ReadAsStream().CopyTo(fs);
-            File.Move(part, target, true);
+            try
+            {
+                using (var fs = File.Create(part)) r1.Content.ReadAsStream().CopyTo(fs);
+                File.Move(part, target, true);
+            }
+            catch { try { File.Delete(part); } catch { } throw; }      // an interrupted download leaves nothing behind
         }
         finally { if (!ReferenceEquals(r1, r0)) r1.Dispose(); }
         if (time != default) try { File.SetLastWriteTime(target, time); } catch { }
@@ -446,13 +449,15 @@ internal static class OnlineDrive
         }
     }
 
-    // a file opened with its program (Enter): a temporary local copy
-    public static string DownloadToTemp(string path)
+    // a file opened with its program (Enter): a temporary local copy; time = its last change, a changed file is another copy
+    public static string CopyToOpen(string path, DateTime time) =>
+        TempCopies.Default.ToOpen($"{path}|{time.Ticks}", SafeName(OnlinePath.Leaf(path)), target => DownloadFile(path, target, default, Marked(path)));
+
+    // a file dragged out of Twin: a temporary copy for its contents (the reader deletes it)
+    public static string CopyToDrag(string path)
     {
-        var name = SafeName(OnlinePath.Leaf(path));
-        var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Twin", "online", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..16]);
-        var target = System.IO.Path.Combine(dir, name);
-        DownloadFile(path, target, default, Marked(path));
+        var target = System.IO.Path.Combine(TempCopies.Default.NewFolder("drag"), SafeName(OnlinePath.Leaf(path)));
+        DownloadFile(path, target, default, false);
         return target;
     }
 }

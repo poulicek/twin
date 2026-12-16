@@ -16,9 +16,6 @@ function Physical([string]$path) {
     return $path
 }
 
-Get-Process -Name $appName -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 300
-
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\Make-Icon.ps1')
 $staging = Join-Path $root 'bin\publish'
 dotnet publish (Join-Path $root 'Twin.csproj') -c Release -o $staging
@@ -26,7 +23,15 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 $destP = Physical $dest
 New-Item -ItemType Directory -Force -Path $destP | Out-Null
-Copy-Item -LiteralPath (Join-Path $staging "$appName.exe") -Destination (Join-Path $destP "$appName.exe") -Force
+$exeP = Join-Path $destP "$appName.exe"
+# An open Twin keeps running: its file is renamed (as Updater.cs does) and deleted by a later start. The new version comes with the next start.
+if (Test-Path -LiteralPath $exeP) {
+    $old = "$exeP.old"
+    if (Test-Path -LiteralPath $old) { try { Remove-Item -LiteralPath $old -Force } catch { throw "Close the Twin windows that were opened before the last install, then run this again." } }
+    Move-Item -LiteralPath $exeP -Destination $old
+}
+Copy-Item -LiteralPath (Join-Path $staging "$appName.exe") -Destination $exeP -Force
+if ($old) { try { Remove-Item -LiteralPath $old -Force } catch { Write-Host "Twin is open: close it and start it again to get the new version." } }
 
 $ws = New-Object -ComObject WScript.Shell
 $lnkP = Physical $startLnk
