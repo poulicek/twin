@@ -85,6 +85,21 @@ public class NavigationTests
         Assert.IsEmpty(_nav.Back);
     }
 
+    [TestMethod] public void The_first_place_belongs_to_the_panel_while_it_is_on_its_way()
+    {
+        _nav.Start("onedrive:\\x", @"C:\home", shown: true); _nav.Cancel();      // a search took over
+        _nav.Refresh(); Assert.AreEqual(2, Asked("onedrive:\\x")); Answer("onedrive:\\x"); Assert.IsEmpty(_seen); Answer("onedrive:\\x"); Assert.HasCount(1, _seen);
+    }
+
+    [TestMethod] public void The_folder_above_may_be_gone_too()
+    {
+        Open(@"C:\a\b\c"); _nearest = @"C:\a\b"; _nav.Refresh(); Fail(@"C:\a\b\c"); _nearest = @"C:\a"; Fail(@"C:\a\b"); Answer(@"C:\a"); Assert.AreEqual(@"C:\a", _nav.Path);
+    }
+
+    [TestMethod] public void What_changed_while_a_place_was_opening_is_shown_there() { Open(@"C:\a"); _nav.Go(@"C:\b"); _nav.Refresh("new", true); Answer(@"C:\b"); Assert.AreEqual(1, Asked(@"C:\b")); Answer(@"C:\b"); Assert.IsNull(_seen[^1].Focus); Assert.IsFalse(_seen[^1].Rename); }
+
+    [TestMethod] public void This_PC_that_cannot_be_read_is_not_tried_for_ever() { _nav.Start("", ""); Fail(""); Assert.AreEqual(0, Asked("")); Assert.HasCount(1, _failed); }
+
     [TestMethod] public void The_indicator_always_ends()
     {
         _nav.Go(@"C:\a"); _nav.Cancel(); Assert.IsNull(_waiting[^1]); Answer(@"C:\a"); Assert.IsEmpty(_seen);
@@ -142,4 +157,88 @@ public class NewNameTests
     [TestMethod] public void Picking_replaces_the_ending() { Assert.AreEqual("notes.txt", NewName.As(Txt, "notes.t", Folder)); Assert.AreEqual("a.b.txt", NewName.As(Txt, "a.b", Folder)); Assert.AreEqual("notes.md", NewName.As(Md, "notes.txt", Txt)); Assert.AreEqual("notes", NewName.As(Folder, "notes.txt", Txt)); }
 
     [TestMethod] public void Suggestions_narrow() { CollectionAssert.AreEqual(new[] { Folder, Txt }, NewName.Suggest("a.t", Folder, All)); CollectionAssert.AreEqual(All, NewName.Suggest("a.txt", Txt, All)); CollectionAssert.AreEqual(All, NewName.Suggest("a.q", Folder, All)); }
+}
+
+[TestClass]
+public class ViewportTests
+{
+    private int _count = 200, _rows = 20, _cursor; private readonly Viewport _v;
+    public ViewportTests() => _v = new(() => _count, () => _rows, () => _cursor);
+
+    [TestMethod] public void It_follows_the_cursor() { _cursor = 25; _v.Follow(); Assert.AreEqual(6, _v.Top); _cursor = 3; _v.Follow(); Assert.AreEqual(3, _v.Top); }
+
+    [TestMethod] public void A_refresh_does_not_bring_back_a_cursor_that_was_scrolled_away()
+    {
+        _v.Scroll(50); _count = 201; _v.Keep(); Assert.AreEqual(50, _v.Top);
+        _count = 40; _v.Keep(); Assert.AreEqual(20, _v.Top);
+        _cursor = 21; _v.Follow(); _rows = 5; _v.Keep(); Assert.IsTrue(_v.Shows(21));      // in sight it stays in sight
+    }
+
+    [TestMethod] public void Small_turns_of_the_wheel_add_up()
+    {
+        for (int i = 0; i < 12; i++) _v.Wheel(-10, 3); Assert.AreEqual(3, _v.Top);
+        _v.Wheel(-120, 3); Assert.AreEqual(6, _v.Top); _v.Wheel(120, 1); Assert.AreEqual(5, _v.Top); _v.Wheel(-120, -1); Assert.AreEqual(25, _v.Top); _v.Wheel(240, 3); Assert.AreEqual(19, _v.Top);
+        _v.Wheel(-30, 3); _v.Wheel(120, 3); Assert.AreEqual(16, _v.Top);
+    }
+
+    [TestMethod] public void The_thumb_goes_from_end_to_end()
+    {
+        Assert.AreEqual((0, 40), _v.Thumb(400, 30)); _v.ScrollTo(999); Assert.AreEqual((360, 40), _v.Thumb(400, 30)); Assert.AreEqual(180, _v.Top);
+        _v.Drag(180, -180, 400, 30); Assert.AreEqual(90, _v.Top); _count = 20; Assert.AreEqual((0, 0), _v.Thumb(400, 30)); _count = 0; Assert.AreEqual(0, _v.Top); _v.Wheel(-120, 3); Assert.AreEqual(0, _v.Top);
+    }
+}
+
+[TestClass]
+public class DiskTests
+{
+    private string _dir = "";
+    [TestInitialize] public void Before() => _dir = Directory.CreateTempSubdirectory("twin-disk").FullName;
+    [TestCleanup] public void After() => Directory.Delete(_dir, true);
+
+    [TestMethod] public void A_folder_above_a_watched_one_can_be_renamed_when_the_watch_lets_go()
+    {
+        Directory.CreateDirectory(_dir + @"\a\b"); Directory.CreateDirectory(_dir + @"\other"); int told = 0;
+        using var below = new FolderWatch(() => Interlocked.Increment(ref told)); using var other = new FolderWatch(() => { });
+        below.Show(_dir + @"\a\b"); other.Show(_dir + @"\other");
+        Assert.Throws<IOException>(() => Directory.Move(_dir + @"\a", _dir + @"\a2"));      // why this exists
+        using (FolderWatch.LetGo(new[] { _dir + @"\a" })) { Assert.IsFalse(below.On); Assert.IsTrue(other.On); Directory.Move(_dir + @"\a", _dir + @"\a2"); }
+        Assert.IsTrue(told > 0); Assert.IsFalse(below.On);      // its folder is gone
+        below.Show(_dir + @"\a2\b"); using (FolderWatch.LetGo(new[] { _dir + @"\a" })) Assert.IsTrue(below.On);      // "a" is not above "a2"
+        told = 0; using (FolderWatch.LetGo(new[] { _dir + @"\a2" })) using (FolderWatch.LetGo(new[] { _dir + @"\a2\b" })) { } Assert.IsTrue(below.On);
+        File.WriteAllText(_dir + @"\a2\b\x", ""); for (int i = 0; i < 100 && told < 2; i++) Thread.Sleep(20); Assert.IsTrue(told >= 2);
+    }
+
+    [TestMethod] public void A_paused_watch_that_moves_on_starts_when_the_work_is_done()
+    {
+        Directory.CreateDirectory(_dir + @"\a"); Directory.CreateDirectory(_dir + @"\c"); using var w = new FolderWatch(() => { }); w.Show(_dir + @"\a");
+        using (FolderWatch.LetGo(new[] { _dir })) { w.Show(_dir + @"\c"); Assert.IsFalse(w.On); } Assert.IsTrue(w.On);
+        using (FolderWatch.LetGo(new[] { _dir })) w.Show(null); Assert.IsFalse(w.On);
+    }
+
+    [TestMethod] public void The_size_of_a_folder_does_not_follow_links()
+    {
+        Directory.CreateDirectory(_dir + @"\a\b"); File.WriteAllBytes(_dir + @"\a\b\x", new byte[1000]); File.WriteAllBytes(_dir + @"\a\y", new byte[10]);
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /j \"{_dir}\\a\\b\\back\" \"{_dir}\\a\"") { CreateNoWindow = true })!) p.WaitForExit();
+        Assert.IsTrue(Directory.Exists(_dir + @"\a\b\back\b")); Assert.AreEqual(1010, FolderSize.Of(_dir + @"\a"));
+        Directory.Delete(_dir + @"\a\b\back"); Assert.Throws<OperationCanceledException>(() => FolderSize.Of(_dir, new CancellationToken(true)));
+    }
+
+    [TestMethod] public void The_recycle_bin_takes_only_what_fits()
+    {
+        Directory.CreateDirectory(_dir + @"\d\e"); File.WriteAllBytes(_dir + @"\d\e\x", new byte[600]); File.WriteAllBytes(_dir + @"\y", new byte[500]);
+        bool Takes(long room, params string[] names) => RecycleBin.Takes(names.Select(n => _dir + "\\" + n).ToList(), _ => room);
+        Assert.IsTrue(Takes(600, "d")); Assert.IsFalse(Takes(599, "d")); Assert.IsFalse(Takes(1000, "d", "y")); Assert.IsTrue(Takes(1100, "d", "y")); Assert.IsFalse(Takes(0, "y")); Assert.IsFalse(Takes(1000, new string('n', 250)));
+        Assert.IsFalse(RecycleBin.Takes(new[] { @"\\server\share\a.txt" }));
+    }
+
+    [TestMethod] public void A_drive_that_does_not_answer_does_not_hold_the_window()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        CollectionAssert.AreEqual(new[] { 2, -1, -2 }, Promptly.Ask(new[] { 1, 0, 5 }, i => { if (i == 5) Thread.Sleep(3000); return 2 / i; }, late: -2, failed: -1)); Assert.IsTrue(clock.ElapsedMilliseconds < 1500);
+    }
+
+    [TestMethod] public void A_failure_is_remembered_until_it_was_told()
+    {
+        var w = new RunningWork(); using (var t = w.Start("copying")) { Assert.IsTrue(w.Any); t.Failed("no"); t.Failed("later"); } Assert.IsFalse(w.Any); Assert.AreEqual("no", w.Problem); w.Forget(); Assert.IsNull(w.Problem);
+    }
 }

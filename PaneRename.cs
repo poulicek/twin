@@ -89,7 +89,7 @@ internal sealed partial class PaneView
             }
             more = names.Count - shown;
         }
-        else if (_rnItem is { } cur && RenameMask.HasVars(text))
+        else if (_rnItem is { } cur && text.Trim() != cur.Name && RenameMask.HasVars(text))
         {
             var n = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
             prev.Add(new(cur.Name, n, n.Length == 0 || n.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0));
@@ -155,7 +155,7 @@ internal sealed partial class PaneView
         EndRnUi(); Focus(); _nav.Release();
         try
         {
-            Renaming.Run(plan);
+            using (FolderWatch.LetGo(plan.Select(i => i.Path).ToList())) Renaming.Run(plan);
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }

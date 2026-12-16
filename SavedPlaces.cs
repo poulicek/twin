@@ -38,13 +38,7 @@ internal sealed class SavedPlaces(Settings s)
     }
 
     // Which of them can be opened. A drive that does not answer within a moment counts as there: opening it will tell.
-    public static bool[] There(IReadOnlyList<string> paths, Func<string, bool>? exists = null)
-    {
-        exists ??= Exists;
-        var looks = paths.Select(p => Task.Factory.StartNew(() => { try { return exists(p); } catch { return false; } }, default, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
-        Task.WaitAll(looks, 250);
-        return looks.Select(t => !t.IsCompleted || t.Result).ToArray();
-    }
+    public static bool[] There(IReadOnlyList<string> paths, Func<string, bool>? exists = null) => Promptly.Ask(paths, exists ?? Exists, late: true, failed: false);
 
-    public static bool Exists(string path) => PaneLocation.Of(path) is var l && l.Kind switch { LocationKind.Online => OnlineDrive.KnownMount(path), LocationKind.Folder => Directory.Exists(path), _ => true };
+    public static bool Exists(string path) => OnlinePath.Is(path) ? OnlineDrive.KnownMount(path) : PaneLocation.Exists(path);
 }

@@ -17,7 +17,7 @@ internal static class OnlineAuth
 {
     private const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     private const string Scopes = "Files.ReadWrite.All offline_access";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    internal static HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly object Gate = new(), Flow = new();
     private static string? _access, _refresh;
     private static DateTime _expires;
@@ -63,7 +63,7 @@ internal static class OnlineAuth
             lock (Gate) { if (Fresh(forceRefresh)) return _access!; rt = _refresh; }
             // the sign-in this request queued behind has ended without a token (cancelled / timed out): do not start another one on its own
             if (queued) throw new OnlineException(_lastFailure ?? "Sign-in cancelled", offline: true);
-            if (rt != null && Refresh(clientId, rt)) { lock (Gate) return _access!; }
+            for (int i = 0; i < 3 && rt != null && Refresh(clientId, rt); i++) lock (Gate) { if (_access != null) return _access; rt = _refresh; }      // none: another window has signed in with another account meanwhile
             try { SignIn(clientId); }
             catch (OnlineException ex) { _lastFailure = ex.Message; throw; }
             catch (Exception ex) { _lastFailure = "Sign-in failed: " + ex.Message; throw new OnlineException(_lastFailure, offline: true); }      // no browser could be opened
@@ -155,6 +155,7 @@ internal static class OnlineAuth
 
     private static void Token(string body, string? account = null)      // account: a new sign-in
     {
+        string before; lock (Gate) before = _account;
         HttpResponseMessage r;
         try { r = Http.PostAsync(Authority + "token", new StringContent(body, Encoding.ASCII, "application/x-www-form-urlencoded")).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to the Microsoft sign-in service", offline: true); }
@@ -173,7 +174,7 @@ internal static class OnlineAuth
             lock (Gate)
             {
                 if (account != null) _account = account;
-                else { Load(); if (_refresh == null) throw new OnlineException("Signed out of OneDrive", offline: true); }      // signed out while the token was renewed: do not bring it back
+                else { Load(); if (_refresh == null) throw new OnlineException("Signed out of OneDrive", offline: true); if (_account != before) return; }      // signed out while the token was renewed: do not bring it back; another account: this answer is not for it
                 _access = access; _expires = DateTime.UtcNow.AddSeconds(secs);
                 if (root.TryGetProperty("refresh_token", out var rt) && rt.GetString() is { Length: > 0 } nr) { _refresh = nr; Save(); }
             }

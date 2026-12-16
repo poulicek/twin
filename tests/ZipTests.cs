@@ -123,4 +123,40 @@ public class ZipTests
         CollectionAssert.AreEqual(new[] { "a" }, Directory.GetFiles(to).Select(Path.GetFileName).ToArray());
         Assert.IsTrue(Content().ContainsKey("d"));
     }
+
+    // A full disk: writes behind some point are refused, at whatever moment that comes. (Opened like Twin does it, only shared, so that the test can lock the rest.)
+    [TestMethod] public void A_refused_write_leaves_the_archive_byte_for_byte_the_same()
+    {
+        foreach (int size in new[] { 500, 8_000, 120_000 })
+            for (int room = 10; room < size * 4; room += Math.Max(97, size * 4 / 23))
+            {
+                File.Delete(_zip); Make(("a", Noise(5, 3000)), ("b", Noise(6, 2000))); var before = File.ReadAllBytes(_zip);
+                var files = Enumerable.Range(0, 6).Select(i => (FileOf("n" + i, Noise(10 + i, size)), "n" + i, false)).ToArray();
+                using (var hold = new FileStream(_zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    hold.Lock(before.Length + room, 1L << 40);
+                    Assert.ThrowsExactly<IOException>(() => ZipOps.Add(_zip, files, null, z => ZipOps.OpenToChange(z, FileShare.ReadWrite)), $"{size} {room}");
+                }
+                CollectionAssert.AreEqual(before, File.ReadAllBytes(_zip), $"{size} {room}");
+            }
+    }
+
+    // A move out of an archive that is stopped while the originals are taken out: they were copied, not moved.
+    private sealed class StopWhen(Func<bool> now) : IWorkProgress { public bool Cancelled => now(); public void Report(long done, long total) { } }
+
+    [TestMethod] public void Stopped_after_the_copy_it_says_copied_not_moved()
+    {
+        Make(("a", A), ("b", B), ("c", C)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
+        var plan = Transfer.Plan(new[] { "a", "b" }.Select(n => new OnlineDrive.Item(_zip + "\\" + n, false, default)), to, true);
+        var r = plan.Run(true, null, new StopWhen(() => File.Exists(to + "\\b")));
+        Assert.IsTrue(r.Cancelled); Assert.IsEmpty(r.Left); Assert.HasCount(2, r.Kept); Assert.AreEqual("Cancelled: 2 item(s) copied, the originals are still there", r.Summary(true));
+        Holds(("a", A), ("b", B), ("c", C));
+    }
+
+    [TestMethod] public void The_nearest_folder_of_one_that_is_gone_in_an_archive()
+    {
+        Make(("p/q/x", A), ("r", A)); Assert.AreEqual(_zip + @"\p", PaneLocation.Nearest(_zip + @"\p\z\y"));
+        ZipOps.Delete(_zip, new[] { ("p/q/x", false) }); Assert.AreEqual(_zip, PaneLocation.Nearest(_zip + @"\p\q"));
+        File.Delete(_zip); Assert.AreEqual(_dir, PaneLocation.Nearest(_zip + @"\p\q"));
+    }
 }

@@ -64,4 +64,19 @@ public class OnlineDriveTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // Two windows: this one renews the token of the first account while the other one signs in to a second account. The late answer must not bring the first one back.
+    [TestMethod] public void A_renewed_token_of_the_former_account_is_thrown_away()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-auth").FullName; var http = OnlineAuth.Http; var asked = new List<string>();
+        void Store(string token, string account) { File.WriteAllBytes(dir + "\\online.dat", System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(token + "\n" + account), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); File.SetLastWriteTimeUtc(dir + "\\online.dat", DateTime.UtcNow.AddMinutes(asked.Count - 10)); }
+        OnlineAuth.StoreDir = dir;
+        try
+        {
+            Store("rA", "A");
+            OnlineAuth.Http = new HttpClient(new Fake((_, body) => { bool first = body.Contains("rA"); asked.Add(first ? "A" : "B"); if (first) Store("rB", "B"); return Ok("{\"access_token\":\"" + (first ? "aA" : "aB") + "\",\"expires_in\":3600,\"refresh_token\":\"" + (first ? "rA2" : "rB2") + "\"}"); }));
+            Assert.AreEqual("aB", OnlineAuth.GetToken()); Assert.AreEqual("B", OnlineAuth.Account); CollectionAssert.AreEqual(new[] { "A", "B" }, asked);
+        }
+        finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = null; OnlineAuth.Http = http; Directory.Delete(dir, true); }
+    }
 }

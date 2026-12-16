@@ -29,8 +29,8 @@ internal sealed partial class PaneView
         Controls.Add(_sbox);
         _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); };
         _sbox.KeyDown += SearchKey;
-        _sbox.GotFocus += (_, _) => Invalidate();
-        _sbox.LostFocus += (_, _) => { if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) EndSearch(false); };      // nothing to show: close, like an address editor
+        _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); };
+        _sbox.LostFocus += (_, _) => { if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
     }
@@ -104,7 +104,7 @@ internal sealed partial class PaneView
     }
 
     // The plain folder again instead of the results: nothing marked, the cursor where it was before.
-    private void BackToFolder() { _list.Clear(); _top = 0; _nav.Refresh(_lastFocus.GetValueOrDefault(_path)); }
+    private void BackToFolder() { _list.Clear(); _view.Center(); _nav.Refresh(_lastFocus.GetValueOrDefault(_path)); }
 
     // Leaves search mode. restore = put the plain folder listing back (Esc); false when a navigation is about to replace the list anyway.
     public void EndSearch(bool restore)
@@ -156,7 +156,7 @@ internal sealed partial class PaneView
         if (!again && _results == null && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
         _nav.Cancel();                            // a folder still being read must not overwrite the results
         _results = Search.Start(_query, ShowHidden); _list.Best = _results.Compare;
-        if (again) _again = new(); else { _list.Clear(); _top = 0; }
+        if (again) _again = new(); else { _list.Clear(); _view.Center(); }
         _sPump.Start();
         Invalidate();
     }
@@ -182,7 +182,7 @@ internal sealed partial class PaneView
         }
         else _list.Sort();
         if (at == null || !_list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase))) _cursor = at == null ? 0 : _cursor;
-        EnsureVisible(); Invalidate();
+        _view.Keep(); Invalidate();
     }
 
     // Ctrl+Enter on a result: close the search and show the item in its own folder.
@@ -199,7 +199,7 @@ internal sealed partial class PaneView
     {
         _list.Keep(l => results.DropGone(l, removed));
         if (_again != null) results.DropGone(_again, removed);
-        EnsureVisible(); Invalidate();
+        _view.Keep(); Invalidate();
     }
 
     private void DrawSearchBar(Graphics g, Palette p)

@@ -162,8 +162,10 @@ internal static class Places
             else full = Path.IsPathRooted(s) ? s : (cwd.Length > 0 ? Path.Combine(cwd, s) : s);
             if (full.Length == 2 && full[1] == ':') full += "\\";
             full = Path.GetFullPath(full);
-            if (Directory.Exists(full) || ZipPath.Split(full) is { Inner.Length: > 0 }) return (Normalize(full), null);      // a folder inside a .zip counts as a folder
-            if (File.Exists(full)) return (Normalize(Path.GetDirectoryName(full)!), Path.GetFileName(full));
+            // a folder inside a .zip counts as a folder; a drive that does not answer: a full path is opened as a folder (that says what is wrong), anything else is not a path
+            var kind = Promptly.Ask(new[] { full }, f => Directory.Exists(f) || ZipPath.Split(f) is { Inner.Length: > 0 } ? 'd' : File.Exists(f) ? 'f' : '-', late: Path.IsPathRooted(s) ? 'd' : '-', failed: '-', wait: 1500)[0];
+            if (kind == 'd') return (Normalize(full), null);
+            if (kind == 'f') return (Normalize(Path.GetDirectoryName(full)!), Path.GetFileName(full));
         }
         catch { }
         if (Shell.TryGetValue(s, out var g) && Ok(g()) is { } dd) return (dd, null);

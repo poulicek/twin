@@ -22,35 +22,21 @@ internal static class ShellMenu
         return false;
     }
 
+    private static object? Create(IReadOnlyList<string> paths)
+    {
+        var p = ShellItems.Bind(paths, ShellItems.Menu, typeof(IContextMenu).GUID);
+        if (p == IntPtr.Zero) return null;
+        try { return Marshal.GetObjectForIUnknown(p); } finally { Marshal.Release(p); }
+    }
+
     // Returns true when a command was invoked (the caller should refresh the panes).
     public static bool Show(IntPtr hwnd, IReadOnlyList<string> paths, Point screen, bool extended)
     {
-        var pidls = new List<IntPtr>();
-        var children = new List<IntPtr>();
-        IShellFolder? parent = null;
         object? cmObj = null;
         IntPtr menu = IntPtr.Zero;
         try
         {
-            foreach (var p in paths)
-                if (SHParseDisplayName(p, IntPtr.Zero, out var pidl, 0, out _) == 0) pidls.Add(pidl);
-            if (pidls.Count == 0) return false;
-
-            var iidFolder = typeof(IShellFolder).GUID;
-            for (int i = 0; i < pidls.Count; i++)
-            {
-                if (SHBindToParent(pidls[i], ref iidFolder, out var ppv, out var last) != 0) return false;
-                if (i == 0) parent = (IShellFolder)Marshal.GetObjectForIUnknown(ppv);
-                Marshal.Release(ppv);
-                children.Add(last);
-            }
-
-            var iidCm = typeof(IContextMenu).GUID;
-            if (parent!.GetUIObjectOf(hwnd, (uint)children.Count, children.ToArray(), ref iidCm, IntPtr.Zero, out var pcm) != 0) return false;
-            cmObj = Marshal.GetObjectForIUnknown(pcm);
-            Marshal.Release(pcm);
-            var cm = (IContextMenu)cmObj;
-
+            if ((cmObj = Create(paths)) is not IContextMenu cm) return false;
             menu = CreatePopupMenu();
             uint flags = 0x4 /*CMF_EXPLORE*/ | (extended ? 0x100u /*CMF_EXTENDEDVERBS*/ : 0);
             if (cm.QueryContextMenu(menu, 0, 1, 0x7FFF, flags) < 0) return false;
@@ -81,8 +67,6 @@ internal static class ShellMenu
             _cm2 = null; _cm3 = null;
             if (menu != IntPtr.Zero) DestroyMenu(menu);
             if (cmObj != null) Marshal.ReleaseComObject(cmObj);
-            if (parent != null) Marshal.ReleaseComObject(parent);
-            foreach (var p in pidls) Marshal.FreeCoTaskMem(p);
         }
     }
 
@@ -90,23 +74,10 @@ internal static class ShellMenu
     // Returns true when such a command was found and invoked. `dump` (optional) receives the menu listing for diagnostics.
     public static bool InvokeByName(IntPtr hwnd, IReadOnlyList<string> paths, string[] names, System.Text.StringBuilder? dump = null, bool dryRun = false)
     {
-        var pidls = new List<IntPtr>(); var children = new List<IntPtr>();
-        IShellFolder? parent = null; object? cmObj = null; IntPtr menu = IntPtr.Zero;
+        object? cmObj = null; IntPtr menu = IntPtr.Zero;
         try
         {
-            foreach (var p in paths) if (SHParseDisplayName(p, IntPtr.Zero, out var pidl, 0, out _) == 0) pidls.Add(pidl);
-            if (pidls.Count == 0) return false;
-            var iidFolder = typeof(IShellFolder).GUID;
-            for (int i = 0; i < pidls.Count; i++)
-            {
-                if (SHBindToParent(pidls[i], ref iidFolder, out var ppv, out var last) != 0) return false;
-                if (i == 0) parent = (IShellFolder)Marshal.GetObjectForIUnknown(ppv);
-                Marshal.Release(ppv); children.Add(last);
-            }
-            var iidCm = typeof(IContextMenu).GUID;
-            if (parent!.GetUIObjectOf(hwnd, (uint)children.Count, children.ToArray(), ref iidCm, IntPtr.Zero, out var pcm) != 0) return false;
-            cmObj = Marshal.GetObjectForIUnknown(pcm); Marshal.Release(pcm);
-            var cm = (IContextMenu)cmObj;
+            if ((cmObj = Create(paths)) is not IContextMenu cm) return false;
             menu = CreatePopupMenu();
             if (cm.QueryContextMenu(menu, 0, 1, 0x7FFF, 0x4) < 0) return false;
             var cm2 = cmObj as IContextMenu2;
@@ -153,8 +124,6 @@ internal static class ShellMenu
         {
             if (menu != IntPtr.Zero) DestroyMenu(menu);
             if (cmObj != null) Marshal.ReleaseComObject(cmObj);
-            if (parent != null) Marshal.ReleaseComObject(parent);
-            foreach (var p in pidls) Marshal.FreeCoTaskMem(p);
         }
     }
     [DllImport("user32.dll")] private static extern int GetMenuItemCount(IntPtr h);
@@ -214,8 +183,6 @@ internal static class ShellMenu
         [PreserveSig] int HandleMenuMsg2(uint msg, IntPtr wParam, IntPtr lParam, out IntPtr result);
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHParseDisplayName(string name, IntPtr bind, out IntPtr pidl, uint attrIn, out uint attrOut);
-    [DllImport("shell32.dll")] private static extern int SHBindToParent(IntPtr pidl, ref Guid riid, out IntPtr ppv, out IntPtr pidlLast);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr h);
     [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr hMenu, uint flags, int x, int y, IntPtr hWnd, IntPtr tpm);

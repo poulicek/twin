@@ -59,13 +59,28 @@ Type: filesandordirs; Name: "{app}"
 
 [Code]
 
-// Close a running copy so the exe can be replaced.
-procedure StopRunningApp();
+function IsAppRunning(): Boolean;
 var
   Code: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(500);
+  Result := Exec(ExpandConstant('{cmd}'), '/c tasklist /fi "imagename eq {#AppExe}" /nh | find /i "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+// Asks every running copy to close, as its close button does, and waits for it. Never by force: it may be changing an archive or moving files.
+// Returns False when one is still running (it is busy, or asks the user something).
+function CloseRunningApp(): Boolean;
+var
+  Code, I: Integer;
+begin
+  Result := not IsAppRunning();
+  if Result then Exit;
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/im "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  for I := 1 to 20 do
+  begin
+    Sleep(500);
+    Result := not IsAppRunning();
+    if Result then Exit;
+  end;
 end;
 
 function IsDesktopRuntimeInstalled(): Boolean;
@@ -107,13 +122,18 @@ begin
     Result := InstallDesktopRuntime();
     if Result <> '' then Exit;
   end;
-  StopRunningApp();
+  if not CloseRunningApp() then
+    Result := 'Twin is still running, perhaps it is copying files. Close it and run this setup again.';
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    StopRunningApp();
+    if not CloseRunningApp() then
+    begin
+      SuppressibleMsgBox('Twin is still running, perhaps it is copying files. Close it and uninstall again.', mbError, MB_OK, IDOK);
+      Abort;
+    end;
   end;
 end;

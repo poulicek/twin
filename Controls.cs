@@ -57,6 +57,8 @@ internal sealed class FieldBox : Control
         Theme.Changed += Restyle;
     }
 
+    protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= Restyle; base.Dispose(disposing); }
+
     private void Restyle() { Input.BackColor = Theme.P.Field; Input.ForeColor = Theme.P.Text; Invalidate(); }
     private int Pad => (int)Math.Round(8 * DeviceDpi / 96f);
     public int FitHeight => Input.PreferredHeight + 2 * (int)Math.Round(6 * DeviceDpi / 96f);

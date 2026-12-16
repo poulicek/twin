@@ -227,9 +227,6 @@ public sealed class TransferTests
         Assert.ThrowsExactly<IOException>(() => ZipOps.CreateAt(_dir + "\\new.zip", new[] { local + "\\x\\a.txt" })); Assert.AreEqual("a (2).txt=Y a.txt=X", Show(_dir + "\\new.zip"));      // never overwrites
     }
 
-    [TestMethod]
-    public void NetworkFoldersHaveNoRecycleBin() { Assert.IsFalse(Native.HasRecycleBin(@"\\server\share\a.txt")); Assert.IsTrue(Native.HasRecycleBin(Environment.SystemDirectory)); }
-
     // ---- nothing to do, or not possible ----
 
     [TestMethod]

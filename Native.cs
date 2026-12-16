@@ -39,17 +39,10 @@ internal static class Native
     // ---- shell operations (one native progress dialog, conflict prompts, Recycle Bin) -----------------------------
     public const int FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
 
-    // Network drives and USB sticks have no Recycle Bin: "recycling" there deletes for good.
-    public static bool HasRecycleBin(string path)
-    {
-        try { return System.IO.Path.GetPathRoot(path) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed; }
-        catch { return false; }
-    }
-
     public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
     {
         var paths = from.ToList();
-        if (recycle && !paths.All(HasRecycleBin)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
+        if (recycle && !RecycleBin.Takes(paths)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
         var op = new SHFILEOPSTRUCT
         {
             hwnd = owner,
@@ -223,7 +216,7 @@ internal static class ShellIcons
         _ui ??= SynchronizationContext.Current;
         string key;
         bool perFile = false;
-        if (e.IsDrive) key = "drive:" + e.Name;
+        if (e.IsDrive) { key = "drive:" + e.Name; perFile = new DriveInfo(e.Name).DriveType != DriveType.Fixed; }      // (a network drive may not answer: not while painting)
         else if (e.IsDir)
         {
             // system folders (Downloads, Music, OneDrive…) and folders customised via desktop.ini (flagged ReadOnly/System) get their own icon
@@ -246,7 +239,7 @@ internal static class ShellIcons
                 ThreadPool.QueueUserWorkItem(_ =>
                 {
                     Bitmap? bmp = null;
-                    try { bmp = Load(fullPath, false, false); } catch { }
+                    try { bmp = Load(e.IsDrive ? e.Name : fullPath, false, false); } catch { }
                     // a failed per-item load keeps the generic icon (it used to cache "nothing", leaving the row without an icon)
                     _ui?.Post(_ => { Cache[key] = bmp ?? g; Pending.Remove(key); Loaded?.Invoke(); }, null);
                 });

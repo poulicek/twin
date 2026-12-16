@@ -214,10 +214,17 @@ internal sealed class MainForm : ThemedForm
             if (row.Do is { } act) BeginInvoke(act);
         };
         _hintTimer.Start();
-        _closeTimer.Tick += (_, _) => { if (Working || !CanFocus) return; _closeTimer.Stop(); ShutdownBlockReasonDestroy(Handle); Close(); };
+        _closeTimer.Tick += (_, _) =>
+        {
+            if (Working || !CanFocus) return;
+            StopWaiting();
+            if (_work.Problem is { } problem) { _work.Forget(); DarkDialog.Info(this, "Twin", "Twin stayed open, because not everything went well:\n\n" + problem); return; }
+            Close();
+        };
         foreach (var p in new[] { _l, _r })
         {
             p.Activated += pane => { _active = pane; UpdateTitle(); };
+            p.MouseDown += (_, _) => MouseUsed(); p.MouseWheel += (_, _) => MouseUsed();
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
             p.ItemsDropped += _files.Drop;
@@ -399,14 +406,19 @@ internal sealed class MainForm : ThemedForm
         return k == Keys.Enter && _hint.RunSelected();
     }
     // ---- Ctrl held: show where the next key leads ----------------------------------------------------------------
+    // Ctrl + mouse (marking, opening the menu) is a use of Ctrl like any other: no card until it is pressed again.
+    private void MouseUsed() { if ((ModifierKeys & Keys.Control) == 0) return; _hintBlocked = true; _hint.Visible = false; }
+
+    private bool Typing => _l.Editing || _r.Editing;      // a text box has the keys, in whichever panel
+
     private void HintTick()
     {
         if (_testHint) return;
         bool ctrl = (GetAsyncKeyState(0x11) & 0x8000) != 0;
         bool overHint = _hint.Visible && _hint.Bounds.Contains(MousePosition);
         bool others = (GetAsyncKeyState(0x10) & 0x8000) != 0 || (GetAsyncKeyState(0x12) & 0x8000) != 0 || (MouseButtons != MouseButtons.None && !overHint);
-        if (!ctrl) _hintBlocked = false;
-        if (ctrl && !others && !_hintBlocked && ActiveForm == this && !_active.Editing)
+        if (!ctrl) _hintBlocked = false; else if (MouseButtons != MouseButtons.None && !overHint) _hintBlocked = true;
+        if (ctrl && !others && !_hintBlocked && ActiveForm == this && !Typing)
         {
             long now = Environment.TickCount64;
             if (_ctrlSince == 0) _ctrlSince = now;
@@ -482,11 +494,11 @@ internal sealed class MainForm : ThemedForm
         _bar.SetBounds(m, h - bh, Math.Max(10, w - 2 * m), _bar.Visible ? bh : 0);
         if (_maxPane)
         {
-            _active.Visible = true; Other.Visible = false; _split.Visible = false;
+            _active.Visible = true; Other.Visible = false; _split.Visible = false; _active.Away = false; Other.Away = true;
             _active.SetBounds(m, top, w - 2 * m, ph);
             return;
         }
-        _l.Visible = _r.Visible = _split.Visible = true;
+        _l.Visible = _r.Visible = _split.Visible = true; _l.Away = _r.Away = false;
         int lw = (int)((w - 2 * m - gap) * _ratio);
         _l.SetBounds(m, top, lw, ph);
         _split.SetBounds(m + lw, top, gap, ph);
@@ -500,8 +512,9 @@ internal sealed class MainForm : ThemedForm
 
     // ---- closing while file work is running -----------------------------------------------------------------------
     // The work runs in this process and would be cut off: an archive that is being changed would be lost. So closing waits for it.
-    private bool _closeWhenDone;      // (then _closeTimer looks whether the work is done)
-    private readonly System.Windows.Forms.Timer _closeTimer = new() { Interval = 300 };
+    private readonly System.Windows.Forms.Timer _closeTimer = new() { Interval = 300 };      // runs while Twin waits for the end of the work to close
+    private bool _shutdown;      // it waits because Windows wants to shut down
+    private void StopWaiting() { _closeTimer.Stop(); if (_shutdown) ShutdownBlockReasonDestroy(Handle); _shutdown = false; }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool ShutdownBlockReasonCreate(IntPtr h, string reason);
     [DllImport("user32.dll")] private static extern bool ShutdownBlockReasonDestroy(IntPtr h);
 
@@ -511,11 +524,11 @@ internal sealed class MainForm : ThemedForm
     {
         if (!Working) return true;
         string what = _work.Any ? _work.What : "copying";
-        _closeTimer.Stop(); _closeWhenDone = why == CloseReason.WindowsShutDown;
-        if (_closeWhenDone) { ShutdownBlockReasonCreate(Handle, "Twin is still " + what); _closeTimer.Start(); return false; }      // Windows waits (or asks), then Twin closes on its own
+        StopWaiting();
+        if (why == CloseReason.WindowsShutDown) { _shutdown = true; _work.Forget(); ShutdownBlockReasonCreate(Handle, "Twin is still " + what); _closeTimer.Start(); return false; }      // Windows waits (or asks), then Twin closes on its own
+        _work.Forget();
         if (!DarkDialog.Confirm(this, "Twin", $"Twin is still {what}. Closing now would cut it off.", "Close when finished", no: "Keep open")) return false;
-        if (!Working) return true;      // finished while the question was open
-        _closeWhenDone = true; _closeTimer.Start();
+        _closeTimer.Start();      // (also when it has just finished: it may have failed while the question was open)
         _active.ShowMessage($"Closing when finished ({what})");
         return false;
     }
@@ -537,6 +550,7 @@ internal sealed class MainForm : ThemedForm
     protected override void WndProc(ref Message m)
     {
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
+        if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
         if (!_filled && IsWindowVisible(Handle)) FillFirstFrame();
         if (m.Msg == 0x14 /*WM_ERASEBKGND*/ && m.WParam != IntPtr.Zero)
         {
@@ -574,7 +588,7 @@ internal sealed class MainForm : ThemedForm
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
-        if (_active.Editing) return base.ProcessCmdKey(ref msg, keyData);
+        if (Typing) return base.ProcessCmdKey(ref msg, keyData);
         if (Run(keyData)) return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
@@ -903,10 +917,11 @@ internal sealed class MainForm : ThemedForm
             foreach (var x in extra) { var pp = x.Path; m.Add(x.Name, () => pane.Navigate(pp), isChecked: string.Equals(pp, cur, StringComparison.OrdinalIgnoreCase)); }
         }
         m.AddSeparator();
-        foreach (var d in DriveInfo.GetDrives())
+        var drives = DriveInfo.GetDrives();
+        var about = Promptly.Ask(drives, d => d.IsReady ? $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)" : "", late: "", failed: "");
+        foreach (var (d, more) in drives.Zip(about))
         {
-            string label = d.Name.TrimEnd('\\');
-            try { if (d.IsReady) label += $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)"; } catch { }
+            string label = d.Name.TrimEnd('\\') + more;
             var root = d.Name;
             m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase), icon: MenuGlyph("\uEDA2"));
         }
@@ -1058,8 +1073,9 @@ internal sealed class MainForm : ThemedForm
             if (!t.Contains(cur)) t = new List<Entry> { cur };
             paths = t.Select(pane.PathOf).ToList();
         }
+        if (paths.Select(p => Path.GetDirectoryName(p.TrimEnd('\\'))).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) { pane.ShowMessage("The Explorer menu works only for items of one folder"); return; }
         Cursor = Cursors.AppStarting;
-        try { if (ShellMenu.Show(Handle, paths, screen, (ModifierKeys & Keys.Shift) != 0)) RefreshBoth(); }
+        try { using var free = FolderWatch.LetGo(paths); if (ShellMenu.Show(Handle, paths, screen, (ModifierKeys & Keys.Shift) != 0)) RefreshBoth(); }
         finally { Cursor = Cursors.Default; }
     }
 }

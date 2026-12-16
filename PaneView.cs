@@ -44,7 +44,8 @@ internal sealed partial class PaneView : Control
     private readonly Navigation _nav;
     private PaneLocation _loc = PaneLocation.ThisPc;      // where this panel is; _path = its path
     private string _path => _loc.Path;
-    private int _top;
+    private readonly Viewport _view;
+    private int _top => _view.Top;
     private bool _inCloud;
     private IDisposable? _loadBusy;      // indicator of the listing in progress
     private long _free = -1;
@@ -105,7 +106,7 @@ internal sealed partial class PaneView : Control
     private string _msg = "";
     private readonly System.Windows.Forms.Timer _msgTimer = new() { Interval = 4000 };
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 400 };
-    private FileSystemWatcher? _watcher;
+    private readonly FolderWatch _watch;
     private readonly List<(Rectangle R, string Path)> _crumbs = new();
     private int _hoverCrumb = -1, _hoverBtn = -1;
     private bool _dragThumb, _hoverThumb;
@@ -114,6 +115,8 @@ internal sealed partial class PaneView : Control
 
     public PaneView()
     {
+        _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
+        _view = new(() => _items.Count, () => VisRows, () => _cursor);
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += ShowMessage;
@@ -127,7 +130,8 @@ internal sealed partial class PaneView : Control
         InitRename();
         InitTips();
         _edit.KeyDown += EditKey;
-        _edit.LostFocus += (_, _) => { if (_edit.Visible && !_closing) CancelEdit(false); };
+        _edit.GotFocus += (_, _) => Activated?.Invoke(this);
+        _edit.LostFocus += (_, _) => { if (!_closing) WhenLeft(_edit, () => CancelEdit(false)); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
@@ -157,7 +161,7 @@ internal sealed partial class PaneView : Control
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Metrics(); Relayout(); RegisterDrop(); }
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Metrics(); Relayout(); Invalidate(); }
-    protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); EnsureVisible(); }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); _view.Keep(); }
 
     // Column visibility (shared by both panels, chosen from the header's context menu); narrow panels drop columns on their own.
     public bool ColStatus = true;
@@ -228,6 +232,12 @@ internal sealed partial class PaneView : Control
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     private bool Active => ContainsFocus;
 
+    // The user went on from this box to something else in the window. Another window in front does not count: what was typed waits for the way back.
+    private void WhenLeft(TextBox box, Action then)
+    {
+        if (IsHandleCreated) BeginInvoke(() => { if (!IsDisposed && box.Visible && !box.Focused && FindForm()?.ContainsFocus == true) then(); });      // (only now the focus is where it goes)
+    }
+
     public void ShowMessage(string m) { _msg = m; _msgTimer.Stop(); _msgTimer.Start(); Invalidate(); }
 
     // ---- navigation / loading -----------------------------------------------------------------------------------
@@ -242,7 +252,7 @@ internal sealed partial class PaneView : Control
     public void Start(string path, string otherwise)
     {
         if (OnlinePath.Is(path)) Show(path, new(), -1, null);
-        _nav.Start(path, otherwise);
+        _nav.Start(path, otherwise, shown: OnlinePath.Is(path));
     }
 
     // Something new is at `full`: when the panel still shows that folder, the cursor goes there (rename: its name can be edited at once).
@@ -279,8 +289,9 @@ internal sealed partial class PaneView : Control
             _list.Renew(WithUp(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
             bool there = a.Focus != null && _list.Focus(a.Focus);
-            EnsureVisible(); Relayout(); Invalidate();
-            if (_watcher == null) Watch();
+            if (there) EnsureVisible(); else _view.Keep();
+            Relayout(); Invalidate();
+            if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
             return;
@@ -305,34 +316,22 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        _dirGen++;
+        _dirGen++; _counting.Cancel(); _counting = new();
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
-        _top = Math.Max(0, _cursor - VisRows / 2);
-        EnsureVisible();
+        _view.Center();
         Watch();
         Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
     }
 
-    private void Watch()
-    {
-        _watcher?.Dispose(); _watcher = null;
-        if (!_loc.CanWatch) return;
-        try
-        {
-            _watcher = new FileSystemWatcher(_path)
-            {
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
-                IncludeSubdirectories = false, EnableRaisingEvents = true,
-            };
-            void Kick(object? s, EventArgs a) { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); }
-            _watcher.Created += Kick; _watcher.Deleted += Kick; _watcher.Changed += Kick; _watcher.Renamed += Kick;
-        }
-        catch { _watcher = null; }
-    }
+    private void Watch() => _watch.Show(_loc.CanWatch && !_away ? _path : null);
+
+    // Not on the screen (only one panel is shown): the folder is not watched, and read again when the panel comes back.
+    private bool _away;
+    public bool Away { set { if (value == _away) return; _away = value; Watch(); if (!value) Refresh2(); } }
 
     public void GoUp()
     {
@@ -469,23 +468,16 @@ internal sealed partial class PaneView : Control
         return (size, files, dirs);
     }
 
+    private CancellationTokenSource _counting = new();      // folder sizes of the place that is shown
+
     public async void CalcDirSize(Entry e)
     {
-        if (!e.IsDir || e.IsUp || e.IsDrive || InOnline) return;
-        var full = PathOf(e);
-        e.DirSize = 0; Invalidate();
-        long total = await Task.Run(() =>
-        {
-            long t = 0;
-            try
-            {
-                var o = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-                foreach (var l in new FileSystemEnumerable<long>(full, static (ref FileSystemEntry fe) => fe.IsDirectory ? 0 : fe.Length, o)) t += l;
-            }
-            catch { }
-            return t;
-        });
-        e.DirSize = total; Invalidate();
+        if (!e.IsDir || e.IsUp || e.IsDrive || InZip || InOnline || e.DirSize == FolderSize.Counting) return;
+        var full = PathOf(e); var stop = _counting.Token;
+        e.DirSize = FolderSize.Counting; Invalidate();
+        long total;
+        try { total = await Task.Run(() => FolderSize.Of(full, stop), stop); } catch (OperationCanceledException) { return; }
+        if (!stop.IsCancellationRequested && _items.Find(x => x.IsDir && !x.IsUp && PathOf(x) == full) is { } now) { now.DirSize = total; Invalidate(); }      // the list may have been read again since
     }
 
     public void CalcDirSizes(bool selectedOnly)
@@ -575,19 +567,8 @@ internal sealed partial class PaneView : Control
         for (int i = _cursor + dir; i >= 0 && i < n; i += dir) if (_items[i].Sel) { MoveTo(i); return; }
     }
 
-    private void EnsureVisible()
-    {
-        int vis = VisRows;
-        if (_cursor < _top) _top = _cursor;
-        else if (_cursor >= _top + vis) _top = _cursor - vis + 1;
-        _top = Math.Clamp(_top, 0, Math.Max(0, _items.Count - vis));
-    }
-
-    private void Scroll(int rows)
-    {
-        _top = Math.Clamp(_top + rows, 0, Math.Max(0, _items.Count - VisRows));
-        Invalidate();
-    }
+    private void EnsureVisible() => _view.Follow();
+    private void Scroll(int rows) { _view.Scroll(rows); Invalidate(); }
 
     // ---- keyboard -----------------------------------------------------------------------------------------------
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -649,7 +630,7 @@ internal sealed partial class PaneView : Control
             if (shift && _qs.Length == 0 && k >= Keys.A && k <= Keys.Z)
             {
                 var root = ((char)k) + ":\\";
-                try { if (Directory.Exists(root)) { Navigate(root); return true; } } catch { }
+                if (Environment.GetLogicalDrives().Contains(root, StringComparer.OrdinalIgnoreCase)) { Navigate(root); return true; }
             }
         }
         if (ctrl && !alt && !shift && (MapVirtualKey((uint)k, 2) & 0x7FFF) == '\\') { GoRoot(); return true; }   // Ctrl+\ on any layout
@@ -972,14 +953,15 @@ internal sealed partial class PaneView : Control
         }
         if (renaming)
         {
-            if (cur != null && RenameMask.HasVars(text)) text = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
-            if (cur == null || text.Length == 0 || text == cur.Name) return;
+            if (cur == null || text == cur.Name) return;      // before the variables: a name may contain "[D]"
+            if (RenameMask.HasVars(text)) text = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
+            if (text.Length == 0 || text == cur.Name) return;
             if (text.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
                 if (InOnline) { _ = RenameOnline(cur, text); return; }
                 var src = PathOf(cur); var dst = System.IO.Path.Combine(RnFolder(cur), text);
-                if (cur.IsDir) Directory.Move(src, dst); else File.Move(src, dst);
+                using (FolderWatch.LetGo(new[] { src })) if (cur.IsDir) Directory.Move(src, dst); else File.Move(src, dst);
                 Renamed(new() { (cur, text) });
             }
             catch (Exception ex) { ShowMessage(ex.Message); }
@@ -1012,7 +994,7 @@ internal sealed partial class PaneView : Control
     }
 
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => y < RowsTop || y >= RowsTop + RowsHeight ? -1 : _top + (y - RowsTop) / _rowH;
+    private int RowAt(int y) => y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
 
     // sortable header under the mouse ("" = none)
     private string HeaderAt(Point pt)
@@ -1036,13 +1018,13 @@ internal sealed partial class PaneView : Control
 
     private Rectangle ThumbRect()
     {
-        int n = _items.Count, vis = VisRows;
-        if (n <= vis) return Rectangle.Empty;
-        int track = RowsHeight, h = Math.Max(Px(28), track * vis / n);
-        int y = RowsTop + (int)((long)(track - h) * _top / (n - vis));
+        var (y, h) = _view.Thumb(RowsHeight, Px(28));
         int w = _hoverThumb || _dragThumb ? Px(8) : Px(4);
-        return new Rectangle(Width - Px(6) - w, y, w, h);
+        return h == 0 ? Rectangle.Empty : new Rectangle(Width - Px(6) - w, RowsTop + y, w, h);
     }
+
+    // On the strip of the scrollbar (not on the row beside it)?
+    private bool OnBar(Point p) => p.X >= Width - Px(16) && p.Y >= RowsTop && p.Y < RowsTop + RowsHeight && !ThumbRect().IsEmpty;
 
     // ---- tooltips for the address-bar buttons (themed, with the shortcut) ----
     private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
@@ -1128,7 +1110,7 @@ internal sealed partial class PaneView : Control
             return;
         }
         var tr = ThumbRect();
-        if (e.Button == MouseButtons.Left && !tr.IsEmpty && e.X >= Width - Px(16) && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight)
+        if (e.Button == MouseButtons.Left && OnBar(e.Location))
         {
             if (tr.Contains(e.Location) || (e.X >= tr.X - Px(4) && e.Y >= tr.Top && e.Y <= tr.Bottom)) { _dragThumb = true; _dragY = e.Y; _dragTop = _top; Capture = true; }
             else Scroll(e.Y < tr.Top ? -VisRows : VisRows);
@@ -1150,7 +1132,7 @@ internal sealed partial class PaneView : Control
             else { _cursor = idx; if (e.Clicks == 1 && Selectable(_items[idx]) && !InZip) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; } }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
-        Invalidate();
+        EnsureVisible(); Invalidate();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -1181,13 +1163,14 @@ internal sealed partial class PaneView : Control
         }
         var paths = marked ? Targets().Select(PathOf).ToList() : new List<string> { path };
         Capture = false;
+        using var free = FolderWatch.LetGo(paths);
         if (ShellDrag.Run(Handle, paths)) Refresh2();
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
-        if (e.Button == MouseButtons.Left && RowAt(e.Y) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
+        if (e.Button == MouseButtons.Left && !OnBar(e.Location) && RowAt(e.Y) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1200,9 +1183,7 @@ internal sealed partial class PaneView : Control
         }
         if (_dragThumb)
         {
-            int n = _items.Count, vis = VisRows, track = RowsHeight, h = Math.Max(Px(28), track * vis / Math.Max(1, n));
-            int span = Math.Max(1, track - h);
-            _top = Math.Clamp(_dragTop + (int)((long)(e.Y - _dragY) * (n - vis) / span), 0, Math.Max(0, n - vis));
+            _view.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28));
             Invalidate(); return;
         }
         int hc = -1, hb = -1, hi = 0;
@@ -1232,8 +1213,8 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        int lines = Math.Max(1, SystemInformation.MouseWheelScrollLines);
-        Scroll(-Math.Sign(e.Delta) * lines);
+        _view.Wheel(e.Delta, SystemInformation.MouseWheelScrollLines);
+        Invalidate();
     }
 
     // ---- painting -----------------------------------------------------------------------------------------------
@@ -1447,13 +1428,13 @@ internal sealed partial class PaneView : Control
         if (ShowSize)
         {
             string size = it.IsDir ? (it.IsDrive ? Native.FormatSize(it.Size) : (it.DirSize >= 0 ? Native.FormatSize(it.DirSize) : "")) : Native.FormatSize(it.Size);
-            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = it.IsNew ? "" : "<DIR>";
+            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = it.IsNew ? "" : it.DirSize == FolderSize.Counting ? "…" : "<DIR>";
             TextRenderer.DrawText(g, size, _small, new Rectangle(_xSize, y, _wSize - Px(8), _rowH), it.IsDir && it.DirSize < 0 && !it.IsDrive ? p.Dim : fg, Gfx.Cell | TextFormatFlags.Right);
         }
         if (ShowBytes)
         {
             string size = it.IsDir ? (it.IsDrive ? Native.FormatSize(it.Size) : (it.DirSize >= 0 ? it.DirSize.ToString("N0") : "")) : it.Size.ToString("N0");
-            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = "";
+            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = it.DirSize == FolderSize.Counting ? "…" : "";
             TextRenderer.DrawText(g, size, _small, new Rectangle(_xBytes, y, _wBytes - Px(8), _rowH), it.IsDir && it.DirSize < 0 && !it.IsDrive ? p.Dim : fg, Gfx.Cell | TextFormatFlags.Right);
         }
         if (!it.IsUp && !it.IsDrive && !it.IsNew)
@@ -1523,7 +1504,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watcher?.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
+        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
         base.Dispose(disposing);
     }
 }

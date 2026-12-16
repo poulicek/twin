@@ -24,6 +24,14 @@ internal sealed class Transfer
         public List<(string Name, string Problem)> Failed = new();
         public List<OnlineDrive.Item> Left = new();             // what did not arrive
         public List<string> Targets = new();                    // where the chosen items arrived
+        public List<string> Kept = new();                       // a move: the copy arrived, but the original is still where it was
+
+        public string Summary(bool move)
+        {
+            int kept = move ? Math.Min(Kept.Count, Done) : 0;      // (of a merged folder each part counts)
+            return (Cancelled && (Left.Count > 0 || kept > 0) ? "Cancelled: " : "") + (kept == 0 ? $"{Done} item(s) {(move ? "moved" : "copied")}" : kept == Done ? $"{Done} item(s) copied, the originals are still there" : $"{Done - kept} item(s) moved, {kept} only copied")
+                + (Skipped > 0 ? $", {Skipped} skipped" : "");
+        }
     }
 
     private enum State { Waiting, Arrived, Skipped, Failed }
@@ -129,7 +137,7 @@ internal sealed class Transfer
             if (n.Complete || n.Steps.Any(s => s.State == State.Arrived)) { r.Done++; r.Targets.Add(Join(n.Dir, n.Name)); }
             foreach (var s in n.Steps.Where(s => s.State != State.Arrived)) { r.Left.Add(s.Item); if (s.State == State.Failed) r.Failed.Add((OnlinePath.Leaf(s.Item.Path), s.Problem)); }
         }
-        if (_move) RemoveOriginals(r, progress);
+        if (_move) { RemoveOriginals(r, progress); r.Cancelled = progress?.Cancelled == true; }
         return r;
     }
 
@@ -176,7 +184,7 @@ internal sealed class Transfer
                     if (_to.Kind != LocationKind.Online || n.Children != null) _cloud.Delete(path);      // a step within OneDrive moved the item itself
                     r.Gone.Add(path);
                 }
-                catch (Exception ex) { r.Failed.Add((n.Name, "copied, but the original is still there: " + ex.Message)); }
+                catch (Exception ex) { r.Kept.Add(path); r.Failed.Add((n.Name, "copied, but the original is still there: " + ex.Message)); }
             else if (KindOf(n.Item) == LocationKind.Zip)
             {
                 var (zip, inner) = ZipPath.Split(path)!.Value;
@@ -187,6 +195,12 @@ internal sealed class Transfer
         }
         foreach (var (zip, entries) in fromZip)
             try { ZipOps.Delete(zip, entries, progress); }
-            catch (Exception ex) { r.Failed.Add((Path.GetFileName(zip), "extracted, but still in the archive: " + ex.Message)); }
+            catch (Exception ex)
+            {
+                var still = ZipOps.Still(zip, entries);      // stopped on the way: some are out already
+                if (still.Count == 0) continue;
+                r.Kept.AddRange(still.Select(e => zip + "\\" + e.Name.Replace('/', '\\')));
+                r.Failed.Add((Path.GetFileName(zip), $"extracted, but {still.Count} still in the archive: " + ex.Message));
+            }
     }
 }

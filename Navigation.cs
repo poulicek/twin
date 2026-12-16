@@ -18,7 +18,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
     public sealed record Arrival(string Path, List<Entry> Items, long Free, string? Focus, bool Refreshed, Visit? Visit, bool Rename);
 
     public string Path { get; private set; } = "";
-    public bool Started { get; private set; }            // has shown a place at least once
+    public bool Started { get; private set; }            // has shown a place at least once (Path is also set while the first one is on its way)
     public event Action<Arrival>? Arrived;
     public event Action<string>? Failed;                 // text for the user; the panel stays where it is
     public event Action<string?>? Waiting;               // the place being read, null = nothing any more
@@ -54,7 +54,8 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
     }
 
     // The first place of the panel: `path`, else the nearest folder above it that exists, else `otherwise`.
-    public void Start(string path, string otherwise) => _ = Run(path, null, null, () => { }, null, otherwise);
+    // shown: the panel shows it already, empty; it belongs to the panel from now on, whatever happens to this first reading.
+    public void Start(string path, string otherwise, bool shown = false) { Path = path; Started = shown; _ = Run(path, null, null, () => { }, null, otherwise); }
 
     // The search takes over the list: whatever is still being read is not wanted any more.
     public void Cancel() { bool was = _going || _refreshing; NewTurn(); _going = false; if (was) Waiting?.Invoke(null); }
@@ -70,7 +71,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
         if (focus != null) { _focus = focus; _rename = rename; }
         if (_going || _refreshing) _again = true;
         else if (_held) _later = true;
-        else if (Started) _ = Reread();
+        else if (Started || Path.Length > 0) _ = Reread();
     }
 
     private static bool Gone(Exception ex) => ex is DirectoryNotFoundException or DriveNotFoundException or FileNotFoundException;
@@ -83,7 +84,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
         (List<Entry> Items, long Free) r = (new(), -1); Exception? error = null; string? instead = null;
         try { r = await list(path); } catch (Exception ex) { error = ex; }
         if (turn != _turn) return;
-        if (error != null && otherwise != null)
+        if (error != null && otherwise != null && path.Length > 0)
         {
             try { instead = await nearest(path); } catch { }
             if (turn != _turn) return;
@@ -98,7 +99,8 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
             else if (_again) { _again = false; Refresh(); }
             return;
         }
-        bool changed = _again && PaneLocation.Same(path, Path); _again = _later = false;
+        bool changed = _again; _again = _later = false;      // (also when it came from elsewhere: what is shown - hidden files, a filter - may have changed)
+        if (!PaneLocation.Same(path, Path)) { _focus = null; _rename = false; }      // meant for the place that is left
         opened(); Path = path; Started = true;
         Arrived?.Invoke(new(path, r.Items, r.Free, focus, false, visit, false));
         if (changed && turn == _turn) Refresh();      // it may have changed since it was read
@@ -117,7 +119,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
         {
             _focus = null; _rename = false; bool more = _again; _again = false;
             Failed?.Invoke(Text(path, error));
-            if (up != null && !PaneLocation.Same(up, path)) Go(up); else if (more) Refresh();      // the folder was deleted: to the one above. A drive that is gone can come back: stay
+            if (up != null && !PaneLocation.Same(up, path)) _ = Run(up, null, null, () => { }, null, ""); else if (more) Refresh();      // the folder was deleted: to the one above. A drive that is gone can come back: stay
             return;
         }
         bool outdated = _outdated; _outdated = false;

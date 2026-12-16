@@ -25,9 +25,12 @@ internal sealed class FileCommands
     private static string Count(List<Entry> items) => items.Count == 1 ? "this item" : items.Count + " items";
 
     // The shell's copy / move / delete (with its own dialogs). False = cancelled, or not everything was done.
-    private Task<bool> Shell(int func, IEnumerable<string> from, string? to) { var h = _owner.Handle; return Task.Run(() => Native.FileOp(h, func, from, to)); }
+    private async Task<bool> Shell(int func, IReadOnlyCollection<string> from, string? to) { var h = _owner.Handle; using var free = func == Native.FO_MOVE ? FolderWatch.LetGo(from) : null; return await Task.Run(() => Native.FileOp(h, func, from, to)); }
 
-    private Task<bool> Delete(IEnumerable<string> paths, bool recycle) { var h = _owner.Handle; return Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
+    private async Task<bool> Delete(IReadOnlyCollection<string> paths, bool recycle) { var h = _owner.Handle; using var free = FolderWatch.LetGo(paths); return await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
+
+    // It did not work: the panel says so, and closing the window when finished does not hide it.
+    private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex.Message); }
 
     // Work on an archive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
     private Task<T> OnArchive<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
@@ -68,8 +71,11 @@ internal sealed class FileCommands
         catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
         if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
         _gone.AddRange(r.Gone);
-        if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true)) r.Failed.Add(("Originals", "copied, but not all of them were removed"));
-        _owner.BeginInvoke(() => pane.ShowMessage((r.Cancelled && r.Left.Count > 0 ? "Cancelled: " : "") + $"{r.Done} item(s) {(move ? "moved" : "copied")}" + (r.Skipped > 0 ? $", {r.Skipped} skipped" : "")));      // after the progress texts
+        if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true) && await Task.Run(() => r.Originals.Where(Path.Exists).ToList()) is { Count: > 0 } kept)
+        {
+            r.Kept.AddRange(kept); r.Failed.Add(("Originals", $"copied, but {kept.Count} of them could not be removed"));
+        }
+        _owner.BeginInvoke(() => pane.ShowMessage(r.Summary(move)));      // after the progress texts
         if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, $"{r.Failed.Count} item(s) had a problem:\n\n" + string.Join("\n", r.Failed.Take(8).Select(x => $"   {x.Name}: {x.Problem}")) + (r.Failed.Count > 8 ? $"\n… and {r.Failed.Count - 8} more" : ""));
         return r;
     }
@@ -127,7 +133,7 @@ internal sealed class FileCommands
                 await ShellCopy(from.Select(i => i.Path).ToList(), to, move);
             }
         }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
+        catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();
         Refresh();
     }
@@ -143,7 +149,7 @@ internal sealed class FileCommands
         if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList()); }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        catch (Exception ex) { Failed(work, pane, ex); }
         Refresh();
         if (made.Count == 1) pane.Arrived(made[0], rename: true);
     }
@@ -172,7 +178,7 @@ internal sealed class FileCommands
             }
             else await Delete(paths, recycle: !permanent);
         }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
+        catch (Exception ex) { Failed(work, src, ex); }
         Refresh();
     }
 
@@ -203,7 +209,7 @@ internal sealed class FileCommands
         using var work = _work.Start("compressing"); using var busy = pane.Busy(text);
         var dir = Path.GetDirectoryName(paths[0].TrimEnd('\\')) ?? "";
         try { return await OnArchive(ProgressWindow.Doing.Copying, dir, dir, paths.Count, make); }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); return null; }
+        catch (Exception ex) { Failed(work, pane, ex); return null; }
     }
 
     public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
@@ -229,7 +235,7 @@ internal sealed class FileCommands
                 if (r is null or { Cancelled: true }) break;
             }
         }
-        catch (Exception ex) { src.ShowMessage(ex.Message); Refresh(); return; }
+        catch (Exception ex) { Failed(work, src, ex); Refresh(); return; }
         if (last == null) { src.ShowMessage("Nothing extracted"); Refresh(); return; }
         src.ClearSelection();
         Refresh();
@@ -247,7 +253,7 @@ internal sealed class FileCommands
         {
             // from an archive: unpack to a temp folder and put those files on the clipboard (always a copy)
             cut = false;
-            using var busy = src.Busy("Copying…");
+            using var busy = src.Busy("Copying…"); using var work = _work.Start("copying");
             try
             {
                 var tmp = TempCopies.Default.NewFolder("clip"); var from = Items(src, items);
@@ -256,7 +262,7 @@ internal sealed class FileCommands
                 if (r.Failed.Count > 0) { src.ShowMessage($"{r.Failed[0].Name}: {r.Failed[0].Problem}"); return; }
                 Clip.SetFiles(r.Targets, cut);
             }
-            catch (Exception ex) { src.ShowMessage(ex.Message); return; }
+            catch (Exception ex) { Failed(work, src, ex); return; }
         }
         else Clip.SetFiles(items.Select(src.PathOf), cut);
         src.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s)" + (src.InOnline ? " from OneDrive" : ""));
@@ -289,7 +295,7 @@ internal sealed class FileCommands
             all = from.Count == 0 || await ShellCopy(from, dir, clip.Cut);
             if (!clip.Cut) made = await Duplicate(here[true]);
         }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        catch (Exception ex) { Failed(work, pane, ex); }
         if (clip.Cut)
         {
             var left = all ? new() : clip.Paths.Where(Path.Exists).ToList();
@@ -315,7 +321,7 @@ internal sealed class FileCommands
             if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineDrive.Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
             r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
         }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        catch (Exception ex) { Failed(work, pane, ex); }
         Refresh();
         return r;
     }

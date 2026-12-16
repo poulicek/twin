@@ -64,6 +64,20 @@ internal static class ZipOps
         if (zone != null) try { File.WriteAllText(target + ":Zone.Identifier", zone); } catch { }
     }
 
+    // Is this folder in the archive? (Folders are implied by the entry names.) false also when the archive cannot be read.
+    public static bool HasFolder(string zip, string inner)
+    {
+        if (inner.Length == 0) return true;
+        try { using var za = ZipFile.OpenRead(zip); return za.Entries.Any(e => N(e).StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
+    }
+
+    // Which of these are in the archive (all of them when it cannot be read).
+    public static List<(string Name, bool IsDir)> Still(string zip, List<(string Name, bool IsDir)> items)
+    {
+        try { using var za = ZipFile.OpenRead(zip); return items.Where(i => i.IsDir ? za.Entries.Any(e => N(e).StartsWith(i.Name + "/", StringComparison.OrdinalIgnoreCase)) : Find(za, i.Name) != null).ToList(); }
+        catch { return items; }
+    }
+
     // Entries of one folder inside the archive (folders are implied by the entry names).
     public static List<Entry> Read(string zip, string inner, System.Text.RegularExpressions.Regex? filter)
     {
@@ -166,10 +180,11 @@ internal static class ZipOps
         }
     }
 
-    private static FileStream OpenToChange(string zip) => new(zip, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+    // Without a buffer (1): what a refused write leaves in a buffer is written again by the next call, so a full disk would also spoil the undo.
+    internal static FileStream OpenToChange(string zip, FileShare share = FileShare.None) => new(zip, FileMode.Open, FileAccess.ReadWrite, share, bufferSize: 1);
 
     // The list of the archive, and which of its records are the entries `which` picks.
-    private static (ZipIndex Index, HashSet<ZipIndex.Record> Picked) Look(FileStream fs, Func<ZipArchive, IEnumerable<ZipArchiveEntry>> which)
+    private static (ZipIndex Index, HashSet<ZipIndex.Record> Picked) Look(Stream fs, Func<ZipArchive, IEnumerable<ZipArchiveEntry>> which)
     {
         var index = ZipIndex.Read(fs); fs.Position = 0;
         using var za = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true);
@@ -179,7 +194,7 @@ internal static class ZipOps
     }
 
     // Adds files and folders under the given full names; replace = instead of the file of that name. Stopped or failed = the archive is as it was.
-    public static void Add(string zip, IReadOnlyList<(string Path, string Name, bool Replace)> items, IWorkProgress? progress = null)
+    public static void Add(string zip, IReadOnlyList<(string Path, string Name, bool Replace)> items, IWorkProgress? progress = null, Func<string, Stream>? open = null)      // open: tests
     {
         var files = new List<(string Name, FileStream? File)>();
         try
@@ -187,7 +202,7 @@ internal static class ZipOps
             foreach (var (path, name, _) in items) Gather(path.TrimEnd('\\'), name, files);
             long need = files.Sum(f => f.File?.Length ?? 0);
             if (Path.GetPathRoot(Path.GetFullPath(zip)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).AvailableFreeSpace < need) throw new IOException("Not enough free space for the archive");
-            using var fs = OpenToChange(zip);
+            using var fs = open?.Invoke(zip) ?? OpenToChange(zip);
             var (index, old) = Look(fs, za => items.Where(i => i.Replace).Select(i => Find(za, i.Name)).OfType<ZipArchiveEntry>().SelectMany(o => za.Entries.Where(x => N(x) == N(o))));
             var meter = new Meter(progress, need + index.Moves(old));
             ZipIndex added;

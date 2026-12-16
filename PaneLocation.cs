@@ -33,11 +33,14 @@ internal sealed class PaneLocation
         : OnlinePath.Is(path) ? OnlinePath.Parent(path)
         : System.IO.Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
 
+    // Can this folder be opened? (Looks at the disk, for a folder in an archive also into the archive; OneDrive is not asked.)
+    public static bool Exists(string path) => Of(path) is var l && l.Kind switch { LocationKind.Folder => Directory.Exists(path), LocationKind.Zip => ZipOps.HasFolder(l.Archive!.Value.Zip, l.Archive.Value.Inner), _ => true };
+
     // The nearest folder above `path` that exists; null when not even its drive is there (it may come back).
     public static string? Nearest(string path)
     {
         if (path.Length == 0 || OnlinePath.Is(path)) return null;
-        for (var up = ParentOf(path); up is { Length: > 0 }; up = ParentOf(up)) if (Directory.Exists(up) || Of(up).Kind == LocationKind.Zip) return up;
+        for (var up = ParentOf(path); up is { Length: > 0 }; up = ParentOf(up)) if (Exists(up)) return up;
         return null;
     }
 

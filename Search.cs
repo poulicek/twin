@@ -155,14 +155,9 @@ internal sealed class Search
                 return Contains(fe.ToFullPath());
             },
             // symlinks / junctions are not followed (AppData loops); cloud placeholders are not links
-            ShouldRecursePredicate = (ref FileSystemEntry fe) => (fe.Attributes & FileAttributes.ReparsePoint) == 0 || IsRealDir(fe.ToFullPath()),
+            ShouldRecursePredicate = FolderSize.Enters,
         };
         foreach (var e in en) if (!Found(e)) return;
-    }
-
-    private static bool IsRealDir(string path)
-    {
-        try { return new DirectoryInfo(path).LinkTarget == null; } catch { return false; }
     }
 
     private bool Contains(string path)

@@ -18,28 +18,7 @@ internal static class ShellDrag
     }
 
     // IDataObject of the items (the caller releases it), or zero when one of them no longer exists.
-    public static IntPtr CreateData(IReadOnlyList<string> paths)
-    {
-        var pidls = new List<IntPtr>();
-        IShellItemArray? items = null;
-        try
-        {
-            foreach (var p in paths)
-            {
-                if (SHParseDisplayName(p, IntPtr.Zero, out var pidl, 0, out _) != 0) return IntPtr.Zero;
-                pidls.Add(pidl);
-            }
-            if (pidls.Count == 0 || SHCreateShellItemArrayFromIDLists((uint)pidls.Count, pidls.ToArray(), out items) != 0) return IntPtr.Zero;
-            var handler = new Guid("B8C0BD9F-ED24-455C-83E6-D5390C4FE8C4");      // BHID_DataObject
-            var iid = new Guid("0000010E-0000-0000-C000-000000000046");          // IDataObject
-            return items.BindToHandler(IntPtr.Zero, ref handler, ref iid, out var data) == 0 ? data : IntPtr.Zero;
-        }
-        finally
-        {
-            if (items != null) Marshal.ReleaseComObject(items);
-            foreach (var p in pidls) Marshal.FreeCoTaskMem(p);
-        }
-    }
+    public static IntPtr CreateData(IReadOnlyList<string> paths) => ShellItems.Bind(paths, ShellItems.Data, new Guid("0000010E-0000-0000-C000-000000000046"));
 
     // The shell's own drop target of a folder (the caller releases it), or null.
     public static IDropTarget? FolderTarget(IntPtr hwnd, string folder)
@@ -81,12 +60,6 @@ internal static class ShellDrag
 
     private const int DRAGDROP_S_DROP = 0x00040100;
 
-    [ComImport, Guid("B63EA76D-1F85-456F-A19C-48159EFA858B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IShellItemArray
-    {
-        [PreserveSig] int BindToHandler(IntPtr pbc, ref Guid handler, ref Guid riid, out IntPtr ppv);      // the only member used here
-    }
-
     [ComImport, Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IDropTarget
     {
@@ -107,7 +80,6 @@ internal static class ShellDrag
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHParseDisplayName(string name, IntPtr bind, out IntPtr pidl, uint attrIn, out uint attrOut);
-    [DllImport("shell32.dll")] private static extern int SHCreateShellItemArrayFromIDLists(uint count, IntPtr[] pidls, out IShellItemArray items);
     [DllImport("shell32.dll")] private static extern int SHBindToParent(IntPtr pidl, ref Guid riid, out IntPtr ppv, out IntPtr pidlLast);
     [DllImport("shell32.dll")] private static extern int SHDoDragDrop(IntPtr hwnd, IntPtr data, IntPtr source, uint allowed, out uint effect);
 }
