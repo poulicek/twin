@@ -37,14 +37,14 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
   Twin asks for a name and adds the folder as `onedrive:\<name>`; Delete on the list at `onedrive:\` forgets it again.
   Files downloaded from such a link get the Windows "from the internet" mark.
-- **One-time setup:** sign-in needs an app registration of your own (it is free and takes a minute): in the Microsoft
-  Entra admin center create an app registration with *Supported account types* = *Personal Microsoft accounts only*,
-  add a *Mobile and desktop applications* redirect URI `http://localhost`, and copy the *Application (client) ID*.
-  Twin asks for it the first time you open `onedrive:\OneDrive` (or set `OnlineClientId` in `settings.json`).
+- **No setup:** Twin ships with its own app registration (a public client, no secret). To use a registration of your own instead, set
+  `OnlineClientId` in `settings.json` (*Personal Microsoft accounts only*, *Mobile and desktop applications* redirect URI `http://localhost`).
 - **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived
   loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
   `%LOCALAPPDATA%\Twin\online.dat`; the sign-in token is only ever sent to `graph.microsoft.com`.
   The address-bar places menu has *Sign out of OneDrive online*.
+- **Browser:** the sign-in link is also copied to the clipboard. Set `OnlineBrowser` in `settings.json` to open it in a specific browser, e.g.
+  `"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --inprivate`.
 - Not available online (yet): search, clipboard, share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
 
 ## Build
