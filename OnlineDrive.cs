@@ -48,6 +48,9 @@ internal static class OnlineDrive
         return s.Length > 0 && s[0].Length > 1 && s[0][0] == SharedMark ? (s[0][1..], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
     }
 
+    // The top of a folder opened from a sharing link: it is a root of its own, nothing above it.
+    public static bool IsMountRoot(string path) => Is(path) && Segments(path).Length == 1 && Split(path).Mount != null;
+
     public static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
     // "" (This PC) above the root
