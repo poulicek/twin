@@ -215,7 +215,7 @@ internal sealed class MainForm : ThemedForm
             p.Activated += pane => { _active = pane; UpdateTitle(); };
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
-            p.OnlineDropped += _files.DropOnline;
+            p.ItemsDropped += _files.Drop;
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
             p.HistoryRequested += ShowNavHistory;
@@ -936,8 +936,8 @@ internal sealed class MainForm : ThemedForm
                 if (!_maxPane)
                 {
                     m.AddSeparator();
-                    m.Add(Commands.Menu("Copy to the other panel", Cmd.Copy), () => _files.CopyMove(false));
-                    m.Add(Commands.Menu("Move to the other panel", Cmd.Move), () => _files.CopyMove(true));
+                    m.Add(Commands.Menu("Copy to the other panel", Cmd.Copy), () => _files.CopyMove(false, targets));
+                    m.Add(Commands.Menu("Move to the other panel", Cmd.Move), () => _files.CopyMove(true, targets));
                 }
                 m.AddSeparator();
             }
@@ -955,7 +955,7 @@ internal sealed class MainForm : ThemedForm
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
                 m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-                if (!_maxPane) m.Add(Commands.Menu("Extract to the other panel", Cmd.Copy), () => _files.CopyMove(false));
+                if (!_maxPane) m.Add(Commands.Menu("Extract to the other panel", Cmd.Copy), () => _files.CopyMove(false, targets));
                 m.Add(Commands.Menu("Delete from archive", Cmd.Delete), () => _files.DeleteItems(false, targets));
                 m.AddSeparator();
             }

@@ -56,7 +56,7 @@ internal static class OnlineAuth
             string? rt;
             lock (Gate) { if (Fresh(forceRefresh)) return _access!; rt = _refresh; }
             // the sign-in this request queued behind has ended without a token (cancelled / timed out): do not start another one on its own
-            if (queued) throw new OnlineException(_lastFailure ?? "Sign-in cancelled");
+            if (queued) throw new OnlineException(_lastFailure ?? "Sign-in cancelled", offline: true);
             if (rt != null && Refresh(clientId, rt)) { lock (Gate) return _access!; }
             try { SignIn(clientId); }
             catch (OnlineException ex) { _lastFailure = ex.Message; throw; }
@@ -115,8 +115,8 @@ internal static class OnlineAuth
             var left = deadline - DateTime.UtcNow;
             bool got;
             try { got = left > TimeSpan.Zero && next.Wait(left, cts.Token); }
-            catch (OperationCanceledException) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in cancelled"); }
-            if (!got) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in timed out"); }
+            catch (OperationCanceledException) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in cancelled", offline: true); }
+            if (!got) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in timed out", offline: true); }
             var ctx = next.Result;
             var q = ctx.Request.QueryString;
             bool mine = ctx.Request.HttpMethod == "GET" && q["state"] == state && (q["code"] != null || q["error"] != null);
@@ -135,7 +135,7 @@ internal static class OnlineAuth
             catch { }
         }
         _cancel = null; _pendingUrl = null;
-        if (code == null) throw new OnlineException("Sign-in failed: " + error);
+        if (code == null) throw new OnlineException("Sign-in failed: " + error, offline: true);
         Token(Form(("client_id", clientId), ("scope", Scopes), ("code", code), ("redirect_uri", redirect), ("grant_type", "authorization_code"), ("code_verifier", verifier)));
         Notify?.Invoke("Signed in to OneDrive");
     }
@@ -150,7 +150,7 @@ internal static class OnlineAuth
     {
         HttpResponseMessage r;
         try { r = Http.PostAsync(Authority + "token", new StringContent(body, Encoding.ASCII, "application/x-www-form-urlencoded")).GetAwaiter().GetResult(); }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to the Microsoft sign-in service"); }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to the Microsoft sign-in service", offline: true); }
         using (r)
         {
             using var doc = JsonDocument.Parse(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());

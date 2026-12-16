@@ -16,6 +16,10 @@ _Avoid_: find, query, filter (a filter only hides items of the open folder)
 An item a search found. It stays where it is; renaming, moving or deleting it acts on the item in its own folder.
 _Avoid_: match, result row
 
+**Transfer**:
+Copying or moving items from one place to another.
+_Avoid_: sync, upload / download (those are only ways a transfer happens)
+
 **Online-only file**:
 A file in a synced OneDrive folder whose contents are not on this device; reading it would download it.
 _Avoid_: placeholder, cloud file, OneDrive Online (that is the drive opened without syncing)

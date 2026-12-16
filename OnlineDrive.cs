@@ -6,7 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
-internal sealed class OnlineException : Exception { public OnlineException(string message) : base(message) { } }
+// Offline = no connection or no sign-in: whatever comes next would fail the same way.
+internal sealed class OnlineException(string message, bool offline = false) : Exception(message) { public bool Offline => offline; }
 
 // A place in a OneDrive: the own drive (`Home`, the root of "onedrive:\") or a folder opened from a sharing link (saved in settings.json;
 // it lives at "onedrive:\?Name", a first segment no real folder can have because OneDrive names cannot contain "?").
@@ -133,7 +134,7 @@ internal static class OnlineDrive
             if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", OnlineAuth.GetToken(force));
             HttpResponseMessage r;
             try { r = Http.Send(req, HttpCompletionOption.ResponseHeadersRead); }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive"); }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive", offline: true); }
             if (r.StatusCode == System.Net.HttpStatusCode.Unauthorized && auth && !refreshed) { refreshed = force = true; r.Dispose(); continue; }
             if ((int)r.StatusCode is 429 or 503 or 504 && attempt < 4)
             {
@@ -279,33 +280,16 @@ internal static class OnlineDrive
 
     private static HashSet<string> Names(string dir) => Read(dir, null).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    // which of `names` already exist in `dest` (a local folder or an online one)
-    public static List<string> Existing(string dest, IEnumerable<string> names)
-    {
-        if (OnlinePath.Is(dest)) { var have = Names(dest); return names.Where(have.Contains).ToList(); }
-        return names.Where(n => File.Exists(System.IO.Path.Combine(dest, n)) || Directory.Exists(System.IO.Path.Combine(dest, n))).ToList();
-    }
+    // ---- copy / move between local folders and OneDrive (one step of a Transfer) ---------------------------------------
+    public static readonly Transfer.ICloud Cloud = new Steps();
 
-    // ---- copy / move between local folders and OneDrive --------------------------------------------------------------
-    // Returns the sources that were transferred (the caller recycles local ones after a move).
-    public static List<string> Transfer(IReadOnlyList<Item> items, string dest, bool move, Action<string>? say)
+    private sealed class Steps : Transfer.ICloud
     {
-        var done = new List<string>(); int n = 0;
-        foreach (var it in items)
-        {
-            var name = OnlinePath.Leaf(it.Path);
-            say?.Invoke($"{(move ? "Moving" : "Copying")} {name}  ({++n}/{items.Count})");
-            bool sc = OnlinePath.Is(it.Path), dc = OnlinePath.Is(dest);
-            if (sc && dc)
-            {
-                if (PaneLocation.Same(OnlinePath.Parent(it.Path), dest)) continue;      // same folder
-                CloudToCloud(it, dest, name, move);
-            }
-            else if (sc) { DownloadTree(it.Path, it.IsDir, it.Time, dest, name, Marked(it.Path)); if (move) Delete(it.Path); }
-            else UploadTree(it.Path, dest, name);
-            done.Add(it.Path);
-        }
-        return done;
+        public List<Entry> List(string dir) => Read(dir, null);
+        public void Download(Item item, string localDir, string name) => DownloadTree(item.Path, item.IsDir, item.Time, localDir, name, Marked(item.Path));
+        public void Upload(string local, string dir, string name) => UploadTree(local, dir, name);
+        public void Copy(Item item, string dir, string name, bool move) => CloudToCloud(item, dir, name, move);
+        public void Delete(string path) => OnlineDrive.Delete(path);
     }
 
     // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
@@ -375,7 +359,7 @@ internal static class OnlineDrive
         if (isDir)
         {
             Directory.CreateDirectory(target);
-            foreach (var e in Read(src, null)) DownloadTree(OnlinePath.Join(src, e.Name), e.IsDir, e.Time, target, e.Name, mark);
+            Transfer.Each(Read(src, null), e => e.Name, e => DownloadTree(OnlinePath.Join(src, e.Name), e.IsDir, e.Time, target, e.Name, mark));
         }
         else DownloadFile(src, target, time, mark);
     }
@@ -411,7 +395,7 @@ internal static class OnlineDrive
             if (new DirectoryInfo(local).LinkTarget != null) return;
             EnsureFolder(destDir, name);
             var sub = OnlinePath.Join(destDir, name);
-            foreach (var f in Directory.EnumerateFileSystemEntries(local)) UploadTree(f, sub, System.IO.Path.GetFileName(f));
+            Transfer.Each(Directory.EnumerateFileSystemEntries(local), f => System.IO.Path.GetFileName(f), f => UploadTree(f, sub, System.IO.Path.GetFileName(f)));
         }
         else UploadFile(local, OnlinePath.Join(destDir, name));
     }

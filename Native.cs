@@ -39,15 +39,24 @@ internal static class Native
     // ---- shell operations (one native progress dialog, conflict prompts, Recycle Bin) -----------------------------
     public const int FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
 
+    // Network drives and USB sticks have no Recycle Bin: "recycling" there deletes for good.
+    public static bool HasRecycleBin(string path)
+    {
+        try { return System.IO.Path.GetPathRoot(path) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).DriveType == DriveType.Fixed; }
+        catch { return false; }
+    }
+
     public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
     {
+        var paths = from.ToList();
+        if (recycle && !paths.All(HasRecycleBin)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
         var op = new SHFILEOPSTRUCT
         {
             hwnd = owner,
             wFunc = (uint)func,
-            pFrom = string.Join("\0", from) + "\0",
+            pFrom = string.Join("\0", paths) + "\0",
             pTo = to == null ? null : to + "\0",
-            fFlags = (ushort)(0x200 | (recycle ? 0x40 : 0) | (noConfirm ? 0x10 : 0)),
+            fFlags = (ushort)(0x200 | (recycle ? 0x40 | 0x4000 /*warn when it cannot be recycled*/ : 0) | (noConfirm ? 0x10 : 0)),
         };
         int r = SHFileOperationW(ref op);
         return r == 0 && op.fAnyOperationsAborted == 0;

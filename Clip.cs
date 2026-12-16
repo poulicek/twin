@@ -3,7 +3,7 @@ using System.Collections.Specialized;
 namespace Twin;
 
 // Items that were cut or copied. Local files are on the Windows clipboard (shared with Explorer and other programs). OneDrive items cannot be
-// there as files, so Twin keeps that list itself until something else is copied, here or in another program.
+// there as files, so Twin keeps that list itself and puts only a mark there: when the mark is gone, something else was copied.
 internal static class Clip
 {
     public sealed record Content(List<string> Paths, bool Cut, List<OnlineDrive.Item>? Online = null)
@@ -12,33 +12,38 @@ internal static class Clip
     }
 
     private const string DropEffect = "Preferred DropEffect";      // the shell's mark for cut (2) / copy (5 = copy + link)
-    private static Content? _online;
+    private const string OnlineMark = "Twin.OnlineItems.Copied";
+    private static Content? _onlineList; private static byte[] _mark = Array.Empty<byte>();
 
-    public static bool HasItems => _online != null || Clipboard.ContainsFileDropList();
+    private static Content? Online()
+    {
+        if (_onlineList != null && (Clipboard.GetDataObject()?.GetData(OnlineMark) is not MemoryStream m || !m.ToArray().AsSpan().StartsWith(_mark))) _onlineList = null;
+        return _onlineList;
+    }
+
+    public static bool HasItems => Online() != null || Clipboard.ContainsFileDropList();
 
     public static void SetOnline(List<OnlineDrive.Item> items, bool cut)
     {
-        Clipboard.Clear();
-        _online = new Content(items.Select(i => i.Path).ToList(), cut, items);
+        _mark = Guid.NewGuid().ToByteArray();
+        var d = new DataObject(); d.SetData(OnlineMark, new MemoryStream(_mark));
+        Clipboard.SetDataObject(d, true);
+        _onlineList = new Content(items.Select(i => i.Path).ToList(), cut, items);
     }
 
     public static void SetFiles(IEnumerable<string> paths, bool cut)
     {
-        _online = null;
+        _onlineList = null;
         Clipboard.SetDataObject(FileData(paths, cut), true);
     }
 
-    // What Ctrl+V takes; null = no files. Files that came from outside replace a OneDrive list.
-    public static Content? Get()
-    {
-        if (Clipboard.ContainsFileDropList()) _online = null;
-        return _online ?? (Clipboard.GetDataObject() is { } d ? Read(d) : null);
-    }
+    // What Ctrl+V takes; null = no files.
+    public static Content? Get() => Online() ?? (Clipboard.GetDataObject() is { } d ? Read(d) : null);
 
     // The local files on the Windows clipboard, whoever put them there.
     public static IEnumerable<string> Files() => Clipboard.GetFileDropList().Cast<string>();
 
-    public static void Clear() { _online = null; Clipboard.Clear(); }
+    public static void Clear() { _onlineList = null; Clipboard.Clear(); }
 
     // The first line of the text on the clipboard (Ctrl+V with a path goes there), or null.
     public static string? TextLine() => Clipboard.ContainsText() && Clipboard.GetText() is var t && !string.IsNullOrWhiteSpace(t) ? t.Split('\n')[0] : null;

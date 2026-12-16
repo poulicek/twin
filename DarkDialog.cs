@@ -6,10 +6,10 @@ internal sealed class DarkDialog : ThemedForm
     private readonly Label _label = new() { AutoSize = false, UseMnemonic = false };
     private readonly FieldBox? _box;
     private readonly RoundButton _ok = new() { Primary = true };
-    private readonly RoundButton? _cancel;
+    private readonly RoundButton? _cancel, _other;      // _other: a second answer between the two
     private readonly int _wDesign;
 
-    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460)
+    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460, string? other = null)
     {
         Text = title;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -22,6 +22,7 @@ internal sealed class DarkDialog : ThemedForm
         if (input != null) { _box = new FieldBox { Text = input }; Controls.Add(_box); }
         _ok.Text = ok; _ok.Danger = danger; _ok.DialogResult = DialogResult.OK;
         Controls.Add(_ok); AcceptButton = _ok;
+        if (other != null) { _other = new RoundButton { Text = other, DialogResult = DialogResult.Ignore }; Controls.Add(_other); }
         if (cancel)
         {
             _cancel = new RoundButton { Text = "Cancel", DialogResult = DialogResult.Cancel };
@@ -58,7 +59,8 @@ internal sealed class DarkDialog : ThemedForm
         }
         else y += Px(6);
         int bh = Px(28), bw = Px(84), gap = Px(8);
-        _ok.SetBounds(w - pad - bw - (_cancel != null ? bw + gap : 0), y, bw, bh);
+        _ok.SetBounds(w - pad - bw - (_cancel != null ? bw + gap : 0) - (_other != null ? bw + gap : 0), y, bw, bh);
+        _other?.SetBounds(w - pad - 2 * bw - gap, y, bw, bh);
         _cancel?.SetBounds(w - pad - bw, y, bw, bh);
         var want = new Size(w, y + bh + pad + Px(2));
         if (ClientSize != want) ClientSize = want;
@@ -86,10 +88,24 @@ internal sealed class DarkDialog : ThemedForm
         return d.ShowDialog(owner) == DialogResult.OK;
     }
 
+    // true = ok, false = the other answer, null = cancelled
+    public static bool? Ask(IWin32Window owner, string title, string message, string ok, string other, bool danger)
+    {
+        using var d = new DarkDialog(title, message, null, ok, danger, true, other: other);
+        return d.ShowDialog(owner) switch { DialogResult.OK => true, DialogResult.Ignore => false, _ => null };
+    }
+
     // Diagnostics: render a sample confirm dialog to a PNG (non-modal, then closed).
     public static void Snapshot(Form owner, string png)
     {
         using var d = new DarkDialog("Delete", "Move this item to the Recycle Bin?\n\n▸ Example folder", null, "Recycle", true, true);
+        Save(d, owner, png);
+        using var q = new DarkDialog("Copy", "2 files already exist there:\n\n   report.docx\n   docs\\notes.txt", null, "Overwrite", true, true, other: "Skip these");
+        Save(q, owner, png + ".ask.png");
+    }
+
+    private static void Save(DarkDialog d, Form owner, string png)
+    {
         d.Show(owner); Application.DoEvents();
         File.WriteAllText(png + ".txt", $"ok={d._ok.Bounds} client={d.ClientSize} okclient={d._ok.ClientSize} dpi={d.DeviceDpi}");
         using var bmp = new Bitmap(d.Width, d.Height);

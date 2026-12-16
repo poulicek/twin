@@ -4,13 +4,13 @@ namespace Twin;
 
 // Dropping files into a panel. The panel is a native OLE drop target that hands everything over to the shell's own drop target of the
 // folder under the mouse, so copy / move / shortcut rules (Ctrl, Shift, Alt, right-button menu), conflicts, Outlook attachments and
-// other virtual files behave as in Explorer. Only archives are handled here (the files are added to the ZIP).
+// other virtual files behave as in Explorer. Only archives and OneDrive folders are handled by Twin (FileCommands.Drop).
 internal sealed partial class PaneView
 {
     private const int NoDrop = -1, WholePanel = -2;
     private int _dropRow = NoDrop;      // highlighted target while something is dragged over: a folder row, the whole panel, or nothing
     private DropTarget? _drop;
-    public event Action<PaneView, string, List<OnlineDrive.Item>, bool>? OnlineDropped;      // (pane, online folder, items, move)
+    public event Action<PaneView, string, List<OnlineDrive.Item>, bool>? ItemsDropped;      // (pane, folder on OneDrive or in an archive, items, move)
 
     private void RegisterDrop()
     {
@@ -51,14 +51,7 @@ internal sealed partial class PaneView
     private void DropOnline(string dir, string[] files, List<(string Path, bool IsDir)> online, bool move)
     {
         var items = online.Count > 0 ? online.Select(o => new OnlineDrive.Item(o.Path, o.IsDir, default)).ToList() : files.Select(OnlineDrive.Item.Local).ToList();
-        if (items.Count > 0) OnlineDropped?.Invoke(this, dir, items, move);
-    }
-
-    private async void DropIntoZip(string zip, string inner, string[] files)
-    {
-        try { await Task.Run(() => ZipOps.Add(zip, inner, files)); }
-        catch (Exception ex) { ShowMessage(ex.Message); }
-        Refresh2();
+        if (items.Count > 0) ItemsDropped?.Invoke(this, dir, items, move);
     }
 
     // Diagnostics (`--drop x,y,keys,commit file`): runs a drop through the panel's target without the mouse.
@@ -123,7 +116,7 @@ internal sealed partial class PaneView
         {
             uint allowed = effect; effect = 0;
             var target = _target; var files = _files; var online = _online; var onlineDir = Folder != null && OnlinePath.Is(Folder) ? Folder : null;
-            bool here = Folder != null; var zip = here ? pane.ZipInfo : null;
+            bool here = Folder != null; var zipDir = here && pane.InZip ? Folder : null;
             try
             {
                 if (onlineDir != null)
@@ -135,7 +128,7 @@ internal sealed partial class PaneView
                 }
                 uint shown = here ? Copy : 0; var p = Pt(pt); _image?.Drop(data, ref p, shown);
                 _target = null;      // Drop ends the target's drag: no DragLeave after it
-                if (zip is { } z) { pane.DropIntoZip(z.Zip, z.Inner, files); effect = Copy; }
+                if (zipDir != null) { pane.ItemsDropped?.Invoke(pane, zipDir, files.Select(OnlineDrive.Item.Local).ToList(), false); effect = Copy; }
                 else if (target != null) { effect = allowed; if (target.Drop(data, keys, pt, ref effect) != 0) effect = 0; pane.Refresh2(); }
             }
             catch (Exception ex) { effect = 0; pane.ShowMessage(ex.Message); }
