@@ -10,6 +10,7 @@ internal sealed partial class PaneView
     private const int NoDrop = -1, WholePanel = -2;
     private int _dropRow = NoDrop;      // highlighted target while something is dragged over: a folder row, the whole panel, or nothing
     private DropTarget? _drop;
+    public event Action<PaneView, string, List<OnlineDrive.Item>, bool, List<string>?>? OnlineDropped;      // (pane, online folder, items, move, local files to recycle after a move)
 
     private void RegisterDrop()
     {
@@ -46,6 +47,14 @@ internal sealed partial class PaneView
         Gfx.StrokeRound(g, p.Accent, r, Px(5), Px(2));
     }
 
+    // A drop into an online folder: upload local files or move / copy OneDrive items (MainForm does the work).
+    private void DropOnline(string dir, string[] files, List<(string Path, bool IsDir)> online, bool move)
+    {
+        if (online.Count > 0) OnlineDropped?.Invoke(this, dir, online.Select(o => new OnlineDrive.Item(o.Path, o.IsDir, default)).ToList(), move, null);
+        else if (files.Length > 0)
+            OnlineDropped?.Invoke(this, dir, files.Select(f => new OnlineDrive.Item(f, Directory.Exists(f), Directory.Exists(f) ? Directory.GetLastWriteTime(f) : File.GetLastWriteTime(f))).ToList(), move, files.ToList());
+    }
+
     private async void DropIntoZip(string zip, string inner, string[] files)
     {
         try { await Task.Run(() => ZipOps.Add(zip, inner, files)); }
@@ -69,9 +78,10 @@ internal sealed partial class PaneView
 
     private sealed class DropTarget(PaneView pane) : ShellDrag.IDropTarget
     {
-        private const uint Ctrl = 8, Alt = 32, RightButton = 2, Copy = 1;
+        private const uint Ctrl = 8, Alt = 32, RightButton = 2, Copy = 1, Move = 2;
         private IntPtr _data;
         private string[] _files = Array.Empty<string>();      // empty for virtual files (e.g. an Outlook attachment)
+        private List<(string Path, bool IsDir)> _online = new();      // OneDrive items dragged from a Twin panel
         private ShellDrag.IDropTarget? _target;               // the shell's target of Folder
         private ShellDrag.IDropTargetHelper? _image;          // draws the drag image of the source over this window
         private uint _allowed;
@@ -86,6 +96,7 @@ internal sealed partial class PaneView
             {
                 Marshal.AddRef(data); _data = data; _allowed = allowed;
                 _files = ShellDrag.Files(data);
+                _online = OnlineData.ReadItems(data);
                 effect = Update(keys, pt);
                 _image = ShellDrag.CreateImageHelper();
                 var p = Pt(pt); _image?.DragEnter(pane.Handle, data, ref p, effect);
@@ -112,10 +123,17 @@ internal sealed partial class PaneView
         public int Drop(IntPtr data, uint keys, long pt, ref uint effect)
         {
             uint allowed = effect; effect = 0;
-            var target = _target; var files = _files;
+            var target = _target; var files = _files; var online = _online; var onlineDir = Folder != null && OnlineDrive.Is(Folder) ? Folder : null;
             bool here = Folder != null; var zip = here ? pane.ZipInfo : null;
             try
             {
+                if (onlineDir != null)
+                {
+                    uint oe = OnlineEffect(onlineDir, keys); var op = Pt(pt); _image?.Drop(data, ref op, oe == 0 ? 0 : Copy);
+                    if (oe != 0) pane.DropOnline(onlineDir, files, online, oe == Move);
+                    effect = oe == 0 ? 0 : Copy;      // always "copy" to the source: Twin does the moving itself, after the upload succeeded
+                    return 0;
+                }
                 uint shown = here ? Copy : 0; var p = Pt(pt); _image?.Drop(data, ref p, shown);
                 _target = null;      // Drop ends the target's drag: no DragLeave after it
                 if (zip is { } z) { pane.DropIntoZip(z.Zip, z.Inner, files); effect = Copy; }
@@ -132,6 +150,12 @@ internal sealed partial class PaneView
             var c = pane.PointToClient(new Point((int)pt, (int)(pt >> 32)));
             AutoScroll(c.Y);
             var dir = pane.DropFolder(c, out int row);
+            if (dir != null && OnlineDrive.Is(dir))
+            {
+                LeaveTarget(); Folder = dir;
+                uint oe = OnlineEffect(dir, keys); pane.SetDropRow(oe == 0 ? NoDrop : row);
+                return oe;
+            }
             if (dir != null && Pointless(dir, keys)) { dir = null; row = NoDrop; }
             if (dir != null && pane.InZip)
             {
@@ -151,6 +175,22 @@ internal sealed partial class PaneView
             if (_target == null) effect = 0;
             pane.SetDropRow(effect == 0 ? NoDrop : row);
             return effect;
+        }
+
+        // Into a OneDrive folder: local files are uploaded (copy, Shift = move), items from a OneDrive panel move (Ctrl = copy).
+        private uint OnlineEffect(string dir, uint keys)
+        {
+            if (_files.Length == 0 && _online.Count == 0) return 0;
+            static string Trim(string s) => s.TrimEnd('\\');
+            bool ctrl = (keys & Ctrl) != 0;
+            if (_online.Count > 0)
+            {
+                foreach (var (p, isDir) in _online)
+                    if (isDir && (string.Equals(Trim(p), Trim(dir), StringComparison.OrdinalIgnoreCase) || Trim(dir).StartsWith(Trim(p) + "\\", StringComparison.OrdinalIgnoreCase))) return 0;      // a folder into itself
+                if (!ctrl && _online.All(o => string.Equals(Trim(OnlineDrive.Parent(o.Path)), Trim(dir), StringComparison.OrdinalIgnoreCase))) return 0;      // moving to where it is
+            }
+            uint want = ctrl ? Copy : (keys & 4) != 0 ? Move : _online.Count > 0 ? Move : Copy;
+            return (_allowed & want) != 0 ? want : (_allowed & Copy) != 0 ? Copy : 0;
         }
 
         // Moving items to the folder they are already in, or a folder into itself. With Ctrl / Alt / the right button the same folder is fine
@@ -186,7 +226,7 @@ internal sealed partial class PaneView
             LeaveTarget();
             if (_image != null) { Marshal.ReleaseComObject(_image); _image = null; }
             if (_data != IntPtr.Zero) { Marshal.Release(_data); _data = IntPtr.Zero; }
-            _files = Array.Empty<string>(); Folder = null; _scrolled = 0;
+            _files = Array.Empty<string>(); _online = new(); Folder = null; _scrolled = 0;
             pane.SetDropRow(NoDrop);
         }
 

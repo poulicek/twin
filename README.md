@@ -38,6 +38,7 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
   The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a
   folder of your own drive), and is not remembered after Twin closes unless you add it to your favorites.
   Files downloaded from such a link get the Windows "from the internet" mark.
+- **Drag and drop:** drag OneDrive items to the other panel (move; Ctrl = copy) or out to Explorer, Outlook and other programs (they are downloaded when dropped); drop local files from Explorer onto a OneDrive panel to upload them.
 - **No setup:** Twin ships with its own app registration (a public client, no secret). To use a registration of your own instead, set
   `OnlineClientId` in `settings.json` (*Personal Microsoft accounts only*, *Mobile and desktop applications* redirect URI `http://localhost`).
 - **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived

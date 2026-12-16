@@ -1294,6 +1294,15 @@ internal sealed partial class PaneView : Control
     {
         // by path: the list may have been reloaded since the button went down (new Entry objects)
         bool marked = _items.Any(x => x.Sel && PathOf(x) == path);
+        if (InOnline)
+        {
+            // OneDrive items: virtual files for other programs, the private list for Twin panels (see OnlineDrag.cs)
+            var ents = marked ? Targets() : _items.Where(x => PathOf(x) == path).Take(1).ToList();
+            if (ents.Count == 0) return;
+            Capture = false;
+            DoDragDrop(new OnlineData(ents.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList()), DragDropEffects.Copy | DragDropEffects.Move);
+            return;
+        }
         var paths = marked ? Targets().Select(PathOf).ToList() : new List<string> { path };
         Capture = false;
         if (ShellDrag.Run(Handle, paths)) Refresh2();

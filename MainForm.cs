@@ -217,6 +217,7 @@ internal sealed class MainForm : ThemedForm
             p.Activated += pane => { _active = pane; UpdateTitle(); };
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
+            p.OnlineDropped += (pane, dir, items, move, local) => PasteOnline(items, move, local, pane, dir);
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
             p.HistoryRequested += ShowNavHistory;
@@ -1087,9 +1088,9 @@ internal sealed class MainForm : ThemedForm
     private OnlineClip? _onlineClip;
 
     // Ctrl+V into / from OneDrive: `items` are online paths or local files (`localFiles` = the same local paths, recycled after a move).
-    private async void PasteOnline(List<OnlineDrive.Item> items, bool move, List<string>? localFiles)
+    private async void PasteOnline(List<OnlineDrive.Item> items, bool move, List<string>? localFiles, PaneView? target = null, string? dest = null)
     {
-        var pane = _active; string to = pane.Path; var h = Handle;
+        var pane = target ?? _active; string to = dest ?? pane.Path; var h = Handle;
         if (to.Length == 0 || pane.InZip) return;
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
         bool InPlace(OnlineDrive.Item i) => !move && OnlineDrive.Is(i.Path) && string.Equals(OnlineDrive.Parent(i.Path).TrimEnd('\\'), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
@@ -1107,7 +1108,7 @@ internal sealed class MainForm : ThemedForm
             if (same.Count > 0) done.AddRange(same.Select(s => s.Path));
             if (move && localFiles != null && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
             pane.ShowMessage(done.Count == 0 ? "Nothing to paste here" : $"{done.Count} item(s) {(move ? "moved" : "copied")}");
-            if (move) { _onlineClip = null; Clipboard.Clear(); }
+            if (move && target == null) { _onlineClip = null; Clipboard.Clear(); }
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
         RefreshBoth();
