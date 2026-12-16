@@ -20,6 +20,16 @@ Installed copies are published by `Publish.ps1` (local) or the GitHub release wo
 - `Theme.cs` – palettes, follows the Windows apps theme (`Mode` auto/dark/light, Ctrl+Shift+T cycles), accent from DWM, dark title bar,
   dark native menus via uxtheme ordinals 135/136. `NativeMenu.cs`, `DarkDialog.cs`, `KeyBar.cs`, `Settings.cs` (`%LOCALAPPDATA%\Twin\settings.json`).
 
+## Where things belong (read this before adding a feature)
+
+Older notes below name methods that moved here; this section wins.
+
+- `PaneLocation.cs` - what kind of place a path is (This PC / folder / ZIP / OneDrive Online) and what follows: parent, root, breadcrumbs, title, listing, can it be watched, why a command is refused. `PaneView.Where` is the panel's location. A new kind of place starts here; do not test path prefixes elsewhere.
+- `OnlinePath.cs` - the `onedrive:` path rules (pure text). `OnlineDrive.cs` is only the network client and the opened links.
+- `Commands.cs` - one table: command -> keys, needs real files / not online, needs two panels. The key handler, key bar, F1 list, Ctrl card and menus read the keys from it, so changing a key is one line. `MainForm.Do(Cmd)` runs a command and applies those rules. Keys for moving, marking and sorting in a list stay in `PaneView.HandleKey`; hot paths and punctuation keys in `MainForm.Run`.
+- `FileCommands.cs` - copy / move / delete / compress / extract / clipboard / drop on OneDrive, for all kinds of places. `Clip.cs` - what was cut or copied (Windows clipboard format + the private OneDrive list).
+- `Diagnostics.cs` - the windowless command-line checks (`--locationtest <out>`, `--onlinetest`, ...); the `--shot` family is in `MainForm`.
+
 ## Keys (Salamander defaults)
 
 Tab switch panel · Enter open · Backspace / Ctrl+PgUp up · Ctrl+PgDn enter · Ctrl+\ root · Alt+←/→ history · Insert / Space select

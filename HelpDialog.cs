@@ -11,10 +11,10 @@ internal sealed class HelpDialog : ThemedForm
         {
             new Sec("Navigation", new[]
             {
-                ("Tab", "Switch panel"), ("Enter", "Open"), ("Backspace · Ctrl+PgUp", "Up one folder"), ("Ctrl+PgDn", "Enter the folder"),
-                ("Ctrl+\\", "Root of the drive"), ("Alt+← · Alt+→", "History back / forward"), ("Alt+F12", "Recent folders"),
-                ("Ctrl+.", "Same folder as the other panel"), ("Ctrl+;", "Home folder"), ("Alt+O", "Open this folder in the other panel"),
-                ("Ctrl+G · Shift+F7", "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ("Alt+F1 · Alt+F2 · Shift+F9", "Places menu"),
+                (Commands.Key(Cmd.SwitchPanel), "Switch panel"), ("Enter", "Open"), ("Backspace · Ctrl+PgUp", "Up one folder"), ("Ctrl+PgDn", "Enter the folder"),
+                ("Ctrl+\\", "Root of the drive"), ("Alt+← · Alt+→", "History back / forward"), (Commands.Key(Cmd.History), "Recent folders"),
+                ("Ctrl+.", "Same folder as the other panel"), ("Ctrl+;", "Home folder"), (Commands.Key(Cmd.OpenInOther), "Open this folder in the other panel"),
+                (Commands.AllKeys(Cmd.ChangeDir), "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ($"{Commands.Key(Cmd.PlacesLeft)} · {Commands.Key(Cmd.PlacesRight)} · {Commands.Key(Cmd.Places)}", "Places menu"),
                 ("Ctrl+1 … 9", "Preset folders (Ctrl+Alt+Shift+n sets one)"), ("Ctrl+Shift+1 … 9", "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
             }),
         },
@@ -28,8 +28,8 @@ internal sealed class HelpDialog : ThemedForm
             }),
             new Sec("Files", new[]
             {
-                ("F2 · Shift+F6", "Rename (variables [N] [C] [D]…, several marked items at once)"), ("F3", "Open with… (folder: open in File Explorer)"), ("F4", "Share"), ("Ctrl+Shift+E", "Edit (the program Windows uses for editing the file type)"), ("Ctrl+E", "Show the item in File Explorer"), ("Shift+F4", "New file"),
-                ("F5", "Copy"), ("F6", "Move"), ("F7", "New folder / file / ZIP from selection"), ("F8 · Del", "Recycle"), ("Shift+Del", "Delete permanently"),
+                (Commands.AllKeys(Cmd.Rename), "Rename (variables [N] [C] [D]…, several marked items at once)"), (Commands.Key(Cmd.OpenWith), "Open with… (folder: open in File Explorer)"), (Commands.Key(Cmd.Share), "Share"), (Commands.Key(Cmd.Edit), "Edit (the program Windows uses for editing the file type)"), (Commands.Key(Cmd.Reveal), "Show the item in File Explorer"), (Commands.Key(Cmd.NewFile), "New file"),
+                (Commands.Key(Cmd.Copy), "Copy"), (Commands.Key(Cmd.Move), "Move"), (Commands.Key(Cmd.New), "New folder / file / ZIP from selection"), (Commands.AllKeys(Cmd.Delete), "Recycle"), (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
                 ("Ctrl+C · X · V", "Clipboard (paste in the same folder makes a copy)"), ("Alt+Enter", "Properties"),
                 ("Alt+Ins · Alt+Shift+Ins", "Copy full name · name"),
             }),
@@ -38,11 +38,11 @@ internal sealed class HelpDialog : ThemedForm
         {
             new Sec("View and tools", new[]
             {
-                ("Ctrl+F3 … F6", "Sort by name · ext · date · size"), ("Ctrl+F", "Search in the panel (names / file contents)"), ("Ctrl+R", "Refresh"), ("Alt+F7", "Find files dialog"), ("Alt+F5 · Alt+F9", "Compress to ZIP · extract ZIP"), ("Ctrl+F12", "Filter"),
-                ("Ctrl+F10", "Compare folders"), ("Ctrl+P", "One / two panels"), ("Ctrl+U", "Swap panels"), ("Ctrl+H", "Hidden files"),
-                ("Ctrl+B", "Show / hide the key bar"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
-                ("Alt+F10", "Folder sizes"), ("Ctrl+T", "Link target"), ("Ctrl+L", "Drive info"), ("Num /", "Terminal here"),
-                ("Shift+F3", "Open in File Explorer"), ("Ctrl+Shift+T", "Theme"), ("Ctrl+Shift+U", "Check for updates"), ("Right-click", "Quick menu"),
+                ("Ctrl+F3 … F6", "Sort by name · ext · date · size"), (Commands.Key(Cmd.Search), "Search in the panel (names / file contents)"), (Commands.Key(Cmd.Refresh), "Refresh"), (Commands.Key(Cmd.Find), "Find files dialog"), ($"{Commands.Key(Cmd.Compress)} · {Commands.Key(Cmd.Extract)}", "Compress to ZIP · extract ZIP"), (Commands.Key(Cmd.Filter), "Filter"),
+                (Commands.Key(Cmd.Compare), "Compare folders"), (Commands.Key(Cmd.TogglePanels), "One / two panels"), (Commands.Key(Cmd.SwapPanels), "Swap panels"), (Commands.Key(Cmd.Hidden), "Hidden files"),
+                (Commands.Key(Cmd.KeyBar), "Show / hide the key bar"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
+                (Commands.Key(Cmd.DirSizes), "Folder sizes"), ("Ctrl+T", "Link target"), (Commands.Key(Cmd.DriveInfo), "Drive info"), ("Num /", "Terminal here"),
+                (Commands.Key(Cmd.OpenInExplorer), "Open in File Explorer"), (Commands.Key(Cmd.Theme), "Theme"), (Commands.Key(Cmd.Update), "Check for updates"), ("Right-click", "Quick menu"),
                 ("Shift+right-click · Shift+F10", "Full Explorer menu"),
             }),
         },

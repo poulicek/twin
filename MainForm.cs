@@ -22,6 +22,7 @@ internal sealed class MainForm : ThemedForm
     private bool _barWanted;                                   // Ctrl+B setting; the bar is still hidden when it would not fit
     private readonly SplitBar _split = new();
     private PaneView _active;
+    private readonly FileCommands _files;
     private double _ratio;
     private bool _maxPane;
     private string? _testFind;
@@ -85,7 +86,6 @@ internal sealed class MainForm : ThemedForm
     }
 
     private PaneView Other => _active == _l ? _r : _l;
-    private static readonly Keys[] CrossKeys = { Keys.Alt | Keys.O, Keys.Control | Keys.U, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Left, Keys.Control | Keys.Shift | Keys.Right };
 
     // One panel or two (max 2 for now). Ctrl+P: the active panel stays when one is removed, the window shrinks / grows by one
     // panel so the visible one keeps its size; the added panel opens the active panel's folder. Narrowing the window by hand
@@ -205,6 +205,7 @@ internal sealed class MainForm : ThemedForm
         _maxPane = _s.SinglePane; ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
         _active = _s.ActivePane == 1 ? _r : _l;
+        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth);
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
         {
@@ -217,7 +218,7 @@ internal sealed class MainForm : ThemedForm
             p.Activated += pane => { _active = pane; UpdateTitle(); };
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
-            p.OnlineDropped += (pane, dir, items, move, local) => PasteOnline(items, move, local, pane, dir);
+            p.OnlineDropped += _files.DropOnline;
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
             p.HistoryRequested += ShowNavHistory;
@@ -236,7 +237,7 @@ internal sealed class MainForm : ThemedForm
             PerformLayout();
         };
         _split.Reset += () => { _ratio = 0.5; PerformLayout(); };
-        _bar.Clicked += k => Run(k);
+        _bar.Clicked += Do;
 
         string home = Places.Home;
         if (!_s.OnlinePathsV2)
@@ -330,20 +331,18 @@ internal sealed class MainForm : ThemedForm
     // Preset folders (Home, Downloads, Documents, AppData…) already have shortcuts and cannot be favourites.
     private static bool IsPreset(string path)
     {
-        var p = path.TrimEnd('\\');
-        return Places.Quick().Concat(Places.Extra()).Any(x => string.Equals(x.Path.TrimEnd('\\'), p, StringComparison.OrdinalIgnoreCase));
+        return Places.Quick().Concat(Places.Extra()).Any(x => PaneLocation.Same(x.Path, path));
     }
 
     private List<string> Favs() => _s.Favorites.Where(f => (OnlinePath.Is(f) ? OnlineDrive.KnownMount(f) : Directory.Exists(f)) && !IsPreset(f)).ToList();
 
-    private bool IsHome(string path) => string.Equals(path.TrimEnd('\\'), Places.HomeFolder(_s).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+    private bool IsHome(string path) => PaneLocation.Same(path, Places.HomeFolder(_s));
 
     private bool IsFav(string path) => _s.Favorites.Contains(path, StringComparer.OrdinalIgnoreCase);
 
     // F4: share the selected items (or the one under the cursor) through the shell's Share command.
     private void ShareSelected()
     {
-        if (ZipBlock()) return;
         var items = _active.Targets();
         if (items.Count == 0) return;
         if (!Native.ShareItems(Handle, items.Select(_active.PathOf).ToList())) _active.ShowMessage("Share is not available: " + Native.LastShareError);
@@ -353,7 +352,7 @@ internal sealed class MainForm : ThemedForm
     private void ToggleHome(PaneView pane)
     {
         var p = pane.Path; if (p.Length == 0) return;
-        if (string.Equals(p.TrimEnd('\\'), Places.HomeFolder(_s).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        if (IsHome(p))
         {
             if (_s.HomePath == null) { pane.ShowMessage("This is your home folder (Ctrl+;)"); return; }
             _s.HomePath = null; pane.ShowMessage("Home reset to the user folder");
@@ -440,29 +439,30 @@ internal sealed class MainForm : ThemedForm
         var favs = Favs();
         var favRows = new List<HintOverlay.Row>();
         for (int i = 0; i < favs.Count && i < 9; i++) { var f = favs[i]; favRows.Add(new("\u21E7" + (i + 1), Places.NameOf(f), () => _active.Navigate(f))); }
+        static string L(Cmd c) => Commands.Letter(c);
         var go = new List<HintOverlay.Row>
         {
             new(".", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
             new(";", "Home", () => _active.Navigate(Places.HomeFolder(_s))),
             new("\\", "Root of the drive", _active.GoRoot),
-            new("G", "Path or search…", ChangeDir),
-            new("F", "Search here", _active.BeginSearch),
+            new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),
+            new(L(Cmd.Search), "Search here", _active.BeginSearch),
             new("", "This folder"),                                // an empty key = group heading
             new("D", "Favorite on/off", () => ToggleFavorite(_active)),
-            new("R", "Refresh", _active.Refresh2),
+            new(L(Cmd.Refresh), "Refresh", _active.Refresh2),
         };
         var files = new List<HintOverlay.Row>
         {
-            new("Alt+F5", "Compress to ZIP", () => CompressItems()),
-            new("Alt+F9", "Extract ZIP", () => ExtractItems(false)),
+            new(Commands.Key(Cmd.Compress), "Compress to ZIP", () => Do(Cmd.Compress)),
+            new(Commands.Key(Cmd.Extract), "Extract ZIP", () => Do(Cmd.Extract)),
             new("", "Selection"),
             new("A", "Select all", () => _active.SelectAllItems(true)),
             new("W", "Restore selection", _active.RestoreSelection),
             new("", "Window"),
-            new("U", "Swap panels", () => Run(Keys.Control | Keys.U)),
-            new("H", "Hidden files", () => Run(Keys.Control | Keys.H)),
-            new("B", "Key bar on/off", () => Run(Keys.Control | Keys.B)),
-            new("P", "One / two panels", TogglePanes),
+            new(L(Cmd.SwapPanels), "Swap panels", () => Do(Cmd.SwapPanels)),
+            new(L(Cmd.Hidden), "Hidden files", () => Do(Cmd.Hidden)),
+            new(L(Cmd.KeyBar), "Key bar on/off", () => Do(Cmd.KeyBar)),
+            new(L(Cmd.TogglePanels), "One / two panels", TogglePanes),
         };
         _hint.SetContent(new("Go to folder", left), new("Favorites", favRows), new("Navigate", go), new("Archives", files));
         if (!_hint.PlaceIn(RectangleToScreen(ClientRectangle))) { _hint.Visible = false; return; }      // window too small for the card
@@ -574,7 +574,6 @@ internal sealed class MainForm : ThemedForm
 
         // with one panel the commands that involve the other panel do nothing
         if (_maxPane && (k >= Keys.D0 && k <= Keys.D9 && alt && (ctrl || shift)
-            || Array.IndexOf(CrossKeys, keyData) >= 0
             || ctrl && !shift && !alt && Is(k, '.'))) return true;
         // hot paths: Ctrl+n / Shift+n go, Ctrl+Alt+n in the other panel, Ctrl+Alt+Shift+n defines; Ctrl+Shift+n = favourite n
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
@@ -592,70 +591,69 @@ internal sealed class MainForm : ThemedForm
         {
             if (Is(k, '.')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
             if (Is(k, ';')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
-            if (Is(k, '/')) { Native.Terminal(_active.Path); return true; }
+            if (Is(k, '/')) { OpenTerminal(); return true; }
         }
-        if (_active.InOnline && k == Keys.Divide) { _active.ShowMessage("Not available in OneDrive Online"); return true; }
-        if (ctrl && !shift && !alt && k == Keys.Divide) { Native.Terminal(_active.Path); return true; }
-        if (!ctrl && !shift && !alt && k == Keys.Divide && !_active.QuickActive) { Native.Terminal(_active.Path); return true; }
+        if (k == Keys.Divide && !shift && !alt && (ctrl || !_active.QuickActive)) { OpenTerminal(); return true; }
 
-        if (_active.InOnline && Array.IndexOf(OnlineBlocked, keyData) >= 0) { _active.ShowMessage("Not available in OneDrive Online"); return true; }
-        switch (keyData)
-        {
-            case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
-            case Keys.F1: ShowHelp(); return true;
-            case Keys.F3: OpenWithSelected(); return true;
-            case Keys.F4: ShareSelected(); return true;
-            case Keys.Control | Keys.E: RevealInExplorer(); return true;
-            case Keys.Control | Keys.Shift | Keys.E: EditFile(); return true;
-            case Keys.F5: CopyMove(false); return true;
-            case Keys.F6: CopyMove(true); return true;
-            case Keys.F7: MakeDir(); return true;
-            case Keys.F8: case Keys.Delete: DeleteItems(false); return true;
-            case Keys.Shift | Keys.Delete: case Keys.Shift | Keys.F8: DeleteItems(true); return true;
-            case Keys.Alt | Keys.F1: ShowPlaces(_maxPane ? _active : _l, (_maxPane ? _active : _l).PointToScreen(new Point(0, Px(46)))); return true;
-            case Keys.Alt | Keys.F2: ShowPlaces(_maxPane ? _active : _r, (_maxPane ? _active : _r).PointToScreen(new Point(0, Px(46)))); return true;
-            case Keys.Alt | Keys.F7: ShowFind(); return true;
-            case Keys.Alt | Keys.F5: CompressItems(); return true;
-            case Keys.Alt | Keys.F9: ExtractItems(false); return true;
-            case Keys.Control | Keys.F: _active.BeginSearch(); return true;
-            case Keys.Alt | Keys.F10: _active.CalcDirSizes(true); return true;
-            case Keys.Control | Keys.Shift | Keys.F10: _active.CalcDirSizes(false); return true;
-            case Keys.Alt | Keys.F12: ShowHistory(); return true;
-            case Keys.Shift | Keys.F3: if (_active.Path.Length > 0) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_active.Path}\"") { UseShellExecute = true }); return true;
-            case Keys.Shift | Keys.F4: NewFile(); return true;
-            case Keys.Shift | Keys.F7: case Keys.Control | Keys.G: ChangeDir(); return true;
-            case Keys.Shift | Keys.F9: ShowPlaces(_active, _active.PointToScreen(new Point(0, Px(46)))); return true;
-            case Keys.Control | Keys.F9: _active.Refresh2(); return true;
-            case Keys.Control | Keys.F10: CompareDirs(); return true;
-            case Keys.Control | Keys.P: case Keys.Control | Keys.Shift | Keys.P: TogglePanes(); return true;
-            case Keys.Control | Keys.F12: Filter(); return true;
-            case Keys.Control | Keys.Shift | Keys.F11: WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; return true;
-            case Keys.Shift | Keys.Escape: WindowState = FormWindowState.Minimized; return true;
-            case Keys.Control | Keys.U: { var a = _l.Path; var b = _r.Path; _l.Navigate(b); _r.Navigate(a); return true; }
-            case Keys.Alt | Keys.O: Other.Navigate(_active.Path); return true;
-            case Keys.Control | Keys.Shift | Keys.Right: case Keys.Control | Keys.Shift | Keys.Left: LocateInOther(keyData == (Keys.Control | Keys.Shift | Keys.Right) == (_active == _l)); return true;
-            case Keys.Control | Keys.C: case Keys.Control | Keys.Insert: ClipCopy(false); return true;
-            case Keys.Control | Keys.X: ClipCopy(true); return true;
-            case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: ClipPaste(); return true;
-            case Keys.Control | Keys.H:
-                _s.ShowHidden = !_s.ShowHidden; _l.ShowHidden = _r.ShowHidden = _s.ShowHidden; _l.Refresh2(); _r.Refresh2(); return true;
-            case Keys.Control | Keys.L: DriveInfoDialog(); return true;
-            case Keys.Control | Keys.Shift | Keys.U: _active.ShowMessage("Checking for updates..."); _ = (_updater ??= new Updater(_s.AutoUpdate)).CheckAsync(manual: true); return true;
-            case Keys.Control | Keys.B: _barWanted = !_barWanted; _s.ShowKeyBar = _barWanted; PerformLayout(); return true;
-            case Keys.Control | Keys.Shift | Keys.T:
-                Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");
-                _active.ShowMessage("Theme: " + Theme.Mode); return true;
-        }
-        return false;
+        if (Commands.Find(keyData) is not { } c) return false;
+        Do(c);
+        return true;
     }
 
-    // keys whose commands need a real local folder
-    private static readonly Keys[] OnlineBlocked =
+    // Runs a command on the active panel (its keys and where it is available: Commands.cs).
+    private void Do(Cmd c)
     {
-        Keys.F3, Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
-        Keys.Shift | Keys.F3, Keys.Shift | Keys.F4, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Right, Keys.Control | Keys.Shift | Keys.Left,
-        Keys.Control | Keys.L,
-    };
+        if (_maxPane && Commands.NeedsTwoPanels(c)) return;      // with one panel the commands that involve the other panel do nothing
+        if (Commands.Refusal(c, _active.Where) is { } why) { _active.ShowMessage(why); return; }
+        switch (c)
+        {
+            case Cmd.Help: ShowHelp(); break;
+            case Cmd.Rename: _active.BeginRename(); break;
+            case Cmd.OpenWith: OpenWithSelected(); break;
+            case Cmd.Share: ShareSelected(); break;
+            case Cmd.Copy: _files.CopyMove(false); break;
+            case Cmd.Move: _files.CopyMove(true); break;
+            case Cmd.New: MakeDir(); break;
+            case Cmd.NewFile: NewFile(); break;
+            case Cmd.Delete: _files.DeleteItems(false); break;
+            case Cmd.DeleteForever: _files.DeleteItems(true); break;
+            case Cmd.Edit: EditFile(); break;
+            case Cmd.Reveal: RevealInExplorer(); break;
+            case Cmd.Cut: _files.Copy(true); break;
+            case Cmd.ClipCopy: _files.Copy(false); break;
+            case Cmd.Paste: _files.Paste(); break;
+            case Cmd.Compress: _files.Compress(); break;
+            case Cmd.Extract: _files.Extract(false); break;
+            case Cmd.SwitchPanel: if (!_maxPane) Other.Focus(); break;
+            case Cmd.PlacesLeft: ShowPlaces(_maxPane ? _active : _l); break;
+            case Cmd.PlacesRight: ShowPlaces(_maxPane ? _active : _r); break;
+            case Cmd.Places: ShowPlaces(_active); break;
+            case Cmd.ChangeDir: ChangeDir(); break;
+            case Cmd.Search: _active.BeginSearch(); break;
+            case Cmd.Find: ShowFind(); break;
+            case Cmd.History: ShowHistory(); break;
+            case Cmd.OpenInExplorer: if (_active.Path.Length > 0) OpenInExplorer(_active.Path); break;
+            case Cmd.Refresh: _active.Refresh2(); break;
+            case Cmd.OpenInOther: Other.Navigate(_active.Path); break;
+            case Cmd.LocateRight: LocateInOther(true); break;
+            case Cmd.LocateLeft: LocateInOther(false); break;
+            case Cmd.SwapPanels: { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); break; }
+            case Cmd.Compare: CompareDirs(); break;
+            case Cmd.DirSizes: _active.CalcDirSizes(true); break;
+            case Cmd.DirSizesMarked: _active.CalcDirSizes(false); break;
+            case Cmd.Filter: Filter(); break;
+            case Cmd.DriveInfo: DriveInfoDialog(); break;
+            case Cmd.Hidden: _s.ShowHidden = _l.ShowHidden = _r.ShowHidden = !_s.ShowHidden; RefreshBoth(); break;
+            case Cmd.TogglePanels: TogglePanes(); break;
+            case Cmd.Maximize: WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
+            case Cmd.Minimize: WindowState = FormWindowState.Minimized; break;
+            case Cmd.KeyBar: _s.ShowKeyBar = _barWanted = !_barWanted; PerformLayout(); break;
+            case Cmd.Theme:
+                Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");
+                _active.ShowMessage("Theme: " + Theme.Mode); break;
+            case Cmd.Update: _active.ShowMessage("Checking for updates..."); _ = (_updater ??= new Updater(_s.AutoUpdate)).CheckAsync(manual: true); break;
+        }
+    }
 
     // ---- file operations ----------------------------------------------------------------------------------------
     private void RefreshBoth() { _l.Refresh2(); _r.Refresh2(); }
@@ -673,17 +671,19 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
+    private void OpenTerminal() { if (_active.InOnline) _active.ShowMessage(_active.Where.Refusal!); else Native.Terminal(_active.Path); }
+
+    private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+
     // F3: the "Open with" dialog for the file under the cursor; a folder opens in File Explorer.
     private void OpenWithSelected()
     {
-        if (ZipBlock()) return;
         if (_active.Current is { IsDir: false, IsUp: false } c) Native.OpenWith(Handle, _active.PathOf(c));
-        else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_active.PathOf(d)}\"") { UseShellExecute = true });      // folders: open in File Explorer
+        else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) OpenInExplorer(_active.PathOf(d));      // folders: open in File Explorer
     }
 
     private void EditFile(string? path = null)
     {
-        if (path == null && ZipBlock()) return;
         if (path == null) { if (_active.Current is not { IsDir: false } c) return; path = _active.PathOf(c); }
         // the program Windows has registered for editing this file type (Paint for pictures, Word for documents, Notepad for text, ...); no such program = the normal Open
         try { Process.Start(new ProcessStartInfo(path) { Verb = "edit", UseShellExecute = true, WorkingDirectory = _active.Path }); }
@@ -703,59 +703,6 @@ internal sealed class MainForm : ThemedForm
             EditFile(full);
         }
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
-    }
-
-    // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
-    private async void DuplicateSelected()
-    {
-        var pane = _active; var items = pane.Targets();
-        if (pane.InOnline) { pane.ShowMessage("Not available in OneDrive Online"); return; }
-        if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
-        var to = pane.Path; var h = Handle; var made = new List<string>();
-        try
-        {
-            await Task.Run(() => { foreach (var it in items) { var f = Path.Combine(to, it.Name); var c = CopyName(to, f); if (Native.FileOp(h, Native.FO_COPY, new[] { f }, c, false, true)) made.Add(c); } });
-        }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
-        if (made.Count == 1) pane.RefreshThenRename(Path.GetFileName(made[0])); else RefreshBoth();
-    }
-
-    private async void CopyMove(bool move)
-    {
-        if (_maxPane) { if (!move) DuplicateSelected(); return; }
-        var src = _active; var dst = Other;
-        var items = src.Targets();
-        if (items.Count == 0) return;
-        if (src.InOnline || dst.InOnline)
-        {
-            if (src.InZip || dst.InZip) { src.ShowMessage("Archives and OneDrive Online cannot be combined"); return; }
-            OnlineTransfer(move); return;
-        }
-        if (src.InZip || dst.InZip) { ZipTransfer(move); return; }
-        if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
-        string verb = move ? "Move" : "Copy";
-        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-        if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-        string head = $"{verb} {(items.Count == 1 ? "this item" : items.Count + " items")} to the other panel?";
-        if (!DarkDialog.Confirm(this, verb, head + "\n\n" + names, verb)) return;
-        try
-        {
-            var to = dst.Path;
-            var froms = items.Select(src.PathOf).ToList();
-            var h = Handle;
-            await Task.Run(() => Native.FileOp(h, move ? Native.FO_MOVE : Native.FO_COPY, froms, to));
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        src.ClearSelection();
-        RefreshBoth();
-    }
-
-    // ---- ZIP archives ------------------------------------------------------------------------------------------------
-    private bool ZipBlock()
-    {
-        if (!_active.InZip && !_active.InOnline) return false;
-        _active.ShowMessage(_active.InOnline ? "Not available in OneDrive Online" : "Not available inside an archive");
-        return true;
     }
 
     // ---- OneDrive Online (onedrive:\) ------------------------------------------------------------------------------------
@@ -787,157 +734,6 @@ internal sealed class MainForm : ThemedForm
         OnlineAuth.SignOut();
         foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(Places.Home);
         _active.ShowMessage("Signed out of OneDrive Online");
-    }
-
-    // F5 / F6 between a local folder and OneDrive (or two online folders): uploads, downloads or server-side copies
-    private async void OnlineTransfer(bool move)
-    {
-        var src = _active; var dst = Other; var items = src.Targets();
-        if (items.Count == 0) return;
-        if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
-        string verb = move ? "Move" : "Copy", ing = move ? "Moving" : "Copying", to = dst.Path; var h = Handle;
-        using var busy1 = src.Busy(ing + "…"); using var busy2 = dst.Busy(ing + "…");
-        try
-        {
-            var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Select(i => i.Name)));
-            var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-            if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-            var head = $"{verb} {(items.Count == 1 ? "this item" : items.Count + " items")} to the other panel?";
-            if (clash.Count > 0) head += $"\n{clash.Count} item(s) already exist there and will be overwritten.";
-            if (!DarkDialog.Confirm(this, verb, head + "\n\n" + names, verb, clash.Count > 0)) return;
-            var list = items.Select(i => new OnlineDrive.Item(src.PathOf(i), i.IsDir, i.Time)).ToList();
-            var done = await Task.Run(() => OnlineDrive.Transfer(list, to, move, t => BeginInvoke(() => src.ShowMessage(t))));
-            if (move && !src.InOnline && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
-            src.ShowMessage($"{done.Count} item(s) {(move ? "moved" : "copied")}");
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        src.ClearSelection();
-        RefreshBoth();
-    }
-
-    private async void DeleteOnline(List<Entry> items)
-    {
-        var src = _active;
-        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-        if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-        if (!DarkDialog.Confirm(this, "Delete", "Delete from OneDrive? The items go to the OneDrive recycle bin.\n\n" + names, "Delete", true)) return;
-        using var busy = src.Busy("Deleting…");
-        try { foreach (var it in items) { var p = src.PathOf(it); await Task.Run(() => OnlineDrive.Delete(p)); } }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        RefreshBoth();
-    }
-
-    private async void ZipTransfer(bool move)
-    {
-        var src = _active; var dst = Other; var items = src.Targets();
-        if (items.Count == 0) return;
-        if (src.InZip && dst.InZip) { src.ShowMessage("Copying between archives is not supported"); return; }
-        try
-        {
-            if (src.ZipInfo is { } zi)
-            {
-                if (dst.Path.Length == 0) { src.ShowMessage("Open a folder in the other panel first"); return; }
-                var clash = ZipOps.Existing(dst.Path, items.Select(i => i.Name));
-                if (clash.Count > 0 && !DarkDialog.Confirm(this, "Extract", $"{clash.Count} item(s) already exist in the destination and will be overwritten:\n\n" + string.Join("\n", clash.Take(6)), "Overwrite", true)) return;
-                var list = items.Select(i => (i.Name, i.IsDir)).ToList(); var to = dst.Path;
-                await Task.Run(() => ZipOps.Extract(zi.Zip, zi.Inner, list, to));
-                if (move) await Task.Run(() => ZipOps.Delete(zi.Zip, zi.Inner, list));
-            }
-            else if (dst.ZipInfo is { } zd)
-            {
-                var paths = items.Select(src.PathOf).ToList(); var h = Handle;
-                await Task.Run(() => ZipOps.Add(zd.Zip, zd.Inner, paths));
-                if (move) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle: true, noConfirm: true));
-            }
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        src.ClearSelection();
-        RefreshBoth();
-    }
-
-    private async void DeleteFromZip(List<Entry> items)
-    {
-        var src = _active; var zi = src.ZipInfo!.Value;
-        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-        if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-        if (!DarkDialog.Confirm(this, "Delete", "Delete from the archive? This cannot be undone.\n\n" + names, "Delete", true)) return;
-        var list = items.Select(i => (i.Name, i.IsDir)).ToList();
-        try { await Task.Run(() => ZipOps.Delete(zi.Zip, zi.Inner, list)); }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        RefreshBoth();
-    }
-
-    // Alt+F5: pack the marked items into a new .zip next to them
-    private async void CompressItems(List<Entry>? only = null)
-    {
-        var src = _active;
-        if (src.InZip || src.Path.Length == 0) { src.ShowMessage("Open a normal folder first"); return; }
-        var items = only ?? src.Targets();
-        if (items.Count == 0) return;
-        var paths = items.Select(src.PathOf).ToList();
-        src.ShowMessage("Compressing…");
-        try
-        {
-            var made = await Task.Run(() => ZipOps.Compress(paths));
-            src.ClearSelection();
-            RefreshBoth();
-            src.Navigate(src.Path, Path.GetFileName(made), false);
-            src.RenameWhenLoaded(Path.GetFileName(made));
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-    }
-
-    private static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
-
-    // Alt+F9: unpack the marked .zip files (or the open archive) into a folder named after the archive; `here` = into the current folder
-    private async void ExtractItems(bool here, List<Entry>? only = null)
-    {
-        var src = _active; var zips = new List<string>(); string? dirHere = null;
-        if (src.ZipInfo is { } zi) { zips.Add(zi.Zip); dirHere = Path.GetDirectoryName(zi.Zip); }
-        else
-        {
-            foreach (var e in only ?? src.Targets()) if (IsZip(e)) zips.Add(src.PathOf(e));
-            dirHere = src.Path;
-        }
-        if (zips.Count == 0) { src.ShowMessage("Select a .zip file first"); return; }
-        src.ShowMessage("Extracting…");
-        string? last = null;
-        try
-        {
-            await Task.Run(() =>
-            {
-                foreach (var z in zips)
-                {
-                    var dest = here ? dirHere! : ZipOps.FolderFor(z);
-                    ZipOps.ExtractAll(z, dest); last = dest;
-                }
-            });
-        }
-        catch (Exception ex) { src.ShowMessage(ex.Message); return; }
-        src.ClearSelection();
-        RefreshBoth();
-        if (!here && last != null && !src.InZip) src.Navigate(src.Path, Path.GetFileName(last), false);
-        src.ShowMessage("Extracted");
-    }
-
-    private async void DeleteItems(bool permanent, List<Entry>? only = null)
-    {
-        var src = _active;
-        var items = only ?? src.Targets();
-        if (items.Count == 0) return;
-        if (src.InOnline) { DeleteOnline(items); return; }
-        if (src.InZip) { DeleteFromZip(items); return; }
-        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-        if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
-        string head = permanent
-            ? $"Permanently delete {(items.Count == 1 ? "this item" : items.Count + " items")}? This cannot be undone."
-            : $"Move {(items.Count == 1 ? "this item" : items.Count + " items")} to the Recycle Bin?";
-        if (!DarkDialog.Confirm(this, "Delete", head + "\n\n" + names, permanent ? "Delete" : "Recycle", true)) return;
-        var froms = items.Select(src.PathOf).ToList();
-        var h = Handle;
-        try { await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, froms, null, recycle: !permanent, noConfirm: true)); }
-        catch (Exception ex) { src.ShowMessage(ex.Message); }
-        RefreshBoth();
     }
 
     // F7: a name row opens at once (folder by default); Up / Down pick the type from the suggestions (ZIP from the marked items,
@@ -1036,136 +832,6 @@ internal sealed class MainForm : ThemedForm
 
     private void ShowHelp() { using var d = new HelpDialog(); d.ShowDialog(this); }
 
-    private void ClipCopy(bool cut, List<Entry>? only = null)
-    {
-        var items = only ?? _active.Targets();
-        if (items.Count == 0) return;
-        _onlineClip = null;
-        if (_active.InOnline)
-        {
-            // OneDrive items cannot be on the Windows clipboard as files: Twin keeps the list itself until something else is copied
-            _onlineClip = new OnlineClip(items.Select(i => new OnlineDrive.Item(_active.PathOf(i), i.IsDir, i.Time)).ToList(), cut);
-            Clipboard.Clear();
-            _active.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s) from OneDrive");
-            return;
-        }
-        var sc = new System.Collections.Specialized.StringCollection();
-        if (_active.ZipInfo is { } zi)
-        {
-            // from an archive: unpack to a temp folder and put those files on the clipboard (always a copy)
-            try
-            {
-                var tmp = Path.Combine(Path.GetTempPath(), "Twin", "clip", Guid.NewGuid().ToString("N"));
-                ZipOps.Extract(zi.Zip, zi.Inner, items.Select(i => (i.Name, i.IsDir)).ToList(), tmp);
-                foreach (var i in items) sc.Add(Path.Combine(tmp, i.Name));
-            }
-            catch (Exception ex) { _active.ShowMessage(ex.Message); return; }
-            cut = false;
-        }
-        else foreach (var i in items) sc.Add(_active.PathOf(i));
-        var d = new DataObject();
-        d.SetFileDropList(sc);
-        d.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)));
-        Clipboard.SetDataObject(d, true);
-        _active.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s)");
-    }
-
-    // "name - Copy.ext", then "name - Copy (2).ext"… (like Explorer) for the first free name in the folder
-    private static string CopyName(string dir, string src)
-    {
-        src = src.TrimEnd('\\');
-        bool isDir = Directory.Exists(src);
-        string stem = isDir ? Path.GetFileName(src) : Path.GetFileNameWithoutExtension(src), ext = isDir ? "" : Path.GetExtension(src);
-        for (int n = 1; ; n++)
-        {
-            var cand = Path.Combine(dir, $"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}");
-            if (!File.Exists(cand) && !Directory.Exists(cand)) return cand;
-        }
-    }
-
-    private sealed record OnlineClip(List<OnlineDrive.Item> Items, bool Cut);
-    private OnlineClip? _onlineClip;
-
-    // Ctrl+V into / from OneDrive: `items` are online paths or local files (`localFiles` = the same local paths, recycled after a move).
-    private async void PasteOnline(List<OnlineDrive.Item> items, bool move, List<string>? localFiles, PaneView? target = null, string? dest = null)
-    {
-        var pane = target ?? _active; string to = dest ?? pane.Path; var h = Handle;
-        if (to.Length == 0 || pane.InZip) return;
-        using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
-        bool InPlace(OnlineDrive.Item i) => !move && OnlinePath.Is(i.Path) && string.Equals(OnlinePath.Parent(i.Path).TrimEnd('\\'), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        try
-        {
-            if (OnlinePath.Is(to))
-            {
-                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Where(i => !InPlace(i)).Select(i => OnlinePath.Leaf(i.Path))));
-                if (clash.Count > 0 && !DarkDialog.Confirm(this, "Paste", $"{clash.Count} item(s) already exist there and will be overwritten.\n\n" + string.Join("\n", clash.Take(6).Select(c => "   " + c)), "Overwrite", true)) return;
-            }
-            // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
-            var same = items.Where(InPlace).ToList();
-            if (same.Count > 0) { items = items.Where(i => !same.Contains(i)).ToList(); await Task.Run(() => { foreach (var s in same) OnlineDrive.Duplicate(s); }); }
-            var done = items.Count == 0 ? new List<string>() : await Task.Run(() => OnlineDrive.Transfer(items, to, move, t => BeginInvoke(() => pane.ShowMessage(t))));
-            if (same.Count > 0) done.AddRange(same.Select(s => s.Path));
-            if (move && localFiles != null && done.Count > 0) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, done, null, recycle: true, noConfirm: true));
-            pane.ShowMessage(done.Count == 0 ? "Nothing to paste here" : $"{done.Count} item(s) {(move ? "moved" : "copied")}");
-            if (move && target == null) { _onlineClip = null; Clipboard.Clear(); }
-        }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
-        RefreshBoth();
-    }
-
-    private async void ClipPaste()
-    {
-        if (_active.Path.Length == 0) return;
-        if (Clipboard.ContainsFileDropList()) _onlineClip = null;      // something newer came from outside
-        if (_onlineClip != null) { PasteOnline(_onlineClip.Items, _onlineClip.Cut, null); return; }
-        if (_active.InOnline && Clipboard.ContainsFileDropList())
-        {
-            var lf = Clipboard.GetFileDropList().Cast<string>().ToList();
-            bool lcut = Clipboard.GetDataObject()?.GetData("Preferred DropEffect") is MemoryStream lm && lm.Length >= 4 && (BitConverter.ToInt32(lm.ToArray(), 0) & 2) != 0;
-            PasteOnline(lf.Select(f => new OnlineDrive.Item(f, Directory.Exists(f), Directory.Exists(f) ? Directory.GetLastWriteTime(f) : File.GetLastWriteTime(f))).ToList(), lcut, lf);
-            return;
-        }
-        if (!Clipboard.ContainsFileDropList())
-        {
-            // Salamander: Ctrl+V with a path on the clipboard goes there
-            if (!_active.InZip && Clipboard.ContainsText() && !string.IsNullOrWhiteSpace(Clipboard.GetText()) && Places.Resolve(Clipboard.GetText().Split('\n')[0], _active.Path) is { } r) _active.Navigate(r.Dir, r.Focus);
-            return;
-        }
-        var files = Clipboard.GetFileDropList().Cast<string>().ToList();
-        bool cut = false;
-        if (Clipboard.GetDataObject()?.GetData("Preferred DropEffect") is MemoryStream ms && ms.Length >= 4) cut = (BitConverter.ToInt32(ms.ToArray(), 0) & 2) != 0;
-        var to = _active.Path; var h = Handle;
-        if (_active.ZipInfo is { } zd)
-        {
-            try
-            {
-                await Task.Run(() => ZipOps.Add(zd.Zip, zd.Inner, files));
-                if (cut) await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, files, null, recycle: true, noConfirm: true));
-            }
-            catch (Exception ex) { _active.ShowMessage(ex.Message); }
-            if (cut) Clipboard.Clear();
-            RefreshBoth();
-            return;
-        }
-        // copying into the folder the item is already in makes a copy ("name - Copy.ext") instead of asking to overwrite
-        bool Same(string f) => string.Equals(Path.GetDirectoryName(f.TrimEnd('\\')), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
-        var dup = cut ? new List<string>() : files.Where(Same).ToList();
-        var made = new List<string>();
-        if (cut) files = files.Where(f => !Same(f)).ToList();      // moving to where it already is: nothing to do
-        else files = files.Where(f => !dup.Contains(f)).ToList();
-        try
-        {
-            await Task.Run(() =>
-            {
-                if (files.Count > 0) Native.FileOp(h, cut ? Native.FO_MOVE : Native.FO_COPY, files, to);
-                foreach (var f in dup) { var c = CopyName(to, f); if (Native.FileOp(h, Native.FO_COPY, new[] { f }, c, false, true)) made.Add(c); }
-            });
-        }
-        catch (Exception ex) { _active.ShowMessage(ex.Message); }
-        if (cut) Clipboard.Clear();
-        if (!cut && files.Count == 0 && made.Count == 1) { _active.RefreshThenRename(Path.GetFileName(made[0])); Other.Refresh2(); } else RefreshBoth();
-    }
-
     private FindForm? ShowFind()
     {
         if (_find != null && !_find.IsDisposed) { _find.SetLookIn(_active.Path); _find.Activate(); return _find; }
@@ -1191,6 +857,8 @@ internal sealed class MainForm : ThemedForm
         g.DrawString(glyph, f, b, new RectangleF(0, 0, s, s), sf);
         return bm;
     }
+
+    private void ShowPlaces(PaneView pane) => ShowPlaces(pane, pane.PointToScreen(new Point(0, Px(46))));      // by key: below the address bar
 
     private void ShowPlaces(PaneView pane, Point screen)
     {
@@ -1277,7 +945,7 @@ internal sealed class MainForm : ThemedForm
         List<Entry> targets = new();
         if (onItem) { targets = pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
         bool single = targets.Count == 1;
-        bool clip = Clipboard.ContainsFileDropList() || _onlineClip != null;
+        bool clip = Clip.HasItems;
         using var m = new NativeMenu();
         if (pane.InOnline)
         {
@@ -1285,22 +953,22 @@ internal sealed class MainForm : ThemedForm
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
                 m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
-                m.Add("Cut\tCtrl+X", () => ClipCopy(true, targets));
-                m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
-                m.Add("Rename\tF2", pane.BeginRename, single);
-                m.Add("Delete\tDel", () => DeleteItems(false, targets));
+                m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
+                m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
+                m.Add(Commands.Menu("Rename", Cmd.Rename), pane.BeginRename, single);
+                m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
                 if (!_maxPane)
                 {
                     m.AddSeparator();
-                    m.Add("Copy to the other panel\tF5", () => CopyMove(false));
-                    m.Add("Move to the other panel\tF6", () => CopyMove(true));
+                    m.Add(Commands.Menu("Copy to the other panel", Cmd.Copy), () => _files.CopyMove(false));
+                    m.Add(Commands.Menu("Move to the other panel", Cmd.Move), () => _files.CopyMove(true));
                 }
                 m.AddSeparator();
             }
-            m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
+            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
-            m.Add("New folder\tF7", MakeDir);
-            m.Add("Refresh\tCtrl+R", pane.Refresh2);
+            m.Add(Commands.Menu("New folder", Cmd.New), MakeDir);
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
             if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive Online", SignOutOnline); }
             m.Show(Handle, screen);
             return;
@@ -1310,37 +978,37 @@ internal sealed class MainForm : ThemedForm
             if (targets.Count > 0)
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
-                m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
-                if (!_maxPane) m.Add("Extract to the other panel\tF5", () => CopyMove(false));
-                m.Add("Delete from archive\tDel", () => DeleteItems(false, targets));
+                m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
+                if (!_maxPane) m.Add(Commands.Menu("Extract to the other panel", Cmd.Copy), () => _files.CopyMove(false));
+                m.Add(Commands.Menu("Delete from archive", Cmd.Delete), () => _files.DeleteItems(false, targets));
                 m.AddSeparator();
             }
-            m.Add("Paste\tCtrl+V", ClipPaste, clip);
-            m.Add("Extract all to a folder\tAlt+F9", () => ExtractItems(false));
-            m.Add("Refresh\tCtrl+R", pane.Refresh2);
+            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip);
+            m.Add(Commands.Menu("Extract all to a folder", Cmd.Extract), () => _files.Extract(false));
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
             m.Show(Handle, screen);
             return;
         }
         if (targets.Count > 0)
         {
             var first = targets[0]; var full = pane.PathOf(first);
-            if (single && first.IsDir) m.Add("Open in File Explorer\tF3", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
+            if (single && first.IsDir) m.Add(Commands.Menu("Open in File Explorer", Cmd.OpenWith), () => OpenInExplorer(full));
             else m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single && !first.IsDir) { m.Add("Open with…\tF3", () => Native.OpenWith(Handle, full)); }
+            if (single && !first.IsDir) { m.Add(Commands.Menu("Open with…", Cmd.OpenWith), () => Native.OpenWith(Handle, full)); }
             if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
-            if (single && !first.IsDir) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
+            if (single && !first.IsDir) m.Add(Commands.Menu("Show in File Explorer", Cmd.Reveal), RevealInExplorer);
             m.AddSeparator();
-            m.Add("Cut\tCtrl+X", () => ClipCopy(true, targets));
-            m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
-            m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
+            m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
+            m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
+            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add("Copy as path\tAlt+Ins", () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
-            m.Add("Share\tF4", () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
+            m.Add(Commands.Menu("Share", Cmd.Share), () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
             m.AddSeparator();
-            if (!targets.All(IsZip)) m.Add("Compress to ZIP\tAlt+F5", () => CompressItems(targets));
+            if (!targets.All(FileCommands.IsZip)) m.Add(Commands.Menu("Compress to ZIP", Cmd.Compress), () => _files.Compress(targets));
             else
             {
-                m.Add("Extract here", () => ExtractItems(true, targets));
-                m.Add("Extract to folder\tAlt+F9", () => ExtractItems(false, targets));
+                m.Add("Extract here", () => _files.Extract(true, targets));
+                m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
             if (pane.InCloud)
             {
@@ -1350,16 +1018,16 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Free up space", () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); });
             }
             m.AddSeparator();
-            m.Add("Rename\tF2", () => pane.BeginRename(targets.Count > 1));      // several marked items: one mask for all
-            m.Add("Delete\tDel", () => DeleteItems(false, targets));
+            m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(targets.Count > 1));      // several marked items: one mask for all
+            m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
             m.AddSeparator();
             m.Add("Properties\tAlt+Enter", () => Native.Properties(Handle, full), single);
         }
         else
         {
-            m.Add("New\tF7", MakeDir, pane.Path.Length > 0);
-            m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
-            m.Add("Refresh\tCtrl+R", pane.Refresh2);
+            m.Add(Commands.Menu("New", Cmd.New), MakeDir, pane.Path.Length > 0);
+            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
+            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Refresh2);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
@@ -1371,7 +1039,7 @@ internal sealed class MainForm : ThemedForm
 
     private void ShowShell(PaneView pane, Point screen, ContextKind kind)
     {
-        if (ZipBlock()) return;
+        if (pane.Where.Refusal is { } why) { pane.ShowMessage(why); return; }      // the shell knows neither archives nor OneDrive Online
         var cur = pane.Current;
         List<string> paths;
         if (kind == ContextKind.Directory || cur == null || cur.IsUp || !pane.ContextOnItem)

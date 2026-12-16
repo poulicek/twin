@@ -706,10 +706,8 @@ internal sealed partial class PaneView : Control
                 case Keys.Add: if (shift) SelectSame(true, false); else SelectByMask(true); return true;
                 case Keys.Subtract: if (shift) SelectSame(false, false); else SelectByMask(false); return true;
                 case Keys.Multiply: if (!shift) { foreach (var e in _items) if (Selectable(e) && !e.IsDir) e.Sel = !e.Sel; Invalidate(); return true; } break;
-                case Keys.F2: BeginRename(); return true;
                 case Keys.Apps: ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Quick); return true;
             }
-            if (shift && k == Keys.F6) { BeginRename(); return true; }
             if (shift && k == Keys.F10) { ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Full); return true; }
             // Shift+A..Z = change drive (only while no quick search is running, so capitals still work in the search)
             if (shift && _qs.Length == 0 && k >= Keys.A && k <= Keys.Z)
@@ -730,7 +728,6 @@ internal sealed partial class PaneView : Control
                 case Keys.A: SelectAllItems(true); return true;
                 case Keys.D: FavoriteToggled?.Invoke(this); Invalidate(); return true;      // Ctrl+D: favourite on / off (Salamander's deselect moved to Ctrl+Shift+A)
                 case Keys.W: RestoreSelection(); return true;
-                case Keys.R: Refresh2(); return true;
                 case Keys.F3: SetSort("name", true); return true;
                 case Keys.F4: SetSort("ext", true); return true;
                 case Keys.F5: SetSort("date", true); return true;

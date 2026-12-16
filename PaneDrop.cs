@@ -10,7 +10,7 @@ internal sealed partial class PaneView
     private const int NoDrop = -1, WholePanel = -2;
     private int _dropRow = NoDrop;      // highlighted target while something is dragged over: a folder row, the whole panel, or nothing
     private DropTarget? _drop;
-    public event Action<PaneView, string, List<OnlineDrive.Item>, bool, List<string>?>? OnlineDropped;      // (pane, online folder, items, move, local files to recycle after a move)
+    public event Action<PaneView, string, List<OnlineDrive.Item>, bool>? OnlineDropped;      // (pane, online folder, items, move)
 
     private void RegisterDrop()
     {
@@ -47,12 +47,11 @@ internal sealed partial class PaneView
         Gfx.StrokeRound(g, p.Accent, r, Px(5), Px(2));
     }
 
-    // A drop into an online folder: upload local files or move / copy OneDrive items (MainForm does the work).
+    // A drop into an online folder: upload local files or move / copy OneDrive items (FileCommands does the work).
     private void DropOnline(string dir, string[] files, List<(string Path, bool IsDir)> online, bool move)
     {
-        if (online.Count > 0) OnlineDropped?.Invoke(this, dir, online.Select(o => new OnlineDrive.Item(o.Path, o.IsDir, default)).ToList(), move, null);
-        else if (files.Length > 0)
-            OnlineDropped?.Invoke(this, dir, files.Select(f => new OnlineDrive.Item(f, Directory.Exists(f), Directory.Exists(f) ? Directory.GetLastWriteTime(f) : File.GetLastWriteTime(f))).ToList(), move, files.ToList());
+        var items = online.Count > 0 ? online.Select(o => new OnlineDrive.Item(o.Path, o.IsDir, default)).ToList() : files.Select(OnlineDrive.Item.Local).ToList();
+        if (items.Count > 0) OnlineDropped?.Invoke(this, dir, items, move);
     }
 
     private async void DropIntoZip(string zip, string inner, string[] files)

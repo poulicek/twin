@@ -3,13 +3,12 @@ namespace Twin;
 // Bottom function-key bar: key caps + labels, clickable. Labels shrink with an ellipsis, never overflow their cell.
 internal sealed class KeyBar : Control
 {
-    private static readonly (string Key, string Label, Keys K)[] Cells =
+    private static readonly (string Key, string Label, Cmd Cmd)[] Cells = new[]
     {
-        ("F1", "Help", Keys.F1), ("F2", "Rename", Keys.F2), ("F3", "Open with", Keys.F3), ("F4", "Share", Keys.F4),
-        ("F5", "Copy", Keys.F5), ("F6", "Move", Keys.F6), ("F7", "New", Keys.F7), ("F8", "Delete", Keys.F8),
-    };
+        (Keys.F1, "Help"), (Keys.F2, "Rename"), (Keys.F3, "Open with"), (Keys.F4, "Share"), (Keys.F5, "Copy"), (Keys.F6, "Move"), (Keys.F7, "New"), (Keys.F8, "Delete"),
+    }.Select(c => (c.Item1.ToString(), c.Item2, Commands.Find(c.Item1)!.Value)).ToArray();
 
-    public event Action<Keys>? Clicked;
+    public event Action<Cmd>? Clicked;
     private int _hover = -1;
     private Font _font = null!, _keyFont = null!;
 
@@ -43,7 +42,7 @@ internal sealed class KeyBar : Control
 
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); var i = At(e.X); if (i != _hover) { _hover = i; Invalidate(); } }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = -1; Invalidate(); }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) Clicked?.Invoke(Cells[At(e.X)].K); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (e.Button == MouseButtons.Left) Clicked?.Invoke(Cells[At(e.X)].Cmd); }
 
     protected override void OnPaint(PaintEventArgs e)
     {

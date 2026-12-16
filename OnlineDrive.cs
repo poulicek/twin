@@ -31,7 +31,10 @@ internal static class OnlineDrive
     private static readonly OnlineMount Home = new() { Name = HomeName };
     private static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
 
-    public readonly record struct Item(string Path, bool IsDir, DateTime Time);
+    public readonly record struct Item(string Path, bool IsDir, DateTime Time)
+    {
+        public static Item Local(string path) { bool dir = Directory.Exists(path); return new(path, dir, dir ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path)); }
+    }
 
     // Paths saved while the own drive was the first-level folder "OneDrive" and links were plain first-level names (`onedrive:\OneDrive\x`, `onedrive:\Photos\x`).
     public static string MigrateOld(string path)
@@ -305,7 +308,7 @@ internal static class OnlineDrive
         var have = Names(dir);
         int dot = it.IsDir ? -1 : leaf.LastIndexOf('.');
         string stem = dot > 0 ? leaf[..dot] : leaf, ext = dot > 0 ? leaf[dot..] : "";
-        string name; for (int n = 1; ; n++) { name = $"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}"; if (!have.Contains(name)) break; }
+        var name = FileCommands.CopyName(stem, ext, have.Contains);
         CloudToCloud(it, dir, name, false);
         return name;
     }
