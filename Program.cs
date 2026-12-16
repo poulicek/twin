@@ -29,8 +29,10 @@ internal static class Program
             string? res = null; var t = new Thread(() => { try { OnlineAuth.GetToken(); res = "token"; } catch (Exception ex) { res = ex.Message; } }); t.Start();
             var sw = System.Diagnostics.Stopwatch.StartNew(); long worst = 0;
             while (sw.ElapsedMilliseconds < 3000) { var a = sw.ElapsedMilliseconds; _ = OnlineAuth.SignedIn; worst = Math.Max(worst, sw.ElapsedMilliseconds - a); Thread.Sleep(50); }
+            string? res2 = null; var t2 = new Thread(() => { try { OnlineAuth.GetToken(); res2 = "token"; } catch (Exception ex) { res2 = ex.Message; } }); t2.Start();      // a retry while the first waits
+            Thread.Sleep(500); log.Add("opened browser " + log.Count(l => l.StartsWith("browser")) + "x");
             log.Add("waiting=" + OnlineAuth.Waiting + " slowest SignedIn=" + worst + " ms"); log.Add("cancel=" + OnlineAuth.CancelSignIn());
-            bool ended = t.Join(5000); log.Add("ended=" + ended + " result=" + res + " waiting=" + OnlineAuth.Waiting);
+            bool ended = t.Join(5000) & t2.Join(5000); log.Add("ended=" + ended + " result=" + res + " retry=" + res2 + " waiting=" + OnlineAuth.Waiting);
             File.WriteAllLines(args[1], log); return;
         }
         if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }

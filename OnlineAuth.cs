@@ -48,12 +48,18 @@ internal static class OnlineAuth
     {
         lock (Gate) { Load(); if (Fresh(forceRefresh)) return _access!; }
         var clientId = ClientId();
+        // A sign-in is already waiting for the browser (the page was closed, or hides behind other windows): ask again by opening the same page.
+        bool queued = false;
+        if (_pendingUrl is { } again) { queued = true; Notify?.Invoke("Sign in to OneDrive in your browser… (Esc cancels)"); try { OpenBrowser(again); } catch { } }
         lock (Flow)
         {
             string? rt;
             lock (Gate) { if (Fresh(forceRefresh)) return _access!; rt = _refresh; }
+            // the sign-in this request queued behind has ended without a token (cancelled / timed out): do not start another one on its own
+            if (queued) throw new OnlineException(_lastFailure ?? "Sign-in cancelled");
             if (rt != null && Refresh(clientId, rt)) { lock (Gate) return _access!; }
-            SignIn(clientId);
+            try { SignIn(clientId); }
+            catch (OnlineException ex) { _lastFailure = ex.Message; throw; }
             lock (Gate) return _access!;
         }
     }
@@ -62,6 +68,7 @@ internal static class OnlineAuth
 
     // Escape while Twin waits for the browser: gives up the sign-in.
     private static CancellationTokenSource? _cancel;
+    private static volatile string? _pendingUrl, _lastFailure;      // the page a pending sign-in waits for; why the last one ended
     public static bool Waiting => _cancel != null;
     public static bool CancelSignIn() { var c = _cancel; if (c == null) return false; c.Cancel(); return true; }
 
@@ -96,6 +103,7 @@ internal static class OnlineAuth
         var url = Authority + "authorize?" + Form(("client_id", clientId), ("response_type", "code"), ("redirect_uri", redirect), ("response_mode", "query"),
             ("scope", Scopes), ("state", state), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("prompt", "select_account"));
         Notify?.Invoke("Sign in to OneDrive in your browser… (Esc cancels)");
+        _pendingUrl = url;
         OpenBrowser(url);
 
         string? code = null, error = null;
@@ -107,8 +115,8 @@ internal static class OnlineAuth
             var left = deadline - DateTime.UtcNow;
             bool got;
             try { got = left > TimeSpan.Zero && next.Wait(left, cts.Token); }
-            catch (OperationCanceledException) { _cancel = null; throw new OnlineException("Sign-in cancelled"); }
-            if (!got) { _cancel = null; throw new OnlineException("Sign-in timed out"); }
+            catch (OperationCanceledException) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in cancelled"); }
+            if (!got) { _cancel = null; _pendingUrl = null; throw new OnlineException("Sign-in timed out"); }
             var ctx = next.Result;
             var q = ctx.Request.QueryString;
             bool mine = ctx.Request.HttpMethod == "GET" && q["state"] == state && (q["code"] != null || q["error"] != null);
@@ -126,7 +134,7 @@ internal static class OnlineAuth
             }
             catch { }
         }
-        _cancel = null;
+        _cancel = null; _pendingUrl = null;
         if (code == null) throw new OnlineException("Sign-in failed: " + error);
         Token(Form(("client_id", clientId), ("scope", Scopes), ("code", code), ("redirect_uri", redirect), ("grant_type", "authorization_code"), ("code_verifier", verifier)));
         Notify?.Invoke("Signed in to OneDrive");
