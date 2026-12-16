@@ -143,6 +143,7 @@ internal sealed class MainForm : ThemedForm
         MainWindow = true;
         OnlineDrive.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
+        OnlineAuth.OpenSignIn = url => { if (IsHandleCreated) BeginInvoke(() => OpenSignIn(url)); };
         OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive online",
             "Paste the Application (client) ID of your own app registration (see README, \"OneDrive online\"):", "")) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
@@ -1062,6 +1063,26 @@ internal sealed class MainForm : ThemedForm
             var cand = Path.Combine(dir, $"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}");
             if (!File.Exists(cand) && !Directory.Exists(cand)) return cand;
         }
+    }
+
+    // The sign-in link is always put on the clipboard too, so it can be pasted into the browser or profile that holds the right account.
+    private void OpenSignIn(string url)
+    {
+        try { Clipboard.SetText(url); } catch { }
+        _active.ShowMessage("Sign-in link copied; the browser opens (or paste it into the one you want)");
+        try
+        {
+            var b = _s.OnlineBrowser?.Trim();
+            if (string.IsNullOrEmpty(b)) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            else
+            {
+                string exe = b, args = "";
+                if (b[0] == '"' && b.IndexOf('"', 1) is var q and > 0) { exe = b[1..q]; args = b[(q + 1)..].Trim(); }
+                else if (!File.Exists(b) && b.IndexOf(' ') is var sp and > 0) { exe = b[..sp]; args = b[(sp + 1)..]; }
+                Process.Start(new ProcessStartInfo(exe, (args + " \"" + url + "\"").Trim()) { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex) { _active.ShowMessage("Could not open the browser: " + ex.Message); }
     }
 
     private async void ClipPaste()

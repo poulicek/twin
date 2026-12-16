@@ -23,6 +23,7 @@ internal static class OnlineAuth
     private static DateTime _expires;
     private static bool _loaded;
 
+    public static Action<string>? OpenSignIn;            // set by MainForm: puts the sign-in link on the clipboard and opens the chosen browser (default: the system one)
     public static Func<string?>? AskClientId;            // set by MainForm: asks for the application (client) ID (runs on the UI thread)
     public static Action<string>? Notify;                // progress text for the user ("Sign in in the browser...")
 
@@ -79,7 +80,7 @@ internal static class OnlineAuth
         var url = Authority + "authorize?" + Form(("client_id", clientId), ("response_type", "code"), ("redirect_uri", redirect), ("response_mode", "query"),
             ("scope", Scopes), ("state", state), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("prompt", "select_account"));
         Notify?.Invoke("Sign in to OneDrive in your browser…");
-        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        if (OpenSignIn != null) OpenSignIn(url); else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
         string? code = null, error = null;
         var deadline = DateTime.UtcNow.AddMinutes(3);
