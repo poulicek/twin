@@ -236,6 +236,8 @@ internal sealed class MainForm : ThemedForm
         _bar.Clicked += k => Run(k);
 
         string home = Places.Home;
+        // An online folder is opened after the window is up (the first show would otherwise wait for the network): the panel starts in a local folder.
+        _late[0] = OnlineDrive.Is(_s.Left) && OnlineAuth.SignedIn ? _s.Left : null; _late[1] = OnlineDrive.Is(_s.Right) && OnlineAuth.SignedIn ? _s.Right : null;
         if (!_s.OnlinePathsV2)
         {
             _s.Favorites = _s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
@@ -243,7 +245,7 @@ internal sealed class MainForm : ThemedForm
             _s.Left = OnlineDrive.MigrateOld(_s.Left); _s.Right = OnlineDrive.MigrateOld(_s.Right);
             _s.OnlinePathsV2 = true;
         }
-        string Online(string p) => OnlineDrive.Is(p) && !OnlineAuth.SignedIn ? "" : p;       // no sign-in window at start-up: an online folder is only restored while signed in
+        string Online(string p) => OnlineDrive.Is(p) ? "" : p;
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
             : (!string.IsNullOrEmpty(Online(saved)) ? saved : (Native.Known(Native.Documents) ?? home));
         _l.Navigate(Start(args.Length > 0 ? args[0] : "", _s.Left));
@@ -295,10 +297,13 @@ internal sealed class MainForm : ThemedForm
         bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
     }
 
+    private readonly string?[] _late = new string?[2];
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e); _active.Focus();
+        if (_late[0] != null) _l.Navigate(_late[0]!);
+        if (_late[1] != null) _r.Navigate(_late[1]!);
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);

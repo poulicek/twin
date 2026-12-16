@@ -35,6 +35,7 @@ internal sealed partial class PaneView : Control
     private string _path = "";
     private int _cursor, _top;
     private bool _loaded, _inCloud;
+    private bool _loading;      // an online listing is on its way (the status line says so)
     private int _gen;
     private long _free = -1;
     private readonly Stack<string> _back = new(), _fwd = new();
@@ -247,6 +248,7 @@ internal sealed partial class PaneView : Control
     {
         int gen = ++_gen;
         CancelEdit(false);
+        if (OnlineDrive.Is(path)) { _loading = true; Invalidate(); }
         try
         {
             bool hidden = ShowHidden; var flt = _filter;
@@ -265,6 +267,7 @@ internal sealed partial class PaneView : Control
             }
             ShowMessage(ex.Message);
         }
+        finally { if (gen == _gen && _loading) { _loading = false; Invalidate(); } }
     }
 
     private static (List<Entry>, long) Read(string path, bool showHidden, Regex? filter)
@@ -1616,6 +1619,7 @@ internal sealed partial class PaneView : Control
         Gfx.Line(g, p.Stroke, Px(8), y, Width - Px(8), y);
         string text; Color col = p.Dim;
         if (_msg.Length > 0) { text = _msg; col = p.SelText; }
+        else if (_loading) { text = "Loading from OneDrive Online…"; col = p.AccentText; }
         else if (_search && _sShowing) { text = SearchStatus(); col = p.AccentText; }
         else if (_qs.Length > 0) { text = "Search: " + _qs; col = p.AccentText; }
         else
