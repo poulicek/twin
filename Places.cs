@@ -42,7 +42,7 @@ internal static class Places
         return false;
     }
 
-    // The folder Ctrl+. goes to: the one the user marked as home, else the user profile folder.
+    // The folder Ctrl+; goes to: the one the user marked as home, else the user profile folder.
     public static string HomeFolder(Settings s) => Ok(s.HomePath) ?? Home;
 
     // Folder with the synced SharePoint libraries: "<Home>\<organisation>" (next to "OneDrive - <organisation>"), else a library

@@ -348,16 +348,16 @@ internal sealed class MainForm : ThemedForm
         if (!Native.ShareItems(Handle, items.Select(_active.PathOf).ToList())) _active.ShowMessage("Share is not available: " + Native.LastShareError);
     }
 
-    // Home button in the address bar: marks this folder as the one home (Ctrl+.); on the home folder itself it goes back to the user folder.
+    // Home button in the address bar: marks this folder as the one home (Ctrl+;); on the home folder itself it goes back to the user folder.
     private void ToggleHome(PaneView pane)
     {
         var p = pane.Path; if (p.Length == 0) return;
         if (string.Equals(p.TrimEnd('\\'), Places.HomeFolder(_s).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
         {
-            if (_s.HomePath == null) { pane.ShowMessage("This is your home folder (Ctrl+.)"); return; }
+            if (_s.HomePath == null) { pane.ShowMessage("This is your home folder (Ctrl+;)"); return; }
             _s.HomePath = null; pane.ShowMessage("Home reset to the user folder");
         }
-        else { _s.HomePath = p; pane.ShowMessage("Home folder set (Ctrl+.)"); }
+        else { _s.HomePath = p; pane.ShowMessage("Home folder set (Ctrl+;)"); }
         _l.Invalidate(); _r.Invalidate();
     }
 
@@ -441,8 +441,8 @@ internal sealed class MainForm : ThemedForm
         for (int i = 0; i < favs.Count && i < 9; i++) { var f = favs[i]; favRows.Add(new("\u21E7" + (i + 1), Places.NameOf(f), () => _active.Navigate(f))); }
         var go = new List<HintOverlay.Row>
         {
-            new(";", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
-            new(".", "Home", () => _active.Navigate(Places.HomeFolder(_s))),
+            new(".", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
+            new(";", "Home", () => _active.Navigate(Places.HomeFolder(_s))),
             new("\\", "Root of the drive", _active.GoRoot),
             new("G", "Path or search…", ChangeDir),
             new("F", "Search here", _active.BeginSearch),
@@ -576,7 +576,7 @@ internal sealed class MainForm : ThemedForm
         // with one panel the commands that involve the other panel do nothing
         if (_maxPane && (k >= Keys.D0 && k <= Keys.D9 && alt && (ctrl || shift)
             || Array.IndexOf(CrossKeys, keyData) >= 0
-            || ctrl && !shift && !alt && Is(k, ';'))) return true;
+            || ctrl && !shift && !alt && Is(k, '.'))) return true;
         // hot paths: Ctrl+n / Shift+n go, Ctrl+Alt+n in the other panel, Ctrl+Alt+Shift+n defines; Ctrl+Shift+n = favourite n
         if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
         {
@@ -591,8 +591,8 @@ internal sealed class MainForm : ThemedForm
         // punctuation keys are matched by the character they type on the current keyboard layout (Czech: ; is not Oem1)
         if (ctrl && !shift && !alt)
         {
-            if (Is(k, ';')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
-            if (Is(k, '.')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
+            if (Is(k, '.')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
+            if (Is(k, ';')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
             if (Is(k, '/')) { Native.Terminal(_active.Path); return true; }
         }
         if (_active.InOnline && k == Keys.Divide) { _active.ShowMessage("Not available in OneDrive Online"); return true; }

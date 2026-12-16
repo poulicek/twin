@@ -26,7 +26,7 @@ internal sealed class Settings
     public string Editor { get; set; } = "notepad.exe";
     public Dictionary<string, string> HotPaths { get; set; } = new();
     public List<string> Favorites { get; set; } = new();
-    public string? HomePath { get; set; }                         // the one "home" folder (Ctrl+.); null = the user profile folder
+    public string? HomePath { get; set; }                         // the one "home" folder (Ctrl+;); null = the user profile folder
     public string? OnlineClientId { get; set; }                   // application (client) ID of the user's own app registration (online OneDrive)
     public List<OnlineMount> OnlineMounts { get; set; } = new();  // folders opened from sharing links
     public bool OnlinePathsV2 { get; set; }                       // saved onedrive: paths were converted to the layout with the own drive as root
