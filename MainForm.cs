@@ -675,11 +675,12 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    // F3: the "Open with" dialog for the file under the cursor.
+    // F3: the "Open with" dialog for the file under the cursor; a folder opens in File Explorer.
     private void OpenWithSelected()
     {
         if (ZipBlock()) return;
         if (_active.Current is { IsDir: false, IsUp: false } c) Native.OpenWith(Handle, _active.PathOf(c));
+        else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_active.PathOf(d)}\"") { UseShellExecute = true });      // folders: open in File Explorer
     }
 
     private void EditFile(string? path = null)
@@ -1325,11 +1326,11 @@ internal sealed class MainForm : ThemedForm
         if (targets.Count > 0)
         {
             var first = targets[0]; var full = pane.PathOf(first);
-            if (single && first.IsDir) m.Add("Open in File Explorer", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
+            if (single && first.IsDir) m.Add("Open in File Explorer\tF3", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
             else m.Add("Open\tEnter", () => pane.Open(first), single);
             if (single && !first.IsDir) { m.Add("Open with…\tF3", () => Native.OpenWith(Handle, full)); }
             if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
-            if (single) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
+            if (single && !first.IsDir) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
             m.AddSeparator();
             m.Add("Cut\tCtrl+X", () => ClipCopy(true, targets));
             m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
