@@ -54,9 +54,14 @@ internal static class OnlineAuth
         }
     }
 
+    // Application (client) ID of the app registration shipped with Twin. It is public by design (a public client: PKCE, no secret).
+    // `Settings.OnlineClientId` overrides it, for a registration of one's own; with neither, Twin asks for one.
+    private const string BuiltInClientId = "f8e63399-9e90-42d6-8e03-4c38a7b34b65";
+
     private static string ClientId()
     {
         var s = OnlineDrive.Config ?? throw new OnlineException("OneDrive is not available");
+        if (!Guid.TryParse(s.OnlineClientId, out _) && Guid.TryParse(BuiltInClientId, out _)) return BuiltInClientId;
         if (!Guid.TryParse(s.OnlineClientId, out _))
         {
             var id = AskClientId?.Invoke()?.Trim();
