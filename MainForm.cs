@@ -1122,6 +1122,19 @@ internal sealed class MainForm : ThemedForm
     }
 
     // ---- places (system folders, hot paths, drives) --------------------------------------------------------------
+    // A small Segoe Fluent glyph as a menu icon (only a few significant entries get one).
+    private Bitmap MenuGlyph(string glyph)
+    {
+        int s = (int)Math.Round(16 * DeviceDpi / 96.0);
+        var bm = new Bitmap(s, s, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(bm);
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var f = Ui.IconFont(s * 0.85f); using var b = new SolidBrush(Theme.P.Text);
+        using var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(glyph, f, b, new RectangleF(0, 0, s, s), sf);
+        return bm;
+    }
+
     private void ShowPlaces(PaneView pane, Point screen)
     {
         pane.Focus();
@@ -1129,8 +1142,8 @@ internal sealed class MainForm : ThemedForm
         var cur = pane.Path;
         if (cur.Length > 0)
         {
-            m.Add(IsFav(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur));
-            m.Add(IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane));
+            m.Add(IsFav(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(IsFav(cur) ? "\uE735" : "\uE734"));
+            m.Add(IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
             m.AddSeparator();
         }
         for (int n = 1; n <= 9; n++)
@@ -1151,7 +1164,7 @@ internal sealed class MainForm : ThemedForm
             }
         }
         m.AddSeparator();
-        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur) && OnlineDrive.Split(cur).Mount == null);      // own drive only; a shared link is a place of its own
+        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur) && OnlineDrive.Split(cur).Mount == null, icon: MenuGlyph("\uE753"));      // own drive only; a shared link is a place of its own
         if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
         var extra = Places.Extra();
         if (extra.Count > 0)
@@ -1165,7 +1178,7 @@ internal sealed class MainForm : ThemedForm
             string label = d.Name.TrimEnd('\\');
             try { if (d.IsReady) label += $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)"; } catch { }
             var root = d.Name;
-            m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase));
+            m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase), icon: MenuGlyph("\uEDA2"));
         }
         m.Show(Handle, screen);
     }
