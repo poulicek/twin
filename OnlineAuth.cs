@@ -9,8 +9,8 @@ using System.Text.Json;
 namespace Twin;
 
 // Sign-in for the online OneDrive: Microsoft identity platform v2, authorization code + PKCE, loopback redirect, no client
-// secret (the app is a public client the user registers once, see README). Nothing but login.microsoftonline.com is
-// contacted. The listener lives only while the browser page is open (3 min at most), is bound to the loopback address
+// secret (the app is a public client with a built-in application ID). Nothing but login.microsoftonline.com is
+// contacted. The listener lives only while the browser page is open (2 min at most, Esc cancels), is bound to the loopback address
 // and accepts one request carrying the random `state` that was sent. The refresh token is kept in
 // %LOCALAPPDATA%\Twin\online.dat, encrypted for the current Windows user (DPAPI); the access token only in memory.
 internal static class OnlineAuth
@@ -18,16 +18,17 @@ internal static class OnlineAuth
     private const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     private const string Scopes = "Files.ReadWrite.All offline_access";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
-    private static readonly object Gate = new();
+    private static readonly object Gate = new(), Flow = new();
     private static string? _access, _refresh;
     private static DateTime _expires;
     private static bool _loaded;
 
-    public static Action<string>? OpenSignIn;            // set by MainForm: puts the sign-in link on the clipboard and opens the chosen browser (default: the system one)
+    public static Action<string> OpenBrowser = url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });      // the system default browser (replaced by the diagnostic)
     public static Func<string?>? AskClientId;            // set by MainForm: asks for the application (client) ID (runs on the UI thread)
     public static Action<string>? Notify;                // progress text for the user ("Sign in in the browser...")
 
-    private static string StorePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "online.dat");
+    internal static string? StoreDir;      // diagnostics only: keeps the test away from the real sign-in
+    private static string StorePath => StoreDir != null ? Path.Combine(StoreDir, "online.dat") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "online.dat");
 
     public static bool SignedIn { get { lock (Gate) { Load(); return _refresh != null; } } }
 
@@ -41,18 +42,28 @@ internal static class OnlineAuth
     }
 
     // A valid access token (refreshed or, when there is no usable refresh token, signed in interactively). Blocks: call it from a pool thread.
+    // `Gate` only protects the fields and is never held while waiting (browser, network, dialogs): the UI thread asks `SignedIn` while a sign-in is pending.
+    // `Flow` serialises refreshes and sign-ins, so concurrent requests wait for one sign-in instead of opening several.
     public static string GetToken(bool forceRefresh = false)
     {
-        lock (Gate)
+        lock (Gate) { Load(); if (Fresh(forceRefresh)) return _access!; }
+        var clientId = ClientId();
+        lock (Flow)
         {
-            Load();
-            if (!forceRefresh && _access != null && DateTime.UtcNow < _expires - TimeSpan.FromMinutes(2)) return _access;
-            var clientId = ClientId();
-            if (_refresh != null && Refresh(clientId)) return _access!;
+            string? rt;
+            lock (Gate) { if (Fresh(forceRefresh)) return _access!; rt = _refresh; }
+            if (rt != null && Refresh(clientId, rt)) { lock (Gate) return _access!; }
             SignIn(clientId);
-            return _access!;
+            lock (Gate) return _access!;
         }
     }
+
+    private static bool Fresh(bool force) => !force && _access != null && DateTime.UtcNow < _expires - TimeSpan.FromMinutes(2);
+
+    // Escape while Twin waits for the browser: gives up the sign-in.
+    private static CancellationTokenSource? _cancel;
+    public static bool Waiting => _cancel != null;
+    public static bool CancelSignIn() { var c = _cancel; if (c == null) return false; c.Cancel(); return true; }
 
     // Application (client) ID of the app registration shipped with Twin. It is public by design (a public client: PKCE, no secret).
     // `Settings.OnlineClientId` overrides it, for a registration of one's own; with neither, Twin asks for one.
@@ -84,16 +95,20 @@ internal static class OnlineAuth
         listener.Start();
         var url = Authority + "authorize?" + Form(("client_id", clientId), ("response_type", "code"), ("redirect_uri", redirect), ("response_mode", "query"),
             ("scope", Scopes), ("state", state), ("code_challenge", challenge), ("code_challenge_method", "S256"), ("prompt", "select_account"));
-        Notify?.Invoke("Sign in to OneDrive in your browser…");
-        if (OpenSignIn != null) OpenSignIn(url); else Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        Notify?.Invoke("Sign in to OneDrive in your browser… (Esc cancels)");
+        OpenBrowser(url);
 
         string? code = null, error = null;
-        var deadline = DateTime.UtcNow.AddMinutes(3);
+        using var cts = new CancellationTokenSource(); _cancel = cts;
+        var deadline = DateTime.UtcNow.AddMinutes(2);
         while (code == null && error == null)
         {
             var next = listener.GetContextAsync();
             var left = deadline - DateTime.UtcNow;
-            if (left <= TimeSpan.Zero || !next.Wait(left)) throw new OnlineException("Sign-in timed out");
+            bool got;
+            try { got = left > TimeSpan.Zero && next.Wait(left, cts.Token); }
+            catch (OperationCanceledException) { _cancel = null; throw new OnlineException("Sign-in cancelled"); }
+            if (!got) { _cancel = null; throw new OnlineException("Sign-in timed out"); }
             var ctx = next.Result;
             var q = ctx.Request.QueryString;
             bool mine = ctx.Request.HttpMethod == "GET" && q["state"] == state && (q["code"] != null || q["error"] != null);
@@ -111,14 +126,15 @@ internal static class OnlineAuth
             }
             catch { }
         }
+        _cancel = null;
         if (code == null) throw new OnlineException("Sign-in failed: " + error);
         Token(Form(("client_id", clientId), ("scope", Scopes), ("code", code), ("redirect_uri", redirect), ("grant_type", "authorization_code"), ("code_verifier", verifier)));
         Notify?.Invoke("Signed in to OneDrive");
     }
 
-    private static bool Refresh(string clientId)
+    private static bool Refresh(string clientId, string refresh)
     {
-        try { Token(Form(("client_id", clientId), ("scope", Scopes), ("refresh_token", _refresh!), ("grant_type", "refresh_token"))); return true; }
+        try { Token(Form(("client_id", clientId), ("scope", Scopes), ("refresh_token", refresh), ("grant_type", "refresh_token"))); return true; }
         catch (OnlineException ex) when (ex.Data.Contains("grant")) { return false; }     // refresh token expired / revoked: sign in again
     }
 
@@ -138,9 +154,12 @@ internal static class OnlineAuth
                 if (err is "invalid_grant" or "interaction_required") ex.Data["grant"] = true;
                 throw ex;
             }
-            _access = root.GetProperty("access_token").GetString();
-            _expires = DateTime.UtcNow.AddSeconds(root.GetProperty("expires_in").GetInt32());
-            if (root.TryGetProperty("refresh_token", out var rt) && rt.GetString() is { Length: > 0 } nr) { _refresh = nr; Save(); }
+            var access = root.GetProperty("access_token").GetString(); int secs = root.GetProperty("expires_in").GetInt32();
+            lock (Gate)
+            {
+                _access = access; _expires = DateTime.UtcNow.AddSeconds(secs);
+                if (root.TryGetProperty("refresh_token", out var rt) && rt.GetString() is { Length: > 0 } nr) { _refresh = nr; Save(); }
+            }
         }
     }
 

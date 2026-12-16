@@ -1396,7 +1396,7 @@ internal sealed partial class PaneView : Control
         if (_path.Length == 0) parts.Add(("This PC", ""));
         else if (OnlineDrive.Is(_path))
         {
-            parts.Add(("OneDrive online", OnlineDrive.Root));
+            parts.Add(("OneDrive Online", OnlineDrive.Root));
             var acc = OnlineDrive.Root;
             foreach (var s in OnlineDrive.Segments(_path)) { acc = OnlineDrive.Join(acc, s); parts.Add((s, acc)); }
         }

@@ -26,7 +26,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
-## OneDrive online (experimental)
+## OneDrive Online (experimental)
 
 Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Paths look like
 `onedrive:\OneDrive\Documents` and work like any other path: type them in the address bar, add them to the favorites
@@ -42,9 +42,7 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
 - **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived
   loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
   `%LOCALAPPDATA%\Twin\online.dat`; the sign-in token is only ever sent to `graph.microsoft.com`.
-  The address-bar places menu has *Sign out of OneDrive online*.
-- **Browser:** the sign-in link is also copied to the clipboard. Set `OnlineBrowser` in `settings.json` to open it in a specific browser, e.g.
-  `"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --inprivate`.
+  The address-bar places menu has *Sign out of OneDrive Online*.
 - Not available online (yet): search, clipboard, share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
 
 ## Build

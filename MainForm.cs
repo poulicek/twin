@@ -143,9 +143,8 @@ internal sealed class MainForm : ThemedForm
         MainWindow = true;
         OnlineDrive.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
-        OnlineAuth.OpenSignIn = url => { if (IsHandleCreated) BeginInvoke(() => OpenSignIn(url)); };
-        OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive online",
-            "Paste the Application (client) ID of your own app registration (see README, \"OneDrive online\"):", "")) : null;
+        OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive Online",
+            "Paste the Application (client) ID of your own app registration (see README, \"OneDrive Online\"):", "")) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
         // panes loaded, then exits (screen capture is useless while the session is locked).
         string? shot = null; Size? shotSize = null;
@@ -483,7 +482,7 @@ internal sealed class MainForm : ThemedForm
     private void UpdateTitle()
     {
         var p = _active.Path;
-        var name = p.Length == 0 ? "This PC" : OnlineDrive.Is(p) ? (OnlineDrive.Leaf(p) is { Length: > 0 } on ? on : "OneDrive online") : (Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p);
+        var name = p.Length == 0 ? "This PC" : OnlineDrive.Is(p) ? (OnlineDrive.Leaf(p) is { Length: > 0 } on ? on : "OneDrive Online") : (Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p);
         Text = name + " - Twin";
     }
 
@@ -547,6 +546,7 @@ internal sealed class MainForm : ThemedForm
     private bool Run(Keys keyData)
     {
         var k = keyData & Keys.KeyCode;
+        if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && OnlineAuth.CancelSignIn()) return true;      // waiting for the sign-in page: give up
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         // while the Ctrl card is up: Ctrl+arrows move its highlight, Ctrl+Enter runs the highlighted action
         if (_hint.Visible && ctrl && !shift && !alt)
@@ -578,11 +578,11 @@ internal sealed class MainForm : ThemedForm
             if (Is(k, '.')) { _active.Navigate(Places.HomeFolder(_s)); return true; }
             if (Is(k, '/')) { Native.Terminal(_active.Path); return true; }
         }
-        if (_active.InOnline && k == Keys.Divide) { _active.ShowMessage("Not available in OneDrive online"); return true; }
+        if (_active.InOnline && k == Keys.Divide) { _active.ShowMessage("Not available in OneDrive Online"); return true; }
         if (ctrl && !shift && !alt && k == Keys.Divide) { Native.Terminal(_active.Path); return true; }
         if (!ctrl && !shift && !alt && k == Keys.Divide && !_active.QuickActive) { Native.Terminal(_active.Path); return true; }
 
-        if (_active.InOnline && Array.IndexOf(OnlineBlocked, keyData) >= 0) { _active.ShowMessage("Not available in OneDrive online"); return true; }
+        if (_active.InOnline && Array.IndexOf(OnlineBlocked, keyData) >= 0) { _active.ShowMessage("Not available in OneDrive Online"); return true; }
         switch (keyData)
         {
             case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
@@ -692,7 +692,7 @@ internal sealed class MainForm : ThemedForm
     private async void DuplicateSelected()
     {
         var pane = _active; var items = pane.Targets();
-        if (pane.InOnline) { pane.ShowMessage("Not available in OneDrive online"); return; }
+        if (pane.InOnline) { pane.ShowMessage("Not available in OneDrive Online"); return; }
         if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
         var to = pane.Path; var h = Handle; var made = new List<string>();
         try
@@ -711,7 +711,7 @@ internal sealed class MainForm : ThemedForm
         if (items.Count == 0) return;
         if (src.InOnline || dst.InOnline)
         {
-            if (src.InZip || dst.InZip) { src.ShowMessage("Archives and OneDrive online cannot be combined"); return; }
+            if (src.InZip || dst.InZip) { src.ShowMessage("Archives and OneDrive Online cannot be combined"); return; }
             OnlineTransfer(move); return;
         }
         if (src.InZip || dst.InZip) { ZipTransfer(move); return; }
@@ -737,11 +737,11 @@ internal sealed class MainForm : ThemedForm
     private bool ZipBlock()
     {
         if (!_active.InZip && !_active.InOnline) return false;
-        _active.ShowMessage(_active.InOnline ? "Not available in OneDrive online" : "Not available inside an archive");
+        _active.ShowMessage(_active.InOnline ? "Not available in OneDrive Online" : "Not available inside an archive");
         return true;
     }
 
-    // ---- OneDrive online (onedrive:\) ------------------------------------------------------------------------------------
+    // ---- OneDrive Online (onedrive:\) ------------------------------------------------------------------------------------
     // Typed sharing link: open that folder as a first-level folder of onedrive:\ under a name the user chooses.
     private async void OpenOnlineLink(PaneView pane, string link)
     {
@@ -767,7 +767,7 @@ internal sealed class MainForm : ThemedForm
     {
         OnlineAuth.SignOut();
         foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(OnlineDrive.Root);
-        _active.ShowMessage("Signed out of OneDrive online");
+        _active.ShowMessage("Signed out of OneDrive Online");
     }
 
     // F5 / F6 between a local folder and OneDrive (or two online folders): uploads, downloads or server-side copies
@@ -1065,26 +1065,6 @@ internal sealed class MainForm : ThemedForm
         }
     }
 
-    // The sign-in link is always put on the clipboard too, so it can be pasted into the browser or profile that holds the right account.
-    private void OpenSignIn(string url)
-    {
-        try { Clipboard.SetText(url); } catch { }
-        _active.ShowMessage("Sign-in link copied; the browser opens (or paste it into the one you want)");
-        try
-        {
-            var b = _s.OnlineBrowser?.Trim();
-            if (string.IsNullOrEmpty(b)) Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            else
-            {
-                string exe = b, args = "";
-                if (b[0] == '"' && b.IndexOf('"', 1) is var q and > 0) { exe = b[1..q]; args = b[(q + 1)..].Trim(); }
-                else if (!File.Exists(b) && b.IndexOf(' ') is var sp and > 0) { exe = b[..sp]; args = b[(sp + 1)..]; }
-                Process.Start(new ProcessStartInfo(exe, (args + " \"" + url + "\"").Trim()) { UseShellExecute = true });
-            }
-        }
-        catch (Exception ex) { _active.ShowMessage("Could not open the browser: " + ex.Message); }
-    }
-
     private async void ClipPaste()
     {
         if (_active.Path.Length == 0) return;
@@ -1171,8 +1151,8 @@ internal sealed class MainForm : ThemedForm
             }
         }
         m.AddSeparator();
-        m.Add("OneDrive online (no local copy)", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur));
-        if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive online", SignOutOnline);
+        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Join(OnlineDrive.Root, OnlineDrive.HomeName)), isChecked: OnlineDrive.Is(cur));
+        if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
         var extra = Places.Extra();
         if (extra.Count > 0)
         {
@@ -1246,7 +1226,7 @@ internal sealed class MainForm : ThemedForm
             }
             m.Add("New folder\tF7", MakeDir);
             m.Add("Refresh\tCtrl+R", pane.Refresh2);
-            if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive online", SignOutOnline); }
+            if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive Online", SignOutOnline); }
             m.Show(Handle, screen);
             return;
         }

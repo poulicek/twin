@@ -96,7 +96,7 @@ internal static class OnlineDrive
     {
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var (m, rel) = Split(path);
-        return m == null ? "OneDrive online" : rel.Length == 0 ? m : m + " › " + rel.Split('/').Last();
+        return m == null ? "OneDrive Online" : rel.Length == 0 ? m : m + " › " + rel.Split('/').Last();
     }
 
     // Opens a sharing link of a folder as a new first-level folder; `name` = the display name proposed for it.

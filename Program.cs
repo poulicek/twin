@@ -23,6 +23,16 @@ internal static class Program
             foreach (var u in new[] { "https://1drv.ms/f/s!Abc", "https://onedrive.live.com/?id=1", "https://evil.example/1drv.ms", "http://1drv.ms/x", "C:\\x" }) l.Add($"{u} link={OnlineDrive.IsLink(u)}");
             File.WriteAllLines(args[1], l); return;
         }
+        if (args.Length == 2 && args[0] == "--authtest")      // diagnostic: a pending sign-in must not block SignedIn, and Esc (CancelSignIn) must end it
+        {
+            var log = new List<string>(); OnlineAuth.StoreDir = Path.Combine(Path.GetTempPath(), "twin-authtest"); OnlineDrive.Config = new Settings(); OnlineAuth.OpenBrowser = u => log.Add("browser asked to open " + u.Length + " chars");
+            string? res = null; var t = new Thread(() => { try { OnlineAuth.GetToken(); res = "token"; } catch (Exception ex) { res = ex.Message; } }); t.Start();
+            var sw = System.Diagnostics.Stopwatch.StartNew(); long worst = 0;
+            while (sw.ElapsedMilliseconds < 3000) { var a = sw.ElapsedMilliseconds; _ = OnlineAuth.SignedIn; worst = Math.Max(worst, sw.ElapsedMilliseconds - a); Thread.Sleep(50); }
+            log.Add("waiting=" + OnlineAuth.Waiting + " slowest SignedIn=" + worst + " ms"); log.Add("cancel=" + OnlineAuth.CancelSignIn());
+            bool ended = t.Join(5000); log.Add("ended=" + ended + " result=" + res + " waiting=" + OnlineAuth.Waiting);
+            File.WriteAllLines(args[1], log); return;
+        }
         if (args.Length == 2 && args[0] == "--newtypes") { File.WriteAllLines(args[1], ShellNew.Items().Select(t => $"{t.Desc}|.{t.Ext}|tpl={t.Template}|data={t.Data?.Length}|icon={t.Icon != null}")); return; }
         if (args.Length == 3 && args[0] == "--ziptest")      // diagnostic: compress <path> and list the entries into <out>
         {
