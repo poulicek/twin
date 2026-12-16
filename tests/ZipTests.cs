@@ -167,7 +167,8 @@ public class ZipTests
         Make(("a", A), ("b/c", C)); var before = File.ReadAllBytes(_zip); Directory.CreateDirectory(Path.Combine(_dir, "folder"));
         var inner = Path.Combine(_dir, "inner.zip"); using (var za = ZipFile.Open(inner, ZipArchiveMode.Create)) { using var s = za.CreateEntry("z", CompressionLevel.NoCompression).Open(); s.Write(Noise(9, 70_000)); }      // has an end mark of its own
         ZipOps.Add(_zip, new[] { (Path.Combine(_dir, "folder"), "folder", false), (inner, "inner.zip", false), (FileOf("d", D[..90_000]), "d", false) }, null, z => ZipOps.OpenToChange(z, FileShare.ReadWrite)); var after = File.ReadAllBytes(_zip);
-        Assert.IsTrue(after.AsSpan(0, before.Length).SequenceEqual(before));      // nothing of it was touched
+        int mark = before.Length - 22; CollectionAssert.AreEqual(new byte[4], after[mark..(mark + 4)]); before.AsSpan(mark, 4).CopyTo(after.AsSpan(mark));      // the old end mark is wiped at the very end; it was there when the power went
+        Assert.IsTrue(after.AsSpan(0, before.Length).SequenceEqual(before));      // nothing else of it was touched
         var cuts = Enumerable.Range(0, 60).Select(i => before.Length + (int)((after.Length - before.Length - 1L) * i / 59)).Concat(Enumerable.Range(1, 120).Select(i => after.Length - i)).Concat(Enumerable.Range(0, 60).Select(i => before.Length + i)).Distinct();
         foreach (int cut in cuts)
             foreach (bool zeros in new[] { false, true })      // zeros: the length reached the disk, the contents did not
@@ -227,5 +228,23 @@ public class ZipTests
     {
         Make(("note.", A)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to); File.WriteAllText(to + "\\note", "mine");
         var plan = Transfer.Plan(new[] { new OnlineDrive.Item(_zip + "\\note.", false, default) }, to, false); Assert.HasCount(1, plan.Clashes); plan.Run(false); Assert.AreEqual("mine", File.ReadAllText(to + "\\note"));
+    }
+
+    [TestMethod] public void An_empty_archive_that_gets_files_begins_with_a_file()
+    {
+        Make(); var empty = File.ReadAllBytes(_zip); ZipOps.Add(_zip, new[] { (FileOf("a1", A), "a", false) }); Holds(("a", A)); CollectionAssert.AreEqual("PK\x3\x4"u8.ToArray(), File.ReadAllBytes(_zip)[..4]);      // 7-Zip takes one that begins with an end mark for empty
+        Make2(empty); Assert.ThrowsExactly<OperationCanceledException>(() => ZipOps.Add(_zip, new[] { (FileOf("d", D), "d", false) }, new StopAt(1))); CollectionAssert.AreEqual(empty, File.ReadAllBytes(_zip));
+        Make2(empty); ZipOps.Add(_zip, new[] { (FileOf("a1", A), "a", false) }); ZipOps.Delete(_zip, new[] { ("a", false) }); ZipOps.Add(_zip, new[] { (FileOf("c1", C), "c", false) }); Holds(("c", C)); CollectionAssert.AreEqual("PK\x3\x4"u8.ToArray(), File.ReadAllBytes(_zip)[..4]);
+    }
+
+    [TestMethod] public void A_finished_archive_that_is_damaged_later_is_not_cut()
+    {
+        Make(("a", A)); ZipOps.Add(_zip, new[] { (FileOf("c1", C), "c", false) }); ZipOps.Add(_zip, new[] { (FileOf("b1", A), "b", false) }); var whole = File.ReadAllBytes(_zip);
+        var wrong = (byte[])whole.Clone(); wrong[^60] ^= 0xFF; wrong[^100] ^= 0xFF; wrong[^130] ^= 0xFF;
+        foreach (var bad in new[] { whole[..^10], whole[..^25], whole[..(whole.Length / 2)], whole[..(A.Length + 2000)], wrong })
+        {
+            Make2(bad); try { ZipOps.Read(_zip, "", null); } catch (InvalidDataException) { }
+            Assert.IsFalse(PaneLocation.Exists(_zip + "\\nothing")); CollectionAssert.AreEqual(bad, File.ReadAllBytes(_zip));
+        }
     }
 }

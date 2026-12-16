@@ -215,4 +215,36 @@ public sealed class SearchTests
     [TestMethod]
     public void OneDriveErrorIsReported() =>
         Assert.AreEqual("No connection to OneDrive", Run(new SearchQuery("onedrive:\\", "a"), online: (_, _) => throw new IOException("No connection to OneDrive")).Search.Error);
+
+    // In Czech "ch" is one letter: compared by that language, "c" is not in "Archive".
+    [TestMethod]
+    public void TheLanguageOfTheUserDoesNotHideFiles()
+    {
+        Files("Archive.txt", "Chrome.lnk", "Technical.txt"); var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.CurrentCulture = new("cs-CZ");
+            Finds("tec", "Technical.txt"); Finds("arc", "Archive.txt"); Assert.HasCount(3, Run(new SearchQuery(_dir, "c")).Hits); Assert.IsTrue("Chrome".StartsWith("c", Search.Same));
+        }
+        finally { System.Globalization.CultureInfo.DefaultThreadCurrentCulture = null; System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [TestMethod]
+    public void TextInOldEncodings()
+    {
+        var old = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1250)!; const string text = "Toto je Příloha č. 5, šťastně";
+        var fallback = System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Search.Ansi(1250)); Assert.AreEqual(text + text, fallback.GetString(old.GetBytes(text).Concat(System.Text.Encoding.UTF8.GetBytes(text)).ToArray()));
+        File.WriteAllBytes(Path.Combine(_dir, "u16.txt"), new System.Text.UnicodeEncoding(false, false).GetBytes(text)); File.WriteAllBytes(Path.Combine(_dir, "u16be.txt"), new System.Text.UnicodeEncoding(true, false).GetBytes(text)); File_("u8.txt", text);
+        Finds("příloha", "u16.txt|u16be.txt|u8.txt", content: true); Finds("toto je", "u16.txt|u16be.txt|u8.txt", content: true);
+    }
+
+    [TestMethod]
+    public void HitsStayWhenThePlaceDoesNotAnswer()
+    {
+        Files("a.txt", "b.txt"); var (_, s, l) = Run(new SearchQuery(_dir, "*.txt")); File.Delete(Path.Combine(_dir, "a.txt")); Assert.HasCount(1, s.Gone(l));
+        Directory.Move(_dir, _dir + "x"); try { Assert.IsEmpty(s.Gone(l)); } finally { Directory.Move(_dir + "x", _dir); }
+    }
+
+    [TestMethod]
+    public void AHitWithADotAtTheEndStays() { Files("note"); File.WriteAllText(@"\\?\" + _dir + @"\note.", ""); var (h, s, l) = Run(new SearchQuery(_dir, "note")); Assert.HasCount(2, h); s.DropGone(l); Assert.HasCount(2, l); }
 }

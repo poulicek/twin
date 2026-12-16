@@ -13,7 +13,7 @@ internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bo
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
     public string[] Alternatives => (Content || Exact ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
-    public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name);
+    public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name) is var p && OnlinePath.Is(Root) ? p : Native.Exact(p);
     public string Title => $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
 
@@ -22,6 +22,8 @@ internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bo
 internal sealed class Search
 {
     public const int MaxHits = 20000;
+    // Comparing typed text with names: not by the user's language, where "ch" can be one letter (Czech) and "c" would not find "Chrome". Only the order is.
+    public const StringComparison Same = StringComparison.InvariantCultureIgnoreCase;
 
     // OneDrive's own search: the hits for `text` anywhere below `root` (Entry.Folder = relative to it)
     public delegate IEnumerable<Entry> OnlineHits(string root, string text);
@@ -90,17 +92,24 @@ internal sealed class Search
     {
         var cmp = StringComparer.CurrentCultureIgnoreCase;
         if (Query.Content) { int c = cmp.Compare(a.Folder, b.Folder); return c != 0 ? c : cmp.Compare(a.Name, b.Name); }
-        int Rank(Entry x) => _first.Any(w => x.Name.StartsWith(w, StringComparison.CurrentCultureIgnoreCase)) ? 0 : 1;
+        int Rank(Entry x) => _first.Any(w => x.Name.StartsWith(w, Same)) ? 0 : 1;
         int r = Rank(a).CompareTo(Rank(b));
         if (r == 0) r = a.Stem.Length.CompareTo(b.Stem.Length);
         if (r == 0) r = cmp.Compare(a.Name, b.Name);
         return r != 0 ? r : cmp.Compare(a.Folder, b.Folder);
     }
 
+    // Which of these are not on the disk any more (slow on a network: pool thread). None when the place itself does not answer: it may come back.
+    public HashSet<Entry> Gone(IReadOnlyList<Entry> hits)
+    {
+        if (Query.Root.Length > 0 && !Directory.Exists(Query.Root)) return new();
+        return hits.Where(x => !(x.IsDir ? Directory.Exists(Query.PathOf(x)) : File.Exists(Query.PathOf(x)))).ToHashSet();
+    }
+
     // After file operations: hits on a local disk are looked up there; OneDrive is not asked again, so `removed` says what Twin deleted or moved away.
     public void DropGone(List<Entry> hits, IReadOnlyCollection<string>? removed = null)
     {
-        if (!OnlinePath.Is(Query.Root)) { hits.RemoveAll(x => !(x.IsDir ? Directory.Exists(Query.PathOf(x)) : File.Exists(Query.PathOf(x)))); return; }
+        if (!OnlinePath.Is(Query.Root)) { var gone = Gone(hits); hits.RemoveAll(gone.Contains); return; }
         if (removed == null || removed.Count == 0) return;
         hits.RemoveAll(x => Query.PathOf(x) is var p && removed.Any(r => p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
     }
@@ -168,7 +177,7 @@ internal sealed class Search
         {
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
             if (fs.Length == 0 || fs.Length > 256L * 1024 * 1024) return false;
-            using var sr = new StreamReader(fs, System.Text.Encoding.UTF8, true, 64 * 1024);
+            using var sr = new StreamReader(fs, TextOf(fs, needle), true, 64 * 1024);
             if (Query.Exact)      // a whole line must match the pattern
             {
                 while (sr.ReadLine() is { } line) { if (_match(line)) return true; ct.ThrowIfCancellationRequested(); }
@@ -190,6 +199,34 @@ internal sealed class Search
         }
         catch (OperationCanceledException) { throw; }
         catch { return false; }
+    }
+
+    // How a file without a mark at its start is read: UTF-8, what is not valid there by the code page of Windows; UTF-16 shows by its many zeros.
+    private static System.Text.Encoding TextOf(FileStream fs, string needle)
+    {
+        var head = new byte[4096]; int n = fs.ReadAtLeast(head, head.Length, false); fs.Position = 0;
+        int low = 0, high = 0; for (int i = 0; i + 1 < n; i += 2) { if (head[i] == 0) high++; if (head[i + 1] == 0) low++; }
+        if (low > n / 5 && high < n / 50) return System.Text.Encoding.Unicode;
+        if (high > n / 5 && low < n / 50) return System.Text.Encoding.BigEndianUnicode;
+        return needle.All(char.IsAscii) ? System.Text.Encoding.UTF8 : Utf8OrAnsi.Value;      // (the fallback is slow in programs and pictures)
+    }
+    private static readonly Lazy<System.Text.Encoding> Utf8OrAnsi = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(GetACP())));
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern int GetACP();
+
+    internal sealed class Ansi(int page) : System.Text.DecoderFallback
+    {
+        private readonly System.Text.Encoding _old = (page == 65001 ? null : System.Text.CodePagesEncodingProvider.Instance.GetEncoding(page)) ?? System.Text.Encoding.Latin1;
+        public override int MaxCharCount => 4;
+        public override System.Text.DecoderFallbackBuffer CreateFallbackBuffer() => new Buffer(_old);
+        private sealed class Buffer(System.Text.Encoding old) : System.Text.DecoderFallbackBuffer
+        {
+            private string _s = ""; private int _i;
+            public override bool Fallback(byte[] unknown, int index) { _s = old.GetString(unknown); _i = 0; return _s.Length > 0; }
+            public override char GetNextChar() => _i < _s.Length ? _s[_i++] : '\0';
+            public override bool MovePrevious() { if (_i == 0) return false; _i--; return true; }
+            public override int Remaining => _s.Length - _i;
+            public override void Reset() { _s = ""; _i = 0; }
+        }
     }
 
     // ---- matching ----------------------------------------------------------------------------------------------------
@@ -215,7 +252,7 @@ internal sealed class Search
 
     private static Func<string, bool> Word(string w)
     {
-        if (w.IndexOfAny(new[] { '*', '?' }) < 0) return n => n.Contains(w, StringComparison.CurrentCultureIgnoreCase);
+        if (w.IndexOfAny(new[] { '*', '?' }) < 0) return n => n.Contains(w, Same);
         var rx = new Regex("^" + Wild(w) + "$", Rx);
         return rx.IsMatch;
     }

@@ -18,7 +18,8 @@ internal sealed class PaneLocation
 
     private PaneLocation(string path, LocationKind kind, (string, string)? archive) { Path = path; Kind = kind; Archive = archive; }
 
-    public static PaneLocation Of(string path) =>
+    public static PaneLocation Of(string path) => Make(path.StartsWith(@"\\?\") ? Native.Exact(path) : path);      // (leaving a folder with an odd name: back to normal paths)
+    private static PaneLocation Make(string path) =>
         path.Length == 0 ? ThisPc
         : OnlinePath.Is(path) ? new(path, LocationKind.Online, null)
         : ZipPath.Split(path) is { } zip ? new(path, LocationKind.Zip, zip)
@@ -83,10 +84,10 @@ internal sealed class PaneLocation
             foreach (var s in OnlinePath.Segments(Path)) { at = OnlinePath.Join(at, s); parts.Add((OnlinePath.Leaf(at), at)); }
             return parts;
         }
-        var root = System.IO.Path.GetPathRoot(Path) ?? "";
+        var plain = Native.Plain(Path); var root = System.IO.Path.GetPathRoot(plain) ?? "";
         parts.Add((root.TrimEnd('\\').Length > 0 ? root.TrimEnd('\\') : root, root));
         var acc = root;
-        foreach (var s in Path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)) { acc = System.IO.Path.Combine(acc, s); parts.Add((s, acc)); }
+        foreach (var s in plain[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)) { acc = System.IO.Path.Combine(acc, s); parts.Add((s, Native.Exact(acc))); }
         return parts;
     }
 

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// The progress window Windows shows while it copies files, for Twin's own work on archives: what goes where, how far it is, Cancel. Windows shows
+// The progress window Windows shows while it copies files, for Twin's own work on archives and with OneDrive: what goes where, how far it is, Cancel. Windows shows
 // it only when the work takes longer than about a second and a half. Without it (the shell refuses) the work simply goes on.
 internal sealed class ProgressWindow(IntPtr owner, ProgressWindow.Doing doing, string from, string to, int items) : IWorkProgress, IDisposable
 {
@@ -14,13 +14,16 @@ internal sealed class ProgressWindow(IntPtr owner, ProgressWindow.Doing doing, s
 
     public bool Cancelled { get { Look(); return _cancelled; } }
 
-    public void Report(long done, long total)
+    public void Report(long done, long total) => Show((ulong)done, (ulong)Math.Max(total, 0), true, total > 0 ? (ulong)(items * (double)done / total) : 0, (ulong)items);
+    public void Step(double done, int of) => Show((ulong)(done * 1000), (ulong)of * 1000, false, (ulong)done, (ulong)of);
+
+    private void Show(ulong done, ulong total, bool bytes, ulong item, ulong of)
     {
         long now = _clock.ElapsedMilliseconds;
         if (now - _last < 50) return;      // 20 times a second is enough
         _last = now;
         if (!_tried) Open();
-        try { _window?.UpdateProgress((ulong)done, (ulong)total, (ulong)done, (ulong)total, total > 0 ? (ulong)(items * (double)done / total) : 0, (ulong)items); } catch { _window = null; }
+        try { _window?.UpdateProgress(done, total, bytes ? done : 0, bytes ? total : 0, item, of); } catch { _window = null; }
         Look();
     }
 
@@ -52,7 +55,7 @@ internal sealed class ProgressWindow(IntPtr owner, ProgressWindow.Doing doing, s
         {
             using var w = new ProgressWindow(owner, doing, from, to, items);
             try { var r = work(w); w.Dispose(); done.SetResult(r); } catch (Exception ex) { w.Dispose(); done.SetException(ex); }
-        }) { IsBackground = true, Name = "Archive" };
+        }) { IsBackground = true, Name = "Transfer" };
         t.SetApartmentState(ApartmentState.STA); t.Start();
         return done.Task;
     }

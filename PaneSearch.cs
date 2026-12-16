@@ -16,7 +16,7 @@ internal sealed partial class PaneView
     private List<Entry>? _again;                     // searching again (Ctrl+R): the new hits, shown when they are complete
     private string? _focusHit;                       // put the cursor on this item when the search is finished
     private bool _keepOptions;                       // the next search starts with the options as they are
-    private bool InResults => _results != null;
+    public bool InResults => _results != null;
 
     public void SetSearchOptions(bool sub, bool content, bool exact) { _query = _query with { Sub = sub, Content = content, Exact = exact }; _keepOptions = true; }      // diagnostics
 
@@ -195,10 +195,16 @@ internal sealed partial class PaneView
     }
 
     // After file operations the results stay; the items that are gone drop out (removed: what Twin deleted or moved away on OneDrive).
-    private void DropGone(Search results, IReadOnlyCollection<string>? removed)
+    private async void DropGone(Search results, IReadOnlyCollection<string>? removed)
     {
-        _list.Keep(l => results.DropGone(l, removed));
-        if (_again != null) results.DropGone(_again, removed);
+        if (OnlinePath.Is(results.Query.Root)) { _list.Keep(l => results.DropGone(l, removed)); if (_again != null) results.DropGone(_again, removed); }
+        else
+        {
+            var shown = _items.Where(x => !x.IsUp).Concat(_again ?? new()).ToList();
+            var gone = await Task.Run(() => results.Gone(shown));
+            if (_results != results || IsDisposed) return;
+            if (gone.Count > 0) { _list.Keep(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
+        }
         _view.Keep(); Invalidate();
     }
 

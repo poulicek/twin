@@ -720,9 +720,9 @@ internal sealed class MainForm : ThemedForm
     private void EditFile(string? path = null)
     {
         if (path == null) { if (_active.Current is not { IsDir: false } c) return; path = _active.PathOf(c); }
-        // the program Windows has registered for editing this file type (Paint for pictures, Word for documents, Notepad for text, ...); no such program = the normal Open
+        // the program Windows has registered for editing this file type (Paint for pictures, Word for documents, Notepad for text, ...); no such program = the normal Open, for programs and scripts (that would run them) the choice of a program
         try { Process.Start(new ProcessStartInfo(path) { Verb = "edit", UseShellExecute = true, WorkingDirectory = _active.Path }); }
-        catch { try { Native.Open(path, _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); } }
+        catch { try { if (Native.Runs(path)) Native.OpenWith(Handle, path); else Native.Open(path, _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); } }
     }
 
     private void NewFile()
@@ -968,6 +968,9 @@ internal sealed class MainForm : ThemedForm
         bool single = targets.Count == 1;
         bool clip = Clip.HasItems;
         using var m = new NativeMenu();
+        // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
+        var (path, results) = (pane.Path, pane.InResults);
+        m.StillValid = () => { if (pane.Path == path && pane.InResults == results) return true; pane.ShowMessage("The panel shows something else now"); return false; };
         if (pane.InOnline)
         {
             if (targets.Count > 0)

@@ -90,4 +90,38 @@ public class OnlineDriveTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    private sealed class Slow(int chunks, int wait) : Stream      // brings some data, then pauses before each further piece
+    {
+        private int _n;
+        public override async ValueTask<int> ReadAsync(Memory<byte> b, CancellationToken c = default) { if (_n >= chunks) await Task.Delay(wait, c); _n++; b.Span[..1000].Fill(1); return 1000; }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException(); public override void Flush() { } public override long Seek(long offset, SeekOrigin origin) => 0; public override void SetLength(long value) { } public override void Write(byte[] buffer, int offset, int count) { }
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false; public override long Length => 0; public override long Position { get; set; }
+    }
+    private sealed class StopLater(int ms) : IWorkProgress { private readonly System.Diagnostics.Stopwatch _t = System.Diagnostics.Stopwatch.StartNew(); public int Told; public bool Cancelled => _t.ElapsedMilliseconds > ms; public void Report(long done, long total) => Told++; }
+
+    [TestMethod] public void A_download_can_be_stopped_and_one_that_is_silent_ends()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-slow").FullName; var silence = OnlineDrive.Silence;
+        try
+        {
+            Answers((u, _) => u.Contains("/content") ? new(HttpStatusCode.OK) { Content = new StreamContent(new Slow(20, 60_000)) } : null);
+            var items = new[] { "a", "b" }.Select(n => new OnlineDrive.Item(@"onedrive:\" + n, false, DateTime.Now)); var clock = System.Diagnostics.Stopwatch.StartNew();
+            var stop = new StopLater(400); var r = Transfer.Plan(items, dir, true).Run(true, null, stop); Assert.IsTrue(r.Cancelled); Assert.HasCount(2, r.Left); Assert.AreEqual(0, r.Done); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsTrue(stop.Told > 5); Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE")));
+            Assert.IsTrue(r.Failed.All(f => f.Problem == "Cancelled"));
+            OnlineDrive.Silence = TimeSpan.FromMilliseconds(500); r = Transfer.Plan(items, dir, true).Run(true); Assert.IsFalse(r.Cancelled); Assert.HasCount(2, r.Left); StringAssert.Contains(r.Failed[0].Problem, "lost"); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsTrue(clock.ElapsedMilliseconds < 8000);
+        }
+        finally { OnlineDrive.Silence = silence; Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void A_download_that_ends_early_is_not_a_file()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-short").FullName;
+        try
+        {
+            Answers((u, _) => { if (!u.Contains("/content")) return null; var c = new StreamContent(new MemoryStream(new byte[500])); c.Headers.ContentLength = 900; return new(HttpStatusCode.OK) { Content = c }; });
+            var r = Transfer.Plan(new[] { new OnlineDrive.Item(@"onedrive:\a", false, DateTime.Now) }, dir, true).Run(true); Assert.HasCount(1, r.Failed); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }

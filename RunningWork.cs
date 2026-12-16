@@ -4,7 +4,17 @@ namespace Twin;
 internal interface IWorkProgress
 {
     void Report(long done, long total);
+    void Step(double done, int of) => Report((long)(done * 1000), of * 1000L);      // where the bytes are not known: items
     bool Cancelled { get; }
+}
+
+// One item after another; how far the current file is counts as a part of it (a folder has many files: only whole ones).
+internal sealed class ItemSteps(IWorkProgress to, int of) : IWorkProgress
+{
+    private int _done = -1; private bool _file;
+    public void Next(bool file) { _done++; _file = file; to.Step(_done, of); }
+    public void Report(long done, long total) { if (_file && total > 0) to.Step(_done + (double)done / total, of); else to.Step(_done, of); }
+    public bool Cancelled => to.Cancelled;
 }
 
 // Counts the bytes of one piece of work. Add throws OperationCanceledException when the user wants to stop (stop: false = only counts).

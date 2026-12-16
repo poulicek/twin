@@ -54,12 +54,14 @@ internal sealed class NativeMenu : IDisposable
         return child;
     }
 
+    public Func<bool>? StillValid;      // asked after the choice: the window goes on while the menu is open
+
     public void Show(IntPtr owner, Point screen)
     {
         SetForegroundWindow(owner);
         var id = TrackPopupMenuEx(_menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, screen.X, screen.Y, owner, IntPtr.Zero);
         PostMessage(owner, 0, IntPtr.Zero, IntPtr.Zero);
-        if (id > 0 && _actions.TryGetValue(id, out var action)) action();
+        if (id > 0 && _actions.TryGetValue(id, out var action) && StillValid?.Invoke() != false) action();
     }
 
     public void Dispose()

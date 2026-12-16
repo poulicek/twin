@@ -32,8 +32,8 @@ internal sealed class FileCommands
     // It did not work: the panel says so, and closing the window when finished does not hide it.
     private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex.Message); }
 
-    // Work on an archive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
-    private Task<T> OnArchive<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
+    // Work on an archive or with OneDrive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
+    private Task<T> WithProgress<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
 
     // Search results can hold a folder and things inside it: those go with the folder.
     internal static List<string> Outermost(IReadOnlyList<string> paths)
@@ -74,12 +74,13 @@ internal sealed class FileCommands
         else if (question != null && !DarkDialog.Confirm(_owner, title, question + "\n\n" + names, title)) overwrite = null;
         if (overwrite is not { } yes) return null;
         Action<string> say = t => _owner.BeginInvoke(() => pane.ShowMessage(t));
-        bool archive = PaneLocation.Of(to).Kind == LocationKind.Zip || items.Any(i => !OnlinePath.Is(i.Path) && PaneLocation.Of(PaneLocation.ParentOf(i.Path) ?? "").Kind == LocationKind.Zip);
         Transfer.Result r;
-        try { r = archive ? await OnArchive(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p)) : await Task.Run(() => plan.Run(yes, say)); }
+        try { r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p)); }
         catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
         if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
         _gone.AddRange(r.Gone);
+        var odd = r.Originals.Where(Native.Unusable).ToList(); r.Originals.RemoveAll(Native.Unusable); r.Kept.AddRange(odd);
+        foreach (var p in odd) r.Failed.Add((OnlinePath.Leaf(p), "copied, but the original is still there: " + Native.WhyUnusable(p)));
         if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true) && await Task.Run(() => r.Originals.Where(Path.Exists).ToList()) is { Count: > 0 } kept)
         {
             r.Kept.AddRange(kept); r.Failed.Add(("Originals", $"copied, but {kept.Count} of them could not be removed"));
@@ -183,7 +184,7 @@ internal sealed class FileCommands
             else if (zip is { } z)
             {
                 var names = items.Select(i => (z.Inner.Length == 0 ? i.Name : z.Inner + "/" + i.Name, i.IsDir)).ToList();
-                await OnArchive(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
+                await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
             }
             else await Delete(paths, recycle: !permanent);
         }
@@ -217,7 +218,7 @@ internal sealed class FileCommands
     {
         using var work = _work.Start("compressing"); using var busy = pane.Busy(text);
         var dir = Path.GetDirectoryName(paths[0].TrimEnd('\\')) ?? "";
-        try { return await OnArchive(ProgressWindow.Doing.Copying, dir, dir, paths.Count, make); }
+        try { return await WithProgress(ProgressWindow.Doing.Copying, dir, dir, paths.Count, make); }
         catch (Exception ex) { Failed(work, pane, ex); return null; }
     }
 
@@ -266,7 +267,7 @@ internal sealed class FileCommands
             try
             {
                 var tmp = TempCopies.Default.NewFolder("clip"); var from = Items(src, items);
-                var r = await OnArchive(ProgressWindow.Doing.Copying, src.ZipInfo!.Value.Zip, tmp, from.Count, p => Transfer.Plan(from, tmp, false).Run(true, null, p));
+                var r = await WithProgress(ProgressWindow.Doing.Copying, src.ZipInfo!.Value.Zip, tmp, from.Count, p => Transfer.Plan(from, tmp, false).Run(true, null, p));
                 if (r.Cancelled && r.Left.Count > 0) { src.ShowMessage("Cancelled"); return; }
                 if (r.Failed.Count > 0) { src.ShowMessage($"{r.Failed[0].Name}: {r.Failed[0].Problem}"); return; }
                 Clip.SetFiles(r.Targets, cut);
@@ -292,6 +293,7 @@ internal sealed class FileCommands
         {
             if (await PasteItems(pane, dir, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;
             // what did not arrive stays cut
+            if (!Clip.Holds(clip)) return;
             if (r.Left.Count == 0) Clip.Clear(); else if (clip.Online != null) Clip.SetOnline(r.Left, true); else Clip.SetFiles(r.Left.Select(i => i.Path), true);
             return;
         }
@@ -305,7 +307,7 @@ internal sealed class FileCommands
             if (!clip.Cut) made = await Duplicate(here[true]);
         }
         catch (Exception ex) { Failed(work, pane, ex); }
-        if (clip.Cut)
+        if (clip.Cut && Clip.Holds(clip))
         {
             var left = all ? new() : clip.Paths.Where(Path.Exists).ToList();
             if (left.Count == 0) Clip.Clear(); else Clip.SetFiles(left, true);

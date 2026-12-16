@@ -129,18 +129,46 @@ internal static class OnlineDrive
         return (j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "", j.GetProperty("id").GetString() ?? "");
     }
 
+    // ---- waiting -----------------------------------------------------------------------------------------------------
+    // The transfer this thread works on: told how far the file is, asked whether to stop.
+    [ThreadStatic] private static IWorkProgress? _work;
+    public static IDisposable Watch(IWorkProgress? work) { _work = work; return new Unwatch(); }
+    private sealed class Unwatch : IDisposable { public void Dispose() => _work = null; }
+    private static void CheckStop() { if (_work?.Cancelled == true) throw new OperationCanceledException("Cancelled"); }
+
+    internal static TimeSpan Silence = TimeSpan.FromSeconds(90);      // a download that brings nothing for so long is over (the time limit of HttpClient ends with the headers)
+
+    private static T Await<T>(Func<CancellationToken, Task<T>> start, bool stoppable, TimeSpan? limit = null)
+    {
+        var stop = new CancellationTokenSource(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        var t = Task.Run(() => start(stop.Token));
+        while (Task.WaitAny(new Task[] { t }, 100) < 0)
+        {
+            bool cancelled = stoppable && _work?.Cancelled == true;
+            if (!cancelled && !(clock.Elapsed > limit)) continue;
+            stop.Cancel(); _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            if (cancelled) throw new OperationCanceledException("Cancelled");
+            throw new OnlineException("The connection to OneDrive was lost", offline: true);
+        }
+        return t.GetAwaiter().GetResult();
+    }
+
+    private static string Text(HttpResponseMessage r) => Await(ct => r.Content.ReadAsStringAsync(ct), false, Silence);
+
     // ---- HTTP --------------------------------------------------------------------------------------------------------
-    private static HttpResponseMessage Send(HttpMethod method, string url, Func<HttpContent?>? body = null, bool auth = true)
+    // stoppable: for contents only; a change on the server that is under way is waited for
+    private static HttpResponseMessage Send(HttpMethod method, string url, Func<HttpContent?>? body = null, bool auth = true, bool stoppable = false)
     {
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing a non-HTTPS address");
         if (auth && !url.StartsWith(Graph, StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing to send the sign-in token to " + new Uri(url).Host);
         bool force = false, refreshed = false;
         for (int attempt = 0; ; attempt++)
         {
+            CheckStop();
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
             if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(force));
             HttpResponseMessage r;
-            try { r = Http.Send(req, HttpCompletionOption.ResponseHeadersRead); }
+            try { r = Await(ct => Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive", offline: true); }
             if (r.StatusCode == System.Net.HttpStatusCode.Unauthorized && auth && !refreshed) { refreshed = force = true; r.Dispose(); continue; }
             if ((int)r.StatusCode is 429 or 503 or 504 && attempt < 4)
@@ -158,7 +186,7 @@ internal static class OnlineDrive
         string msg = "";
         try
         {
-            using var d = JsonDocument.Parse(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            using var d = JsonDocument.Parse(Text(r));
             if (d.RootElement.TryGetProperty("error", out var e) && e.TryGetProperty("message", out var m)) msg = m.GetString() ?? "";
         }
         catch { }
@@ -177,7 +205,7 @@ internal static class OnlineDrive
     {
         using var r = Send(method, url, body == null ? null : () => new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
         Check(r);
-        var s = r.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+        var s = Text(r);
         if (s.Length == 0) return default;
         using var d = JsonDocument.Parse(s);
         return d.RootElement.Clone();
@@ -342,7 +370,8 @@ internal static class OnlineDrive
             using var r = Send(HttpMethod.Get, monitor, null, auth: false);
             if ((int)r.StatusCode is 303 or 302) return;
             Check(r);
-            using var d = JsonDocument.Parse(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            CheckStop();
+            using var d = JsonDocument.Parse(Text(r));
             var st = d.RootElement.TryGetProperty("status", out var s) ? s.GetString() : "";
             if (st == "completed") return;
             if (st == "failed") throw new OnlineException("OneDrive could not finish the copy");
@@ -374,17 +403,22 @@ internal static class OnlineDrive
     private static void DownloadFile(string path, string target, DateTime time, bool mark)
     {
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-        using var r0 = Send(HttpMethod.Get, Url(path, "/content"));
+        using var r0 = Send(HttpMethod.Get, Url(path, "/content"), stoppable: true);
         HttpResponseMessage r1 = r0;
         string? loc = (int)r0.StatusCode is 301 or 302 or 303 or 307 or 308 ? r0.Headers.Location?.ToString() : null;
         try
         {
-            if (loc != null) r1 = Send(HttpMethod.Get, loc, null, auth: false); else Check(r0);
+            if (loc != null) r1 = Send(HttpMethod.Get, loc, null, auth: false, stoppable: true); else Check(r0);
             Check(r1);
             var part = Transfer.Part(target);
             try
             {
-                using (var fs = File.Create(part)) r1.Content.ReadAsStream().CopyTo(fs);
+                using (var fs = File.Create(part))
+                {
+                    var from = r1.Content.ReadAsStream(); var buf = new byte[1 << 17]; long done = 0, total = r1.Content.Headers.ContentLength ?? 0;
+                    for (int n; (n = Await(ct => from.ReadAsync(buf, ct).AsTask(), true, Silence)) > 0;) { fs.Write(buf, 0, n); done += n; _work?.Report(done, total); CheckStop(); }
+                    if (total > 0 && done != total) throw new OnlineException("The connection to OneDrive was lost", offline: true);
+                }
                 File.Move(part, target, true);
             }
             catch { try { File.Delete(part); } catch { } throw; }      // an interrupted download leaves nothing behind
@@ -416,7 +450,7 @@ internal static class OnlineDrive
         if (len <= 4 << 20)
         {
             var bytes = File.ReadAllBytes(local);
-            using var r = Send(HttpMethod.Put, Url(dest, "/content"), () => new ByteArrayContent(bytes));
+            using var r = Send(HttpMethod.Put, Url(dest, "/content"), () => new ByteArrayContent(bytes), stoppable: true);
             Check(r);
             return;
         }
@@ -427,6 +461,7 @@ internal static class OnlineDrive
         long pos = 0;
         while (pos < len)
         {
+            _work?.Report(pos, len);
             int n = 0;
             while (n < buf.Length && pos + n < len) { int k = fs.Read(buf, n, (int)Math.Min(buf.Length - n, len - pos - n)); if (k <= 0) break; n += k; }
             long from = pos;
@@ -435,7 +470,7 @@ internal static class OnlineDrive
                 var c = new ByteArrayContent(buf, 0, n);
                 c.Headers.ContentRange = new ContentRangeHeaderValue(from, from + n - 1, len);
                 return c;
-            }, auth: false);
+            }, auth: false, stoppable: true);
             if ((int)r.StatusCode is not (200 or 201 or 202)) Check(r);
             pos += n;
         }

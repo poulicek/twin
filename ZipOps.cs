@@ -228,13 +228,14 @@ internal static class ZipOps
             var meter = new Meter(progress, need + index.Moves(old));
             try
             {
-                fs.Position = fs.Length;      // behind the old list: that one counts until the new one is complete
+                fs.Position = index.Room(fs);      // behind the old list: that one counts until the new one is complete
                 var behind = new ListApart(fs);
                 using (var za = new ZipArchive(behind, ZipArchiveMode.Create, leaveOpen: true)) { Write(za, files, meter); behind.Part(); }
                 var added = ZipIndex.Parse(behind.List!.ToArray());
                 (fs as FileStream)?.Flush(true);
                 index.Write(fs, index.Records.Where(r => !old.Contains(r)).Concat(added).ToList(), fs.Length);
                 (fs as FileStream)?.Flush(true);
+                index.Retire(fs);
             }
             catch { index.Restore(fs); throw; }
             if (old.Count > 0) { index.StillThere(old); index.Remove(fs, old, meter, replaced: true); }      // the new files are in: only the room of the old ones is taken back

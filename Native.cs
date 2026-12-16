@@ -38,14 +38,19 @@ internal static class Native
 
     // Files named "note." or "note " can exist (made by Linux programs, or on a NAS), but Windows cuts the end off and would work with "note" instead.
     // With this prefix it takes the path as it is; the shell refuses such paths altogether, so nothing happens to the wrong file.
+    // Exact gives the path as it has to be used; a prefix that is not needed (any more) goes away.
     private const string Raw = @"\\?\";
     public static string Exact(string path)
     {
-        if (path.StartsWith(Raw)) return path;
+        path = Plain(path);
         for (int i = 2; i < path.Length; i++)
             if (path[i] is '.' or ' ' && (i + 1 == path.Length || path[i + 1] == '\\')) return path.StartsWith(@"\\") ? Raw + "UNC" + path[1..] : Raw + path;
         return path;
     }
+
+    public static string Plain(string path) => !path.StartsWith(Raw) ? path : path.StartsWith(Raw + @"UNC\") ? @"\\" + path[(Raw.Length + 4)..] : path[Raw.Length..];
+    public static bool Unusable(string path) => Exact(path).StartsWith(Raw);
+    public static string WhyUnusable(string path) => $"Windows cannot use the name \"{Plain(path).Split('\\').First(n => n.EndsWith('.') || n.EndsWith(' '))}\" (a dot or space at the end). Rename it, or delete it with Shift+Del";
 
     // ---- shell operations (one native progress dialog, conflict prompts, Recycle Bin) -----------------------------
     public const int FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
@@ -53,11 +58,11 @@ internal static class Native
     public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
     {
         var paths = from.ToList();
-        if (paths.Append(to ?? "").FirstOrDefault(p => p.StartsWith(Raw)) is { } odd)
+        if (paths.Append(to ?? "").FirstOrDefault(Unusable) is { } odd)
         {
-            if (func != FO_DELETE || recycle) throw new IOException($"Windows cannot use the name \"{Path.GetFileName(odd)}\" (a dot or space at the end). Rename it, or delete it with Shift+Del");
-            foreach (var p in paths.Where(p => p.StartsWith(Raw))) { if (!Directory.Exists(p)) File.Delete(p); else Directory.Delete(p, new DirectoryInfo(p).LinkTarget == null); }
-            paths.RemoveAll(p => p.StartsWith(Raw));
+            if (func != FO_DELETE || recycle) throw new IOException(WhyUnusable(odd));
+            foreach (var p in paths.Where(Unusable).Select(Exact)) { if (!Directory.Exists(p)) File.Delete(p); else Directory.Delete(p, new DirectoryInfo(p).LinkTarget == null); }
+            paths.RemoveAll(Unusable);
             if (paths.Count == 0) return true;
         }
         if (recycle && !RecycleBin.Takes(paths)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
@@ -176,10 +181,20 @@ internal static class Native
         catch (Exception ex) { LastShareError = ex.GetType().Name + ": " + ex.Message; return false; }
     }
 
+    // Opening this file would run it.
+    public static bool Runs(string path)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant(); if (ext.Length == 0) return false;
+        return ext is ".py" or ".pyw" or ".rb" or ".pl" or ".jar" or ".sh" || AssocIsDangerous(ext) || (Environment.GetEnvironmentVariable("PATHEXT") ?? "").ToLowerInvariant().Split(';').Contains(ext);
+    }
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] private static extern bool AssocIsDangerous(string ext);
+
     public static void Terminal(string dir)
     {
         if (dir.Length == 0) return;
-        try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{dir}\"") { UseShellExecute = false }); }
+        // "C:\" would end in an escaped quote; ";" separates commands there
+        var at = (dir.EndsWith('\\') ? dir + "." : dir).Replace(";", @"\;");
+        try { Process.Start(new ProcessStartInfo("wt.exe", $"-d \"{at}\"") { UseShellExecute = false }); }
         catch { try { Process.Start(new ProcessStartInfo("cmd.exe") { WorkingDirectory = dir, UseShellExecute = true }); } catch { } }
     }
 

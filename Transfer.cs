@@ -135,7 +135,7 @@ internal sealed class Transfer
         else
         {
             foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => ZipPath.Split(n.Item.Path)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList(), progress);
-            Online(steps.Where(n => n.State == State.Waiting).ToList(), say);
+            Online(steps.Where(n => n.State == State.Waiting).ToList(), say, progress);
         }
         var r = new Result { Cancelled = progress?.Cancelled == true, Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)) };
         foreach (var n in _top)
@@ -160,12 +160,15 @@ internal sealed class Transfer
         for (int i = 0; i < steps.Count; i++) if (answers[i] is { } problem) steps[i].Fail(problem); else steps[i].State = State.Arrived;
     }
 
-    private void Online(List<Node> steps, Action<string>? say)
+    private void Online(List<Node> steps, Action<string>? say, IWorkProgress? progress)
     {
         string? stop = null; int i = 0;
+        var at = progress == null ? null : new ItemSteps(progress, steps.Count); using var watched = OnlineDrive.Watch(at);
         foreach (var n in steps)
         {
+            if (stop == null && progress?.Cancelled == true) stop = "Cancelled";
             if (stop != null) { n.Fail(stop); continue; }
+            at?.Next(!n.Item.IsDir);
             say?.Invoke($"{(_move ? "Moving" : "Copying")} {n.Name}  ({++i}/{steps.Count})");
             try
             {
@@ -174,7 +177,7 @@ internal sealed class Transfer
                 else _cloud.Download(n.Item, n.Dir, n.Name);
                 n.State = State.Arrived;
             }
-            catch (Exception ex) { n.Fail(ex.Message); if (ex is OnlineException { Offline: true }) stop = ex.Message; }      // no connection: the others would only fail one by one
+            catch (Exception ex) { n.Fail(ex.Message); if (ex is OnlineException { Offline: true } or OperationCanceledException) stop = ex.Message; }      // no connection: the others would only fail one by one
         }
     }
 

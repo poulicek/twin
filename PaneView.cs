@@ -429,9 +429,10 @@ internal sealed partial class PaneView : Control
 
     private void Toggle(Entry e) { if (Selectable(e)) e.Sel = !e.Sel; }
 
-    private static Regex MaskRegex(string mask)
+    // Several masks: "*.jpg;*.png" (a space can be a part of a name)
+    internal static Regex MaskRegex(string mask)
     {
-        var parts = mask.Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).Select(m => m == "*.*" ? "*" : m).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
+        var parts = mask.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(m => m == "*.*" ? "*" : m).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
         return new Regex(string.Join("|", parts), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
@@ -488,6 +489,7 @@ internal sealed partial class PaneView : Control
     public void CalcDirSizes(bool selectedOnly)
     {
         if (InZip || InOnline) return;
+        if (selectedOnly && !_items.Any(e => e.IsDir && e.Sel)) selectedOnly = false;
         foreach (var e in _items) if (e.IsDir && Selectable(e) && (!selectedOnly || e.Sel)) CalcDirSize(e);
     }
 
@@ -603,7 +605,7 @@ internal sealed partial class PaneView : Control
         if (k == Keys.Escape && _qs.Length > 0) { _qs = ""; Invalidate(); return true; }
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
         if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
-            && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, StringComparison.CurrentCultureIgnoreCase)))
+            && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
         { var q = _qs; _qs = ""; BeginSearch(q); return true; }
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
         if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
@@ -739,7 +741,7 @@ internal sealed partial class PaneView : Control
     {
         if (_qs.Length > 0)
         {
-            int i = _items.FindIndex(x => !x.IsUp && x.Name.StartsWith(_qs, StringComparison.CurrentCultureIgnoreCase));
+            int i = _items.FindIndex(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same));
             if (i >= 0) { _cursor = i; EnsureVisible(); }
         }
         Invalidate();
@@ -1406,7 +1408,7 @@ internal sealed partial class PaneView : Control
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
-        if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, StringComparison.CurrentCultureIgnoreCase))
+        if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, Search.Same))
         {
             var pre = shown.Substring(0, Math.Min(_qs.Length, shown.Length));
             int pw = pre.Length == 0 ? 0 : TextRenderer.MeasureText(g, pre, _font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;

@@ -40,6 +40,9 @@ internal static class Clip
     // What Ctrl+V takes; null = no files.
     public static Content? Get() => Online() ?? (Clipboard.GetDataObject() is { } d ? Read(d) : null);
 
+    // Is this still what is there? (Something else may have been copied during a long move.)
+    public static bool Holds(Content c) => Get() is { } now && now.Cut == c.Cut && now.Paths.SequenceEqual(c.Paths);
+
     // The local files on the Windows clipboard, whoever put them there.
     public static IEnumerable<string> Files() => Clipboard.GetFileDropList().Cast<string>();
 

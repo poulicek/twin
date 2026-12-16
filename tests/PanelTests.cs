@@ -255,4 +255,18 @@ public class DiskTests
 
     [TestMethod] public void What_is_inside_a_chosen_folder_goes_with_it() =>
         CollectionAssert.AreEqual(new[] { @"C:\a", @"C:\ab\x", @"D:\a\b" }, FileCommands.Outermost(new[] { @"C:\a", @"C:\a\b\c", @"C:\ab\x", @"c:\A\z\", @"D:\a\b" }));
+
+    [TestMethod] public void Leaving_a_folder_with_an_odd_name_leads_back_to_normal_paths()
+    {
+        var odd = Native.Exact(@"C:\work\x."); Assert.AreEqual(@"\\?\C:\work\x.", PaneLocation.Of(odd).Path); Assert.AreEqual(@"C:\work", PaneLocation.Of(PaneLocation.ParentOf(odd)!).Path); Assert.AreEqual(@"C:\work\a.txt", Native.Exact(@"\\?\C:\work\a.txt")); Assert.AreEqual(@"\\srv\s\a", Native.Exact(@"\\?\UNC\srv\s\a"));
+        CollectionAssert.AreEqual(new[] { "C:|C:\\", "work|C:\\work", "x.|\\\\?\\C:\\work\\x." }, PaneLocation.Of(odd).Crumbs().Select(c => c.Label + "|" + c.Path).ToArray());
+        Assert.IsFalse(Native.Unusable(@"\\?\C:\work\a.txt")); StringAssert.Contains(Native.WhyUnusable(odd + @"\a.txt"), "\"x.\"");
+    }
+
+    [TestMethod] public void A_mask_may_hold_a_space()
+    {
+        var rx = PaneView.MaskRegex("my file*.txt; *.jpg,*.png"); Assert.IsTrue(rx.IsMatch("my file 1.txt")); Assert.IsFalse(rx.IsMatch("file9.txt")); Assert.IsTrue(rx.IsMatch("a.jpg")); Assert.IsTrue(rx.IsMatch("b c.PNG")); Assert.IsTrue(PaneView.MaskRegex("*.*").IsMatch("none"));
+    }
+
+    [TestMethod] public void Programs_and_scripts_are_not_opened_for_editing() { foreach (var f in new[] { "a.exe", "a.PY", "a.ps1", "a.bat", "a.msi" }) Assert.IsTrue(Native.Runs(f), f); foreach (var f in new[] { "a.txt", "a.docx", "a.png", "a" }) Assert.IsFalse(Native.Runs(f), f); }
 }
