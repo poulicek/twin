@@ -27,6 +27,7 @@ internal sealed class MainForm : ThemedForm
     private string? _testFind;
     private Point? _testClick;
     private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
+    private bool _testBusy;
     private bool _testHint, _testDlg, _testFavKey;
     private string? _testNewDir;
     private string? _testType, _testSearch, _testAddr;
@@ -165,6 +166,7 @@ internal sealed class MainForm : ThemedForm
             else if (args[i] == "--sexact") _argExact = true;
             else if (args[i] == "--nosub") _argNoSub = true;
             else if (args[i] == "--favkey") _testFavKey = true;
+            else if (args[i] == "--busytest") _testBusy = true;
             else if (args[i] == "--hint") _testHint = true;
             else if (args[i] == "--dlg") _testDlg = true;
             else if (args[i] == "--light") _s.Theme = "light";
@@ -236,8 +238,6 @@ internal sealed class MainForm : ThemedForm
         _bar.Clicked += k => Run(k);
 
         string home = Places.Home;
-        // An online folder is opened after the window is up (the first show would otherwise wait for the network): the panel starts in a local folder.
-        _late[0] = OnlineDrive.Is(_s.Left) && OnlineAuth.SignedIn ? _s.Left : null; _late[1] = OnlineDrive.Is(_s.Right) && OnlineAuth.SignedIn ? _s.Right : null;
         if (!_s.OnlinePathsV2)
         {
             _s.Favorites = _s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
@@ -246,10 +246,16 @@ internal sealed class MainForm : ThemedForm
             _s.OnlinePathsV2 = true;
         }
         string Online(string p) => OnlineDrive.Is(p) ? "" : p;
+        // A saved online folder opens at once as an empty list with the loading indicator (only while signed in: no sign-in window at start-up).
+        void Open(PaneView p, string arg, string saved)
+        {
+            if (string.IsNullOrEmpty(arg) && OnlineDrive.Is(saved) && OnlineAuth.SignedIn) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
+            else p.Navigate(Start(arg, saved));
+        }
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
             : (!string.IsNullOrEmpty(Online(saved)) ? saved : (Native.Known(Native.Documents) ?? home));
-        _l.Navigate(Start(args.Length > 0 ? args[0] : "", _s.Left));
-        _r.Navigate(Start(args.Length > 1 ? args[1] : "", _s.Right));
+        Open(_l, args.Length > 0 ? args[0] : "", _s.Left);
+        Open(_r, args.Length > 1 ? args[1] : "", _s.Right);
     }
 
     private void RunShot(string shot)
@@ -272,6 +278,7 @@ internal sealed class MainForm : ThemedForm
             if (_testDrop is { Length: 5 } tz) { _l.Navigate(tz[4]); _testDrop = tz[..4]; t.Start(); return; }
             if (_testDrop is { } td) { _testDrop = null; File.WriteAllText(shot + ".drop.txt", _l.DebugDrop(int.Parse(td[0]), int.Parse(td[1]), uint.Parse(td[2]), td[3] == "1", _testDropFiles)); t.Interval = td[3] == "1" ? 2500 : 100; t.Start(); return; }
             if (_testFavKey) { _s.Favorites.Clear(); _s.Favorites.Add(@"C:\Windows\System32"); Run(Keys.Control | Keys.Shift | Keys.D1); t.Interval = 1200; _testFavKey = false; t.Start(); return; }
+            if (_testBusy) { _l.DebugBusy(); t.Interval = 600; _testBusy = false; t.Start(); return; }
             if (_testDlg) DarkDialog.Snapshot(this, shot + ".dlg.png");
             if (_testDlg) { using var hd = new HelpDialog(); hd.Show(this); Application.DoEvents(); using var hbm = new Bitmap(hd.Width, hd.Height); hd.DrawToBitmap(hbm, new Rectangle(0, 0, hd.Width, hd.Height)); hbm.Save(shot + ".help.png"); hd.Close(); }
             if (_testHint) { ShowHint(); Application.DoEvents(); using var hb = new Bitmap(_hint.Width, _hint.Height); _hint.DrawToBitmap(hb, new Rectangle(0, 0, hb.Width, hb.Height)); hb.Save(shot + ".hint.png"); }
@@ -297,13 +304,10 @@ internal sealed class MainForm : ThemedForm
         bmp.Save(file, System.Drawing.Imaging.ImageFormat.Png);
     }
 
-    private readonly string?[] _late = new string?[2];
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e); _active.Focus();
-        if (_late[0] != null) _l.Navigate(_late[0]!);
-        if (_late[1] != null) _r.Navigate(_late[1]!);
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
@@ -757,7 +761,7 @@ internal sealed class MainForm : ThemedForm
     // Typed sharing link: the folder opens at once, named by OneDrive (a second link to the same folder reuses it); it is remembered in the settings.
     private async void OpenOnlineLink(PaneView pane, string link)
     {
-        pane.ShowMessage("Opening the link…");
+        using var busy = pane.Busy("Opening the link…");
         try
         {
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link));
@@ -794,7 +798,8 @@ internal sealed class MainForm : ThemedForm
         var src = _active; var dst = Other; var items = src.Targets();
         if (items.Count == 0) return;
         if (src.Path.Length == 0 || dst.Path.Length == 0) { src.ShowMessage("Open a folder in both panels first"); return; }
-        string verb = move ? "Move" : "Copy", to = dst.Path; var h = Handle;
+        string verb = move ? "Move" : "Copy", ing = move ? "Moving" : "Copying", to = dst.Path; var h = Handle;
+        using var busy1 = src.Busy(ing + "…"); using var busy2 = dst.Busy(ing + "…");
         try
         {
             var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Select(i => i.Name)));
@@ -819,6 +824,7 @@ internal sealed class MainForm : ThemedForm
         var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
         if (items.Count > 6) names += $"\n… and {items.Count - 6} more";
         if (!DarkDialog.Confirm(this, "Delete", "Delete from OneDrive? The items go to the OneDrive recycle bin.\n\n" + names, "Delete", true)) return;
+        using var busy = src.Busy("Deleting…");
         try { foreach (var it in items) { var p = src.PathOf(it); await Task.Run(() => OnlineDrive.Delete(p)); } }
         catch (Exception ex) { src.ShowMessage(ex.Message); }
         RefreshBoth();

@@ -35,7 +35,7 @@ internal sealed partial class PaneView : Control
     private string _path = "";
     private int _cursor, _top;
     private bool _loaded, _inCloud;
-    private bool _loading;      // an online listing is on its way (the status line says so)
+    private bool _loadError;      // the last listing failed (see StartOnline)
     private int _gen;
     private long _free = -1;
     private readonly Stack<string> _back = new(), _fwd = new();
@@ -118,6 +118,7 @@ internal sealed partial class PaneView : Control
         _edit.KeyDown += EditKey;
         _edit.LostFocus += (_, _) => { if (_edit.Visible && !_closing) CancelEdit(false); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
+        InitBusy();
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); if (!_edit.Visible) Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); };
@@ -248,7 +249,8 @@ internal sealed partial class PaneView : Control
     {
         int gen = ++_gen;
         CancelEdit(false);
-        if (OnlineDrive.Is(path)) { _loading = true; Invalidate(); }
+        _loadError = false;
+        using var busy = OnlineDrive.Is(path) ? Busy("Loading from OneDrive Online…") : null;
         try
         {
             bool hidden = ShowHidden; var flt = _filter;
@@ -265,9 +267,8 @@ internal sealed partial class PaneView : Control
                 if (up != null) _ = LoadAsync(up, null, false, false);
                 return;
             }
-            ShowMessage(ex.Message);
+            _loadError = true; ShowMessage(ex.Message);
         }
-        finally { if (gen == _gen && _loading) { _loading = false; Invalidate(); } }
     }
 
     private static (List<Entry>, long) Read(string path, bool showHidden, Regex? filter)
@@ -445,7 +446,7 @@ internal sealed partial class PaneView : Control
     // Enter on an online file: download a temporary copy and open it with its program (changes are not uploaded)
     private async void OpenOnline(string full, string name)
     {
-        ShowMessage("Downloading " + name + "…");
+        using var busy = Busy("Downloading " + name + "…");
         try { var tmp = await Task.Run(() => OnlineDrive.DownloadToTemp(full)); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
@@ -1116,12 +1117,14 @@ internal sealed partial class PaneView : Control
     private async Task CreateOnline(string name)
     {
         if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
+        using var busy = Busy("Creating the folder…");
         try { await Task.Run(() => OnlineDrive.CreateFolder(_path, name)); Navigate(_path, name, false); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
     private async Task RenameOnline(string src, string name)
     {
+        using var busy = Busy("Renaming…");
         try { await Task.Run(() => OnlineDrive.Rename(src, name)); Navigate(_path, name, false); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
@@ -1356,8 +1359,10 @@ internal sealed partial class PaneView : Control
         DrawBar(g, p);
         DrawHeader(g, p);
         DrawRows(g, p, e.ClipRectangle);
+        DrawBusyNote(g, p);
         DrawDropMark(g, p);
         DrawStatus(g, p);
+        DrawBusy(g, p);
         if (_edit.Visible && _renaming)
         {
             Gfx.FillRound(g, p.Field, _editBox, Px(5));
@@ -1618,8 +1623,8 @@ internal sealed partial class PaneView : Control
         int y = Height - _statH;
         Gfx.Line(g, p.Stroke, Px(8), y, Width - Px(8), y);
         string text; Color col = p.Dim;
-        if (_msg.Length > 0) { text = _msg; col = p.SelText; }
-        else if (_loading) { text = "Loading from OneDrive Online…"; col = p.AccentText; }
+        if (_busy > 0) { text = _msg.Length > 0 ? _msg : _busyText; col = p.AccentText; }
+        else if (_msg.Length > 0) { text = _msg; col = p.SelText; }
         else if (_search && _sShowing) { text = SearchStatus(); col = p.AccentText; }
         else if (_qs.Length > 0) { text = "Search: " + _qs; col = p.AccentText; }
         else
@@ -1639,7 +1644,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watcher?.Dispose(); _msgTimer.Dispose(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
+        if (disposing) { _watcher?.Dispose(); _msgTimer.Dispose(); _busyTimer.Dispose(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
         base.Dispose(disposing);
     }
 }
