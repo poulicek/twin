@@ -340,7 +340,7 @@ internal sealed class MainForm : ThemedForm
 
     private bool IsFav(string path) => _s.Favorites.Contains(path, StringComparer.OrdinalIgnoreCase);
 
-    // F4: share the selected items (or the one under the cursor) through the shell's Share command.
+    // F3: share the selected items (or the one under the cursor) through the shell's Share command.
     private void ShareSelected()
     {
         if (ZipBlock()) return;
@@ -605,8 +605,8 @@ internal sealed class MainForm : ThemedForm
         {
             case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
             case Keys.F1: ShowHelp(); return true;
-            case Keys.F3: ViewFile(); return true;
-            case Keys.F4: ShareSelected(); return true;
+            case Keys.F3: ShareSelected(); return true;
+            case Keys.F4: EditFile(); return true;
             case Keys.Control | Keys.E: RevealInExplorer(); return true;
             case Keys.Control | Keys.Shift | Keys.E: EditFile(); return true;
             case Keys.F5: CopyMove(false); return true;
@@ -654,21 +654,13 @@ internal sealed class MainForm : ThemedForm
     // keys whose commands need a real local folder
     private static readonly Keys[] OnlineBlocked =
     {
-        Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
+        Keys.F3, Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
         Keys.Shift | Keys.F3, Keys.Shift | Keys.F4, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Right, Keys.Control | Keys.Shift | Keys.Left,
         Keys.Control | Keys.L,
     };
 
     // ---- file operations ----------------------------------------------------------------------------------------
     private void RefreshBoth() { _l.Refresh2(); _r.Refresh2(); }
-
-    private void ViewFile()
-    {
-        if (_active.InOnline) { if (_active.Current is { IsDir: false, IsUp: false } oc) _active.Open(oc); return; }
-        if (ZipBlock()) return;
-        if (_active.Current is { IsDir: false } c) try { Native.Open(_active.PathOf(c), _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); }
-        else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) _active.CalcDirSize(d);
-    }
 
     // Ctrl+E: open File Explorer with the item under the cursor selected (search results too); on ".." the current folder itself.
     private void RevealInExplorer()
@@ -687,7 +679,8 @@ internal sealed class MainForm : ThemedForm
     {
         if (path == null && ZipBlock()) return;
         if (path == null) { if (_active.Current is not { IsDir: false } c) return; path = _active.PathOf(c); }
-        try { Process.Start(new ProcessStartInfo(_s.Editor, "\"" + path + "\"") { UseShellExecute = true, WorkingDirectory = _active.Path }); }
+        // the program Windows has registered for editing this file type (Paint for pictures, Word for documents, Notepad for text, ...); no such program = the normal Open
+        try { Process.Start(new ProcessStartInfo(path) { Verb = "edit", UseShellExecute = true, WorkingDirectory = _active.Path }); }
         catch { try { Native.Open(path, _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); } }
     }
 
@@ -1327,7 +1320,7 @@ internal sealed class MainForm : ThemedForm
             var first = targets[0]; var full = pane.PathOf(first);
             if (single && first.IsDir) m.Add("Open in File Explorer", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
             else m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single && !first.IsDir) { m.Add("Open with…", () => Native.OpenWith(Handle, full)); m.Add("Edit\tCtrl+Shift+E", () => EditFile(full)); }
+            if (single && !first.IsDir) { m.Add("Open with…", () => Native.OpenWith(Handle, full)); m.Add("Edit\tF4", () => EditFile(full)); }
             if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
             if (single) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
             m.AddSeparator();
@@ -1335,7 +1328,7 @@ internal sealed class MainForm : ThemedForm
             m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
             m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
             m.Add("Copy as path\tAlt+Ins", () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
-            m.Add("Share\tF4", () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
+            m.Add("Share\tF3", () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
             m.AddSeparator();
             if (!targets.All(IsZip)) m.Add("Compress to ZIP\tAlt+F5", () => CompressItems(targets));
             else

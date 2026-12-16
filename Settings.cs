@@ -23,7 +23,6 @@ internal sealed class Settings
     public bool SinglePane { get; set; }                   // one panel instead of two (Ctrl+P)
     public bool AutoUpdate { get; set; } = true;           // install promoted GitHub releases in the background (restart to use)
     public string Columns { get; set; } = "ext,size,date,time";
-    public string Editor { get; set; } = "notepad.exe";
     public Dictionary<string, string> HotPaths { get; set; } = new();
     public List<string> Favorites { get; set; } = new();
     public string? HomePath { get; set; }                         // the one "home" folder (Ctrl+;); null = the user profile folder
