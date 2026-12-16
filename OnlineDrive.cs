@@ -244,51 +244,44 @@ internal static class OnlineDrive
     }
 
     // ---- search -------------------------------------------------------------------------------------------------------
-    // Names: the folder tree is walked level by level and each name is tested with `match` (substring / wildcard / pattern like a local
-    // search). Contents: OneDrive's own search (words in files, folder-wide); `match` is not used there. Hits go to `hit` as they are found.
+    // OneDrive's own search (Graph `search(q=...)`: the whole folder tree on the server, a few requests): it matches whole words / word
+    // starts in names and, with `content`, in the files' texts. No regular expressions or wildcards. In name mode the hits are narrowed to
+    // names that satisfy `match` (so a hit that only matched by its content is dropped); `sub` = false keeps only the folder itself.
+    // `query` is what Graph is asked for (wildcard characters removed). Hits go to `hit` as they arrive.
     public static void Search(string root, bool sub, bool content, string query, Func<string, bool> match, Action<Entry> hit, int max, CancellationToken ct)
     {
+        if (query.Trim().Length == 0) return;
         int n = 0;
-        if (content)
-        {
-            string rootRel = Split(root).Rel;
-            string? url = Url(root, "/search(q='" + Uri.EscapeDataString(query.Replace("'", "''")) + "')") + "?$top=200";
-            while (url != null && n < max)
-            {
-                ct.ThrowIfCancellationRequested();
-                var j = Get(url);
-                foreach (var v in j.GetProperty("value").EnumerateArray())
-                {
-                    if (v.TryGetProperty("folder", out _)) continue;
-                    var e = Parse(v);
-                    string folder = "";
-                    if (v.TryGetProperty("parentReference", out var pr) && pr.TryGetProperty("path", out var pp) && pp.GetString() is { } ps)
-                    {
-                        int k = ps.IndexOf("root:", StringComparison.Ordinal); var rel = k >= 0 ? ps[(k + 5)..].Trim('/') : "";
-                        folder = rel.StartsWith(rootRel, StringComparison.OrdinalIgnoreCase) ? rel[rootRel.Length..].Trim('/') : "";
-                    }
-                    e.Folder = folder.Replace('/', '\\');
-                    hit(e); if (++n >= max) break;
-                }
-                url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
-            }
-            return;
-        }
-        var todo = new Queue<string>(); todo.Enqueue("");
-        while (todo.Count > 0 && n < max)
+        string rootRel = Split(root).Rel;
+        string? url = Url(root, "/search(q='" + Uri.EscapeDataString(query.Trim().Replace("'", "''")) + "')") + "?$top=200";
+        while (url != null && n < max)
         {
             ct.ThrowIfCancellationRequested();
-            var rel = todo.Dequeue();
-            var dir = rel.Length == 0 ? root : root.TrimEnd('\\') + "\\" + rel;
-            List<Entry> list;
-            try { list = Read(dir, null); } catch (OnlineException) when (rel.Length > 0) { continue; }      // one unreadable sub-folder must not end the search
-            foreach (var e in list)
+            var j = Get(url);
+            foreach (var v in j.GetProperty("value").EnumerateArray())
             {
-                e.Folder = rel;
-                if (match(e.Name)) { hit(e); if (++n >= max) return; }
-                if (e.IsDir && sub) todo.Enqueue(rel.Length == 0 ? e.Name : rel + "\\" + e.Name);
+                var e = Parse(v);
+                if (content ? e.IsDir : !match(e.Name)) continue;
+                string folder = "";
+                if (v.TryGetProperty("parentReference", out var pr) && pr.TryGetProperty("path", out var pp) && pp.GetString() is { } ps)
+                {
+                    int k = ps.IndexOf("root:", StringComparison.Ordinal); var rel = k >= 0 ? ps[(k + 5)..].Trim('/') : "";
+                    folder = rel.StartsWith(rootRel, StringComparison.OrdinalIgnoreCase) ? rel[rootRel.Length..].Trim('/') : "";
+                }
+                if (!sub && folder.Length > 0) continue;
+                e.Folder = folder.Replace('/', '\\');
+                hit(e); if (++n >= max) break;
             }
+            url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
         }
+    }
+
+    // The address of an item on the OneDrive website (opens in the browser).
+    public static string WebUrl(string path)
+    {
+        var s = Get(Url(path) + "?$select=webUrl").GetProperty("webUrl").GetString() ?? "";
+        if (!s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("OneDrive gave no web address for this item");
+        return s;
     }
 
     private static Entry Parse(JsonElement v)

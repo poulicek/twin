@@ -773,6 +773,14 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
 
+    // The item's page on the OneDrive website, in the default browser.
+    private async void OpenInBrowser(string path)
+    {
+        using var busy = _active.Busy("Opening in the browser…");
+        try { var url = await Task.Run(() => OnlineDrive.WebUrl(path)); OnlineAuth.OpenBrowser(url); }
+        catch (Exception ex) { _active.ShowMessage(ex.Message); }
+    }
+
     private void SignOutOnline()
     {
         OnlineAuth.SignOut();
@@ -1227,6 +1235,7 @@ internal sealed class MainForm : ThemedForm
             if (targets.Count > 0)
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
+                m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
                 m.Add("Rename\tF2", pane.BeginRename, single);
                 m.Add("Delete\tDel", () => DeleteItems(false, targets));
                 if (!_maxPane)
@@ -1237,6 +1246,7 @@ internal sealed class MainForm : ThemedForm
                 }
                 m.AddSeparator();
             }
+            m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
             m.Add("New folder\tF7", MakeDir);
             m.Add("Refresh\tCtrl+R", pane.Refresh2);
             if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive Online", SignOutOnline); }

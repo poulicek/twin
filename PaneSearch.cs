@@ -232,7 +232,7 @@ internal sealed partial class PaneView
         {
             try
             {
-                if (OnlineDrive.Is(root)) OnlineDrive.Search(root, sub, needle != null, q, match, st.Queue.Enqueue, MaxHits, cts.Token);
+                if (OnlineDrive.Is(root)) OnlineDrive.Search(root, sub, needle != null, q.Replace('*', ' ').Replace('?', ' '), BuildMatcher(q, false, out _), st.Queue.Enqueue, MaxHits, cts.Token);      // OneDrive's own search: no regular expressions
                 else Crawl(root, hidden, match, sub, needle, lineTest, st, cts.Token);
             }
             catch (OperationCanceledException) { }
