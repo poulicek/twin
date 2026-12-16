@@ -345,7 +345,16 @@ internal sealed class MainForm : ThemedForm
         if (ZipBlock()) return;
         var items = _active.Targets();
         if (items.Count == 0) return;
+        if (_active.InOnline) { if (items.Count > 1) _active.ShowMessage("Share one online item at a time"); else ShareOnline(_active.PathOf(items[0])); return; }
         if (!Native.ShareItems(Handle, items.Select(_active.PathOf).ToList())) _active.ShowMessage("Share is not available: " + Native.LastShareError);
+    }
+
+    // Online item: creates a view-only link on OneDrive and puts it on the clipboard.
+    private async void ShareOnline(string path)
+    {
+        var pane = _active; using var busy = pane.Busy("Creating a sharing link…");
+        try { var url = await Task.Run(() => OnlineDrive.ShareLink(path)); Clipboard.SetText(url); pane.ShowMessage("Sharing link copied (view only, anyone with the link)"); }
+        catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
 
     // Home button in the address bar: marks this folder as the one home (Ctrl+.); on the home folder itself it goes back to the user folder.
@@ -653,7 +662,7 @@ internal sealed class MainForm : ThemedForm
     // keys whose commands need a real local folder
     private static readonly Keys[] OnlineBlocked =
     {
-        Keys.F4, Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
+        Keys.Control | Keys.E, Keys.Control | Keys.Shift | Keys.E, Keys.Alt | Keys.F7, Keys.Alt | Keys.F5, Keys.Alt | Keys.F9,
         Keys.Shift | Keys.F3, Keys.Shift | Keys.F4, Keys.Control | Keys.F10, Keys.Control | Keys.Shift | Keys.Right, Keys.Control | Keys.Shift | Keys.Left,
         Keys.Control | Keys.C, Keys.Control | Keys.Insert, Keys.Control | Keys.X, Keys.Control | Keys.V, Keys.Shift | Keys.Insert, Keys.Control | Keys.L,
     };
@@ -1236,6 +1245,7 @@ internal sealed class MainForm : ThemedForm
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
                 m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
+                m.Add("Share – copy link\tF4", ShareSelected, single);
                 m.Add("Rename\tF2", pane.BeginRename, single);
                 m.Add("Delete\tDel", () => DeleteItems(false, targets));
                 if (!_maxPane)

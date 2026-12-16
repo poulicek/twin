@@ -276,6 +276,15 @@ internal static class OnlineDrive
         }
     }
 
+    // A view-only sharing link (anyone with the link can open it); Graph createLink, the same as Share > Copy link on the website.
+    public static string ShareLink(string path)
+    {
+        var j = Json(HttpMethod.Post, Url(path, "/createLink"), new Dictionary<string, object> { ["type"] = "view", ["scope"] = "anonymous" });
+        var s = j.GetProperty("link").GetProperty("webUrl").GetString() ?? "";
+        if (!s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("OneDrive gave no sharing link");
+        return s;
+    }
+
     // The address of an item on the OneDrive website (opens in the browser).
     public static string WebUrl(string path)
     {
