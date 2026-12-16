@@ -27,7 +27,7 @@ internal sealed class FileCommands
     // The shell's copy / move / delete (with its own dialogs). False = cancelled, or not everything was done.
     private async Task<bool> Shell(int func, IReadOnlyCollection<string> from, string? to) { var h = _owner.Handle; using var free = func == Native.FO_MOVE ? FolderWatch.LetGo(from) : null; return await Task.Run(() => Native.FileOp(h, func, from, to)); }
 
-    private async Task<bool> Delete(IReadOnlyCollection<string> paths, bool recycle) { var h = _owner.Handle; using var free = FolderWatch.LetGo(paths); return await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
+    private async Task<bool> Delete(IReadOnlyList<string> all, bool recycle) { var paths = Outermost(all); var h = _owner.Handle; using var free = FolderWatch.LetGo(paths); return await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
 
     // It did not work: the panel says so, and closing the window when finished does not hide it.
     private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex.Message); }
@@ -35,9 +35,18 @@ internal sealed class FileCommands
     // Work on an archive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
     private Task<T> OnArchive<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
 
+    // Search results can hold a folder and things inside it: those go with the folder.
+    internal static List<string> Outermost(IReadOnlyList<string> paths)
+    {
+        var all = paths.Select(p => p.TrimEnd('\\')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return paths.Where(p => { for (var d = Path.GetDirectoryName(p.TrimEnd('\\')); d != null; d = Path.GetDirectoryName(d)) if (all.Contains(d)) return false; return true; }).ToList();
+    }
+
     // Folder to folder. Search results can share a name: the second one arrives as "name (2).ext".
     private async Task<bool> ShellCopy(List<string> from, string to, bool move)
     {
+        if (move) from = Outermost(from);
+        if (!await Task.Run(() => Directory.Exists(to))) throw new DirectoryNotFoundException("The folder is no longer there: " + to);      // Windows would make a file of that name
         int func = move ? Native.FO_MOVE : Native.FO_COPY;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var first = new List<string>(); var again = new List<string>();
         foreach (var p in from) (names.Add(OnlinePath.Leaf(p)) ? first : again).Add(p);

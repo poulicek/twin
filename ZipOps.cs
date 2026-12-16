@@ -27,9 +27,29 @@ internal static class ZipPath
 
 // Names are the same when they differ only in upper / lower case, as on the disk. An archive may still hold such pairs ("a.txt" and "A.txt"):
 // each stays an entry of its own, found by its exact name first. A change happens in place (nothing but the changed part is written, see
-// ZipIndex.cs) and can be stopped: adding leaves the archive as it was, deleting leaves what was not deleted yet.
+// ZipIndex.cs) and can be stopped: adding leaves the archive as it was, deleting leaves what was not deleted yet. When Twin or the computer stops
+// dead while adding, the old list is still in the archive, and opening it again brings everything back.
 internal static class ZipOps
 {
+    // Every archive is opened here.
+    private static ZipArchive OpenRead(string zip)
+    {
+        try
+        {
+            var za = Load(zip);
+            if (za.Entries.Count > 0 || new FileInfo(zip).Length <= 22) return za;
+            za.Dispose();      // empty, but there is something in it: the end mark may be a torn one
+        }
+        catch (InvalidDataException) when (ZipIndex.Mend(zip)) { return Load(zip); }
+        ZipIndex.Mend(zip); return Load(zip);
+    }
+
+    private static ZipArchive Load(string zip)
+    {
+        var fs = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read);
+        try { var za = new ZipArchive(fs, ZipArchiveMode.Read, false, ZipNames.Any); _ = za.Entries; return za; } catch { fs.Dispose(); throw; }
+    }
+
     private static string N(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');      // some tools write backslashes
 
     // The file entry of this name. An archive can hold the very same name twice; the later one counts.
@@ -47,7 +67,7 @@ internal static class ZipOps
 
     private static void Put(ZipArchiveEntry en, string target, string? zone, Meter? meter = null)
     {
-        var part = target + ".part";      // a damaged entry must not cost the file it was to replace
+        var part = Transfer.Part(target);      // a damaged entry must not cost the file it was to replace
         try
         {
             uint crc = 0; long size = 0;
@@ -68,20 +88,20 @@ internal static class ZipOps
     public static bool HasFolder(string zip, string inner)
     {
         if (inner.Length == 0) return true;
-        try { using var za = ZipFile.OpenRead(zip); return za.Entries.Any(e => N(e).StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
+        try { using var za = OpenRead(zip); return za.Entries.Any(e => N(e).StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
     }
 
     // Which of these are in the archive (all of them when it cannot be read).
     public static List<(string Name, bool IsDir)> Still(string zip, List<(string Name, bool IsDir)> items)
     {
-        try { using var za = ZipFile.OpenRead(zip); return items.Where(i => i.IsDir ? za.Entries.Any(e => N(e).StartsWith(i.Name + "/", StringComparison.OrdinalIgnoreCase)) : Find(za, i.Name) != null).ToList(); }
+        try { using var za = OpenRead(zip); return items.Where(i => i.IsDir ? za.Entries.Any(e => N(e).StartsWith(i.Name + "/", StringComparison.OrdinalIgnoreCase)) : Find(za, i.Name) != null).ToList(); }
         catch { return items; }
     }
 
     // Entries of one folder inside the archive (folders are implied by the entry names).
     public static List<Entry> Read(string zip, string inner, System.Text.RegularExpressions.Regex? filter)
     {
-        using var za = ZipFile.OpenRead(zip);
+        using var za = OpenRead(zip);
         string prefix = inner.Length == 0 ? "" : inner + "/"; bool there = inner.Length == 0;
         var dirs = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         var files = new Dictionary<string, Entry>(StringComparer.Ordinal);
@@ -118,7 +138,7 @@ internal static class ZipOps
     // else what went wrong (the others are still extracted).
     public static List<string?> Extract(string zip, IReadOnlyList<(string Entry, bool IsDir, string Dir, string Name)> items, IWorkProgress? progress = null)
     {
-        using var za = ZipFile.OpenRead(zip);
+        using var za = OpenRead(zip);
         var zone = Zone(zip); var answers = new List<string?>();
         var meter = new Meter(progress, items.Sum(i => i.IsDir ? za.Entries.Where(x => N(x).StartsWith(i.Entry + "/", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Length) : Find(za, i.Entry)?.Length ?? 0));
         foreach (var (entry, isDir, dir, name) in items)
@@ -153,7 +173,7 @@ internal static class ZipOps
     public static string CopyToOpen(string zip, string innerFile) =>
         TempCopies.Default.ToOpen($"{zip}|{File.GetLastWriteTimeUtc(zip).Ticks}|{innerFile}", innerFile[(innerFile.LastIndexOf('/') + 1)..], target =>
         {
-            using var za = ZipFile.OpenRead(zip);
+            using var za = OpenRead(zip);
             Put(Find(za, innerFile) ?? throw new FileNotFoundException(innerFile), target, Zone(zip));
         });
 
@@ -172,7 +192,7 @@ internal static class ZipOps
         foreach (var (name, file) in files)
         {
             var en = za.CreateEntry(name, CompressionLevel.Optimal);
-            if (file == null) continue;
+            if (file == null) { en.Open().Dispose(); continue; }      // (its header is written now, not together with the list)
             var time = File.GetLastWriteTime(file.Name);
             en.LastWriteTime = time.Year is < 1980 or > 2107 ? new DateTime(1980, 1, 1) : time;
             using var to = en.Open();
@@ -187,7 +207,7 @@ internal static class ZipOps
     private static (ZipIndex Index, HashSet<ZipIndex.Record> Picked) Look(Stream fs, Func<ZipArchive, IEnumerable<ZipArchiveEntry>> which)
     {
         var index = ZipIndex.Read(fs); fs.Position = 0;
-        using var za = new ZipArchive(fs, ZipArchiveMode.Read, leaveOpen: true);
+        using var za = new ZipArchive(fs, ZipArchiveMode.Read, true, ZipNames.Any);
         if (za.Entries.Count != index.Records.Count) throw new InvalidDataException("The archive is damaged, it was not changed");
         var at = za.Entries.Select((e, i) => (e, i)).ToDictionary(x => x.e, x => x.i);
         return (index, which(za).Select(e => index.Records[at[e]]).ToHashSet());
@@ -202,16 +222,19 @@ internal static class ZipOps
             foreach (var (path, name, _) in items) Gather(path.TrimEnd('\\'), name, files);
             long need = files.Sum(f => f.File?.Length ?? 0);
             if (Path.GetPathRoot(Path.GetFullPath(zip)) is { Length: > 0 } root && !root.StartsWith(@"\\") && new DriveInfo(root).AvailableFreeSpace < need) throw new IOException("Not enough free space for the archive");
+            OpenRead(zip).Dispose();      // (mends it if need be)
             using var fs = open?.Invoke(zip) ?? OpenToChange(zip);
             var (index, old) = Look(fs, za => items.Where(i => i.Replace).Select(i => Find(za, i.Name)).OfType<ZipArchiveEntry>().SelectMany(o => za.Entries.Where(x => N(x) == N(o))));
             var meter = new Meter(progress, need + index.Moves(old));
-            ZipIndex added;
             try
             {
-                fs.SetLength(index.Start); fs.Position = index.Start;
-                using (var za = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true)) Write(za, files, meter);
-                added = ZipIndex.Read(fs);
-                index.Write(fs, index.Records.Where(r => !old.Contains(r)).Concat(added.Records).ToList(), added.Start);
+                fs.Position = fs.Length;      // behind the old list: that one counts until the new one is complete
+                var behind = new ListApart(fs);
+                using (var za = new ZipArchive(behind, ZipArchiveMode.Create, leaveOpen: true)) { Write(za, files, meter); behind.Part(); }
+                var added = ZipIndex.Parse(behind.List!.ToArray());
+                (fs as FileStream)?.Flush(true);
+                index.Write(fs, index.Records.Where(r => !old.Contains(r)).Concat(added).ToList(), fs.Length);
+                (fs as FileStream)?.Flush(true);
             }
             catch { index.Restore(fs); throw; }
             if (old.Count > 0) { index.StillThere(old); index.Remove(fs, old, meter, replaced: true); }      // the new files are in: only the room of the old ones is taken back
@@ -219,9 +242,26 @@ internal static class ZipOps
         finally { foreach (var (_, file) in files) file?.Dispose(); }
     }
 
+    // The files go into the archive, the list .NET writes for them (after Part) does not: an archive with only that list would have lost the others.
+    private sealed class ListApart(Stream s) : Stream
+    {
+        public MemoryStream? List; private long _at;
+        public void Part() { _at = s.Position; List = new(); }
+        public override bool CanRead => false; public override bool CanSeek => true; public override bool CanWrite => true;
+        public override long Length => List != null ? _at + List.Length : s.Length;
+        public override long Position { get => List != null ? _at + List.Position : s.Position; set { if (List != null) List.Position = value - _at; else s.Position = value; } }
+        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch { SeekOrigin.Begin => offset, SeekOrigin.Current => Position + offset, _ => Length + offset };
+        public override void Write(byte[] buffer, int offset, int count) => (List ?? s).Write(buffer, offset, count);
+        public override void Write(ReadOnlySpan<byte> buffer) => (List ?? s).Write(buffer);
+        public override void Flush() => s.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
     // Removes files and folders (with everything below), given by their full names. Stopped = the ones not reached yet stay in the archive.
     public static void Delete(string zip, IReadOnlyList<(string Name, bool IsDir)> items, IWorkProgress? progress = null)
     {
+        OpenRead(zip).Dispose();
         using var fs = OpenToChange(zip);
         var (index, gone) = Look(fs, za => items.SelectMany(i =>
         {

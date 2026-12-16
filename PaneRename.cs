@@ -24,7 +24,7 @@ internal sealed partial class PaneView
     private void BeginMultiRename(List<Entry> targets)
     {
         CancelEdit(false);
-        _rnTargets = targets; _renaming = true;
+        _rnTargets = targets; _renaming = true; EnsureVisible();
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
         _edit.Text = "[N].[E]"; _edit.SelectAll();

@@ -59,11 +59,24 @@ Type: filesandordirs; Name: "{app}"
 
 [Code]
 
+// Only this user's copies count: another user of the computer may have Twin open, too.
+function GetCurrentProcessId(): DWORD; external 'GetCurrentProcessId@kernel32.dll stdcall';
+function ProcessIdToSessionId(ProcessId: DWORD; var SessionId: DWORD): BOOL; external 'ProcessIdToSessionId@kernel32.dll stdcall';
+
+function AppFilter(): String;
+var
+  Session: DWORD;
+begin
+  Result := '/fi "imagename eq {#AppExe}"';
+  if ProcessIdToSessionId(GetCurrentProcessId(), Session) then
+    Result := Result + ' /fi "session eq ' + IntToStr(Session) + '"';
+end;
+
 function IsAppRunning(): Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(ExpandConstant('{cmd}'), ExpandConstant('/c ""{sys}\tasklist.exe" /fi "imagename eq {#AppExe}" /nh | "{sys}\find.exe" /i "{#AppExe}""'), '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Result := Exec(ExpandConstant('{cmd}'), ExpandConstant('/c ""{sys}\tasklist.exe" ') + AppFilter() + ExpandConstant(' /nh | "{sys}\find.exe" /i "{#AppExe}""'), '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 // Asks every running copy to close, as its close button does, and waits for it. Never by force: it may be changing an archive or moving files.
@@ -74,7 +87,7 @@ var
 begin
   Result := not IsAppRunning();
   if Result then Exit;
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/im "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), AppFilter(), '', SW_HIDE, ewWaitUntilTerminated, Code);
   for I := 1 to 20 do
   begin
     Sleep(500);

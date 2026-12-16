@@ -36,12 +36,30 @@ internal static class Native
         return i == 0 ? $"{b} B" : (v < 10 ? $"{v:0.0} {u[i]}" : $"{v:0} {u[i]}");
     }
 
+    // Files named "note." or "note " can exist (made by Linux programs, or on a NAS), but Windows cuts the end off and would work with "note" instead.
+    // With this prefix it takes the path as it is; the shell refuses such paths altogether, so nothing happens to the wrong file.
+    private const string Raw = @"\\?\";
+    public static string Exact(string path)
+    {
+        if (path.StartsWith(Raw)) return path;
+        for (int i = 2; i < path.Length; i++)
+            if (path[i] is '.' or ' ' && (i + 1 == path.Length || path[i + 1] == '\\')) return path.StartsWith(@"\\") ? Raw + "UNC" + path[1..] : Raw + path;
+        return path;
+    }
+
     // ---- shell operations (one native progress dialog, conflict prompts, Recycle Bin) -----------------------------
     public const int FO_MOVE = 1, FO_COPY = 2, FO_DELETE = 3;
 
     public static bool FileOp(IntPtr owner, int func, IEnumerable<string> from, string? to, bool recycle = false, bool noConfirm = false)
     {
         var paths = from.ToList();
+        if (paths.Append(to ?? "").FirstOrDefault(p => p.StartsWith(Raw)) is { } odd)
+        {
+            if (func != FO_DELETE || recycle) throw new IOException($"Windows cannot use the name \"{Path.GetFileName(odd)}\" (a dot or space at the end). Rename it, or delete it with Shift+Del");
+            foreach (var p in paths.Where(p => p.StartsWith(Raw))) { if (!Directory.Exists(p)) File.Delete(p); else Directory.Delete(p, new DirectoryInfo(p).LinkTarget == null); }
+            paths.RemoveAll(p => p.StartsWith(Raw));
+            if (paths.Count == 0) return true;
+        }
         if (recycle && !RecycleBin.Takes(paths)) noConfirm = false;      // Windows asks before it deletes for good, but only when confirmations are on
         var op = new SHFILEOPSTRUCT
         {
@@ -101,6 +119,10 @@ internal static class Native
     [DllImport("combase.dll")] private static extern int RoGetActivationFactory(IntPtr cls, ref Guid iid, out IntPtr factory);
     [DllImport("combase.dll", CharSet = CharSet.Unicode)] private static extern int WindowsCreateString(string s, int len, out IntPtr h);
     [DllImport("combase.dll")] private static extern int WindowsDeleteString(IntPtr h);
+
+    // Sharing needs two libraries that are inside Twin.exe and normally loaded at the first use. An update puts another file in its place while this
+    // window goes on, and they could not be found there any more: so they are loaded at the start (8 ms, under 1 MB).
+    public static void LoadForShare() { foreach (var n in new[] { "Microsoft.Windows.SDK.NET", "WinRT.Runtime" }) try { System.Reflection.Assembly.Load(n); } catch { } }
 
     private static List<string> _sharePaths = new();
     private static Windows.ApplicationModel.DataTransfer.DataTransferManager? _dtm;

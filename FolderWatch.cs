@@ -15,7 +15,7 @@ internal sealed class FolderWatch(Action changed) : IDisposable
     // null = nothing to watch. Watching the same folder again is fine (after it broke off).
     public void Show(string? folder)
     {
-        Stop(); _folder = folder;
+        Stop(); if (folder != _folder) _broke = long.MinValue / 2; _folder = folder;
         if (folder == null) { All.Remove(this); return; }
         if (!All.Contains(this)) All.Add(this);
         if (_paused == 0) Begin();

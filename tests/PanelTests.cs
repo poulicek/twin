@@ -241,4 +241,18 @@ public class DiskTests
     {
         var w = new RunningWork(); using (var t = w.Start("copying")) { Assert.IsTrue(w.Any); t.Failed("no"); t.Failed("later"); } Assert.IsFalse(w.Any); Assert.AreEqual("no", w.Problem); w.Forget(); Assert.IsNull(w.Problem);
     }
+
+    [TestMethod] public void A_name_with_a_dot_at_the_end_is_not_the_one_without()
+    {
+        File.WriteAllText(_dir + @"\note", "good"); File.WriteAllText(@"\\?\" + _dir + @"\note.", "odd"); var odd = Native.Exact(_dir + @"\note.");
+        Assert.AreEqual("odd", File.ReadAllText(odd)); Assert.AreEqual(_dir + @"\a.b\c d", Native.Exact(_dir + @"\a.b\c d")); Assert.AreEqual(@"\\?\UNC\s\x\a \b", Native.Exact(@"\\s\x\a \b"));
+        foreach (int what in new[] { Native.FO_COPY, Native.FO_MOVE, Native.FO_DELETE }) Assert.ThrowsExactly<IOException>(() => Native.FileOp(0, what, new[] { _dir + @"\note", odd }, _dir + @"\x", recycle: what == Native.FO_DELETE));
+        Assert.ThrowsExactly<IOException>(() => Native.FileOp(0, Native.FO_COPY, new[] { _dir + @"\note" }, Native.Exact(_dir + @"\d.")));
+        Assert.AreEqual(0, ShellItems.Bind(new[] { odd }, ShellItems.Data, new Guid("0000010E-0000-0000-C000-000000000046")));
+        Renaming.Run(new[] { new Renaming.Item(odd, false, "fine") }); Assert.AreEqual("odd", File.ReadAllText(_dir + @"\fine")); Assert.AreEqual("good", File.ReadAllText(_dir + @"\note"));
+        File.Move(_dir + @"\fine", odd); Assert.IsTrue(Native.FileOp(0, Native.FO_DELETE, new[] { odd }, null)); CollectionAssert.AreEqual(new[] { "note" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray());
+    }
+
+    [TestMethod] public void What_is_inside_a_chosen_folder_goes_with_it() =>
+        CollectionAssert.AreEqual(new[] { @"C:\a", @"C:\ab\x", @"D:\a\b" }, FileCommands.Outermost(new[] { @"C:\a", @"C:\a\b\c", @"C:\ab\x", @"c:\A\z\", @"D:\a\b" }));
 }

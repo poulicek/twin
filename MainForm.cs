@@ -317,6 +317,7 @@ internal sealed class MainForm : ThemedForm
         base.OnShown(e); _active.Focus();
         if (_s.Problem is { } problem) BeginInvoke(() => DarkDialog.Info(this, "Settings", problem));
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
+        Task.Run(Native.LoadForShare);
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
     }

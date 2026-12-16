@@ -316,7 +316,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        _dirGen++; _counting.Cancel(); _counting = new();
+        _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
@@ -365,7 +365,7 @@ internal sealed partial class PaneView : Control
     public void GoBack() => GoHistory(true, 0);
     public void GoForward() => GoHistory(false, 0);
 
-    public string PathOf(Entry e) => e.IsDrive ? e.Name : e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name);
+    public string PathOf(Entry e) => e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p;
 
     public void Open(Entry? e)
     {
@@ -469,15 +469,20 @@ internal sealed partial class PaneView : Control
     }
 
     private CancellationTokenSource _counting = new();      // folder sizes of the place that is shown
+    private HashSet<string> _sizing = new(StringComparer.OrdinalIgnoreCase);      // the folders being counted
 
     public async void CalcDirSize(Entry e)
     {
         if (!e.IsDir || e.IsUp || e.IsDrive || InZip || InOnline || e.DirSize == FolderSize.Counting) return;
-        var full = PathOf(e); var stop = _counting.Token;
-        e.DirSize = FolderSize.Counting; Invalidate();
+        var full = PathOf(e); var stop = _counting.Token; var sizing = _sizing;
+        sizing.Add(full); e.DirSize = FolderSize.Counting; Invalidate();
         long total;
         try { total = await Task.Run(() => FolderSize.Of(full, stop), stop); } catch (OperationCanceledException) { return; }
-        if (!stop.IsCancellationRequested && _items.Find(x => x.IsDir && !x.IsUp && PathOf(x) == full) is { } now) { now.DirSize = total; Invalidate(); }      // the list may have been read again since
+        if (stop.IsCancellationRequested) return;
+        sizing.Remove(full);
+        if (_items.Find(x => x.IsDir && !x.IsUp && PathOf(x) == full) is { } now) now.DirSize = total;      // the list may have been read again since
+        foreach (var x in _items) if (x.DirSize == FolderSize.Counting && !sizing.Contains(PathOf(x))) x.DirSize = -1;      // renamed meanwhile
+        Invalidate();
     }
 
     public void CalcDirSizes(bool selectedOnly)
@@ -768,7 +773,7 @@ internal sealed partial class PaneView : Control
         if (InZip) { ShowMessage("Cannot rename inside an archive"); return; }
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
         if (several.Count > 1) { if (InOnline) { ShowMessage("Rename online items one at a time"); return; } BeginMultiRename(several); return; }
-        _renaming = true; _rnItem = c;
+        _renaming = true; _rnItem = c; EnsureVisible();
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
         _edit.Text = c.Name;

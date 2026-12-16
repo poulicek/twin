@@ -134,8 +134,7 @@ public class ZipTests
                 var files = Enumerable.Range(0, 6).Select(i => (FileOf("n" + i, Noise(10 + i, size)), "n" + i, false)).ToArray();
                 using (var hold = new FileStream(_zip, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    hold.Lock(before.Length + room, 1L << 40);
-                    Assert.ThrowsExactly<IOException>(() => ZipOps.Add(_zip, files, null, z => ZipOps.OpenToChange(z, FileShare.ReadWrite)), $"{size} {room}");
+                    Assert.ThrowsExactly<IOException>(() => ZipOps.Add(_zip, files, null, z => { hold.Lock(before.Length + room, 1L << 40); return ZipOps.OpenToChange(z, FileShare.ReadWrite); }), $"{size} {room}");
                 }
                 CollectionAssert.AreEqual(before, File.ReadAllBytes(_zip), $"{size} {room}");
             }
@@ -158,5 +157,75 @@ public class ZipTests
         Make(("p/q/x", A), ("r", A)); Assert.AreEqual(_zip + @"\p", PaneLocation.Nearest(_zip + @"\p\z\y"));
         ZipOps.Delete(_zip, new[] { ("p/q/x", false) }); Assert.AreEqual(_zip, PaneLocation.Nearest(_zip + @"\p\q"));
         File.Delete(_zip); Assert.AreEqual(_dir, PaneLocation.Nearest(_zip + @"\p\q"));
+    }
+
+    // Twin or the computer stops dead while adding: whatever had been written by then, the archive opens again with everything it held.
+
+    [TestMethod] public void Cut_off_while_adding_the_archive_comes_back()
+    {
+        byte[] A = ZipTests.A[..9_000], C = ZipTests.C[..7_000];
+        Make(("a", A), ("b/c", C)); var before = File.ReadAllBytes(_zip); Directory.CreateDirectory(Path.Combine(_dir, "folder"));
+        var inner = Path.Combine(_dir, "inner.zip"); using (var za = ZipFile.Open(inner, ZipArchiveMode.Create)) { using var s = za.CreateEntry("z", CompressionLevel.NoCompression).Open(); s.Write(Noise(9, 70_000)); }      // has an end mark of its own
+        ZipOps.Add(_zip, new[] { (Path.Combine(_dir, "folder"), "folder", false), (inner, "inner.zip", false), (FileOf("d", D[..90_000]), "d", false) }, null, z => ZipOps.OpenToChange(z, FileShare.ReadWrite)); var after = File.ReadAllBytes(_zip);
+        Assert.IsTrue(after.AsSpan(0, before.Length).SequenceEqual(before));      // nothing of it was touched
+        var cuts = Enumerable.Range(0, 60).Select(i => before.Length + (int)((after.Length - before.Length - 1L) * i / 59)).Concat(Enumerable.Range(1, 120).Select(i => after.Length - i)).Concat(Enumerable.Range(0, 60).Select(i => before.Length + i)).Distinct();
+        foreach (int cut in cuts)
+            foreach (bool zeros in new[] { false, true })      // zeros: the length reached the disk, the contents did not
+            {
+                if (zeros && cut % 7 != 0) continue;
+                var now = after[..cut]; if (zeros) { Array.Resize(ref now, after.Length); if (now.AsSpan().SequenceEqual(after)) continue; }      // (the last bytes are zeros anyway)
+                Make2(now);
+                CollectionAssert.AreEqual(new[] { "a", "b" }, ZipOps.Read(_zip, "", null).Select(e => e.Name).Order().ToArray(), cut + " " + zeros);
+                ZipOps.Add(_zip, new[] { (FileOf("e", A), "e", false) }); Holds(("a", A), ("b/c", C), ("e", A));
+            }
+    }
+    private void Make2(byte[] zip) => File.WriteAllBytes(_zip, zip);
+
+    [TestMethod] public void An_archive_damaged_in_another_way_is_not_touched()
+    {
+        Make(("a", A), ("c", C)); var whole = File.ReadAllBytes(_zip);
+        foreach (var bad in new[] { whole[..(whole.Length - 30)], whole[..200_000], whole.Concat(Noise(8, 100_000)).ToArray(), Noise(7, 50_000), Array.Empty<byte>() })
+        {
+            Make2(bad); Assert.ThrowsExactly<InvalidDataException>(() => ZipOps.Read(_zip, "", null)); CollectionAssert.AreEqual(bad, File.ReadAllBytes(_zip));
+        }
+    }
+
+    // An archive whose names are in an old code page, without saying so
+    private void Old(int page, params (string Name, byte[] Data)[] files)
+    {
+        File.Delete(_zip); using var fs = new FileStream(_zip, FileMode.CreateNew); var enc = System.Text.CodePagesEncodingProvider.Instance.GetEncoding(page)!;
+        using (var za = new ZipArchive(fs, ZipArchiveMode.Create, true)) for (int i = 0; i < files.Length; i++) { using var s = za.CreateEntry(new string((char)('A' + i), enc.GetByteCount(files[i].Name)), CompressionLevel.NoCompression).Open(); s.Write(files[i].Data); }
+        fs.Position = 0; var b = new byte[fs.Length]; fs.ReadExactly(b);
+        for (int i = 0; i < files.Length; i++) { var name = enc.GetBytes(files[i].Name); var mark = Enumerable.Repeat((byte)('A' + i), name.Length).ToArray(); int at = b.AsSpan().IndexOf(mark); name.CopyTo(b, at); at = b.AsSpan().LastIndexOf(mark); name.CopyTo(b, at); }
+        fs.Position = 0; fs.Write(b);
+    }
+
+    [TestMethod] public void Old_names_are_readable_and_never_the_same()
+    {
+        var names = new ZipNames(852); string Read(string s, System.Text.Encoding e) => names.GetString(e.GetBytes(s));
+        Assert.AreEqual("Příliš žluťoučký kůň.txt", Read("Příliš žluťoučký kůň.txt", System.Text.CodePagesEncodingProvider.Instance.GetEncoding(852)!)); Assert.AreEqual("Příliš žluťoučký kůň.txt", Read("Příliš žluťoučký kůň.txt", System.Text.Encoding.UTF8));
+        foreach (int page in new[] { 437, 850, 852, 866, 932, 936, 1250, 65001, 12345 }) { var n = new ZipNames(page); Assert.AreEqual(128, Enumerable.Range(128, 128).Select(i => n.GetString(new[] { (byte)'x', (byte)i, (byte)'.' })).Distinct().Count(), page.ToString()); }
+    }
+
+    [TestMethod] public void Files_with_old_names_all_arrive()
+    {
+        const string one = "á-old.txt", two = "é-old.txt"; Old(852, (one, A), (two, C)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
+        var items = ZipOps.Read(_zip, "", null); Assert.HasCount(2, items);
+        var r = Transfer.Plan(items.Select(i => new OnlineDrive.Item(_zip + "\\" + i.Name, false, default)), to, true).Run(true);
+        Assert.AreEqual(2, r.Done); Assert.IsEmpty(r.Failed); Assert.HasCount(2, Directory.GetFiles(to)); CollectionAssert.AreEquivalent(new[] { A.Length, C.Length }, Directory.GetFiles(to).Select(f => (int)new FileInfo(f).Length).ToArray()); Assert.IsEmpty(ZipOps.Read(_zip, "", null));
+        Old(852, (one, A), (two, C)); ZipOps.Delete(_zip, new[] { (ZipOps.Read(_zip, "", null)[0].Name, false) }); Assert.HasCount(1, ZipOps.Read(_zip, "", null));
+    }
+
+    [TestMethod] public void Somebodys_part_file_is_left_alone()
+    {
+        Make(("film.part", A), ("film", C)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
+        Assert.IsTrue(ZipOps.Extract(_zip, new[] { ("film.part", false, to, "film.part"), ("film", false, to, "film") }).All(x => x == null));
+        CollectionAssert.AreEqual(A, File.ReadAllBytes(to + "\\film.part")); CollectionAssert.AreEqual(C, File.ReadAllBytes(to + "\\film")); Assert.HasCount(2, Directory.GetFiles(to));
+    }
+
+    [TestMethod] public void A_name_with_a_dot_at_the_end_does_not_replace_another_file()
+    {
+        Make(("note.", A)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to); File.WriteAllText(to + "\\note", "mine");
+        var plan = Transfer.Plan(new[] { new OnlineDrive.Item(_zip + "\\note.", false, default) }, to, false); Assert.HasCount(1, plan.Clashes); plan.Run(false); Assert.AreEqual("mine", File.ReadAllText(to + "\\note"));
     }
 }

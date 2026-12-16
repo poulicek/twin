@@ -75,6 +75,9 @@ internal sealed class Transfer
         for (int i = 2; ; i++) if ($"{stem} ({i}){ext}" is var n && !taken(n)) return n;
     }
 
+    // A file on its way to `target`: next to it, under a name nobody has ("<name>.part" could be somebody's).
+    public static string Part(string target) => Path.Combine(Path.GetDirectoryName(target)!, $"twin-{Guid.NewGuid().ToString("N")[..12]}.part");
+
     // Every item gets its turn; afterwards the first problem is thrown (so that a move keeps the original). Without a connection, or when the user wants to stop, it ends at once.
     public static void Each<T>(IEnumerable<T> items, Func<T, string> name, Action<T> act)
     {
@@ -93,15 +96,18 @@ internal sealed class Transfer
 
     private List<Entry> List(string dir) => OnlinePath.Is(dir) ? _cloud.List(dir) : PaneLocation.Of(dir).List(true, null).Items;
 
+    // Windows cuts dots and spaces at the end of a name: "a." would replace "a" without a question.
+    private string NameThere(string name) => _to.Kind == LocationKind.Folder && name.TrimEnd('.', ' ') is { Length: > 0 } n ? n : name;
+
     private List<Node> Group(List<OnlineDrive.Item> items, string dir)
     {
         var there = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         if (items.Count > 0) foreach (var e in List(dir)) there.TryAdd(e.Name, e);
-        var wanted = items.Select(i => OnlinePath.Leaf(i.Path)).ToHashSet(StringComparer.OrdinalIgnoreCase); var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var wanted = items.Select(i => NameThere(OnlinePath.Leaf(i.Path))).ToHashSet(StringComparer.OrdinalIgnoreCase); var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodes = new List<Node>();
         foreach (var item in items)
         {
-            var name = OnlinePath.Leaf(item.Path);
+            var name = NameThere(OnlinePath.Leaf(item.Path));
             if (used.Contains(name)) name = FreeName(name, item.IsDir, n => there.ContainsKey(n) || wanted.Contains(n) || used.Contains(n));      // two items of one name: both arrive
             used.Add(name);
             var node = new Node { Item = item, Dir = dir, Name = name }; nodes.Add(node);

@@ -3,8 +3,8 @@ using System.Buffers.Binary;
 namespace Twin;
 
 // The list at the end of an archive that says which files it holds and where each starts (the "central directory"). Changing an archive in
-// place means: the new files go where the list was, then a new list is written behind them. The old list stays here until then, so `Restore`
-// can put everything back as it was.
+// place means: the new files go behind the list, then a new list is written behind them; the old one stays inside as a small gap (a list that
+// was overwritten would be lost if the computer stopped there). `Restore` cuts off what was added; `Mend` does the same for an archive found unfinished.
 internal sealed class ZipIndex
 {
     public sealed class Record
@@ -40,7 +40,8 @@ internal sealed class ZipIndex
 
     public List<Record> Records { get; private set; } = new();
     public long Start { get; private set; }      // where the list begins = where the files end
-    private byte[] _tail = Array.Empty<byte>(), _comment = Array.Empty<byte>();
+    private long _end;      // the length of the archive
+    private byte[] _comment = Array.Empty<byte>();
 
     private static InvalidDataException Damaged() => new("The archive is damaged or of an unknown kind, it was not changed");
 
@@ -64,14 +65,64 @@ internal sealed class ZipIndex
             count = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(32)); length = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(40)); start = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(48));
         }
         if (start < 0 || length < 0 || start + length > at + e || s.Length - start > int.MaxValue) throw Damaged();
-        var ix = new ZipIndex { Start = start, _tail = new byte[s.Length - start], _comment = end[(e + 22)..(e + 22 + U16(20))] };
-        s.Position = start; s.ReadExactly(ix._tail);
-        for (int i = 0, n = 0; n < count; n++) { var r = Record.At(ix._tail, i); if (r.Offset < 0 || r.Offset >= start) throw Damaged(); ix.Records.Add(r); i += r.Raw.Length; }
+        var ix = new ZipIndex { Start = start, _end = s.Length, _comment = end[(e + 22)..(e + 22 + U16(20))] };
+        var list = new byte[length]; s.Position = start; s.ReadExactly(list);
+        for (int i = 0, n = 0; n < count; n++) { var r = Record.At(list, i); if (r.Offset < 0 || r.Offset >= start) throw Damaged(); ix.Records.Add(r); i += r.Raw.Length; }
         return ix;
     }
 
-    // The archive as it was when the list was read (nothing before Start was written).
-    public void Restore(Stream s) { s.Position = Start; s.Write(_tail); s.SetLength(s.Position); s.Flush(); }
+    // The records of a list (without the end mark).
+    public static List<Record> Parse(byte[] list)
+    {
+        var records = new List<Record>();
+        for (int i = 0; i + 4 <= list.Length && BinaryPrimitives.ReadUInt32LittleEndian(list.AsSpan(i)) == 0x02014b50; i += records[^1].Raw.Length) records.Add(Record.At(list, i));
+        return records;
+    }
+
+    // The archive as it was when the list was read (everything new is behind it).
+    public void Restore(Stream s) { s.SetLength(_end); s.Flush(); }
+
+    // An archive that cannot be opened because adding to it was cut off (a crash, no power, the drive was pulled out): its last complete list is
+    // still inside, followed by the files that were being added. Those are cut off. False when that is not what happened; then nothing is changed.
+    public static bool Mend(string zip)
+    {
+        try
+        {
+            using var s = new FileStream(zip, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var buf = new byte[(1 << 20) + 3];
+            for (long to = s.Length; to > 0; to -= 1 << 20)
+            {
+                long from = Math.Max(0, to - (1 << 20)); int n = (int)(Math.Min(to + 3, s.Length) - from);      // (3: a mark across two blocks)
+                s.Position = from; s.ReadExactly(buf, 0, n);
+                for (int i = n; (i = buf.AsSpan(0, i).LastIndexOf("PK\x5\x6"u8)) >= 0;)
+                    if (Complete(s, from + i) is { } end)
+                    {
+                        var next = new byte[4]; s.Position = end;
+                        if (end + 4 > s.Length) return false;
+                        s.ReadExactly(next);
+                        if (!next.AsSpan().SequenceEqual("PK\x3\x4"u8) && next.Any(b => b != 0)) return false;      // (zeros: what did not reach the disk)
+                        s.SetLength(end); s.Flush(true); return true;
+                    }
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    // The end mark at `at` closes a complete list that stands right before it: where the archive ended then.
+    private static long? Complete(FileStream s, long at)
+    {
+        byte[] Get(long from, long size) { var b = new byte[size]; s.Position = from; s.ReadExactly(b); return b; }
+        if (at + 22 > s.Length) return null;
+        var e = Get(at, 22); long count = BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(10)), length = BinaryPrimitives.ReadUInt32LittleEndian(e.AsSpan(12)), start = BinaryPrimitives.ReadUInt32LittleEndian(e.AsSpan(16)), stop = at;
+        if (at >= 76 && Get(at - 76, 76) is var w && BinaryPrimitives.ReadUInt32LittleEndian(w) == 0x06064b50 && BinaryPrimitives.ReadUInt32LittleEndian(w.AsSpan(56)) == 0x07064b50)
+        {
+            count = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(32)); length = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(40)); start = BinaryPrimitives.ReadInt64LittleEndian(w.AsSpan(48)); stop = at - 76;
+        }
+        long end = at + 22 + BinaryPrimitives.ReadUInt16LittleEndian(e.AsSpan(20));
+        if (start < 0 || length < 0 || length > int.MaxValue || start + length != stop || end > s.Length) return null;
+        try { var list = Parse(Get(start, length)); return list.Count == count && list.Sum(r => (long)r.Raw.Length) == length && list.All(r => r.Offset >= 0 && r.Offset < start) ? end : null; } catch { return null; }
+    }
 
     // The archive now holds these files and ends with the list at `start`.
     public void Write(Stream s, List<Record> records, long start)
@@ -88,7 +139,7 @@ internal sealed class ZipIndex
         Put(0x06054b50, 4); Put(0, 4); Put(Math.Min(count, 0xFFFF), 2); Put(Math.Min(count, 0xFFFF), 2); Put(Math.Min(length, uint.MaxValue), 4); Put(Math.Min(start, uint.MaxValue), 4);
         Put(_comment.Length, 2); m.Write(_comment);
         s.Position = start; m.WriteTo(s); s.SetLength(s.Position); s.Flush();
-        Records = records; Start = start; _tail = m.ToArray();
+        Records = records; Start = start; _end = s.Length;
     }
 
     // Takes files out: what follows moves down over them. Stopped on the way, the archive stays complete: a file whose data is still untouched stays

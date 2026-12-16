@@ -381,7 +381,7 @@ internal static class OnlineDrive
         {
             if (loc != null) r1 = Send(HttpMethod.Get, loc, null, auth: false); else Check(r0);
             Check(r1);
-            var part = target + ".part";
+            var part = Transfer.Part(target);
             try
             {
                 using (var fs = File.Create(part)) r1.Content.ReadAsStream().CopyTo(fs);
@@ -390,6 +390,7 @@ internal static class OnlineDrive
             catch { try { File.Delete(part); } catch { } throw; }      // an interrupted download leaves nothing behind
         }
         finally { if (!ReferenceEquals(r1, r0)) r1.Dispose(); }
+        if (time == default) try { if (Get(Url(path) + "?$select=lastModifiedDateTime").TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) time = dt.ToLocalTime(); } catch { }      // dragged from another window
         if (time != default) try { File.SetLastWriteTime(target, time); } catch { }
         if (mark) try { File.WriteAllText(target + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch { }
     }

@@ -79,4 +79,15 @@ public class OnlineDriveTests
         }
         finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = null; OnlineAuth.Http = http; Directory.Delete(dir, true); }
     }
+
+    [TestMethod] public void A_dragged_file_keeps_its_date()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-down").FullName;
+        try
+        {
+            Answers((u, _) => u.Contains("/content") ? Ok("x") : u.Contains("lastModified") ? Ok("{\"lastModifiedDateTime\":\"2020-05-06T07:08:09Z\"}") : null);
+            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"onedrive:\a.txt", false, default), dir, "a.txt"); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTimeUtc(dir + "\\a.txt"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
