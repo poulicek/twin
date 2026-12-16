@@ -4,7 +4,8 @@ namespace Twin;
 // resulting name(s), and the same editor for several marked items at once.
 internal sealed partial class PaneView
 {
-    private List<Entry>? _rnTargets;                  // several marked items; null = the item under the cursor
+    private List<Entry>? _rnTargets;                  // several marked items; null = one item
+    private Entry? _rnItem;                           // the one item, whatever is under the cursor by the time of Enter
     private bool _rnActive;
     private RenamePopup? _rnPop;
     private List<RenameMask.Var> _rnSugg = new();
@@ -54,23 +55,7 @@ internal sealed partial class PaneView
         return l;
     }
 
-    // first problem with the planned names, or null
-    private string? RnProblem(List<Entry> items, List<string> names)
-    {
-        var inv = System.IO.Path.GetInvalidFileNameChars();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var current = new HashSet<string>(items.Select(x => x.Name), StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < names.Count; i++)
-        {
-            var n = names[i];
-            if (n.Length == 0) return $"Empty name for \"{items[i].Name}\"";
-            if (n.IndexOfAny(inv) >= 0) return $"Invalid characters in \"{n}\"";
-            if (!seen.Add(n)) return $"\"{n}\" would be used twice";
-            if (!current.Contains(n) && (File.Exists(System.IO.Path.Combine(RnFolder(items[i]), n)) || Directory.Exists(System.IO.Path.Combine(RnFolder(items[i]), n))))
-                return $"\"{n}\" already exists";
-        }
-        return null;
-    }
+    private List<Renaming.Item> RnPlan(List<Entry> items, List<string> names) => items.Select((e, i) => new Renaming.Item(PathOf(e), e.IsDir, names[i])).ToList();
 
     private void UpdateRn()
     {
@@ -94,16 +79,17 @@ internal sealed partial class PaneView
         if (_rnTargets != null)
         {
             var names = RnNames(_rnTargets, text);
-            var dup = names.GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            string Full(int i) => RnFolder(_rnTargets[i]) + "\\" + names[i];
+            var dup = names.Select((_, i) => Full(i)).GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
             int shown = Math.Min(6, names.Count);
             for (int i = 0; i < shown; i++)
             {
-                bool bad = names[i].Length == 0 || names[i].IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || dup.Contains(names[i]);
+                bool bad = names[i].Length == 0 || names[i].IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || dup.Contains(Full(i));
                 prev.Add(new(_rnTargets[i].Name, names[i], bad));
             }
             more = names.Count - shown;
         }
-        else if (Current is { } cur && RenameMask.HasVars(text))
+        else if (_rnItem is { } cur && RenameMask.HasVars(text))
         {
             var n = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
             prev.Add(new(cur.Name, n, n.Length == 0 || n.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0));
@@ -154,34 +140,22 @@ internal sealed partial class PaneView
             foreach (var x in _items)      // hits inside a renamed folder
                 if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = now + f[old.Length..];
         }
+        if (_again != null) StartSearch(true);      // the new hits may still have the old names
+        else if (_sPump.Enabled && items.Count > 0) _focusHit = PathOf(items[0].E);      // stay on it when the finished list is sorted
         Invalidate();
     }
 
-    // Enter in multi mode: validate, then rename (two steps through temporary names when new names collide with old ones)
+    // Enter in multi mode: all of them or, when one is in use, none
     private bool CommitMulti(List<Entry> targets, string mask)
     {
         var names = RnNames(targets, mask);
-        var problem = RnProblem(targets, names);
-        if (problem != null) { ShowMessage(problem); return false; }
+        var plan = RnPlan(targets, names);
+        if (Renaming.Problem(plan) is { } problem) { ShowMessage(problem); return false; }
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }
         EndRnUi(); Focus();
-        var pairs = targets.Select((e, i) => (E: e, New: names[i])).Where(p => !string.Equals(p.New, p.E.Name, StringComparison.Ordinal)).ToList();
         try
         {
-            var olds = new HashSet<string>(pairs.Select(p => p.E.Name), StringComparer.OrdinalIgnoreCase);
-            bool overlap = pairs.Any(p => olds.Contains(p.New) && !string.Equals(p.New, p.E.Name, StringComparison.OrdinalIgnoreCase));
-            void Mv(Entry e, string src, string dst) { if (e.IsDir) Directory.Move(src, dst); else File.Move(src, dst); }
-            if (overlap)
-            {
-                var tmp = new List<(Entry E, string Tmp, string New)>();
-                foreach (var p in pairs)
-                {
-                    var t = System.IO.Path.Combine(RnFolder(p.E), Guid.NewGuid().ToString("N") + ".twin-rename");
-                    Mv(p.E, PathOf(p.E), t); tmp.Add((p.E, t, p.New));
-                }
-                foreach (var t in tmp) Mv(t.E, t.Tmp, System.IO.Path.Combine(RnFolder(t.E), t.New));
-            }
-            else foreach (var p in pairs) Mv(p.E, PathOf(p.E), System.IO.Path.Combine(RnFolder(p.E), p.New));
+            Renaming.Run(plan);
             if (!InResults) foreach (var n in names) _pending.Add((_path, n));      // keep the marks over the reload
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }

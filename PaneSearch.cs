@@ -179,6 +179,7 @@ internal sealed partial class PaneView
     private void PumpSearch()
     {
         if (_results is not { } s) { _sPump.Stop(); return; }
+        if (_edit.Visible) return;      // a name is being edited: the rows stay where they are until it is done
         var into = _again ?? _items; int had = into.Count;
         s.Take(into);
         if (s.Running) { if (into.Count != had || s.Query.Content) Invalidate(); return; }

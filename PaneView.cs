@@ -286,6 +286,7 @@ internal sealed partial class PaneView : Control
     private void Apply(string path, List<Entry> list, long free, string? focus, bool push, bool keepSel)
     {
         bool same = string.Equals(path, _path, StringComparison.OrdinalIgnoreCase) && _loaded;
+        if (!same) CancelEdit(false);      // a name being edited belongs to the folder that is left
         string? curName = Current?.Name;
         HashSet<string>? sel = same && keepSel ? _items.Where(x => x.Sel).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         if (!same && _loaded)
@@ -862,7 +863,7 @@ internal sealed partial class PaneView : Control
         if (InZip) { ShowMessage("Cannot rename inside an archive"); return; }
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
         if (several.Count > 1) { if (InOnline) { ShowMessage("Rename online items one at a time"); return; } BeginMultiRename(several); return; }
-        _renaming = true;
+        _renaming = true; _rnItem = c;
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
         _edit.Text = c.Name;
@@ -1023,7 +1024,7 @@ internal sealed partial class PaneView : Control
         if (_rnTargets != null && _renaming && _newEntry == null) { CommitMulti(_rnTargets, _edit.Text); return; }
         var text = _edit.Text.Trim();
         bool renaming = _renaming;
-        var cur = Current;
+        var cur = _rnItem;
         bool isNew = _newEntry != null;
         var maker = _newMaker; _newMaker = null;
         var nc = _ncCur;
