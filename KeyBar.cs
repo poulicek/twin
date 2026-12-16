@@ -5,7 +5,7 @@ internal sealed class KeyBar : Control
 {
     private static readonly (string Key, string Label, Keys K)[] Cells =
     {
-        ("F1", "Help", Keys.F1), ("F2", "Rename", Keys.F2), ("F3", "Share", Keys.F3), ("F4", "Open with", Keys.F4),
+        ("F1", "Help", Keys.F1), ("F2", "Rename", Keys.F2), ("F3", "Open with", Keys.F3), ("F4", "Share", Keys.F4),
         ("F5", "Copy", Keys.F5), ("F6", "Move", Keys.F6), ("F7", "New", Keys.F7), ("F8", "Delete", Keys.F8),
     };
 

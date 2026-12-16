@@ -340,7 +340,7 @@ internal sealed class MainForm : ThemedForm
 
     private bool IsFav(string path) => _s.Favorites.Contains(path, StringComparer.OrdinalIgnoreCase);
 
-    // F3: share the selected items (or the one under the cursor) through the shell's Share command.
+    // F4: share the selected items (or the one under the cursor) through the shell's Share command.
     private void ShareSelected()
     {
         if (ZipBlock()) return;
@@ -605,8 +605,8 @@ internal sealed class MainForm : ThemedForm
         {
             case Keys.Tab: case Keys.Shift | Keys.Tab: if (!_maxPane) Other.Focus(); return true;
             case Keys.F1: ShowHelp(); return true;
-            case Keys.F3: ShareSelected(); return true;
-            case Keys.F4: OpenWithSelected(); return true;
+            case Keys.F3: OpenWithSelected(); return true;
+            case Keys.F4: ShareSelected(); return true;
             case Keys.Control | Keys.E: RevealInExplorer(); return true;
             case Keys.Control | Keys.Shift | Keys.E: EditFile(); return true;
             case Keys.F5: CopyMove(false); return true;
@@ -675,7 +675,7 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    // F4: the "Open with" dialog for the file under the cursor.
+    // F3: the "Open with" dialog for the file under the cursor.
     private void OpenWithSelected()
     {
         if (ZipBlock()) return;
@@ -1327,7 +1327,7 @@ internal sealed class MainForm : ThemedForm
             var first = targets[0]; var full = pane.PathOf(first);
             if (single && first.IsDir) m.Add("Open in File Explorer", () => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{full}\"") { UseShellExecute = true }));
             else m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single && !first.IsDir) { m.Add("Open with…\tF4", () => Native.OpenWith(Handle, full)); }
+            if (single && !first.IsDir) { m.Add("Open with…\tF3", () => Native.OpenWith(Handle, full)); }
             if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
             if (single) m.Add("Show in File Explorer\tCtrl+E", RevealInExplorer);
             m.AddSeparator();
@@ -1335,7 +1335,7 @@ internal sealed class MainForm : ThemedForm
             m.Add("Copy\tCtrl+C", () => ClipCopy(false, targets));
             m.Add("Paste\tCtrl+V", ClipPaste, clip && pane.Path.Length > 0);
             m.Add("Copy as path\tAlt+Ins", () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
-            m.Add("Share\tF3", () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
+            m.Add("Share\tF4", () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
             m.AddSeparator();
             if (!targets.All(IsZip)) m.Add("Compress to ZIP\tAlt+F5", () => CompressItems(targets));
             else
