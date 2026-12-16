@@ -63,7 +63,7 @@ function IsAppRunning(): Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(ExpandConstant('{cmd}'), '/c tasklist /fi "imagename eq {#AppExe}" /nh | find /i "{#AppExe}"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Result := Exec(ExpandConstant('{cmd}'), ExpandConstant('/c ""{sys}\tasklist.exe" /fi "imagename eq {#AppExe}" /nh | "{sys}\find.exe" /i "{#AppExe}""'), '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 // Asks every running copy to close, as its close button does, and waits for it. Never by force: it may be changing an archive or moving files.
