@@ -119,7 +119,6 @@ internal sealed partial class PaneView : Control
         _edit.KeyDown += EditKey;
         _edit.LostFocus += (_, _) => { if (_edit.Visible && !_closing) CancelEdit(false); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
-        InitBusy();
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); if (!_edit.Visible) Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); };
@@ -1352,6 +1351,7 @@ internal sealed partial class PaneView : Control
     {
         var g = e.Graphics; var p = Theme.P;
         if (Gutter != _gutter || WantedCols() != _cols) Relayout();
+        if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);
         var card = new Rectangle(0, 0, Width, Height);
         using var cardPath = Gfx.Round(new RectangleF(0, 0, Width, Height), _radius);
@@ -1648,7 +1648,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watcher?.Dispose(); _msgTimer.Dispose(); _busyTimer.Dispose(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
+        if (disposing) { _watcher?.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
         base.Dispose(disposing);
     }
 }

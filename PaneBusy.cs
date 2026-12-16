@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+
 namespace Twin;
 
 // "Something is on its way" indicator of a panel: a thin bar sliding along the status line, the text in the status line and, while an
@@ -7,8 +11,13 @@ internal sealed partial class PaneView
 {
     private int _busy;
     private string _busyText = "";
-    private double _busyPhase;
-    private readonly System.Windows.Forms.Timer _busyTimer = new() { Interval = 30 };
+    private const double BusyPeriod = 1600;                    // ms for one pass of the bar
+    private readonly Stopwatch _busyClock = new();             // the position comes from the time, so a late frame never slows the bar down
+    private BusyLoop? _busyLoop;
+    private readonly List<double> _busyFrames = new();         // diagnostic: --busytest
+    private bool _busyLog;
+
+    [DllImport("dwmapi.dll")] private static extern int DwmFlush();
 
     private sealed class BusyToken(PaneView pane) : IDisposable
     {
@@ -16,36 +25,79 @@ internal sealed partial class PaneView
         public void Dispose() { if (_done) return; _done = true; pane.EndBusy(); }
     }
 
-    private void InitBusy()
+    // One frame per screen refresh: DwmFlush waits for the next composition on a background thread, the frame is painted on the UI thread.
+    // (A WinForms timer ticks unevenly, in steps of 15.6 ms, which makes the bar stutter.)
+    private sealed class BusyLoop
     {
-        _busyTimer.Tick += (_, _) =>
+        public volatile bool Stop;
+        private volatile bool _pending;
+
+        public BusyLoop(PaneView pane)
         {
-            _busyPhase = (_busyPhase + 0.02) % 1;
-            if (IsHandleCreated) Invalidate(new Rectangle(0, Height - _statH - Px(2), Width, Px(4)));
-        };
+            new Thread(() =>
+            {
+                long last = Stopwatch.GetTimestamp();
+                while (!Stop)
+                {
+                    if (DwmFlush() != 0 || Stopwatch.GetElapsedTime(last).TotalMilliseconds < 2) Thread.Sleep(8);      // screen off, no composition: do not spin
+                    last = Stopwatch.GetTimestamp();
+                    if (Stop || _pending || !pane.IsHandleCreated) continue;
+                    _pending = true;
+                    try { pane.BeginInvoke(() => { _pending = false; if (!Stop) pane.BusyFrame(); }); }
+                    catch (InvalidOperationException) { return; }      // the window is gone
+                }
+            }) { IsBackground = true, Name = "Busy indicator" }.Start();
+        }
     }
+
+    // The strip under the status divider: nothing else is ever drawn there, so a frame repaints only this (see OnPaint).
+    private Rectangle BusyStrip => new(Px(8), Height - _statH, Math.Max(0, Width - Px(16)), Px(3));
+
+    private void BusyFrame()
+    {
+        if (!Visible) return;
+        if (_busyLog) _busyFrames.Add(_busyClock.Elapsed.TotalMilliseconds);
+        Invalidate(BusyStrip);
+        Update();
+    }
+
+    private void StopBusy() { if (_busyLoop != null) _busyLoop.Stop = true; _busyLoop = null; }
 
     public IDisposable Busy(string text)
     {
         _busyText = text;
-        if (_busy++ == 0) { _busyPhase = 0; _busyTimer.Start(); }
+        if (_busy++ == 0) { _busyClock.Restart(); _busyLoop = new BusyLoop(this); }
         Invalidate();
         return new BusyToken(this);
     }
 
     private void EndBusy()
     {
-        if (_busy > 0 && --_busy == 0) { _busyTimer.Stop(); _busyText = ""; }
+        if (_busy > 0 && --_busy == 0) { StopBusy(); _busyText = ""; }
         Invalidate();
     }
 
     private void DrawBusy(Graphics g, Palette p)
     {
         if (_busy == 0) return;
-        int y = Height - _statH, w = Width - Px(16), seg = w * 3 / 10;
-        int x = Px(8) + (int)((w + seg) * _busyPhase) - seg;
-        var r = Rectangle.Intersect(new Rectangle(x, y - Px(1), seg, Px(3)), new Rectangle(Px(8), y - Px(1), w, Px(3)));
-        if (r.Width > 0) using (var b = new SolidBrush(p.Accent)) g.FillRectangle(b, r);
+        var strip = BusyStrip;
+        float seg = strip.Width * 0.3f, x = strip.X - seg + (float)((strip.Width + seg) * (_busyClock.Elapsed.TotalMilliseconds % BusyPeriod / BusyPeriod));
+        var r = RectangleF.Intersect(new RectangleF(x, strip.Y, seg, strip.Height), strip);
+        if (r.Width <= 0) return;
+        var old = (g.SmoothingMode, g.PixelOffsetMode);
+        g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.Half;      // soft ends: the bar moves by fractions of a pixel
+        using (var b = new SolidBrush(p.Accent)) g.FillRectangle(b, r);
+        (g.SmoothingMode, g.PixelOffsetMode) = old;
+    }
+
+    // A frame of the bar alone; false = something else needs painting too.
+    private bool DrawBusyOnly(Graphics g, Palette p, Rectangle clip)
+    {
+        if (_busy == 0 || !BusyStrip.Contains(clip)) return false;
+        using (var b = new SolidBrush(p.Back)) g.FillRectangle(b, clip);
+        Gfx.Line(g, p.Stroke, Px(8), Height - _statH, Width - Px(8), Height - _statH);
+        DrawBusy(g, p);
+        return true;
     }
 
     // An online folder that has not arrived yet: say so in the empty list.
@@ -56,7 +108,8 @@ internal sealed partial class PaneView
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
-    public void DebugBusy() { Apply("onedrive:\\Documents", new List<Entry>(), -1, null, false, false); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
+    public string BusyStats() => string.Join("\r\n", _busyFrames.Zip(_busyFrames.Skip(1), (a, b) => (b - a).ToString("0.0")));
+    public void DebugBusy() { _busyLog = true; Apply("onedrive:\\Documents", new List<Entry>(), -1, null, false, false); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
 
     // Start-up: the panel shows the saved online folder at once (empty, with the indicator) and fills it when OneDrive answers.
     // If the folder cannot be read (signed out, offline, deleted) the panel goes to `fallback`.
