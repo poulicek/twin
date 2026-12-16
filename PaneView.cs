@@ -32,7 +32,8 @@ internal sealed partial class PaneView : Control
     public event Action<PaneView, Point, ContextKind>? ContextRequested;
 
     private List<Entry> _items = new();
-    private string _path = "";
+    private PaneLocation _loc = PaneLocation.ThisPc;      // where this panel is; _path = its path
+    private string _path => _loc.Path;
     private int _cursor, _top;
     private bool _loaded, _inCloud;
     private bool _loadError;      // the last listing failed (see StartOnline)
@@ -71,9 +72,10 @@ internal sealed partial class PaneView : Control
     public string FilterText => _filterText;
     public bool InCloud => _inCloud;
     // inside a .zip archive: (archive file, folder inside it with '/' separators)
-    public (string Zip, string Inner)? ZipInfo => ZipPath.Split(_path);
-    public bool InZip => ZipInfo != null;
-    public bool InOnline => OnlineDrive.Is(_path);                // a folder of the online OneDrive (onedrive:\...)
+    public PaneLocation Where => _loc;
+    public (string Zip, string Inner)? ZipInfo => _loc.Archive;
+    public bool InZip => _loc.Kind == LocationKind.Zip;
+    public bool InOnline => _loc.Kind == LocationKind.Online;                // a folder of the online OneDrive (onedrive:\...)
 
     private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
@@ -250,11 +252,11 @@ internal sealed partial class PaneView : Control
         CancelEdit(false);
         _loadError = false;
         _loadBusy?.Dispose();      // a newer navigation ends the indicator of the one it replaces at once (the old request is only abandoned, its answer is dropped)
-        _loadBusy = OnlineDrive.Is(path) ? Busy("Loading from OneDrive Online…") : null;
+        _loadBusy = OnlinePath.Is(path) ? Busy("Loading from OneDrive Online…") : null;
         try
         {
             bool hidden = ShowHidden; var flt = _filter;
-            var (list, free) = await Task.Run(() => Read(path, hidden, flt));
+            var (list, free) = await Task.Run(() => PaneLocation.Of(path).List(hidden, flt));
             if (gen != _gen || IsDisposed) return;
             Apply(path, list, free, focus, push, keepSel);
         }
@@ -262,7 +264,7 @@ internal sealed partial class PaneView : Control
         {
             if (!_loaded)
             {
-                var up = Parent2(path);
+                var up = PaneLocation.ParentOf(path);
                 _loaded = true;                       // avoid a fallback loop; "" (This PC) cannot fail
                 if (up != null) _ = LoadAsync(up, null, false, false);
                 return;
@@ -271,53 +273,6 @@ internal sealed partial class PaneView : Control
         }
         catch { }      // the listing of a navigation that was replaced meanwhile failed: nobody waits for it
         finally { if (gen == _gen) { _loadBusy?.Dispose(); _loadBusy = null; } }
-    }
-
-    private static (List<Entry>, long) Read(string path, bool showHidden, Regex? filter)
-    {
-        var list = new List<Entry>(256);
-        if (ZipPath.Split(path) is { } zp) return (ZipOps.Read(zp.Zip, zp.Inner, filter), -1);
-        if (OnlineDrive.Is(path)) return (OnlineDrive.Read(path, filter), -1);
-        if (path.Length == 0)
-        {
-            foreach (var d in DriveInfo.GetDrives())
-            {
-                var e = new Entry { IsDir = true, IsDrive = true, Name = d.Name, Ext = "" };
-                try
-                {
-                    if (d.IsReady) { e.Stem = d.Name + "  " + d.VolumeLabel; e.Size = d.TotalSize; }
-                    else e.Stem = d.Name;
-                }
-                catch { e.Stem = d.Name; }
-                list.Add(e);
-            }
-            return (list, -1);
-        }
-        var opt = new EnumerationOptions
-        {
-            IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false,
-            AttributesToSkip = showHidden ? 0 : (FileAttributes.Hidden | FileAttributes.System),
-        };
-        foreach (var e in new FileSystemEnumerable<Entry>(path, static (ref FileSystemEntry fe) => Make(ref fe), opt))
-            if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
-        long free = -1;
-        try { var root = System.IO.Path.GetPathRoot(path); if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace; } catch { }
-        return (list, free);
-    }
-
-    private static Entry Make(ref FileSystemEntry fe)
-    {
-        var name = fe.FileName.ToString();
-        bool dir = fe.IsDirectory;
-        var e = new Entry { Name = name, IsDir = dir, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
-        if (dir) e.Stem = name;
-        else
-        {
-            e.Size = fe.Length;
-            int i = name.LastIndexOf('.');
-            if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
-        }
-        return e;
     }
 
     private void Apply(string path, List<Entry> list, long free, string? focus, bool push, bool keepSel)
@@ -332,10 +287,10 @@ internal sealed partial class PaneView : Control
         }
         _backMark = null;
         _dirGen++;
-        if (path.Length > 0 && !OnlineDrive.IsOnlineRoot(path)) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
+        if (PaneLocation.ParentOf(path) != null) list.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
         if (sel != null) foreach (var e in list) if (sel.Contains(e.Name)) e.Sel = true;
         _items = list;
-        _path = path; _free = free; _loaded = true; _qs = "";
+        _loc = PaneLocation.Of(path); _free = free; _loaded = true; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         Sort();
         string? want = focus ?? (same ? curName : _lastFocus.GetValueOrDefault(path));
@@ -352,7 +307,7 @@ internal sealed partial class PaneView : Control
         }
         if (!same) _top = Math.Max(0, _cursor - VisRows / 2);
         EnsureVisible();
-        Watch(path);
+        Watch();
         SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
@@ -364,13 +319,13 @@ internal sealed partial class PaneView : Control
         }
     }
 
-    private void Watch(string path)
+    private void Watch()
     {
         _watcher?.Dispose(); _watcher = null;
-        if (path.Length == 0 || ZipPath.Split(path) != null || OnlineDrive.Is(path)) return;
+        if (!_loc.CanWatch) return;
         try
         {
-            _watcher = new FileSystemWatcher(path)
+            _watcher = new FileSystemWatcher(_path)
             {
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes,
                 IncludeSubdirectories = false, EnableRaisingEvents = true,
@@ -381,26 +336,16 @@ internal sealed partial class PaneView : Control
         catch { _watcher = null; }
     }
 
-    public static string? Parent2(string p)
-    {
-        if (p.Length == 0) return null;
-        if (OnlineDrive.Is(p)) return OnlineDrive.IsOnlineRoot(p) ? null : OnlineDrive.Parent(p);
-        var d = System.IO.Path.GetDirectoryName(p.TrimEnd('\\'));
-        return d ?? "";
-    }
-
     public void GoUp()
     {
-        var up = Parent2(_path);
+        var up = _loc.Parent;
         if (up == null) return;
         string leaf = up.Length == 0 ? _path : System.IO.Path.GetFileName(_path.TrimEnd('\\'));
         Navigate(up, leaf);
     }
 
-    public void GoRoot()
-    {
-        if (OnlineDrive.Is(_path)) { var m = OnlineDrive.Split(_path).Mount; Navigate(m == null ? OnlineDrive.Root : OnlineDrive.Scheme + "\\" + OnlineDrive.SharedMark + m); return; }
-        var root = System.IO.Path.GetPathRoot(_path); if (!string.IsNullOrEmpty(root)) Navigate(root); }
+    public void GoRoot() { if (_loc.Root is { } root) Navigate(root); }
+
     public event Action<PaneView, Point, bool>? HistoryRequested;     // (pane, screen point, back?)
     // nearest first, each folder once (and not the current one); Index = position in the raw stack for GoHistory
     public List<(string Path, int Index)> HistoryList(bool back)
@@ -1113,7 +1058,7 @@ internal sealed partial class PaneView : Control
         }
         else
         {
-            if (OnlineDrive.IsLink(text)) { OnlineLinkEntered?.Invoke(this, text.Trim().Trim('"')); return; }
+            if (OnlinePath.IsLink(text)) { OnlineLinkEntered?.Invoke(this, text.Trim().Trim('"')); return; }
             var r = Places.Resolve(text, _path);
             // like a browser's address bar: a path goes there, anything else is a search in the folder that was shown
             if (r != null) Navigate(r.Value.Dir, r.Value.Focus);
@@ -1418,22 +1363,7 @@ internal sealed partial class PaneView : Control
         _crumbs.Clear();
         if (_search) { DrawSearchBar(g, p); return; }
         if (_edit.Visible && !_renaming) return;
-        var parts = new List<(string Label, string Path)>();
-        if (_path.Length == 0) parts.Add(("This PC", ""));
-        else if (OnlineDrive.Is(_path))
-        {
-            if (OnlineDrive.Split(_path).Mount == null) parts.Add(("OneDrive Online", OnlineDrive.Root));      // a shared link is a root of its own
-            var acc = OnlineDrive.Root;
-            foreach (var s in OnlineDrive.Segments(_path)) { acc = OnlineDrive.Join(acc, s); parts.Add((s.TrimStart(OnlineDrive.SharedMark), acc)); }
-        }
-        else
-        {
-            var root = System.IO.Path.GetPathRoot(_path) ?? "";
-            parts.Add((root.TrimEnd('\\').Length > 0 ? root.TrimEnd('\\') : root, root));
-            var rest = _path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries);
-            var acc = root;
-            foreach (var s in rest) { acc = System.IO.Path.Combine(acc, s); parts.Add((s, acc)); }
-        }
+        var parts = _loc.Crumbs();
         const TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int sep = Px(16), pad = Px(7), ch = Px(22);
         if (_hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));

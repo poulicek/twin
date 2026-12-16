@@ -1,0 +1,138 @@
+using System.IO.Enumeration;
+using System.Text.RegularExpressions;
+
+namespace Twin;
+
+internal enum LocationKind { ThisPc, Folder, Zip, Online }
+
+// Where a panel is. A panel's path is a plain string; this is the one place that knows which kind of place it names and what follows from
+// that: what is above it, its root, its breadcrumbs, how to list it, whether it can be watched and why a command cannot run there.
+// An immutable value made from the path (Of may look at the disk: an archive is a ".zip" file that exists).
+internal sealed class PaneLocation
+{
+    public static readonly PaneLocation ThisPc = new("", LocationKind.ThisPc, null);
+
+    public string Path { get; }
+    public LocationKind Kind { get; }
+    public (string Zip, string Inner)? Archive { get; }      // the archive file and the folder inside it ('/' separators)
+
+    private PaneLocation(string path, LocationKind kind, (string, string)? archive) { Path = path; Kind = kind; Archive = archive; }
+
+    public static PaneLocation Of(string path) =>
+        path.Length == 0 ? ThisPc
+        : OnlinePath.Is(path) ? new(path, LocationKind.Online, null)
+        : ZipPath.Split(path) is { } zip ? new(path, LocationKind.Zip, zip)
+        : new(path, LocationKind.Folder, null);
+
+    // Two paths naming the same folder (a trailing '\' and the case do not matter).
+    public static bool Same(string a, string b) => string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    // The folder above: "" = This PC, null = nothing above (This PC itself, the roots of OneDrive Online).
+    public static string? ParentOf(string path) =>
+        path.Length == 0 || OnlinePath.IsRoot(path) ? null
+        : OnlinePath.Is(path) ? OnlinePath.Parent(path)
+        : System.IO.Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
+
+    public string? Parent => ParentOf(Path);
+
+    public string? Root => Kind switch
+    {
+        LocationKind.ThisPc => null,
+        LocationKind.Online => OnlinePath.RootOf(OnlinePath.Split(Path).Mount),
+        _ => System.IO.Path.GetPathRoot(Path) is { Length: > 0 } r ? r : null,
+    };
+
+    // Only real folders report changes.
+    public bool CanWatch => Kind == LocationKind.Folder;
+
+    // What to tell the user when a command needs real files; null = everything works here.
+    public string? Refusal => Kind switch
+    {
+        LocationKind.Online => "Not available in OneDrive Online",
+        LocationKind.Zip => "Not available inside an archive",
+        _ => null,
+    };
+
+    public static string TitleOf(string path)
+    {
+        if (path.Length == 0) return "This PC";
+        var leaf = OnlinePath.Leaf(path);
+        return leaf.Length > 0 ? leaf : OnlinePath.Is(path) ? OnlinePath.Title : path;
+    }
+
+    // Address bar segments, outermost first. A folder opened from a sharing link starts with itself.
+    public List<(string Label, string Path)> Crumbs()
+    {
+        var parts = new List<(string, string)>();
+        if (Kind == LocationKind.ThisPc) { parts.Add(("This PC", "")); return parts; }
+        if (Kind == LocationKind.Online)
+        {
+            if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlinePath.Title, OnlinePath.Root));
+            var at = OnlinePath.Root;
+            foreach (var s in OnlinePath.Segments(Path)) { at = OnlinePath.Join(at, s); parts.Add((OnlinePath.Leaf(at), at)); }
+            return parts;
+        }
+        var root = System.IO.Path.GetPathRoot(Path) ?? "";
+        parts.Add((root.TrimEnd('\\').Length > 0 ? root.TrimEnd('\\') : root, root));
+        var acc = root;
+        foreach (var s in Path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)) { acc = System.IO.Path.Combine(acc, s); parts.Add((s, acc)); }
+        return parts;
+    }
+
+    // ---- listing (pool thread) ---------------------------------------------------------------------------------------
+    // The items here, unsorted and without the ".." row; free = free bytes of the drive, -1 when that means nothing.
+    public (List<Entry> Items, long Free) List(bool showHidden, Regex? filter) => Kind switch
+    {
+        LocationKind.Zip => (ZipOps.Read(Archive!.Value.Zip, Archive.Value.Inner, filter), -1),
+        LocationKind.Online => (OnlineDrive.Read(Path, filter), -1),
+        LocationKind.ThisPc => (Drives(), -1),
+        _ => Files(showHidden, filter),
+    };
+
+    private static List<Entry> Drives()
+    {
+        var list = new List<Entry>();
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            var e = new Entry { IsDir = true, IsDrive = true, Name = d.Name, Ext = "" };
+            try
+            {
+                if (d.IsReady) { e.Stem = d.Name + "  " + d.VolumeLabel; e.Size = d.TotalSize; }
+                else e.Stem = d.Name;
+            }
+            catch { e.Stem = d.Name; }
+            list.Add(e);
+        }
+        return list;
+    }
+
+    private (List<Entry>, long) Files(bool showHidden, Regex? filter)
+    {
+        var list = new List<Entry>(256);
+        var opt = new EnumerationOptions
+        {
+            IgnoreInaccessible = false, RecurseSubdirectories = false, ReturnSpecialDirectories = false,
+            AttributesToSkip = showHidden ? 0 : (FileAttributes.Hidden | FileAttributes.System),
+        };
+        foreach (var e in new FileSystemEnumerable<Entry>(Path, static (ref FileSystemEntry fe) => Make(ref fe), opt))
+            if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
+        long free = -1;
+        try { var root = System.IO.Path.GetPathRoot(Path); if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace; } catch { }
+        return (list, free);
+    }
+
+    private static Entry Make(ref FileSystemEntry fe)
+    {
+        var name = fe.FileName.ToString();
+        bool dir = fe.IsDirectory;
+        var e = new Entry { Name = name, IsDir = dir, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
+        if (dir) e.Stem = name;
+        else
+        {
+            e.Size = fe.Length;
+            int i = name.LastIndexOf('.');
+            if (i > 0 && i < name.Length - 1) { e.Stem = name[..i]; e.Ext = name[(i + 1)..]; } else e.Stem = name;
+        }
+        return e;
+    }
+}

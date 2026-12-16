@@ -110,21 +110,21 @@ internal sealed partial class PaneView
 
     private void UpdateCue()
     {
-        var leaf = OnlineDrive.Is(_sRoot) ? (OnlineDrive.Leaf(_sRoot) is { Length: > 0 } ol ? ol : "OneDrive Online") : System.IO.Path.GetFileName(_sRoot.TrimEnd('\\')); if (leaf.Length == 0) leaf = _sRoot;
+        var leaf = PaneLocation.TitleOf(_sRoot);
         bool plain = !SearchContent && !SearchExact;
         string what = SearchContent ? (SearchExact ? "Exact lines in files of " : "Text in files of ") : SearchExact ? "Exact name in " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (SearchSub ? "" : " (this folder only)") + (plain ? ", or enter a path" : ""));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
     // Path-looking text (a pasted path, ~, %ENV%, a link) is an address, not a name to search - unless the options say it is a pattern or a text.
-    private bool IsPathText(string q) => !SearchContent && !SearchExact && (OnlineDrive.IsLink(q) || q.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || q == "~" || q.StartsWith("~\\") || q.StartsWith("~/") || q.StartsWith("%") && q.IndexOf('%', 1) > 0 || q == ".." || q == ".");      // (a leading dot alone is a search: ".pdf")
+    private bool IsPathText(string q) => !SearchContent && !SearchExact && (OnlinePath.IsLink(q) || q.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || q == "~" || q.StartsWith("~\\") || q.StartsWith("~/") || q.StartsWith("%") && q.IndexOf('%', 1) > 0 || q == ".." || q == ".");      // (a leading dot alone is a search: ".pdf")
 
     // Enter in the box: an address goes there. True when it was handled.
     private bool GoFromBox()
     {
         var t = _sbox.Text.Trim().Trim('"');
         if (t.Length == 0) return false;
-        if (OnlineDrive.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
+        if (OnlinePath.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
         bool pathy = IsPathText(t);
         if (!pathy && !(_fromAddr && !SearchContent && !SearchExact)) return false;
         if (Places.Resolve(t, _sRoot) is { } pr) { Navigate(pr.Dir, pr.Focus); return true; }
@@ -232,7 +232,7 @@ internal sealed partial class PaneView
         {
             try
             {
-                if (OnlineDrive.Is(root)) OnlineDrive.Search(root, sub, needle != null, q.Replace('*', ' ').Replace('?', ' '), BuildMatcher(q, false, out _), st.Queue.Enqueue, MaxHits, cts.Token);      // OneDrive's own search: no regular expressions
+                if (OnlinePath.Is(root)) OnlineDrive.Search(root, sub, needle != null, q.Replace('*', ' ').Replace('?', ' '), BuildMatcher(q, false, out _), st.Queue.Enqueue, MaxHits, cts.Token);      // OneDrive's own search: no regular expressions
                 else Crawl(root, hidden, match, sub, needle, lineTest, st, cts.Token);
             }
             catch (OperationCanceledException) { }

@@ -24,10 +24,7 @@ internal sealed class OnlineMount
 // upload / download addresses that Graph hands out are pre-authorised and are fetched without it, over HTTPS only.
 internal static class OnlineDrive
 {
-    public const string Scheme = "onedrive:";
-    public const string Root = "onedrive:\\";
-    public const string HomeName = "OneDrive";
-    public const char SharedMark = '?';      // "onedrive:\?Name\..." = a folder opened from a sharing link
+    private const string HomeName = "OneDrive";
     private const string Graph = "https://graph.microsoft.com/v1.0/";
 
     public static Settings? Config;                                     // set by MainForm
@@ -36,62 +33,15 @@ internal static class OnlineDrive
 
     public readonly record struct Item(string Path, bool IsDir, DateTime Time);
 
-    // ---- paths -------------------------------------------------------------------------------------------------------
-    public static bool Is(string path) => path.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
-
-    public static string[] Segments(string path) => path[Scheme.Length..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
-
-    // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\?Shared\a" -> ("Shared", "a")
-    public static (string? Mount, string Rel) Split(string path)
-    {
-        var s = Segments(path);
-        return s.Length > 0 && s[0].Length > 1 && s[0][0] == SharedMark ? (s[0][1..], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
-    }
-
-    // The top of the own drive or of a folder opened from a sharing link: each is a root of its own, nothing above it (not even This PC).
-    public static bool IsOnlineRoot(string path) => Is(path) && (Segments(path).Length == 0 || Segments(path).Length == 1 && Split(path).Mount != null);
-
-    public static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
-
-    // "" (This PC) above the root
-    public static string Parent(string path)
-    {
-        var s = Segments(path);
-        return s.Length == 0 ? "" : s.Length == 1 ? Root : Scheme + "\\" + string.Join("\\", s.Take(s.Length - 1));
-    }
-
-    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark) : System.IO.Path.GetFileName(path.TrimEnd('\\'));
-
-    // typed text ("onedrive:", "od:/Docs/x", ".." allowed) -> canonical path, or null when it is not an online path
-    public static string? Parse(string text)
-    {
-        var s = text.Trim().Trim('"');
-        int skip = s.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase) ? Scheme.Length : s.StartsWith("od:", StringComparison.OrdinalIgnoreCase) ? 3 : -1;
-        if (skip < 0) return null;
-        var stack = new List<string>();
-        foreach (var seg in s[skip..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (seg == ".") continue;
-            if (seg == "..") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); continue; }
-            stack.Add(seg);
-        }
-        return stack.Count == 0 ? Root : Scheme + "\\" + string.Join("\\", stack);
-    }
-
-    // sharing links of the personal OneDrive (the only ones the consumer sign-in can open)
-    public static bool IsLink(string text) =>
-        Uri.TryCreate(text.Trim().Trim('"'), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
-        && (u.Host.Equals("1drv.ms", StringComparison.OrdinalIgnoreCase) || u.Host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase));
-
     // Paths saved while the own drive was the first-level folder "OneDrive" and links were plain first-level names (`onedrive:\OneDrive\x`, `onedrive:\Photos\x`).
     public static string MigrateOld(string path)
     {
-        if (!Is(path)) return path;
-        var s = Segments(path);
+        if (!OnlinePath.Is(path)) return path;
+        var s = OnlinePath.Segments(path);
         if (s.Length == 0) return path;
         if (s[0].Equals(HomeName, StringComparison.OrdinalIgnoreCase)) s = s.Skip(1).ToArray();
-        else if (Config?.OnlineMounts.Any(m => m.Name.Equals(s[0], StringComparison.OrdinalIgnoreCase)) == true) s[0] = SharedMark + s[0];
-        return s.Length == 0 ? Root : Scheme + "\\" + string.Join("\\", s);
+        else if (Config?.OnlineMounts.Any(m => m.Name.Equals(s[0], StringComparison.OrdinalIgnoreCase)) == true) return OnlinePath.Join(OnlinePath.RootOf(s[0]), string.Join("\\", s.Skip(1))).TrimEnd('\\');
+        return OnlinePath.Build(s);
     }
 
     // ---- mounts ------------------------------------------------------------------------------------------------------
@@ -104,14 +54,14 @@ internal static class OnlineDrive
 
     private static OnlineMount? Find(string? name) => name == null ? Home : Mounts().FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    public static bool KnownMount(string path) => Find(Split(path).Mount) != null;
+    public static bool KnownMount(string path) => Find(OnlinePath.Split(path).Mount) != null;
 
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
     public static string DisplayName(string path)
     {
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
-        var (m, rel) = Split(path);
-        return rel.Length == 0 ? m ?? "OneDrive Online" : (m ?? "OneDrive") + " › " + rel.Split('/').Last();
+        var (m, rel) = OnlinePath.Split(path);
+        return rel.Length == 0 ? m ?? OnlinePath.Title : (m ?? "OneDrive") + " › " + rel.Split('/').Last();
     }
 
     // The folder a sharing link points to (a new mount; its name comes from OneDrive).
@@ -154,7 +104,7 @@ internal static class OnlineDrive
     // Graph address of the item at `path` (+ a suffix such as "/children"): .../drives/{d}/items/{id}:/rel:/children
     private static string Url(string path, string suffix = "")
     {
-        var (mn, rel) = Split(path);
+        var (mn, rel) = OnlinePath.Split(path);
         var m = Find(mn) ?? throw new OnlineException("Unknown OneDrive location: " + mn);
         var (d, i) = Ids(m);
         var b = Graph + "drives/" + Uri.EscapeDataString(d) + "/items/" + Uri.EscapeDataString(i);
@@ -163,7 +113,7 @@ internal static class OnlineDrive
 
     private static (string Drive, string Id) ItemIds(string path)
     {
-        var (mn, rel) = Split(path);
+        var (mn, rel) = OnlinePath.Split(path);
         if (rel.Length == 0 && Find(mn) is { } m) return Ids(m);
         var j = Get(Url(path) + "?$select=id,parentReference");
         return (j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "", j.GetProperty("id").GetString() ?? "");
@@ -252,7 +202,7 @@ internal static class OnlineDrive
     {
         if (query.Trim().Length == 0) return;
         int n = 0;
-        string rootRel = Split(root).Rel;
+        string rootRel = OnlinePath.Split(root).Rel;
         string? url = Url(root, "/search(q='" + Uri.EscapeDataString(query.Trim().Replace("'", "''")) + "')") + "?$top=200";
         while (url != null && n < max)
         {
@@ -322,7 +272,7 @@ internal static class OnlineDrive
     // which of `names` already exist in `dest` (a local folder or an online one)
     public static List<string> Existing(string dest, IEnumerable<string> names)
     {
-        if (Is(dest)) { var have = Names(dest); return names.Where(have.Contains).ToList(); }
+        if (OnlinePath.Is(dest)) { var have = Names(dest); return names.Where(have.Contains).ToList(); }
         return names.Where(n => File.Exists(System.IO.Path.Combine(dest, n)) || Directory.Exists(System.IO.Path.Combine(dest, n))).ToList();
     }
 
@@ -333,12 +283,12 @@ internal static class OnlineDrive
         var done = new List<string>(); int n = 0;
         foreach (var it in items)
         {
-            var name = Leaf(it.Path);
+            var name = OnlinePath.Leaf(it.Path);
             say?.Invoke($"{(move ? "Moving" : "Copying")} {name}  ({++n}/{items.Count})");
-            bool sc = Is(it.Path), dc = Is(dest);
+            bool sc = OnlinePath.Is(it.Path), dc = OnlinePath.Is(dest);
             if (sc && dc)
             {
-                if (string.Equals(Parent(it.Path).TrimEnd('\\'), dest.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) continue;      // same folder
+                if (PaneLocation.Same(OnlinePath.Parent(it.Path), dest)) continue;      // same folder
                 CloudToCloud(it, dest, name, move);
             }
             else if (sc) { DownloadTree(it.Path, it.IsDir, it.Time, dest, name, Marked(it.Path)); if (move) Delete(it.Path); }
@@ -351,7 +301,7 @@ internal static class OnlineDrive
     // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
     public static string Duplicate(Item it)
     {
-        var dir = Parent(it.Path); var leaf = Leaf(it.Path);
+        var dir = OnlinePath.Parent(it.Path); var leaf = OnlinePath.Leaf(it.Path);
         var have = Names(dir);
         int dot = it.IsDir ? -1 : leaf.LastIndexOf('.');
         string stem = dot > 0 ? leaf[..dot] : leaf, ext = dot > 0 ? leaf[dot..] : "";
@@ -401,7 +351,7 @@ internal static class OnlineDrive
     }
 
     // files that come from somebody else's link carry the "from the internet" mark, like a browser download
-    private static bool Marked(string path) => Split(path).Mount != null;
+    private static bool Marked(string path) => OnlinePath.Split(path).Mount != null;
 
     private static string SafeName(string name)
     {
@@ -415,7 +365,7 @@ internal static class OnlineDrive
         if (isDir)
         {
             Directory.CreateDirectory(target);
-            foreach (var e in Read(src, null)) DownloadTree(Join(src, e.Name), e.IsDir, e.Time, target, e.Name, mark);
+            foreach (var e in Read(src, null)) DownloadTree(OnlinePath.Join(src, e.Name), e.IsDir, e.Time, target, e.Name, mark);
         }
         else DownloadFile(src, target, time, mark);
     }
@@ -446,10 +396,10 @@ internal static class OnlineDrive
         {
             if (new DirectoryInfo(local).LinkTarget != null) return;
             EnsureFolder(destDir, name);
-            var sub = Join(destDir, name);
+            var sub = OnlinePath.Join(destDir, name);
             foreach (var f in Directory.EnumerateFileSystemEntries(local)) UploadTree(f, sub, System.IO.Path.GetFileName(f));
         }
-        else UploadFile(local, Join(destDir, name));
+        else UploadFile(local, OnlinePath.Join(destDir, name));
     }
 
     private const int Chunk = 327680 * 32;              // upload sessions want multiples of 320 KiB
@@ -488,7 +438,7 @@ internal static class OnlineDrive
     // a file opened with its program (Enter): a temporary local copy
     public static string DownloadToTemp(string path)
     {
-        var name = SafeName(Leaf(path));
+        var name = SafeName(OnlinePath.Leaf(path));
         var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Twin", "online", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..16]);
         var target = System.IO.Path.Combine(dir, name);
         DownloadFile(path, target, default, Marked(path));

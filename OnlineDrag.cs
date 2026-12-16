@@ -115,9 +115,9 @@ internal sealed class OnlineData : IDataObject
             all.Add((rel, s));
             if (!s.IsDir) return;
             foreach (var e in ListDir(s.Path))
-                Walk(rel + "\\" + e.Name, new Src(OnlineDrive.Join(s.Path, e.Name), e.IsDir, e.Time, e.Size));
+                Walk(rel + "\\" + e.Name, new Src(OnlinePath.Join(s.Path, e.Name), e.IsDir, e.Time, e.Size));
         }
-        foreach (var r in _roots) Walk(OnlineDrive.Leaf(r.Path), r);
+        foreach (var r in _roots) Walk(OnlinePath.Leaf(r.Path), r);
         return _files = all;
     }
 

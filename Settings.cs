@@ -47,7 +47,7 @@ internal sealed class Settings
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
             // Folders opened from sharing links are not remembered, unless a favorite points into them.
             var all = OnlineMounts;
-            OnlineMounts = all.Where(m => Favorites.Any(f => OnlineDrive.Is(f) && string.Equals(OnlineDrive.Split(f).Mount, m.Name, StringComparison.OrdinalIgnoreCase))).ToList();
+            OnlineMounts = all.Where(m => Favorites.Any(f => OnlinePath.Is(f) && string.Equals(OnlinePath.Split(f).Mount, m.Name, StringComparison.OrdinalIgnoreCase))).ToList();
             try { File.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true })); }
             finally { OnlineMounts = all; }
         }

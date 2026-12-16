@@ -167,7 +167,7 @@ internal static class Native
 
     public static void Open(string path, string? workDir = null)
     {
-        if (OnlineDrive.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");
+        if (OnlinePath.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");
         var psi = new ProcessStartInfo(path) { UseShellExecute = true };
         if (workDir != null) psi.WorkingDirectory = workDir;
         Process.Start(psi);
@@ -216,7 +216,7 @@ internal static class ShellIcons
         else
         {
             var ext = e.Ext.ToLowerInvariant();
-            if (ext is "exe" or "lnk" or "ico" or "url" or "scr" && !OnlineDrive.Is(fullPath)) { perFile = true; key = "f:" + fullPath; }
+            if (ext is "exe" or "lnk" or "ico" or "url" or "scr" && !OnlinePath.Is(fullPath)) { perFile = true; key = "f:" + fullPath; }
             else key = "." + ext;
         }
         if (Cache.TryGetValue(key, out var b)) return b;

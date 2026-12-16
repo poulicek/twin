@@ -246,11 +246,11 @@ internal sealed class MainForm : ThemedForm
             _s.Left = OnlineDrive.MigrateOld(_s.Left); _s.Right = OnlineDrive.MigrateOld(_s.Right);
             _s.OnlinePathsV2 = true;
         }
-        string Online(string p) => OnlineDrive.Is(p) ? "" : p;
+        string Online(string p) => OnlinePath.Is(p) ? "" : p;
         // A saved online folder opens at once as an empty list with the loading indicator (only while signed in: no sign-in window at start-up).
         void Open(PaneView p, string arg, string saved)
         {
-            if (string.IsNullOrEmpty(arg) && OnlineDrive.Is(saved) && OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved)) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
+            if (string.IsNullOrEmpty(arg) && OnlinePath.Is(saved) && OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved)) p.StartOnline(saved, Native.Known(Native.Documents) ?? home);
             else p.Navigate(Start(arg, saved));
         }
         string Start(string arg, string saved) => !string.IsNullOrEmpty(arg) && Places.Resolve(arg, Environment.CurrentDirectory) is { } r ? r.Dir
@@ -334,7 +334,7 @@ internal sealed class MainForm : ThemedForm
         return Places.Quick().Concat(Places.Extra()).Any(x => string.Equals(x.Path.TrimEnd('\\'), p, StringComparison.OrdinalIgnoreCase));
     }
 
-    private List<string> Favs() => _s.Favorites.Where(f => (OnlineDrive.Is(f) ? OnlineDrive.KnownMount(f) : Directory.Exists(f)) && !IsPreset(f)).ToList();
+    private List<string> Favs() => _s.Favorites.Where(f => (OnlinePath.Is(f) ? OnlineDrive.KnownMount(f) : Directory.Exists(f)) && !IsPreset(f)).ToList();
 
     private bool IsHome(string path) => string.Equals(path.TrimEnd('\\'), Places.HomeFolder(_s).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
@@ -370,7 +370,7 @@ internal sealed class MainForm : ThemedForm
         if (i >= 0) { _s.Favorites.RemoveAt(i); _s.FavoriteNames.Remove(p); pane.ShowMessage("Removed from favorites"); }
         else
         {
-            if (OnlineDrive.Is(p))
+            if (OnlinePath.Is(p))
             {
                 // an online folder has no name worth showing in menus: ask for a friendly one
                 var nm = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineDrive.DisplayName(p));
@@ -499,9 +499,7 @@ internal sealed class MainForm : ThemedForm
 
     private void UpdateTitle()
     {
-        var p = _active.Path;
-        var name = p.Length == 0 ? "This PC" : OnlineDrive.Is(p) ? (OnlineDrive.Leaf(p) is { Length: > 0 } on ? on : "OneDrive Online") : (Path.GetFileName(p.TrimEnd('\\')) is { Length: > 0 } n ? n : p);
-        Text = name + " - Twin";
+        Text = PaneLocation.TitleOf(_active.Path) + " - Twin";
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -770,7 +768,7 @@ internal sealed class MainForm : ThemedForm
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link));
             var known = OnlineDrive.Mounts().FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
             if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
-            pane.Navigate(OnlineDrive.Scheme + "\\" + OnlineDrive.SharedMark + known.Name);
+            pane.Navigate(OnlinePath.RootOf(known.Name));
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
@@ -1094,12 +1092,12 @@ internal sealed class MainForm : ThemedForm
         var pane = target ?? _active; string to = dest ?? pane.Path; var h = Handle;
         if (to.Length == 0 || pane.InZip) return;
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…");
-        bool InPlace(OnlineDrive.Item i) => !move && OnlineDrive.Is(i.Path) && string.Equals(OnlineDrive.Parent(i.Path).TrimEnd('\\'), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        bool InPlace(OnlineDrive.Item i) => !move && OnlinePath.Is(i.Path) && string.Equals(OnlinePath.Parent(i.Path).TrimEnd('\\'), to.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         try
         {
-            if (OnlineDrive.Is(to))
+            if (OnlinePath.Is(to))
             {
-                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Where(i => !InPlace(i)).Select(i => OnlineDrive.Leaf(i.Path))));
+                var clash = await Task.Run(() => OnlineDrive.Existing(to, items.Where(i => !InPlace(i)).Select(i => OnlinePath.Leaf(i.Path))));
                 if (clash.Count > 0 && !DarkDialog.Confirm(this, "Paste", $"{clash.Count} item(s) already exist there and will be overwritten.\n\n" + string.Join("\n", clash.Take(6).Select(c => "   " + c)), "Overwrite", true)) return;
             }
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
@@ -1223,7 +1221,7 @@ internal sealed class MainForm : ThemedForm
             }
         }
         m.AddSeparator();
-        m.Add("OneDrive Online", () => pane.Navigate(OnlineDrive.Root), isChecked: OnlineDrive.Is(cur) && OnlineDrive.Split(cur).Mount == null, icon: MenuGlyph("\uE753"));      // own drive only; a shared link is a place of its own
+        m.Add("OneDrive Online", () => pane.Navigate(OnlinePath.Root), isChecked: OnlinePath.Is(cur) && OnlinePath.Split(cur).Mount == null, icon: MenuGlyph("\uE753"));      // own drive only; a shared link is a place of its own
         if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
         var extra = Places.Extra();
         if (extra.Count > 0)

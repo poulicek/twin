@@ -29,7 +29,7 @@ internal sealed partial class PaneView
         if (i >= 0 && i < _items.Count && !InZip)
         {
             var it = _items[i];
-            string? dir = it.IsUp ? (_sShowing ? null : Parent2(_path)) : it.IsDir || it.IsDrive ? PathOf(it) : null;
+            string? dir = it.IsUp ? (_sShowing ? null : _loc.Parent) : it.IsDir || it.IsDrive ? PathOf(it) : null;
             if (!string.IsNullOrEmpty(dir)) { row = i; return dir; }
         }
         if (_path.Length == 0 || _sShowing) return null;      // This PC and search results are not a place of their own
@@ -123,7 +123,7 @@ internal sealed partial class PaneView
         public int Drop(IntPtr data, uint keys, long pt, ref uint effect)
         {
             uint allowed = effect; effect = 0;
-            var target = _target; var files = _files; var online = _online; var onlineDir = Folder != null && OnlineDrive.Is(Folder) ? Folder : null;
+            var target = _target; var files = _files; var online = _online; var onlineDir = Folder != null && OnlinePath.Is(Folder) ? Folder : null;
             bool here = Folder != null; var zip = here ? pane.ZipInfo : null;
             try
             {
@@ -150,7 +150,7 @@ internal sealed partial class PaneView
             var c = pane.PointToClient(new Point((int)pt, (int)(pt >> 32)));
             AutoScroll(c.Y);
             var dir = pane.DropFolder(c, out int row);
-            if (dir != null && OnlineDrive.Is(dir))
+            if (dir != null && OnlinePath.Is(dir))
             {
                 LeaveTarget(); Folder = dir;
                 uint oe = OnlineEffect(dir, keys); pane.SetDropRow(oe == 0 ? NoDrop : row);
@@ -187,7 +187,7 @@ internal sealed partial class PaneView
             {
                 foreach (var (p, isDir) in _online)
                     if (isDir && (string.Equals(Trim(p), Trim(dir), StringComparison.OrdinalIgnoreCase) || Trim(dir).StartsWith(Trim(p) + "\\", StringComparison.OrdinalIgnoreCase))) return 0;      // a folder into itself
-                if (!ctrl && _online.All(o => string.Equals(Trim(OnlineDrive.Parent(o.Path)), Trim(dir), StringComparison.OrdinalIgnoreCase))) return 0;      // moving to where it is
+                if (!ctrl && _online.All(o => string.Equals(Trim(OnlinePath.Parent(o.Path)), Trim(dir), StringComparison.OrdinalIgnoreCase))) return 0;      // moving to where it is
             }
             uint want = ctrl ? Copy : (keys & 4) != 0 ? Move : _online.Count > 0 ? Move : Copy;
             return (_allowed & want) != 0 ? want : (_allowed & Copy) != 0 ? Copy : 0;
