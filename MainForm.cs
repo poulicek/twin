@@ -1121,28 +1121,31 @@ internal sealed class MainForm : ThemedForm
 
     // ---- git: what the context menu offers in a repository -------------------------------------------------------
     // A folder in the list that is a repository of its own (when that is the one item the menu is for) gets the commands for that repository.
-    private static string? RepoItem(GitState repo, IReadOnlyList<Entry> targets) => targets.Count == 1 && targets[0].IsDir ? repo.NestedBranchOf(targets[0].Name) : null;
+    private static GitState? RepoItem(GitState repo, IReadOnlyList<Entry> targets) => targets.Count == 1 && targets[0].IsDir ? repo.NestedOf(targets[0].Name) : null;
     private static bool GitApplies(GitState repo, IReadOnlyList<Entry> targets) => repo.InRepo || RepoItem(repo, targets) != null;
 
     private void AddGit(NativeMenu m, PaneView pane, GitState repo, IReadOnlyList<Entry> targets)
     {
-        if (RepoItem(repo, targets) is { } branch)
+        if (RepoItem(repo, targets) is { } inner)
         {
             var dir = pane.PathOf(targets[0]);
-            m.Add($"Git pull ({branch})", () => GitPull(pane, dir));      // it always pulls the whole branch, so it is offered on the repository folder itself only
-            m.Add("Git commit & push this repository…", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
+            m.Add($"Git pull ({inner.Branch})", () => GitPull(pane, dir));      // it always pulls the whole branch, so it is offered on the repository folder itself only
+            AddPush(m, inner, inner.Changes > 0, "", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
             return;
         }
         // what is committed: the marked items (new ones too), or everything in this folder (also what was deleted there)
         var send = targets.Where(t => pane.GitMarkOf(t) is GitMark.Changed or GitMark.New or GitMark.Conflict).ToList();
         bool here = targets.Count == 0;
-        string what = here ? "this folder" : send.Count == 1 ? "“" + send[0].Name + "”" : send.Count > 1 ? "selected" : "selected";
-        bool can = (here ? repo.AnyMarked : send.Count > 0) || repo.Ahead > 0 || repo.Upstream.Length == 0;
-        m.Add($"Git commit & push {what}…", () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"), can);
+        string what = here ? " this folder" : send.Count == 1 ? " “" + send[0].Name + "”" : " selected";
+        AddPush(m, repo, here ? repo.AnyMarked : send.Count > 0, what, () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"));
         var changed = targets.Where(t => pane.GitMarkOf(t) == GitMark.Changed).ToList();      // (new files are not git's to restore)
         if (targets.Count > 0) m.Add("Git restore…", () => GitRestore(pane, changed, false), changed.Count > 0);
         else m.Add("Git restore changes here…", () => GitRestore(pane, new(), true), repo.AnyChanged);
     }
+
+    // "commit" is in the name only when something in the scope is waiting to be committed; a push always sends every unpushed commit of the branch
+    private static void AddPush(NativeMenu m, GitState repo, bool uncommitted, string scope, Action run) =>
+        m.Add(uncommitted ? $"Git commit & push{scope}…" : repo.Ahead > 0 ? $"Git push ({repo.Ahead} to send)…" : "Git push…", run, uncommitted || repo.Ahead > 0 || repo.Upstream.Length == 0);
 
     private async void GitRestore(PaneView pane, List<Entry> items, bool all)
     {
