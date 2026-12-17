@@ -135,6 +135,7 @@ internal sealed partial class PaneView : Control
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
+        InitPreview();
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); };
     }
 
@@ -1300,6 +1301,7 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
         if (_dragItem is { } di && e.Button == MouseButtons.Left)
         {
@@ -1493,7 +1495,53 @@ internal sealed partial class PaneView : Control
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
+        DrawPreview(g, p);
         g.Restore(st);
+    }
+
+    // ---- preview: the thumbnail of the file under the cursor (when the shell has one), a small card beside it ----
+    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 450 };
+    private string _previewKey = "";
+    private bool _previewReady;
+    private Rectangle _previewRect;
+
+    private void InitPreview()
+    {
+        _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
+        Thumbs.Loaded += () => { if (IsHandleCreated && _previewReady) Invalidate(); };
+    }
+
+    private void DrawPreview(Graphics g, Palette p)
+    {
+        _previewRect = Rectangle.Empty;
+        string key = "";
+        var it = Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count ? _items[_cursor] : null;
+        if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var path && Thumbs.Allowed(path, it.Attr)) key = path + "|" + it.Time.Ticks;
+        if (key != _previewKey)
+        {
+            _previewKey = key; _previewReady = false; _previewTimer.Stop();
+            if (key.Length > 0) _previewTimer.Start();
+        }
+        if (!_previewReady || key.Length == 0) return;
+        var bmp = Thumbs.Get(PathOf(it!), it!.Time, it.Size);
+        if (bmp == null) return;
+        int box = Px(150), pad = Px(6);
+        double k = Math.Min(1.0, Math.Min((double)box / bmp.Width, (double)box / bmp.Height));
+        int w = Math.Max(1, (int)(bmp.Width * k)), h = Math.Max(1, (int)(bmp.Height * k));
+        int cw = w + 2 * pad, ch = h + 2 * pad;
+        int rowTop = RowsTop + (_cursor - _top) * _rowH;
+        int x = Width - Px(18) - _gutter - cw;
+        int y = rowTop + _rowH + Px(4);
+        if (y + ch > RowsTop + RowsHeight) y = rowTop - Px(4) - ch;
+        if (y < RowsTop) return;                                       // no room
+        var card = new Rectangle(Math.Max(Px(6), x), y, cw, ch);
+        if (card.Contains(PointToClient(Cursor.Position))) return;     // the mouse is over it: out of the way
+        _previewRect = card;
+        Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.05), card, Px(6));
+        Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), card, Px(6));
+        var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.DrawImage(bmp, new Rectangle(card.X + pad, card.Y + pad, w, h));
+        g.InterpolationMode = old;
     }
 
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
@@ -1638,7 +1686,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); }
+        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); _previewTimer.Dispose(); }
         base.Dispose(disposing);
     }
 }
