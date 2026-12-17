@@ -172,6 +172,13 @@ internal static class OnlineAuth
         Interactive(s, ClientId());
         var (have, who) = known(s.Access!);
         if (have) return who;
+        if (!SignedIn())
+            lock (Main.Gate)      // nobody is the first one (any more)
+            {
+                if (s.Name.Length == 0) s.Name = who ?? "";
+                (Main.Access, Main.Refresh, Main.Expires, Main.Id, Main.Name, Main.User) = (s.Access, s.Refresh, s.Expires, s.Id, s.Name, s.User);
+                Main.Save(); return null;
+            }
         var name = OnlineDrive.CleanName(s.Name.Length > 0 ? s.Name : who ?? "OneDrive"); var free = name; var taken = More();
         for (int i = 2; taken.Contains(free, StringComparer.OrdinalIgnoreCase); i++) free = $"{name} ({i})";
         lock (s.Gate)

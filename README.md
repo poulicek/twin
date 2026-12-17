@@ -38,7 +38,7 @@ Browse and edit a personal OneDrive through the Microsoft Graph API – nothing 
 OneDrive, or between two online folders (server-side). Browse, open (a read-only temporary copy, changes are not uploaded),
 rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
-- **Several accounts:** *Add another OneDrive account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
+- **Several accounts:** *Online accounts › Add OneDrive Online account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
   `onedrive:\*name@example.com`, so both can be open side by side and files copied between them. Dragging between two accounts copies (Shift = move).
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
   The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a
@@ -50,7 +50,7 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
 - **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived
   loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
   `%LOCALAPPDATA%\Twin\online.dat` (further accounts: `online-*.dat`); the sign-in token is only ever sent to `graph.microsoft.com`.
-  The address-bar places menu signs out of each account.
+  *Online accounts* in the address-bar places menu has a *Sign out of …* for each account, by its name.
 - **Search and clipboard:** `Ctrl+F` uses OneDrive's own search (whole words and word starts); `Ctrl+C` / `X` / `V` work between OneDrive and local folders.
 - Not available online (yet): share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
 
