@@ -751,11 +751,12 @@ internal sealed class MainForm : ThemedForm
 
     private void NewFile()
     {
-        var n = DarkDialog.Prompt(this, "New file", "File name:", "New file.txt", 8);
-        if (string.IsNullOrWhiteSpace(n)) return;
+        var n = DarkDialog.Prompt(this, "New file", "File name ([D] date, [C] number, [F] folder):", "New file.txt", 8)?.Trim();
+        if (string.IsNullOrEmpty(n)) return;
+        if (NewName.Plain(n, "New file", _active.Path) is var name && name != n && NewName.Problem(n, name) is { } problem) { _active.ShowMessage(problem); return; }
         try
         {
-            var full = Path.Combine(_active.Path, n.Trim());
+            var full = Path.Combine(_active.Path, name);
             if (!File.Exists(full)) File.Create(full).Dispose();
             _active.Arrived(full);
             EditFile(full);

@@ -28,6 +28,24 @@ internal static class RenameMask
         new("[NOW]", "Current date and time"),
     };
 
+    // The same for an item that is about to be made (NewName.Resolve): it has no date or name of its own yet.
+    public static readonly Var[] NewVars = Vars.Select(v => v with { Desc = v.Token switch
+    {
+        "[N]" => "Suggested name",
+        "[E]" => "Extension of the type",
+        "[C]" => "First free number 1, 2, 3 \u2026",
+        "[C:3]" => "First free number, 3 digits",
+        "[C:2:10]" => "First free number, 2 digits, from 10",
+        "[D]" => "Current date (yyyy-MM-dd)",
+        "[T]" => "Current time (HH-mm-ss)",
+        "[D:yyyyMMdd]" => "Current date, own format",
+        "[F]" => "Name of this folder",
+        "[N:U]" => "Suggested name in UPPERCASE",
+        "[N:L]" => "Suggested name in lowercase",
+        "[N:T]" => "Suggested Name In Title Case",
+        _ => v.Desc,
+    } }).ToArray();
+
     public static bool HasVars(string mask) => mask.Contains('[') && mask.Contains(']');
 
     private static string Case(string s, string mod)

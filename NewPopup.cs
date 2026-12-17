@@ -1,11 +1,13 @@
 namespace Twin;
 
 // Suggestion list under the inline name editor of a new item: icon, type name, extension. Never takes focus (the editor keeps typing);
-// the pane drives the highlight with Up / Down, a click picks a row.
+// the pane drives the highlight with Up / Down, a click picks a row. The last line is a hint, or the name the variables give.
 internal sealed class NewPopup : Form
 {
     private List<NewChoice> _items = new();
     private int _sel;
+    private string _note = "";
+    private bool _bad;
     private Font _f = null!, _small = null!;
     public event Action<int>? Picked;
 
@@ -37,6 +39,8 @@ internal sealed class NewPopup : Form
         Invalidate();
     }
 
+    public void SetNote(string note, bool bad) { if (note == _note && bad == _bad) return; _note = note; _bad = bad; Invalidate(); }
+
     // Sized for its rows and placed under (or, when there is no room, above) the editor.
     public void PlaceAt(Rectangle editScreen, int minWidth)
     {
@@ -45,8 +49,10 @@ internal sealed class NewPopup : Form
         int w = minWidth;
         foreach (var c in _items)
             w = Math.Max(w, Px(44) + TextRenderer.MeasureText(c.Label, _f, Size.Empty, TextFormatFlags.NoPadding).Width + Px(70));
-        int h = _items.Count * RowH + Px(12);
+        w = Math.Max(w, Px(28) + TextRenderer.MeasureText(_note, _small, Size.Empty, TextFormatFlags.NoPadding).Width);
+        int h = _items.Count * RowH + Px(12) + (_note.Length > 0 ? Px(32) : 0);
         var wa = Screen.FromRectangle(editScreen).WorkingArea;
+        w = Math.Min(w, wa.Width - Px(20));
         int x = Math.Min(editScreen.X, wa.Right - w - Px(4));
         int y = editScreen.Bottom + Px(4);
         if (y + h > wa.Bottom) y = Math.Max(wa.Top, editScreen.Top - h - Px(4));
@@ -80,5 +86,8 @@ internal sealed class NewPopup : Form
             if (c.Ext.Length > 0)
                 TextRenderer.DrawText(g, "." + c.Ext, _small, new Rectangle(row.Right - Px(64), y, Px(56), RowH), p.Dim, nf | TextFormatFlags.Right);
         }
+        if (_note.Length == 0) return;
+        Gfx.Line(g, p.Stroke, Px(10), y + Px(2), Width - Px(10), y + Px(2));
+        TextRenderer.DrawText(g, _note, _small, new Rectangle(Px(14), y + Px(6), Width - Px(28), Px(24)), _bad ? Color.FromArgb(0xE5, 0x6B, 0x6B) : p.Dim, nf | TextFormatFlags.EndEllipsis);
     }
 }

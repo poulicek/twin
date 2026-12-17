@@ -157,6 +157,37 @@ public class NewNameTests
     [TestMethod] public void Picking_replaces_the_ending() { Assert.AreEqual("notes.txt", NewName.As(Txt, "notes.t", Folder)); Assert.AreEqual("a.b.txt", NewName.As(Txt, "a.b", Folder)); Assert.AreEqual("notes.md", NewName.As(Md, "notes.txt", Txt)); Assert.AreEqual("notes", NewName.As(Folder, "notes.txt", Txt)); }
 
     [TestMethod] public void Suggestions_narrow() { CollectionAssert.AreEqual(new[] { Folder, Txt }, NewName.Suggest("a.t", Folder, All)); CollectionAssert.AreEqual(All, NewName.Suggest("a.txt", Txt, All)); CollectionAssert.AreEqual(All, NewName.Suggest("a.q", Folder, All)); }
+
+    private static string V(string t, NewChoice p, string suggested = "New folder", params string[] taken) => NewName.Resolve(t, p, All.Append(Zip).ToList(), suggested, @"C:\work\Trips", n => taken.Contains(n, StringComparer.OrdinalIgnoreCase)).Name;
+
+    [TestMethod] public void Variables_are_filled_in()
+    {
+        var day = DateTime.Now.ToString("yyyy-MM-dd");
+        Assert.AreEqual(day + " notes", V("[D] notes", Folder)); Assert.AreEqual(day + ".txt", V("[D]", Txt)); Assert.AreEqual($"Trips {DateTime.Now:yyyyMMdd}.md", V("[F] [D:yyyyMMdd].md", Folder));
+        Assert.AreEqual("photos " + day + ".zip", V("[N] [D]", Zip, "photos")); Assert.AreEqual("New Text.txt", V("[N].[E]", Txt, "New Text")); Assert.AreEqual("New folder", V("[N].[E]", Folder));
+        Assert.AreEqual("x [live].txt", V("x [live]", Txt));
+    }
+
+    [TestMethod] public void The_counter_takes_the_first_free_number()
+    {
+        Assert.AreEqual("a 001.txt", V("a [C:3]", Txt)); Assert.AreEqual("a 002.txt", V("a [C:3]", Txt, "", "A 001.TXT", "a 003.txt", "a 002")); Assert.AreEqual("10", V("[C:2:10]", Folder)); Assert.AreEqual("12", V("[C:2:10]", Folder, "", "10", "11"));
+        Assert.AreEqual("same", V("same", Folder, "", "same"));      // without a counter it stays, "already exists" is said
+    }
+
+    [TestMethod] public void The_type_is_that_of_the_name_that_comes_out() => Assert.AreEqual(Md, NewName.Resolve("[D].md", Txt, All, "", @"C:\w", _ => false).Choice);
+
+    [TestMethod] public void A_plain_file_name_is_filled_in_too()
+    {
+        var d = Directory.CreateTempSubdirectory("twin").FullName;
+        try { File.WriteAllText(Path.Combine(d, "a 1.txt"), ""); Assert.AreEqual("a 2.txt", NewName.Plain("a [C].txt", "New file", d)); Assert.AreEqual("a 1.txt", NewName.Plain("a 1.txt", "New file", d)); }
+        finally { Directory.Delete(d, true); }
+    }
+
+    [TestMethod] public void Problems_with_a_new_name()
+    {
+        Assert.IsNull(NewName.Problem(@"a\[D]", @"a\2026-01-02")); Assert.IsNull(NewName.Problem("a/b", "a/b"));
+        Assert.IsNotNull(NewName.Problem("[D:dd/MM]", "02/01")); Assert.IsNotNull(NewName.Problem("a?", "a?")); Assert.IsNotNull(NewName.Problem("[E]", ""));
+    }
 }
 
 [TestClass]

@@ -867,6 +867,18 @@ internal sealed partial class PaneView : Control
     private bool _ncSet;
     private int _ncSelLen;      // how much of the name is selected after a type was picked: all but the extension
     private NewPopup? _pop;
+    private string _ncAuto = "";      // the name that was put there, not typed: a "[D]" in it is text
+    private const string NewHint = "Type [ for variables:  [D] date   [C] number   [F] folder";
+
+    private bool NewVars(string text) => text.Trim() != _ncAuto && RenameMask.HasVars(text);
+    // What Enter would make of the typed name, with the variables filled in.
+    private (NewChoice Choice, string Name) ResolveNew(string text, bool onDisk = false)
+    {
+        if (!NewVars(text)) return NewName.Decide(text, _ncPicked!, _ncAll!);
+        var names = _items.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return NewName.Resolve(text, _ncPicked!, _ncAll!, SuggestedStem(_ncPicked!), _path, n => names.Contains(n) || onDisk && System.IO.Path.Exists(System.IO.Path.Combine(_path, n)));
+    }
+    private static string SuggestedStem(NewChoice c) => c.IsFolder ? "New folder" : c.DefaultStem ?? "New " + c.Label;
 
     private string UniqueName(string name)
     {
@@ -880,15 +892,14 @@ internal sealed partial class PaneView : Control
     public void BeginNewItem(List<NewChoice> choices)
     {
         if (_path.Length == 0) return;
-        BeginNew(UniqueName("New folder"));
+        BeginNew(_ncAuto = UniqueName("New folder"));
         _ncAll = _ncShown = choices; _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
         _pop ??= new NewPopup();
         _pop.Picked += PopPicked;
         if (choices.FirstOrDefault(c => c.IsDefault) is { } dc) ApplyChoice(dc, true);
         RefreshPop();
-        _pop.PlaceAt(_edit.RectangleToScreen(_edit.ClientRectangle), Px(300));
-        _pop.Show(FindForm());
+        StartRnUi();      // shows the list of types, or the variables once "[" is typed
     }
 
     private void RefreshPop() { if (_pop != null && _ncShown != null) _pop.SetItems(_ncShown, _ncShown.IndexOf(_ncCur!)); }
@@ -909,12 +920,13 @@ internal sealed partial class PaneView : Control
         {
             _ncPicked = c;
             string full = NewName.As(c, _edit.Text, prev ?? c), t = c.IsFolder ? full : full[..^(c.Ext.Length + 1)];
-            string def = c.IsFolder ? "New folder" : c.DefaultStem ?? "New " + c.Label;
+            string def = SuggestedStem(c);
             bool untouched = string.Equals(t, _ncStem, StringComparison.OrdinalIgnoreCase) || string.Equals(t, UniqueName(_ncStem), StringComparison.OrdinalIgnoreCase);
             string stem = untouched ? def : t;
             if (untouched) _ncStem = def;
             string name = c.IsFolder ? stem : stem + "." + c.Ext;
             if (untouched) name = UniqueName(name);
+            _ncAuto = untouched ? name : "";
             _ncSet = true;
             try { _edit.Text = name; } finally { _ncSet = false; }
             int selLen = c.IsFolder ? name.Length : Math.Max(0, name.Length - c.Ext.Length - 1);
@@ -927,10 +939,10 @@ internal sealed partial class PaneView : Control
     private void NewTextChanged(object? s, EventArgs e)
     {
         if (_ncSet || _ncAll == null) return;
-        var now = NewName.Decide(_edit.Text, _ncPicked!, _ncAll).Choice;
+        var (now, name) = ResolveNew(_edit.Text);
         if (now != _ncCur) ApplyChoice(now, false);
-        _ncShown = NewName.Suggest(_edit.Text, now, _ncAll);
-        RefreshPop();
+        _ncShown = NewName.Suggest(NewVars(_edit.Text) ? name : _edit.Text, now, _ncAll);
+        RefreshPop(); UpdateRn();
     }
 
     private void DropNewEntry()
@@ -965,7 +977,7 @@ internal sealed partial class PaneView : Control
             e.SuppressKeyPress = true; e.Handled = true;
             int i = _ncShown.IndexOf(_ncCur!) + (e.KeyCode == Keys.Down ? 1 : -1);
             i = (i + _ncShown.Count) % _ncShown.Count;
-            ApplyChoice(_ncShown[i], true); RefreshPop();
+            ApplyChoice(_ncShown[i], true); RefreshPop(); UpdateRn();
         }
         else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; CancelEdit(true); }
         else if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; CommitEdit(); }
@@ -989,9 +1001,9 @@ internal sealed partial class PaneView : Control
         bool renaming = _renaming;
         var cur = _rnItem;
         bool isNew = _newEntry != null;
-        var nc = _ncAll == null ? null : NewName.Decide(text, _ncPicked!, _ncAll).Choice;
-        if (nc != null) text = NewName.Decide(text, _ncPicked!, _ncAll!).Name;
-        bool typed = _edit.Text.Trim().Length > 0;
+        string raw = text; bool typed = raw.Length > 0;
+        NewChoice? nc = null;
+        if (_ncAll != null) (nc, text) = ResolveNew(raw, !InOnline);
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
         EndRnUi();
         Focus();
@@ -1000,7 +1012,7 @@ internal sealed partial class PaneView : Control
         {
             DropNewEntry(); Invalidate();
             if (!typed) return;
-            if (text.IndexOfAny(new[] { ':', '*', '?', '"', '<', '>', '|' }) >= 0) { ShowMessage("Invalid characters in name"); return; }
+            if (NewName.Problem(raw, text) is { } problem) { ShowMessage(problem); return; }
             try
             {
                 if (InOnline) { _ = CreateOnline(text, nc is { IsFolder: false, Make: not null } ? nc : null); return; }

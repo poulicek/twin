@@ -18,7 +18,8 @@ internal sealed partial class PaneView
         _edit.MouseUp += (_, _) => UpdateRn();
     }
 
-    private bool RnActive => _rnActive && _renaming && _newEntry == null && _edit.Visible;
+    // (also while a new item is being named: the same variables, with the list of types instead of the preview when no "[" is open)
+    private bool RnActive => _rnActive && _renaming && _edit.Visible && (_newEntry == null || _ncAll != null);
 
     // F2 with more than one marked item
     private void BeginMultiRename(List<Entry> targets)
@@ -36,7 +37,7 @@ internal sealed partial class PaneView
         _rnActive = true; _rnSel = -1;
         _rnPop ??= new RenamePopup();
         _rnPop.Picked -= RnPicked; _rnPop.Picked += RnPicked;
-        _rnPop.Show(FindForm());
+        if (_newEntry == null) _rnPop.Show(FindForm());
         UpdateRn();
     }
 
@@ -69,11 +70,12 @@ internal sealed partial class PaneView
         {
             _rnTok = lb;
             string typed = text.Substring(lb, caret - lb);
-            sugg = RenameMask.Vars.Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
+            sugg = (_newEntry == null ? RenameMask.Vars : RenameMask.NewVars).Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         if (!sugg.SequenceEqual(_rnSugg)) _rnSel = -1;
         _rnSugg = sugg;
         if (_rnSel >= sugg.Count) _rnSel = -1;
+        if (_newEntry != null) { UpdateNewPops(); return; }
         // preview
         var prev = new List<RenamePopup.Prev>(); int more = 0; string hint = "";
         if (_rnTargets != null)
@@ -99,15 +101,31 @@ internal sealed partial class PaneView
         _rnPop.PlaceAt(_edit.RectangleToScreen(_edit.ClientRectangle), Px(380));
     }
 
+    // A new item: the variables while a "[" is open, else the types; both show the name that comes out.
+    private void UpdateNewPops()
+    {
+        if (_pop == null || _rnPop == null) return;
+        string text = _edit.Text, note = NewHint; bool bad = false;
+        if (NewVars(text)) { var n = ResolveNew(text).Name; bad = NewName.Problem(text, n) != null; note = "\u2192  " + (n.Length == 0 ? "(empty)" : n); }
+        var at = _edit.RectangleToScreen(_edit.ClientRectangle);
+        bool vars = _rnSugg.Count > 0;
+        if (vars && note == NewHint) note = "";
+        if (vars) { _rnPop.SetState(_rnSugg, _rnSel, new(), 0, note); _rnPop.PlaceAt(at, Px(380)); }
+        else { _pop.SetNote(note, bad); _pop.PlaceAt(at, Px(300)); }
+        Form show = vars ? _rnPop : _pop, hide = vars ? _pop : _rnPop;
+        if (!show.Visible) show.Show(FindForm());
+        if (hide.Visible) hide.Hide();
+    }
+
     private void RnPicked(int i) => ApplySugg(i);
 
     private void ApplySugg(int i)
     {
         if (i < 0 || i >= _rnSugg.Count || _rnTok < 0) return;
         string text = _edit.Text; int caret = Math.Clamp(_edit.SelectionStart, 0, text.Length);
-        string tok = _rnSugg[i].Token;
-        _edit.Text = text[.._rnTok] + tok + text[caret..];
-        _edit.SelectionStart = _rnTok + tok.Length; _edit.SelectionLength = 0;
+        string tok = _rnSugg[i].Token; int at = _rnTok;      // (setting the text runs UpdateRn, which changes _rnTok)
+        _edit.Text = text[..at] + tok + text[caret..];
+        _edit.SelectionStart = at + tok.Length; _edit.SelectionLength = 0;
         _rnSel = -1;
         UpdateRn();
     }

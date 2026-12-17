@@ -16,6 +16,7 @@ internal sealed class RenamePopup : Form
     public RenamePopup()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        SetStyle(ControlStyles.Selectable, false);      // (a click must not take the focus from the editor, see NewPopup)
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
     }
