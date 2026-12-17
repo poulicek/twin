@@ -27,3 +27,7 @@ _Avoid_: sync, upload / download (those are only ways a transfer happens)
 **Online-only file**:
 A file in a synced OneDrive folder whose contents are not on this device; reading it would download it.
 _Avoid_: placeholder, cloud file, OneDrive (that is the drive opened without syncing)
+
+**Repository folder**:
+The top folder of a Git repository, seen as an item: in the list above it, or as ".." inside it. Commands on it concern the whole repository.
+_Avoid_: repo root, project folder

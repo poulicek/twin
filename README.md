@@ -42,7 +42,7 @@ waiting to be committed; a branch without an upstream is published on `origin`).
 
 Inside a repository the context menu has **Git commit & push…** for the marked items, or for everything in the folder and below when nothing is marked (new files and deletions included,
 ignored files never): only those are committed, with the message you type, and then pushed (git can only push whole commits, so earlier unpushed ones go too), and **Git restore…** (takes
-changed items back to the last commit). Git's own message is shown when something goes wrong. Nothing here asks for a password on a console: sign-in goes through Git Credential Manager as usual.
+changed items back to the last commit). A repository inside another one is never committed into it; the question says what is left out. Search results have no Git commands. Git's own message is shown when something goes wrong. Nothing here asks for a password on a console: sign-in goes through Git Credential Manager as usual.
 
 ## OneDrive (experimental)
 

@@ -83,7 +83,7 @@ public sealed class GitTests
             File.WriteAllText(a + "\\x\\1.txt", "b"); File.Delete(a + "\\x\\2.txt"); File.WriteAllText(a + "\\x\\new.txt", "n");      // in x: changed, deleted, new
             File.WriteAllText(a + "\\y\\1.txt", "b"); File.WriteAllText(a + "\\y\\new.txt", "n"); File.WriteAllText(a + "\\top.txt", "b");
             G(a, "add", "top.txt");      // staged by the user, but not asked for
-            Assert.AreEqual(3, Git.CountChanges(a, new[] { a + "\\x" })); Assert.AreEqual(1, Git.CountChanges(a, new[] { a + "\\y\\new.txt" })); Assert.AreEqual(6, Git.CountChanges(a, new[] { ":/" }));
+            Assert.AreEqual(3, Git.Look(a, new[] { a + "\\x" })!.Changes); Assert.AreEqual(1, Git.Look(a, new[] { a + "\\y\\new.txt" })!.Changes); Assert.AreEqual(6, Git.Look(a, new[] { ":/" })!.Changes);
             var r = Git.CommitAndPush(a, "x only", true, new[] { a + "\\x" }); Assert.IsTrue(r.Ok, r.Text);
             var left = Git.Run(a, new[] { "status", "--porcelain=v1" }).Out;
             Assert.IsFalse(left.Contains("x/")); StringAssert.Contains(left, "y/1.txt"); StringAssert.Contains(left, "?? y/new.txt"); StringAssert.Contains(left, "M  top.txt");      // what was not asked for is as it was
@@ -92,7 +92,7 @@ public sealed class GitTests
             // a commit that is not pushed makes the repository folder (as seen from above) not at rest; the branch is known there
             G(a, "add", "-A"); G(a, "commit", "-m", "tidy"); Assert.IsTrue(Git.CommitAndPush(a, null, true).Ok);      // (nothing left over now)
             var above = Path.GetDirectoryName(a)!; var branch = Git.Read(a)!.Branch;
-            Assert.AreEqual(GitMark.Clean, Git.Read(above)!.Of("work")); Assert.AreEqual(branch, Git.Read(above)!.NestedBranchOf("work")); Assert.IsNull(Git.Read(above)!.NestedBranchOf("nothing"));
+            Assert.AreEqual(GitMark.Clean, Git.Read(above)!.Of("work")); Assert.AreEqual(branch, Git.Read(above)!.NestedOf("work")?.Branch); Assert.IsNull(Git.Read(above)!.NestedOf("nothing")?.Branch);
             File.WriteAllText(a + "\\y\\late.txt", "l"); G(a, "add", "-A"); G(a, "commit", "-m", "local only");
             Assert.AreEqual(GitMark.Changed, Git.Read(above)!.Of("work")); Assert.AreEqual(0, Git.Read(a)!.Changes);
             Assert.IsTrue(Git.CommitAndPush(a, null, true).Ok); Assert.AreEqual(GitMark.Clean, Git.Read(above)!.Of("work")); Assert.IsTrue(Git.Run(bare, new[] { "ls-tree", "-r", "--name-only", "HEAD" }).Out.Contains("y/new.txt"));
@@ -118,11 +118,35 @@ public sealed class GitTests
             Assert.AreEqual("a", File.ReadAllText(dir + "\\m.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\s.txt")); Assert.IsTrue(File.Exists(dir + "\\del.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\d\\x.txt"));
             Assert.IsFalse(File.Exists(dir + "\\added.txt"));      // it was only added
             Assert.IsTrue(File.Exists(dir + "\\d\\u.txt")); Assert.AreEqual("b", File.ReadAllText(dir + "\\other.txt"));      // what was not asked for stays
-            var here = Git.Read(dir)!; Assert.AreEqual(GitMark.Changed, here.Of("other.txt")); Assert.IsTrue(here.AnyChanged);
+            var here = Git.Read(dir)!; Assert.AreEqual(GitMark.Changed, here.Of("other.txt")); Assert.IsTrue(here.AnyToRestore);
             Assert.IsTrue(Git.Restore(dir, new[] { "." }).Ok); Assert.AreEqual("a", File.ReadAllText(dir + "\\other.txt")); Assert.AreEqual(GitMark.Clean, Git.Read(dir)!.Of("other.txt"));
             Assert.IsFalse(Git.Restore(dir, new[] { dir + "\\d\\u.txt" }).Ok);      // new files are not git's to restore
         }
         finally { Rm(dir); }
+    }
+
+    [TestMethod]
+    public void Repositories_inside_stay_out_of_a_commit()
+    {
+        if (!Git.Available) Assert.Inconclusive("git is not installed");
+        string bare = Temp("bare3"), a = Temp("outer") + "/work";
+        void Repo(string dir, bool commit) { Directory.CreateDirectory(dir); G(dir, "init"); Who(dir); if (!commit) return; File.WriteAllText(dir + "/f.txt", "1"); G(dir, "add", "-A"); G(dir, "commit", "-m", "x"); }
+        try
+        {
+            G(bare, "init", "--bare"); G(Path.GetDirectoryName(a)!, "clone", bare, a); Who(a); File.WriteAllText(a + "/a.txt", "1"); Assert.IsTrue(Git.CommitAndPush(a, "first", false).Ok);
+            Repo(a + "/in [1]", true); Repo(a + "/empty", false); Repo(a + "/new/deep", true);      // an odd name, one without a commit (git would refuse to add it), one further down
+            Assert.AreEqual(1, Git.Read(a)!.Changes);      // only "new"; that nothing else is in it shows when it is looked at
+            var none = Git.Look(a, new[] { "." })!; Assert.AreEqual(0, none.Changes); CollectionAssert.AreEquivalent(new[] { "in [1]", "empty", "new/deep" }, none.Inner);
+            File.WriteAllText(a + "/a.txt", "2"); File.WriteAllText(a + "/new/n.txt", "1");
+            var now = Git.Look(a, new[] { "." })!; Assert.AreEqual(2, now.Changes);
+            var r = Git.CommitAndPush(a, "second", true, new[] { "." }, now.Inner); Assert.IsTrue(r.Ok, r.Text);
+            Assert.AreEqual("a.txt\nnew/n.txt", Git.Run(bare, new[] { "ls-tree", "-r", "--name-only", "HEAD" }).Out.Trim());
+            Assert.AreEqual(GitMark.Clean, Git.Read(Path.GetDirectoryName(a)!)!.Of("work"));      // at rest, although they are in there
+            // a folder below that has one, asked for from there
+            File.WriteAllText(a + "/new/n.txt", "2"); now = Git.Look(a + "/new", new[] { "." })!; Assert.AreEqual(1, now.Changes); Assert.AreEqual("new/deep", now.Inner.Single());
+            r = Git.CommitAndPush(a + "/new", "third", true, new[] { "." }, now.Inner); Assert.IsTrue(r.Ok, r.Text); Assert.AreEqual(0, Git.Read(a + "/new")!.Changes);
+        }
+        finally { Rm(bare); Rm(Path.GetDirectoryName(a)!); }
     }
 
     [TestMethod]

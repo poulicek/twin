@@ -11,17 +11,22 @@ internal sealed class GitState
 {
     public string Branch = "", Upstream = "";
     public int Ahead, Behind;
-    public int Changes;      // in the whole repository
+    public int Changes;      // in the whole repository (Git.Look: in what was asked for)
+    public readonly List<string> Inner = new();      // repositories inside this one that it does not know ("a/b"): not part of it, never committed
     public bool HasConflict;
     public bool AtRoot;      // the folder is the top of the repository
     public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
 
-    public GitMark Of(string name) => _marks.TryGetValue(name, out var m) ? m : _tracked.Contains(name) ? GitMark.Clean : GitMark.None;
+    public GitMark Of(string name) => _nested.TryGetValue(name, out var n) ? n.Mark : Own(name);
+    private GitMark Own(string name) => _marks.TryGetValue(name, out var m) ? m : _tracked.Contains(name) ? GitMark.Clean : GitMark.None;
 
-    public bool AnyMarked => _marks.Values.Any(m => m != GitMark.None && m != GitMark.Clean);      // changed, new or in conflict (here)
-    public bool AnyChanged => _marks.Values.Any(m => m == GitMark.Changed);      // in this folder
+    // What this repository could commit or restore: for a repository folder in it, that is not what is in there, only what git makes of it (a submodule on another commit).
+    public bool ToCommit(string name) => Own(name) is GitMark.Changed or GitMark.New or GitMark.Conflict;
+    public bool ToRestore(string name) => Own(name) == GitMark.Changed && !_nested.ContainsKey(name);
+    public bool AnyToCommit => _marks.Keys.Any(ToCommit);
+    public bool AnyToRestore => _marks.Keys.Any(ToRestore);
 
     public string Summary => Branch + (Ahead > 0 ? $" ↑{Ahead}" : "") + (Behind > 0 ? $" ↓{Behind}" : "");
 
@@ -35,8 +40,8 @@ internal sealed class GitState
     };
 
     // status = `git status --porcelain=v1 -z -b` of the whole repository, prefix = where the folder is in it ("" = the top, else "a/b/"),
-    // tracked = the names in the folder as of the last commit.
-    internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
+    // tracked = the names in the folder as of the last commit, isRepo = is this untracked folder ("a/b", from the top) a repository of its own?
+    internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked, Func<string, bool>? isRepo = null)
     {
         var s = new GitState { InRepo = true, AtRoot = prefix.Length == 0 };
         foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
@@ -49,6 +54,7 @@ internal sealed class GitState
             string xy = r[..2], path = r[3..];
             if (xy == "!!") continue;
             if (xy[0] is 'R' or 'C' || xy[1] is 'R' or 'C') i++;      // the old name follows
+            if (xy == "??" && path.EndsWith('/') && isRepo?.Invoke(path[..^1]) == true) { s.Inner.Add(path[..^1]); continue; }
             s.Changes++;
             var mark = xy == "??" ? GitMark.New : xy.Contains('U') || xy is "AA" or "DD" ? GitMark.Conflict : GitMark.Changed;
             if (mark == GitMark.Conflict) s.HasConflict = true;
@@ -64,10 +70,9 @@ internal sealed class GitState
 
     // A folder that is a repository of its own shows what is in it, not what the repository around it makes of the folder (new, or changed as a submodule).
     // (a repository folder: unchanged, unless something in it changed or commits wait to be pushed)
-    internal void SetNested(string name, GitMark m, GitState inner) { _marks[name] = m; _nested[name] = inner; }
-    private readonly Dictionary<string, GitState> _nested = new(StringComparer.OrdinalIgnoreCase);
-    public GitState? NestedOf(string name) => _nested.GetValueOrDefault(name);      // the state of the item, when it is a repository of its own
-    public string? NestedBranchOf(string name) => NestedOf(name)?.Branch;
+    internal void SetNested(string name, GitMark m, GitState inner) => _nested[name] = (m, inner);
+    private readonly Dictionary<string, (GitMark Mark, GitState State)> _nested = new(StringComparer.OrdinalIgnoreCase);
+    public GitState? NestedOf(string name) => _nested.GetValueOrDefault(name).State;      // the state of the item, when it is a repository of its own
 
     private void Raise(string name, GitMark m)
     {
@@ -155,12 +160,16 @@ internal static class Git
             var tree = Task.Run(() => Run(dir, new[] { "ls-tree", "--name-only", "-z", "HEAD" }));
             var (pc, po, _) = prefix.GetAwaiter().GetResult(); var (sc, so, _) = status.GetAwaiter().GetResult(); var (_, to, _) = tree.GetAwaiter().GetResult();
             var found = nested.GetAwaiter().GetResult();
-            var s = pc == 0 && sc == 0 ? GitState.Parse(so, po.Trim(), to.Split('\0')) : found.Count > 0 ? new GitState() : null;
+            var s = pc == 0 && sc == 0 ? GitState.Parse(so, po.Trim(), to.Split('\0'), IsRepo(Top(dir, po.Trim()))) : found.Count > 0 ? new GitState() : null;
             if (s != null) foreach (var (name, (mark, inner)) in found) s.SetNested(name, mark, inner);
             return s;
         }
         catch { return null; }
     }
+
+    private static bool HasGit(string dir) => System.IO.Path.Exists(Path.Combine(dir, ".git"));      // (a file in a submodule)
+    private static Func<string, bool> IsRepo(string top) => p => HasGit(Path.Combine(top, p.Replace('/', Path.DirectorySeparatorChar)));
+    private static string Top(string dir, string prefix) { foreach (var _ in prefix.Split('/', StringSplitOptions.RemoveEmptyEntries)) dir = Path.GetDirectoryName(dir.TrimEnd(Path.DirectorySeparatorChar)) ?? dir; return dir; }
 
     // The folders in `dir` that are repositories of their own (they have a .git), each with its state: changed when anything in it is, else unchanged.
     private static Dictionary<string, (GitMark Mark, GitState State)> Nested(string dir)
@@ -181,7 +190,7 @@ internal static class Git
         {
             var r = Run(d, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal" });
             if (r.Code != 0) return;
-            var st = GitState.Parse(r.Out, "", Array.Empty<string>());
+            var st = GitState.Parse(r.Out, "", Array.Empty<string>(), IsRepo(d));
             found[Path.GetFileName(d)] = (st.HasConflict ? GitMark.Conflict : st.Changes > 0 || st.Ahead > 0 ? GitMark.Changed : GitMark.Clean, st);      // commits not pushed yet count: the repository is not at rest
         });
         return new Dictionary<string, (GitMark Mark, GitState State)>(found, StringComparer.OrdinalIgnoreCase);
@@ -208,27 +217,18 @@ internal static class Git
         return (r.Code == 0, Said(r));
     }
 
-    // How many items git sees as changed (or new, or deleted) within these paths.
-    public static int CountChanges(string dir, IEnumerable<string> paths)
+    // The state now, counted within these paths only (null = git cannot say). Every new file counts, and repositories inside (Inner) are found at any depth.
+    public static GitState? Look(string dir, IEnumerable<string> paths)
     {
-        var r = Run(dir, new[] { "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--" }.Concat(paths));
-        if (r.Code != 0) return 0;
-        var rec = r.Out.Split('\0'); int n = 0;
-        for (int i = 0; i < rec.Length; i++)
-        {
-            var x = rec[i];
-            if (x.Length < 4 || x.StartsWith("!!")) continue;
-            if (x[0] is 'R' or 'C' || x[1] is 'R' or 'C') i++;
-            n++;
-        }
-        return n;
+        var r = Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=all", "--" }.Concat(paths), 60000);
+        return r.Code == 0 ? GitState.Parse(r.Out, "", Array.Empty<string>(), _ => true) : null;      // (asked for all files, git names an untracked folder only when it is a repository)
     }
 
     // What is in `paths` (new files and deletions too; null = the whole repository) is committed with `message` and nothing else (what was staged elsewhere stays staged);
-    // no message = nothing to commit. Then every commit of the branch is pushed (git cannot push less); a branch without an upstream is published on origin.
-    public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream, IEnumerable<string>? paths = null)
+    // inner = repositories inside that stay out (GitState.Inner; git would record them without their contents). No message = nothing to commit. Then every commit of the branch is pushed (git cannot push less); a branch without an upstream is published on origin.
+    public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream, IEnumerable<string>? paths = null, IEnumerable<string>? inner = null)
     {
-        var only = (paths ?? new[] { ":/" }).ToList();
+        var only = (paths ?? new[] { ":/" }).Concat((inner ?? Array.Empty<string>()).Select(p => ":(top,exclude,literal)" + p)).ToList();
         if (message != null)
         {
             var add = Run(dir, new[] { "add", "-A", "--" }.Concat(only), 120000, false);

@@ -1091,7 +1091,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
-            if (pane.GitInfo is { } repo && GitApplies(repo, targets)) { m.AddSeparator(); AddGit(m, pane, repo, targets, false); }
+            AddGit(m, pane, targets, false);
             if (pane.InCloud)
             {
                 m.AddSeparator();
@@ -1111,7 +1111,7 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
-            if (pane.GitInfo is { } repo2 && GitApplies(repo2, targets)) { m.AddSeparator(); AddGit(m, pane, repo2, targets, onUp); }
+            AddGit(m, pane, targets, onUp);
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
         }
@@ -1120,80 +1120,43 @@ internal sealed class MainForm : ThemedForm
         m.Show(Handle, screen);
     }
 
-    // ---- git: what the context menu offers in a repository -------------------------------------------------------
-    // A folder in the list that is a repository of its own (when that is the one item the menu is for) gets the commands for that repository.
-    private static GitState? RepoItem(GitState repo, IReadOnlyList<Entry> targets) => targets.Count == 1 && targets[0].IsDir ? repo.NestedOf(targets[0].Name) : null;
-    private static bool GitApplies(GitState repo, IReadOnlyList<Entry> targets) => repo.InRepo || RepoItem(repo, targets) != null;
-
-    private void AddGit(NativeMenu m, PaneView pane, GitState repo, IReadOnlyList<Entry> targets, bool onUp)
+    // ---- git: what is offered, and what is asked, is decided in GitOffer ------------------------------------------
+    private void AddGit(NativeMenu m, PaneView pane, IReadOnlyList<Entry> targets, bool onUp)
     {
-        if (onUp && repo.AtRoot)      // ".." in the top folder of a repository is that repository: what its folder has in the list above
-        {
-            m.Add($"Git pull ({repo.Branch})", () => GitPull(pane, pane.Path));
-            AddPush(m, repo, repo.Changes > 0, "", () => GitCommitPush(pane, pane.Path, repo, new List<string> { "." }, "this repository"));
-            return;
-        }
-        if (RepoItem(repo, targets) is { } inner)
-        {
-            var dir = pane.PathOf(targets[0]);
-            m.Add($"Git pull ({inner.Branch})", () => GitPull(pane, dir));      // it always pulls the whole branch, so it is offered on the repository folder itself only
-            AddPush(m, inner, inner.Changes > 0, "", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
-            return;
-        }
-        // what is committed: the marked items (new ones too), or everything in this folder (also what was deleted there)
-        var send = targets.Where(t => pane.GitMarkOf(t) is GitMark.Changed or GitMark.New or GitMark.Conflict).ToList();
-        bool here = targets.Count == 0;
-        string what = here ? " this folder" : send.Count == 1 ? " “" + send[0].Name + "”" : " selected";
-        // inside a repository only what is marked (or this folder) is committed; pushing everything is offered on the repository folder itself, like pull
-        m.Add($"Git commit & push{what}…", () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"), here ? repo.AnyMarked : send.Count > 0);
-        var changed = targets.Where(t => pane.GitMarkOf(t) == GitMark.Changed).ToList();      // (new files are not git's to restore)
-        if (targets.Count > 0) m.Add("Git restore…", () => GitRestore(pane, changed, false), changed.Count > 0);
-        else m.Add("Git restore changes here…", () => GitRestore(pane, new(), true), repo.AnyChanged);
+        var entries = GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
+        if (entries.Count > 0) m.AddSeparator();
+        foreach (var e in entries)
+            m.Add(e.Text, () => { if (e.Verb == GitVerb.Pull) GitPull(pane, e.Scope); else if (e.Verb == GitVerb.Push) GitPush(pane, e.Scope); else GitRestore(pane, e.Scope); }, e.Enabled);
     }
 
-    // On a repository folder in a list: everything. "commit" is in the name only when something is waiting to be committed.
-    private static void AddPush(NativeMenu m, GitState repo, bool uncommitted, string scope, Action run) =>
-        m.Add(uncommitted ? $"Git commit & push{scope}…" : repo.Ahead > 0 ? $"Git push ({repo.Ahead} to send)…" : "Git push…", run, uncommitted || repo.Ahead > 0 || repo.Upstream.Length == 0);
-
-    private async void GitRestore(PaneView pane, List<Entry> items, bool all)
+    private async void GitRestore(PaneView pane, GitScope scope)
     {
-        var dir = pane.Path; var paths = all ? new List<string> { "." } : items.Select(pane.PathOf).ToList();
-        var what = all ? "all changes in this folder" : items.Count == 1 ? items[0].Name : $"{items.Count} items";
-        if (!DarkDialog.Confirm(this, "Git restore", $"Restore {what} to the last commit?\n\nChanges are discarded for good, also those already staged for a commit; a file that was only added to git is deleted. New files that git does not track yet are not touched.", "Restore", true)) return;
+        if (!DarkDialog.Confirm(this, "Git restore", $"Restore {scope.Name} to the last commit?\n\nChanges are discarded for good, also those already staged for a commit; a file that was only added to git is deleted. New files that git does not track yet are not touched.", "Restore", true)) return;
         using var work = _work.Start("restoring"); using var busy = pane.Busy("Git restore…");
-        var (ok, text) = await Task.Run(() => Git.Restore(dir, paths));
+        var (ok, text) = await Task.Run(() => Git.Restore(scope.Dir, scope.Paths));
         pane.Reload();
-        if (ok) pane.ShowMessage("Git: restored " + what);
+        if (ok) pane.ShowMessage("Git: restored " + scope.Name);
         else DarkDialog.Info(this, "Git restore", "Nothing was restored.\n\n" + text, 560);
     }
 
-    private async void GitPull(PaneView pane, string dir)
+    private async void GitPull(PaneView pane, GitScope scope)
     {
         using var work = _work.Start("pulling"); using var busy = pane.Busy("Git pull…");
-        var (ok, text) = await Task.Run(() => Git.Pull(dir));
+        var (ok, text) = await Task.Run(() => Git.Pull(scope.Dir));
         pane.Reload();
         if (ok) pane.ShowMessage(text.Contains("Already up to date") ? "Git: already up to date" : "Git: pulled");
         else DarkDialog.Info(this, "Git pull", "The pull did not work.\n\n" + text, 560);
     }
 
-    private async void GitCommitPush(PaneView pane, string dir, GitState? known, List<string> paths, string scope)
+    private async void GitPush(PaneView pane, GitScope scope)
     {
-        var repo = known ?? await Task.Run(() => Git.Read(dir));
-        if (repo is not { InRepo: true }) return;
-        int n = paths.Count == 0 ? 0 : await Task.Run(() => Git.CountChanges(dir, paths));
-        string? message = null;
-        if (n > 0)
-        {
-            message = DarkDialog.Prompt(this, "Git commit & push", $"Commit {n} {(n == 1 ? "change" : "changes")} in {scope} ({repo.Branch}) and push; nothing else goes into the commit" + (repo.Ahead > 0 ? $", but the {repo.Ahead} earlier unpushed {(repo.Ahead == 1 ? "commit goes" : "commits go")} up with it" : "") + ". Commit message:", "", 0)?.Trim();
-            if (string.IsNullOrEmpty(message)) return;
-        }
-        else if (repo.Ahead > 0 || repo.Upstream.Length == 0)
-        {
-            if (!DarkDialog.Confirm(this, "Git push", $"Nothing to commit in {scope}. Push " + (repo.Upstream.Length == 0 ? $"the branch {repo.Branch} to origin" : $"the {repo.Ahead} unpushed {(repo.Ahead == 1 ? "commit" : "commits")} of {repo.Branch}") + "?", "Push")) return;
-        }
-        else { pane.ShowMessage("Git: nothing to commit in " + scope); return; }
+        if (await Task.Run(() => Git.Look(scope.Dir, scope.Paths)) is not { } now) { pane.ShowMessage("Git does not answer in " + scope.Dir); return; }
+        var ask = GitOffer.Before(now, scope); string? message = null;
+        if (ask.Step == GitStep.Nothing) { pane.ShowMessage(ask.Text); return; }
+        if (ask.Step == GitStep.Push) { if (!DarkDialog.Confirm(this, "Git push", ask.Text, "Push")) return; }
+        else if (string.IsNullOrEmpty(message = DarkDialog.Prompt(this, "Git commit & push", ask.Text, "", 0)?.Trim())) return;
         using var work = _work.Start("pushing"); using var busy = pane.Busy("Git commit & push…");
-        var (ok, text) = await Task.Run(() => Git.CommitAndPush(dir, message, repo.Upstream.Length > 0, message == null ? null : paths));
+        var (ok, text) = await Task.Run(() => Git.CommitAndPush(scope.Dir, message, now.Upstream.Length > 0, scope.Paths, now.Inner));
         pane.Reload();
         if (ok) pane.ShowMessage(message != null ? "Git: committed and pushed" : "Git: pushed");
         else DarkDialog.Info(this, "Git commit & push", text, 560);
