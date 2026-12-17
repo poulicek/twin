@@ -221,7 +221,7 @@ internal sealed partial class PaneView : Control
         _rAddr = new Rectangle(ax, by, Math.Max(Px(40), Width - ax - Px(8)), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
-        for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rCopy.X - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // left of the close button
+        for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
         PlaceSearchBox();
     }
 
@@ -405,7 +405,7 @@ internal sealed partial class PaneView : Control
         _nav.Jump(back, n, Here());
     }
 
-    public void GoBack() => GoHistory(true, 0);
+    public void GoBack() { if (_search) EndSearch(true); else GoHistory(true, 0); }      // in a search Back closes it
     public void GoForward() => GoHistory(false, 0);
 
     public string PathOf(Entry e) => e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p;
@@ -649,7 +649,7 @@ internal sealed partial class PaneView : Control
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
         if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
             && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
-        { var q = _qs; _qs = ""; BeginSearch(q); return true; }
+        { var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
         if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
 
@@ -1151,7 +1151,6 @@ internal sealed partial class PaneView : Control
                 case 2: PlacesRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2)))); return;
             }
             if (!_rAddr.Contains(e.Location)) return;
-            if (_search && _rCopy.Contains(e.Location)) { EndSearch(true); return; }      // in search mode the copy slot is the close button
             if (_search) for (int i = 0; i < 3; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
             if (_path.Length > 0 && _rCopy.Contains(e.Location)) { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); return; }
             for (int i = 0; i < _crumbs.Count; i++)
@@ -1249,7 +1248,7 @@ internal sealed partial class PaneView : Control
         {
             hb = ButtonAt(e.Location);
             ha = _rAddr.Contains(e.Location);
-            if (ha && (_search || _path.Length > 0)) hi = _search ? (_rCopy.Contains(e.Location) ? 6 : Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
+            if (ha && (_search || _path.Length > 0)) hi = _search ? (Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
             if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
         }
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
@@ -1314,7 +1313,7 @@ internal sealed partial class PaneView : Control
 
     private void DrawBar(Graphics g, Palette p)
     {
-        DrawNav(g, p, _rBack, "", _nav.Back.Count > 0, 0);
+        DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
         if (_fwdT > 0.02) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
         var box = _rAddr;

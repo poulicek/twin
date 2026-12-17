@@ -99,7 +99,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * 4 + Px(8);
+        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * 3 + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
@@ -128,7 +128,7 @@ internal sealed partial class PaneView
                 if (_sbox.Text.Trim().Length == 0) break;      // nothing to look for: the item under the cursor is not what Enter is about here
                 if (!e.Control && GoFromBox()) break;
                 if (_sDebounce.Enabled || !InResults) { _sDebounce.Stop(); RunSearch(_sbox.Text); Focus(); break; }      // just typed: look first
-                Focus(); if (e.Control) RevealCurrent(); else if (Current is { IsUp: false } c0) Open(c0); break;
+                Focus(); if (e.Control) RevealCurrent(); break;      // Enter only hands the keys to the list
             case Keys.Down: case Keys.Up: case Keys.PageDown: case Keys.PageUp:
                 e.SuppressKeyPress = true; Focus();
                 HandleKey(e.KeyCode);
@@ -223,8 +223,6 @@ internal sealed partial class PaneView
             if (i == 2) TextRenderer.DrawText(g, ".*", _font, _rOpt[i], ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);      // regular-expression style label
             else Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], ink);
         }
-        if (_hoverIcon == 6) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
-        Gfx.Glyph(g, "\uE711", _icons, _rCopy, _hoverIcon == 6 ? p.Text : p.Dim);      // close search
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
 
