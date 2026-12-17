@@ -201,6 +201,7 @@ internal sealed class FileCommands
     {
         var src = _active();
         if (src.InZip || src.Path.Length == 0) { src.ShowMessage("Open a normal folder first"); return; }
+        if (src.InResults) { src.ShowMessage("Not available in search results"); return; }      // hits come from many folders: no archive belongs to them
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
         var paths = items.Select(src.PathOf).ToList();

@@ -879,7 +879,7 @@ internal sealed partial class PaneView : Control
     {
         string stem = System.IO.Path.GetFileNameWithoutExtension(name), ext = System.IO.Path.GetExtension(name);
         string n = name;
-        bool Taken(string x) => InOnline ? _items.Any(e => e.Name.Equals(x, StringComparison.OrdinalIgnoreCase)) : System.IO.Path.Exists(System.IO.Path.Combine(_path, x));
+        bool Taken(string x) => InOnline ? _items.Any(e => e != _newEntry && e.Name.Equals(x, StringComparison.OrdinalIgnoreCase)) : System.IO.Path.Exists(System.IO.Path.Combine(_path, x));
         for (int i = 2; Taken(n); i++) n = $"{stem} ({i}){ext}";
         return n;
     }
@@ -1248,13 +1248,13 @@ internal sealed partial class PaneView : Control
     // ---- marking with a rubber band: press on the empty part of the list (or its left edge) and drag; Ctrl keeps the marks that were there ----
     private bool _band;
     private int _bandY0, _bandX0, _bandX1, _bandY1;      // the corner where it began (y counted from the first row of the list, so scrolling moves it) and the live one
-    private HashSet<Entry> _bandKept = new();
+    private HashSet<string> _bandKept = new();      // by key: a refresh during the drag brings new entries
 
     private void BeginBand(MouseEventArgs e)
     {
         _qs = ""; CancelEdit(false);
         bool keep = (ModifierKeys & Keys.Control) != 0;
-        _bandKept = keep ? _items.Where(x => x.Sel).ToHashSet() : new();
+        _bandKept = keep ? _items.Where(x => x.Sel).Select(PaneList.Key).ToHashSet() : new();
         if (!keep) _list.Unmark();
         _band = true; Capture = true;
         _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + _top * _rowH;
@@ -1267,7 +1267,7 @@ internal sealed partial class PaneView : Control
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
         for (int i = 0; i < _items.Count; i++)
-            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(_items[i]) || i >= a && i <= b);
+            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || i >= a && i <= b);
         _cursor = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, _items.Count - 1));
         Invalidate();
     }

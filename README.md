@@ -20,7 +20,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   Favourites (`Ctrl+D`, star) and one Home folder (house).
 - In-panel search (`Ctrl+F`) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
   regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
-- Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`).
+- Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`; no compressing in search results).
 - Nothing is overwritten without asking: one question for the whole copy or move (*Overwrite*, *Skip these*, *Cancel*), also for ZIP archives and OneDrive.
 - Longer changes to a ZIP archive show the Windows progress window; *Cancel* leaves the archive as it was. Closing Twin while it copies or packs offers to close when finished.
 - Favorites, home and number keys can point to OneDrive and ZIP archives too, and are shared by all open windows.

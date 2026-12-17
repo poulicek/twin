@@ -73,7 +73,7 @@ These notes say what is true now and why. When something changes, change its lin
 ### Panel
 
 - **Listing** comes from `FileSystemEnumerable` on a pool thread, without further disk calls per file.
-- **Address and search are one box** (`_sbox`): text that looks like a path (`IsPathText`) goes there, anything else searches. This PC, archives and OneDrive use the plain `_edit` editor.
+- **Address and search are one box** (`_sbox`): text that looks like a path (`IsPathText`) goes there, anything else searches. Only archives use the plain `_edit` editor.
 - **Inline editor.** Hiding the TextBox raises LostFocus while it is still visible; `_closing` keeps that from cancelling what is being committed.
 - **Search options** belong to the panel and start at their defaults for every new search. Exact = the whole name (with contents: the whole line); it is a regular expression when it contains regex characters, else wildcards. Content search skips online-only files and says how many.
 - **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive, where everything has the cloud.

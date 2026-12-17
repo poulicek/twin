@@ -32,7 +32,7 @@ internal static class Commands
         new(Cmd.Copy, new[] { Keys.F5 }),
         new(Cmd.Move, new[] { Keys.F6 }),
         new(Cmd.New, new[] { Keys.F7 }),
-        new(Cmd.NewFile, new[] { S | Keys.F4 }, Needs.NotOnline),
+        new(Cmd.NewFile, new[] { S | Keys.F4 }, Needs.RealFiles),
         new(Cmd.Delete, new[] { Keys.Delete, Keys.F8 }),
         new(Cmd.DeleteForever, new[] { S | Keys.Delete, S | Keys.F8 }),
         new(Cmd.Edit, new[] { C | S | Keys.E }, Needs.RealFiles),

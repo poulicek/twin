@@ -821,7 +821,7 @@ internal sealed class MainForm : ThemedForm
         var pane = _active;
         if (pane.Path.Length == 0) return;
         if (pane.InZip) { pane.BeginNewFolder(); return; }
-        var marked = pane.InOnline ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive)
+        var marked = pane.InOnline || pane.InResults ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive and of hits)
         var list = new List<NewChoice>();
         if (marked.Count > 0)
         {
@@ -1048,7 +1048,7 @@ internal sealed class MainForm : ThemedForm
             }
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
-            m.Add(Commands.Menu("New folder", Cmd.New), MakeDir);
+            m.Add(Commands.Menu("New", Cmd.New), MakeDir);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             if (OnlineService.AccountOf(pane.Path) is { } account) { m.AddSeparator(); m.Add($"Sign out of {account.Label}…", () => SignOut(account)); }
             m.Show(Handle, screen);
@@ -1084,9 +1084,10 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add("Copy as path\tAlt+Ins", () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
             m.Add(Commands.Menu("Share", Cmd.Share), () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
-            m.AddSeparator();
-            if (!targets.All(FileCommands.IsZip)) m.Add(Commands.Menu("Compress to ZIP", Cmd.Compress), () => _files.Compress(targets));
-            else
+            bool zips = targets.All(FileCommands.IsZip);
+            if (zips || !results) m.AddSeparator();
+            if (!zips && !results) m.Add(Commands.Menu("Compress to ZIP", Cmd.Compress), () => _files.Compress(targets));
+            else if (zips)
             {
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
