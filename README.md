@@ -37,8 +37,9 @@ a green tick = unchanged, an amber `!` = changed (a folder: something inside cha
 A folder that is a repository of its own shows the state of what is in it (also in a folder that is no repository itself).
 Ignored items have no mark. The status line shows the branch, how far it is ahead (↑) or behind (↓) its upstream and how many items changed.
 
-The context menu of a panel in a repository has **Git pull** and **Git commit & push…** (commits everything that changed in the repository with the message you type,
-then pushes; a branch without an upstream is published on `origin`). Git's own message is shown when something goes wrong. Nothing here asks for a password
+The context menu of a panel in a repository has **Git pull** (only in the top folder of the repository, because it always pulls the whole branch), **Git commit & push…**
+and **Git restore…**. Commit & push takes the marked items, or everything in the folder when nothing is marked (new files and deletions included; ignored files never),
+and commits only those with the message you type, then pushes (git can only push whole commits, so earlier unpushed ones go too; a branch without an upstream is published on `origin`). Git's own message is shown when something goes wrong. Nothing here asks for a password
 on a console: sign-in goes through Git Credential Manager as usual.
 
 ## OneDrive (experimental)

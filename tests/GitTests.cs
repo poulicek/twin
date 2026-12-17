@@ -4,7 +4,7 @@ using Twin;
 namespace Twin.Tests;
 
 // What the panels show of git (marks, branch) and what pull / commit & push do. The first tests need no git; the others run a real one in temporary folders.
-[TestClass]
+[TestClass, DoNotParallelize]      // (real git processes would slow the timing tests that run beside them)
 public sealed class GitTests
 {
     [TestMethod]
@@ -65,6 +65,56 @@ public sealed class GitTests
             File.WriteAllText(inner + "\\g.txt", "1"); Assert.AreEqual(GitMark.Changed, Git.Read(dir)!.Of("inner"));
             var outer = Git.Read(Path.GetDirectoryName(dir)!);      // temp folder: not a repository, but it holds one
             Assert.IsNotNull(outer); Assert.IsFalse(outer!.InRepo); Assert.AreEqual(GitMark.Changed, outer.Of(Path.GetFileName(dir)));
+        }
+        finally { Rm(dir); }
+    }
+
+    [TestMethod]
+    public void Commit_covers_only_what_was_asked_for()
+    {
+        if (!Git.Available) Assert.Inconclusive("git is not installed");
+        string bare = Temp("bare2"), a = Temp("scope") + "\\work";
+        try
+        {
+            G(bare, "init", "--bare"); G(Path.GetDirectoryName(a)!, "clone", bare, a); Who(a);
+            Directory.CreateDirectory(a + "\\x"); Directory.CreateDirectory(a + "\\y");
+            foreach (var f in new[] { "x\\1.txt", "x\\2.txt", "y\\1.txt", "top.txt" }) File.WriteAllText(a + "\\" + f, "a");
+            Assert.IsTrue(Git.CommitAndPush(a, "first", false).Ok);
+            File.WriteAllText(a + "\\x\\1.txt", "b"); File.Delete(a + "\\x\\2.txt"); File.WriteAllText(a + "\\x\\new.txt", "n");      // in x: changed, deleted, new
+            File.WriteAllText(a + "\\y\\1.txt", "b"); File.WriteAllText(a + "\\y\\new.txt", "n"); File.WriteAllText(a + "\\top.txt", "b");
+            G(a, "add", "top.txt");      // staged by the user, but not asked for
+            Assert.AreEqual(3, Git.CountChanges(a, new[] { a + "\\x" })); Assert.AreEqual(1, Git.CountChanges(a, new[] { a + "\\y\\new.txt" })); Assert.AreEqual(6, Git.CountChanges(a, new[] { ":/" }));
+            var r = Git.CommitAndPush(a, "x only", true, new[] { a + "\\x" }); Assert.IsTrue(r.Ok, r.Text);
+            var left = Git.Run(a, new[] { "status", "--porcelain=v1" }).Out;
+            Assert.IsFalse(left.Contains("x/")); StringAssert.Contains(left, "y/1.txt"); StringAssert.Contains(left, "?? y/new.txt"); StringAssert.Contains(left, "M  top.txt");      // what was not asked for is as it was
+            Assert.AreEqual("x only", Git.Run(bare, new[] { "log", "-1", "--format=%s" }).Out.Trim()); Assert.AreEqual(0, Git.Read(a)!.Ahead);
+            Assert.IsTrue(Git.Read(a)!.AtRoot); Assert.IsFalse(Git.Read(a + "\\x")!.AtRoot);
+            Assert.IsTrue(Git.CommitAndPush(a, "the rest", true, new[] { a + "\\y\\new.txt" }).Ok); Assert.IsTrue(Git.Run(bare, new[] { "ls-tree", "-r", "--name-only", "HEAD" }).Out.Contains("y/new.txt"));
+        }
+        finally { Rm(bare); Rm(Path.GetDirectoryName(a)!); }
+    }
+
+    [TestMethod]
+    public void Restore_takes_changed_items_back_to_the_last_commit()
+    {
+        if (!Git.Available) Assert.Inconclusive("git is not installed");
+        var dir = Temp("restore");
+        try
+        {
+            G(dir, "init"); Who(dir); G(dir, "config", "core.autocrlf", "false");
+            Directory.CreateDirectory(dir + "\\d");
+            foreach (var f in new[] { "m.txt", "s.txt", "del.txt", "d\\x.txt", "other.txt" }) File.WriteAllText(dir + "\\" + f, "a");
+            G(dir, "add", "-A"); G(dir, "commit", "-m", "first");
+            File.WriteAllText(dir + "\\m.txt", "b"); File.WriteAllText(dir + "\\s.txt", "b"); G(dir, "add", "s.txt"); File.WriteAllText(dir + "\\s.txt", "c");      // changed, and staged and changed again
+            File.WriteAllText(dir + "\\added.txt", "n"); G(dir, "add", "added.txt"); File.Delete(dir + "\\del.txt"); File.WriteAllText(dir + "\\d\\x.txt", "b"); File.WriteAllText(dir + "\\d\\u.txt", "u"); File.WriteAllText(dir + "\\other.txt", "b");
+            var r = Git.Restore(dir, new[] { dir + "\\m.txt", dir + "\\s.txt", dir + "\\added.txt", dir + "\\del.txt", dir + "\\d" });
+            Assert.IsTrue(r.Ok, r.Text);
+            Assert.AreEqual("a", File.ReadAllText(dir + "\\m.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\s.txt")); Assert.IsTrue(File.Exists(dir + "\\del.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\d\\x.txt"));
+            Assert.IsFalse(File.Exists(dir + "\\added.txt"));      // it was only added
+            Assert.IsTrue(File.Exists(dir + "\\d\\u.txt")); Assert.AreEqual("b", File.ReadAllText(dir + "\\other.txt"));      // what was not asked for stays
+            var here = Git.Read(dir)!; Assert.AreEqual(GitMark.Changed, here.Of("other.txt")); Assert.IsTrue(here.AnyChanged);
+            Assert.IsTrue(Git.Restore(dir, new[] { "." }).Ok); Assert.AreEqual("a", File.ReadAllText(dir + "\\other.txt")); Assert.AreEqual(GitMark.Clean, Git.Read(dir)!.Of("other.txt"));
+            Assert.IsFalse(Git.Restore(dir, new[] { dir + "\\d\\u.txt" }).Ok);      // new files are not git's to restore
         }
         finally { Rm(dir); }
     }

@@ -12,11 +12,15 @@ internal sealed class GitState
     public string Branch = "", Upstream = "";
     public int Ahead, Behind;
     public int Changes;      // in the whole repository
+    public bool AtRoot;      // the folder is the top of the repository (a pull is of the whole branch, so it belongs there)
     public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
 
     public GitMark Of(string name) => _marks.TryGetValue(name, out var m) ? m : _tracked.Contains(name) ? GitMark.Clean : GitMark.None;
+
+    public bool AnyMarked => _marks.Values.Any(m => m != GitMark.None && m != GitMark.Clean);      // changed, new or in conflict (here)
+    public bool AnyChanged => _marks.Values.Any(m => m == GitMark.Changed);      // in this folder
 
     public string Summary => Branch + (Ahead > 0 ? $" ↑{Ahead}" : "") + (Behind > 0 ? $" ↓{Behind}" : "");
 
@@ -33,7 +37,7 @@ internal sealed class GitState
     // tracked = the names in the folder as of the last commit.
     internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
     {
-        var s = new GitState { InRepo = true };
+        var s = new GitState { InRepo = true, AtRoot = prefix.Length == 0 };
         foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
         var rec = status.Split('\0');
         for (int i = 0; i < rec.Length; i++)
@@ -170,20 +174,46 @@ internal static class Git
         return t.Length > 1500 ? t[..1500] + "…" : t.Length == 0 ? $"git stopped with code {r.Code}" : t;
     }
 
+    // Takes the paths back to the last commit, in the working folder and in what was staged (what git calls restore); a file that was only added to git is gone.
+    // New files that git does not track are not in its power (and not in the paths).
+    public static (bool Ok, string Text) Restore(string dir, IEnumerable<string> paths)
+    {
+        var r = Run(dir, new[] { "restore", "--staged", "--worktree", "--" }.Concat(paths), 120000, false);
+        return (r.Code == 0, Said(r));
+    }
+
     public static (bool Ok, string Text) Pull(string dir)
     {
         var r = Run(dir, new[] { "pull", "--no-edit" }, 300000, false);
         return (r.Code == 0, Said(r));
     }
 
-    // Everything that changed is committed (`message`; none when there is nothing to commit), then pushed; a branch without an upstream is published on origin.
-    public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream)
+    // How many items git sees as changed (or new, or deleted) within these paths.
+    public static int CountChanges(string dir, IEnumerable<string> paths)
     {
+        var r = Run(dir, new[] { "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--" }.Concat(paths));
+        if (r.Code != 0) return 0;
+        var rec = r.Out.Split('\0'); int n = 0;
+        for (int i = 0; i < rec.Length; i++)
+        {
+            var x = rec[i];
+            if (x.Length < 4 || x.StartsWith("!!")) continue;
+            if (x[0] is 'R' or 'C' || x[1] is 'R' or 'C') i++;
+            n++;
+        }
+        return n;
+    }
+
+    // What is in `paths` (new files and deletions too; null = the whole repository) is committed with `message` and nothing else (what was staged elsewhere stays staged);
+    // no message = nothing to commit. Then every commit of the branch is pushed (git cannot push less); a branch without an upstream is published on origin.
+    public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream, IEnumerable<string>? paths = null)
+    {
+        var only = (paths ?? new[] { ":/" }).ToList();
         if (message != null)
         {
-            var add = Run(dir, new[] { "add", "-A" }, 120000, false);
+            var add = Run(dir, new[] { "add", "-A", "--" }.Concat(only), 120000, false);
             if (add.Code != 0) return (false, "Nothing was committed.\n" + Said(add));
-            var commit = Run(dir, new[] { "commit", "-m", message }, 120000, false);
+            var commit = Run(dir, new[] { "commit", "-m", message, "--" }.Concat(only), 120000, false);
             if (commit.Code != 0) return (false, "Nothing was pushed.\n" + Said(commit));
         }
         var push = Run(dir, hasUpstream ? new[] { "push" } : new[] { "push", "-u", "origin", "HEAD" }, 300000, false);
