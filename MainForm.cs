@@ -1137,13 +1137,14 @@ internal sealed class MainForm : ThemedForm
         var send = targets.Where(t => pane.GitMarkOf(t) is GitMark.Changed or GitMark.New or GitMark.Conflict).ToList();
         bool here = targets.Count == 0;
         string what = here ? " this folder" : send.Count == 1 ? " “" + send[0].Name + "”" : " selected";
-        AddPush(m, repo, here ? repo.AnyMarked : send.Count > 0, what, () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"));
+        // inside a repository only what is marked (or this folder) is committed; pushing everything is offered on the repository folder itself, like pull
+        m.Add($"Git commit & push{what}…", () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"), here ? repo.AnyMarked : send.Count > 0);
         var changed = targets.Where(t => pane.GitMarkOf(t) == GitMark.Changed).ToList();      // (new files are not git's to restore)
         if (targets.Count > 0) m.Add("Git restore…", () => GitRestore(pane, changed, false), changed.Count > 0);
         else m.Add("Git restore changes here…", () => GitRestore(pane, new(), true), repo.AnyChanged);
     }
 
-    // "commit" is in the name only when something in the scope is waiting to be committed; a push always sends every unpushed commit of the branch
+    // On a repository folder in a list: everything. "commit" is in the name only when something is waiting to be committed.
     private static void AddPush(NativeMenu m, GitState repo, bool uncommitted, string scope, Action run) =>
         m.Add(uncommitted ? $"Git commit & push{scope}…" : repo.Ahead > 0 ? $"Git push ({repo.Ahead} to send)…" : "Git push…", run, uncommitted || repo.Ahead > 0 || repo.Upstream.Length == 0);
 
