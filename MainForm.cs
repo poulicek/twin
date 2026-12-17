@@ -284,7 +284,7 @@ internal sealed class MainForm : ThemedForm
             if (_testSearch != null) { _l.DebugSearch(_testSearch); _testSearch = null; t.Interval = 3000; t.Start(); return; }
             if (_testSearchBack == 1) { _l.Navigate(@"C:\Windows\Fonts"); _testSearchBack = 2; t.Interval = 1500; t.Start(); return; }      // search, leave the results, then Back
             if (_testSearchBack == 2) { _l.GoBack(); _testSearchBack = 0; t.Interval = 3000; t.Start(); return; }
-            if (_testType != null) { _l.DebugType(_testType); _testType = null; t.Interval = 1500; t.Start(); return; }
+            if (_testType != null) { _l.DebugType(_testType); _testType = null; t.Interval = 3000; t.Start(); return; }
             if (_testNewDir != null) { try { _l.DebugNewFolder(_testNewDir); } catch (Exception ex) { File.WriteAllText(shot + ".exception.txt", ex.ToString()); } _testNewDir = null; t.Interval = 1500; t.Start(); return; }
             if (_testClick is { } cp)
             {

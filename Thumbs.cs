@@ -4,12 +4,14 @@ using System.Runtime.InteropServices;
 namespace Twin;
 
 // Thumbnails of files, from the same shell source as File Explorer (only when the shell has a real thumbnail:
-// a text file or a program has none and gets nothing). Loaded in the background; never for online-only files.
+// a program has none and gets nothing). Loaded in the background. In a OneDrive folder the thumbnails come from OneDrive, also for
+// online-only files and without downloading them; its first answer is "pending", so the question is repeated for a while.
 internal static class Thumbs
 {
     public const int Size = 192;
     private static readonly Dictionary<string, Bitmap?> Cache = new();
     private static readonly HashSet<string> Pending = new();
+    private static readonly HashSet<string> Late = new();      // still pending when we stopped asking
     private static SynchronizationContext? _ui;
     public static event Action? Loaded;
 
@@ -19,34 +21,48 @@ internal static class Thumbs
         _ui ??= SynchronizationContext.Current;
         string key = path + "|" + stamp.Ticks + "|" + length;
         if (Cache.TryGetValue(key, out var b)) return b;
-        if (Pending.Add(key))
+        if (!Late.Contains(key) && Pending.Add(key))
         {
-            ThreadPool.QueueUserWorkItem(_ =>
+            Task.Run(async () =>
             {
-                Bitmap? bmp = null;
-                try { bmp = Load(path); } catch { }
+                Bitmap? bmp = null; bool pending = false;
+                for (int i = 0; i < 40; i++)
+                {
+                    try { bmp = Load(path, out pending); } catch { pending = false; }
+                    if (!pending) break;
+                    await Task.Delay(250).ConfigureAwait(false);
+                }
                 _ui?.Post(_ =>
                 {
+                    Pending.Remove(key);
+                    if (pending) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
                     if (Cache.Count > 60) { foreach (var o in Cache.Values) o?.Dispose(); Cache.Clear(); }
-                    Cache[key] = bmp; Pending.Remove(key); Loaded?.Invoke();
+                    Cache[key] = bmp; Loaded?.Invoke();
                 }, null);
             });
         }
         return null;
     }
 
-    // False for what must not be read just to show a picture: online-only files and anything of the OneDrive listing.
-    public static bool Allowed(string path, FileAttributes attr) =>
-        path.Length > 3 && !OnlinePath.Is(path) && (attr & (FileAttributes.Directory | FileAttributes.Offline | (FileAttributes)0x400000 | (FileAttributes)0x40000)) == 0;
+    // The cursor is on another file: what was late may be asked for again.
+    public static void Moved() => Late.Clear();
 
-    private static Bitmap? Load(string path)
+    // False for what must not be read just to show a picture: the OneDrive listing and files moved to slow storage (Offline without the
+    // recall flag of a cloud file).
+    public static bool Allowed(string path, FileAttributes attr) =>
+        path.Length > 3 && !OnlinePath.Is(path) && (attr & FileAttributes.Directory) == 0 && ((attr & FileAttributes.Offline) == 0 || (attr & (FileAttributes)0x440000) != 0);
+
+    private static Bitmap? Load(string path, out bool pending)
     {
+        pending = false;
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var f) != 0 || f == null) return null;
         IntPtr h = IntPtr.Zero;
         try
         {
-            if (f.GetImage(new SIZE { cx = Size, cy = Size }, 0x8 /* thumbnail only */, out h) != 0 || h == IntPtr.Zero) return null;
+            int hr = f.GetImage(new SIZE { cx = Size, cy = Size }, 0x8 /* thumbnail only */, out h);
+            pending = hr == unchecked((int)0x8004B205);      // WTS_E_EXTRACTIONPENDING
+            if (hr != 0 || h == IntPtr.Zero) return null;
             if (GetObject(h, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
             var res = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppPArgb);
             var data = res.LockBits(new Rectangle(0, 0, res.Width, res.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);

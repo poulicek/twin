@@ -1519,7 +1519,7 @@ internal sealed partial class PaneView : Control
         if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var path && Thumbs.Allowed(path, it.Attr)) key = path + "|" + it.Time.Ticks;
         if (key != _previewKey)
         {
-            _previewKey = key; _previewReady = false; _previewTimer.Stop();
+            _previewKey = key; _previewReady = false; _previewTimer.Stop(); Thumbs.Moved();
             if (key.Length > 0) _previewTimer.Start();
         }
         if (!_previewReady || key.Length == 0) return;
