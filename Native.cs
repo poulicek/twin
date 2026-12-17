@@ -226,10 +226,29 @@ internal static class Native
     public static void Open(string path, string? workDir = null)
     {
         if (OnlinePath.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");
+        if ((workDir == null || string.Equals(workDir.TrimEnd('\\'), System.IO.Path.GetDirectoryName(path)?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) && OpenAsExplorer(path)) return;
         var psi = new ProcessStartInfo(path) { UseShellExecute = true };
         if (workDir != null) psi.WorkingDirectory = workDir;
         Process.Start(psi);
     }
+
+    // Like Explorer: the file is handed over as a shell item (not as a path), so the program knows its folder. The Photos app then
+    // lets the arrow keys go through the pictures next to it; started from a plain path it shows only that one.
+    private static bool OpenAsExplorer(string path)
+    {
+        IntPtr pidl = IntPtr.Zero;
+        try
+        {
+            if (SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out _) != 0 || pidl == IntPtr.Zero) return false;
+            var sei = new SHELLEXECUTEINFO { cbSize = Marshal.SizeOf<SHELLEXECUTEINFO>(), fMask = 0x4 /*IDLIST*/, lpIDList = pidl, nShow = 1 };
+            return ShellExecuteExW(ref sei);
+        }
+        catch { return false; }
+        finally { if (pidl != IntPtr.Zero) ILFree(pidl); }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHParseDisplayName(string name, IntPtr bind, out IntPtr pidl, uint attrIn, out uint attrOut);
+    [DllImport("shell32.dll")] private static extern void ILFree(IntPtr pidl);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct SHFILEOPSTRUCT

@@ -145,14 +145,28 @@ internal sealed partial class PaneView
         Invalidate();
     }
 
+    // OneDrive: each rename is a request; when one is refused the ones done are renamed back (Renaming.Run)
+    private async Task RenameOnlineMany(List<Entry> targets, List<string> names, List<Renaming.Item> plan)
+    {
+        using var busy = Busy("Renaming…");
+        try
+        {
+            await Task.Run(() => Renaming.Run(plan, (from, to, _) => OnlineDrive.Rename(from, System.IO.Path.GetFileName(to))));
+            Renamed(targets.Select((e, i) => (e, names[i])).ToList());
+        }
+        catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }
+    }
+
     // Enter in multi mode: all of them or, when one is in use, none
     private bool CommitMulti(List<Entry> targets, string mask)
     {
         var names = RnNames(targets, mask);
         var plan = RnPlan(targets, names);
-        if (Renaming.Problem(plan) is { } problem) { ShowMessage(problem); return false; }
+        HashSet<string>? taken = InOnline ? _items.Where(x => !x.IsUp).Select(x => PathOf(x)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        if (Renaming.Problem(plan, taken == null ? null : p => taken.Contains(p)) is { } problem) { ShowMessage(problem); return false; }
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }
         EndRnUi(); Focus(); _nav.Release();
+        if (InOnline) { _ = RenameOnlineMany(targets, names, plan); return true; }
         try
         {
             using (FolderWatch.LetGo(plan.Select(i => i.Path).ToList())) Renaming.Run(plan);

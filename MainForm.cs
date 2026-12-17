@@ -1036,7 +1036,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
                 m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
                 m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-                m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(false), single);
+                m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(targets.Count > 1));
                 m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
                 if (!_maxPane)
                 {

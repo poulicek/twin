@@ -12,8 +12,10 @@ internal static class Renaming
     }
 
     // The first problem with the new names, or null.
-    public static string? Problem(IReadOnlyList<Item> items)
+    // exists: is this full path taken (default: on disk; OneDrive passes what its listing shows)
+    public static string? Problem(IReadOnlyList<Item> items, Func<string, bool>? exists = null)
     {
+        exists ??= System.IO.Path.Exists;
         var invalid = System.IO.Path.GetInvalidFileNameChars();
         var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var now = items.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var i in items)
@@ -21,15 +23,17 @@ internal static class Renaming
             if (i.New.Length == 0) return $"Empty name for \"{i.Name}\"";
             if (i.New.IndexOfAny(invalid) >= 0) return $"Invalid characters in \"{i.New}\"";
             if (!targets.Add(i.Target)) return $"\"{i.New}\" would be used twice";
-            if (!now.Contains(i.Target) && System.IO.Path.Exists(i.Target)) return $"\"{i.New}\" already exists";
+            if (!now.Contains(i.Target) && exists(i.Target)) return $"\"{i.New}\" already exists";
         }
         return null;
     }
 
-    public static void Run(IReadOnlyList<Item> items)
+    // move: carries out one rename (default: on disk; OneDrive renames the item on the server)
+    public static void Run(IReadOnlyList<Item> items, Action<string, string, bool>? move = null)
     {
+        move ??= (from, to, isDir) => { if (isDir) Directory.Move(from, to); else File.Move(from, to); };
         var done = new List<(string From, string To, bool IsDir)>();
-        void Move(string from, string to, bool isDir) { if (isDir) Directory.Move(from, to); else File.Move(from, to); done.Add((from, to, isDir)); }
+        void Move(string from, string to, bool isDir) { move(from, to, isDir); done.Add((from, to, isDir)); }
         string last = "";
         try
         {
@@ -53,7 +57,7 @@ internal static class Renaming
         {
             var stuck = new List<string>();
             foreach (var (from, to, isDir) in Enumerable.Reverse(done))
-                try { if (isDir) Directory.Move(to, from); else File.Move(to, from); } catch { stuck.Add(System.IO.Path.GetFileName(to)); }
+                try { move(to, from, isDir); } catch { stuck.Add(System.IO.Path.GetFileName(to)); }
             throw new IOException($"{(stuck.Count == 0 ? "Nothing was renamed" : "Could not undo " + string.Join(", ", stuck))} - {last}: {ex.Message}");
         }
     }

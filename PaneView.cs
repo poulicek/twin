@@ -261,6 +261,7 @@ internal sealed partial class PaneView : Control
     // Something new is at `full`: when the panel still shows that folder, the cursor goes there (rename: its name can be edited at once).
     public void Arrived(string full, bool rename = false)
     {
+        _arrTries = 0;
         var dir = PaneLocation.ParentOf(full) ?? "";
         if (!InResults && !_nav.Going && PaneLocation.Same(dir, _path)) _nav.Refresh(OnlinePath.Leaf(full), rename);
         else ShowMessage($"Created {OnlinePath.Leaf(full)} in {dir}");
@@ -283,6 +284,9 @@ internal sealed partial class PaneView : Control
         foreach (var v in _nav.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
+    // OneDrive answers a listing from what it knows: something just made may be missing for a moment. Look again a few times, so that it does not seem lost.
+    private int _arrTries;
+
     private void OnArrived(Navigation.Arrival a)
     {
         if (a.Refreshed)
@@ -291,6 +295,13 @@ internal sealed partial class PaneView : Control
             _dirGen++;
             _list.Renew(WithUp(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
+            if (InOnline && a.Focus != null && !a.Items.Any(x => PaneList.Key(x) == a.Focus || x.Name == a.Focus) && _arrTries < 5)
+            {
+                _arrTries++; var wanted = a.Focus; var gen = _dirGen;
+                var t = new System.Windows.Forms.Timer { Interval = 1500 };
+                t.Tick += (_, _) => { t.Stop(); t.Dispose(); if (InOnline && !_nav.Going && gen == _dirGen) _nav.Refresh(wanted); };
+                t.Start();
+            }
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
             bool there = a.Focus != null && _list.Focus(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
@@ -817,7 +828,7 @@ internal sealed partial class PaneView : Control
         if (Current is not { IsUp: false, IsDrive: false } c) return;
         if (InZip) { ShowMessage("Cannot rename inside an archive"); return; }
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
-        if (several.Count > 1) { if (InOnline) { ShowMessage("Rename online items one at a time"); return; } BeginMultiRename(several); return; }
+        if (several.Count > 1) { BeginMultiRename(several); return; }
         _renaming = true; _rnItem = c; EnsureVisible();
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
@@ -1174,6 +1185,7 @@ internal sealed partial class PaneView : Control
         }
         int idx = RowAt(e.Y);
         ContextOnItem = idx >= 0 && idx < _items.Count;
+        if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && !InZip && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
         if (idx < 0 || idx >= _items.Count) return;
         _qs = "";
         if (e.Button == MouseButtons.Left)
@@ -1195,12 +1207,48 @@ internal sealed partial class PaneView : Control
     {
         base.OnMouseUp(e);
         _dragItem = null;
+        if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
         {
             ContextOnItem = RowAt(e.Y) is var i && i >= 0 && i < _items.Count;
             ContextRequested?.Invoke(this, PointToScreen(e.Location), (ModifierKeys & Keys.Shift) != 0 ? ContextKind.Full : ContextKind.Quick);
         }
+    }
+
+    // ---- marking with a rubber band: press on the empty part of the list (or its left edge) and drag; Ctrl keeps the marks that were there ----
+    private bool _band;
+    private int _bandY0, _bandX0, _bandX1, _bandY1;      // the corner where it began (y counted from the first row of the list, so scrolling moves it) and the live one
+    private HashSet<Entry> _bandKept = new();
+
+    private void BeginBand(MouseEventArgs e)
+    {
+        _qs = ""; CancelEdit(false);
+        bool keep = (ModifierKeys & Keys.Control) != 0;
+        _bandKept = keep ? _items.Where(x => x.Sel).ToHashSet() : new();
+        if (!keep) _list.Unmark();
+        _band = true; Capture = true;
+        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + _top * _rowH;
+        Invalidate();
+    }
+
+    private void UpdateBand(Point p)
+    {
+        if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
+        _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
+        int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
+        for (int i = 0; i < _items.Count; i++)
+            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(_items[i]) || i >= a && i <= b);
+        _cursor = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, _items.Count - 1));
+        Invalidate();
+    }
+
+    private void DrawBand(Graphics g, Palette p)
+    {
+        int top = RowsTop - _top * _rowH;
+        var r = Rectangle.FromLTRB(Math.Min(_bandX0, _bandX1), top + Math.Min(_bandY0, _bandY1), Math.Max(_bandX0, _bandX1), top + Math.Max(_bandY0, _bandY1));
+        using (var br = new SolidBrush(Color.FromArgb(46, p.Accent))) g.FillRectangle(br, r);
+        using (var pen = new Pen(Color.FromArgb(150, p.Accent))) g.DrawRectangle(pen, r.X, r.Y, Math.Max(0, r.Width - 1), Math.Max(0, r.Height - 1));
     }
 
     // Drag the marked items (or the one under the mouse) to other windows, e.g. onto an Outlook message to attach them.
@@ -1232,6 +1280,7 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_band) { UpdateBand(e.Location); return; }
         if (_dragItem is { } di && e.Button == MouseButtons.Left)
         {
             var ds = SystemInformation.DragSize;
@@ -1421,6 +1470,7 @@ internal sealed partial class PaneView : Control
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
             DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
         }
+        if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         g.Restore(st);

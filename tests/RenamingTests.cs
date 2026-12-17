@@ -58,4 +58,19 @@ public sealed class RenamingTests
         Make("y\\b"); Assert.AreEqual("\"b\" already exists", Renaming.Problem(Items(("x\\b", "c"), ("y\\a", "b"))));      // only the b in the other folder goes away
         Assert.AreEqual("Empty name for \"a\"", Renaming.Problem(Items(("x\\a", "")))); Assert.AreEqual("Invalid characters in \"a:b\"", Renaming.Problem(Items(("x\\a", "a:b"))));
     }
+
+    [TestMethod]
+    public void A_server_can_do_the_renames_and_a_refusal_undoes_the_rest()
+    {
+        var names = new List<string> { "a", "b", "c" };
+        var plan = new List<Renaming.Item> { new(@"onedrive:\f\a", false, "b"), new(@"onedrive:\f\b", false, "a") };      // a swap
+        Assert.IsNull(Renaming.Problem(plan, p => names.Contains(p[^1..])));
+        var log = new List<string>();
+        Renaming.Run(plan, (from, to, _) => log.Add(Path.GetFileName(from) + ">" + Path.GetFileName(to)));
+        Assert.AreEqual(4, log.Count);      // through temporary names
+        int n = 0; log.Clear();
+        Assert.ThrowsExactly<IOException>(() => Renaming.Run(plan, (from, to, _) => { if (++n == 3) throw new IOException("refused"); log.Add(Path.GetFileName(from) + ">" + Path.GetFileName(to)); }));
+        Assert.AreEqual(4, log.Count);      // 2 done + 2 taken back
+        Assert.AreEqual("a", log[3].Split('>')[1]);      // the first one has its name back
+    }
 }
