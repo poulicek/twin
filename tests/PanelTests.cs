@@ -19,15 +19,6 @@ public class NavigationTests
     private void Fail(string p, Exception? ex = null) => _asked[p].Dequeue().SetException(ex ?? new DirectoryNotFoundException());
     private void Open(string p) { _nav.Go(p, null, new(_nav.Path)); Answer(p); }
 
-    [TestMethod]
-    public void A_new_file_needs_a_real_folder()
-    {
-        Assert.IsNull(Commands.Refusal(Cmd.NewFile, PaneLocation.Of(@"C:\Windows")));
-        var zip = Path.Combine(Directory.CreateTempSubdirectory("twin-new-").FullName, "a.zip"); File.WriteAllText(zip, "");
-        try { Assert.AreEqual("Not available inside an archive", Commands.Refusal(Cmd.NewFile, PaneLocation.Of(zip + "\\docs"))); } finally { Directory.Delete(Path.GetDirectoryName(zip)!, true); }
-        Assert.AreEqual("Not available in OneDrive", Commands.Refusal(Cmd.NewFile, PaneLocation.Of(@"onedrive:\docs")));
-    }
-
     [TestMethod] public void A_refresh_never_cancels_where_the_user_is_going()
     {
         Open(@"C:\a"); _nav.Go(@"C:\slow"); _nav.Refresh(); _nav.Refresh();

@@ -223,7 +223,8 @@ internal sealed class MainForm : ThemedForm
         };
         foreach (var p in new[] { _l, _r })
         {
-            p.Activated += pane => { _active = pane; UpdateTitle(); };
+            p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
+            p.Invalidated += (_, _) => _bar.Check();      // another place, results: the bar follows
             p.MouseDown += (_, _) => MouseUsed(); p.MouseWheel += (_, _) => MouseUsed();
             p.Navigated += pane => { if (pane == _active) UpdateTitle(); if (!_ready && ++_firstLoads >= 2) ShowWhenReady(); };
             p.PlacesRequested += (pane, pt) => ShowPlaces(pane, pt);
@@ -247,6 +248,7 @@ internal sealed class MainForm : ThemedForm
         };
         _split.Reset += () => { _ratio = 0.5; PerformLayout(); };
         _bar.Clicked += Do;
+        _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
         string home = Places.Home;
         if (!_s.OnlinePathsV2)
@@ -349,7 +351,6 @@ internal sealed class MainForm : ThemedForm
     private void ShareSelected()
     {
         var items = _active.Targets();
-        if (items.Count == 0) return;
         if (!Native.ShareItems(Handle, items.Select(_active.PathOf).ToList())) _active.ShowMessage("Share is not available: " + Native.LastShareError);
     }
 
@@ -449,21 +450,23 @@ internal sealed class MainForm : ThemedForm
         // favourites have their own keys (Ctrl+Shift+1..9, shown here as Shift+1..9), the digits stay with the preset folders
         var favRows = _saved.Favorites().Take(9).Select(f => new HintOverlay.Row("\u21E7" + f.Number, f.Name, () => _active.Navigate(f.Path), !f.There)).ToList();      // dim = cannot be reached now
         static string L(Cmd c) => Commands.Letter(c);
+        var here = At(_active, none: true);
+        HintOverlay.Row Row(string key, string text, Cmd c) => new(key, text, () => Do(c), Commands.For(c, here).Can == Can.Never);      // dim = does not work in this place
         var go = new List<HintOverlay.Row>
         {
             new(".", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
             new(";", "Home", () => _active.Navigate(_saved.Home)),
             new("\\", "Root of the drive", _active.GoRoot),
             new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),
-            new(L(Cmd.Search), "Search here", _active.BeginSearch),
+            Row(L(Cmd.Search), "Search here", Cmd.Search),
             new("", "This folder"),                                // an empty key = group heading
             new("D", "Favorite on/off", () => ToggleFavorite(_active)),
             new(L(Cmd.Refresh), "Refresh", _active.Reload),
         };
         var files = new List<HintOverlay.Row>
         {
-            new(Commands.Key(Cmd.Compress), "Compress to ZIP", () => Do(Cmd.Compress)),
-            new(Commands.Key(Cmd.Extract), "Extract ZIP", () => Do(Cmd.Extract)),
+            Row(Commands.Key(Cmd.Compress), "Compress to ZIP", Cmd.Compress),
+            Row(Commands.Key(Cmd.Extract), "Extract ZIP", Cmd.Extract),
             new("", "Selection"),
             new("A", "Select all", () => _active.SelectAllItems(true)),
             new("W", "Restore selection", _active.RestoreSelection),
@@ -637,20 +640,28 @@ internal sealed class MainForm : ThemedForm
         {
             if (Is(k, '.')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
             if (Is(k, ';')) { _active.Navigate(_saved.Home); return true; }
-            if (Is(k, '/')) { OpenTerminal(); return true; }
+            if (Is(k, '/')) { Do(Cmd.Terminal); return true; }
         }
-        if (k == Keys.Divide && !shift && !alt && (ctrl || !_active.QuickActive)) { OpenTerminal(); return true; }
+        if (k == Keys.Divide && !shift && !alt && (ctrl || !_active.QuickActive)) { Do(Cmd.Terminal); return true; }
 
         if (Commands.Find(keyData) is not { } c) return false;
         Do(c);
         return true;
     }
 
+    // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.
+    private Situation At(PaneView pane, IReadOnlyList<Entry>? items = null, bool none = false, bool clip = false)
+    {
+        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other);
+        var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
+        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsUp: false } c ? c : null, Clipboard = clip && Clip.HasItems };
+    }
+
     // Runs a command on the active panel (its keys and where it is available: Commands.cs).
     private void Do(Cmd c)
     {
-        if (_maxPane && Commands.NeedsTwoPanels(c)) return;      // with one panel the commands that involve the other panel do nothing
-        if (Commands.Refusal(c, _active.Where) is { } why) { _active.ShowMessage(why); return; }
+        if (c == Cmd.Paste && _files.PastePath()) return;
+        if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
         {
             case Cmd.Help: ShowHelp(); break;
@@ -677,7 +688,7 @@ internal sealed class MainForm : ThemedForm
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.BeginSearch(); break;
             case Cmd.History: ShowHistory(); break;
-            case Cmd.OpenInExplorer: if (_active.Path.Length > 0) OpenInExplorer(_active.Path); break;
+            case Cmd.OpenInExplorer: OpenInExplorer(_active.Path); break;
             case Cmd.Refresh: _active.Reload(); break;
             case Cmd.OpenInOther: Other.Navigate(_active.Path); break;
             case Cmd.LocateRight: LocateInOther(true); break;
@@ -697,6 +708,10 @@ internal sealed class MainForm : ThemedForm
                 Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");
                 var mode = Theme.Mode; _s.Change(s => s.Theme = mode);
                 _active.ShowMessage("Theme: " + mode); break;
+            case Cmd.Properties: _active.ShowProps(); break;
+            case Cmd.CopyPath: _active.CopyNames(true); break;
+            case Cmd.CopyName: _active.CopyNames(false); break;
+            case Cmd.Terminal: Native.Terminal(_active.Path); break;
             case Cmd.Update: _active.ShowMessage("Checking for updates..."); _ = (_updater ??= new Updater(_s.AutoUpdate)).CheckAsync(manual: true); break;
         }
     }
@@ -717,15 +732,13 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    private void OpenTerminal() { if (_active.Where.Refusal != null) _active.ShowMessage(_active.Where.Refusal!); else Native.Terminal(_active.Path); }
-
     private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
 
     // F3: the "Open with" dialog for the file under the cursor; a folder opens in File Explorer.
     private void OpenWithSelected()
     {
         if (_active.Current is { IsDir: false, IsUp: false } c) Native.OpenWith(Handle, _active.PathOf(c));
-        else if (_active.Current is { IsDir: true, IsUp: false, IsDrive: false } d) OpenInExplorer(_active.PathOf(d));      // folders: open in File Explorer
+        else if (_active.Current is { IsDir: true, IsUp: false } d) OpenInExplorer(_active.PathOf(d));      // folders and drives
     }
 
     private void EditFile(string? path = null)
@@ -738,7 +751,6 @@ internal sealed class MainForm : ThemedForm
 
     private void NewFile()
     {
-        if (_active.Path.Length == 0) return;
         var n = DarkDialog.Prompt(this, "New file", "File name:", "New file.txt", 8);
         if (string.IsNullOrWhiteSpace(n)) return;
         try
@@ -819,9 +831,7 @@ internal sealed class MainForm : ThemedForm
     private void MakeDir()
     {
         var pane = _active;
-        if (pane.Path.Length == 0) return;
-        if (pane.InZip) { pane.BeginNewFolder(); return; }
-        var marked = pane.InOnline || pane.InResults ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive and of hits)
+        var marked = pane.InOnline ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive)
         var list = new List<NewChoice>();
         if (marked.Count > 0)
         {
@@ -880,7 +890,6 @@ internal sealed class MainForm : ThemedForm
 
     private void CompareDirs()
     {
-        if (_l.Path.Length == 0 || _r.Path.Length == 0) return;
         var a = _l.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
         var b = _r.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
         bool Diff(Entry e, Dictionary<string, Entry> other) => !other.TryGetValue(PaneList.Key(e), out var o) || e.Time > o.Time.AddSeconds(2) || e.Size != o.Size;
@@ -1010,7 +1019,6 @@ internal sealed class MainForm : ThemedForm
         List<Entry> targets = new();
         if (onItem) { targets = pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
         bool single = targets.Count == 1;
-        bool clip = Clip.HasItems;
         using var m = new NativeMenu();
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
         var (path, results) = (pane.Path, pane.InResults);
@@ -1019,7 +1027,7 @@ internal sealed class MainForm : ThemedForm
         {
             var drive = pane.PathOf(cur);
             m.Add("Open\tEnter", () => pane.Open(cur));
-            m.Add("Open in File Explorer", () => OpenInExplorer(drive));
+            m.Add(Commands.Menu("Open in File Explorer", Cmd.OpenWith), () => OpenInExplorer(drive));
             m.Add("Open in Terminal", () => Native.Terminal(drive));
             m.AddSeparator();
             m.Add("Properties\tAlt+Enter", () => Native.Properties(Handle, drive));
@@ -1028,28 +1036,29 @@ internal sealed class MainForm : ThemedForm
             m.Show(Handle, screen);
             return;
         }
+        // an entry for a command: left out where the command never works, greyed when it cannot run now (Commands.For)
+        var at = At(pane, targets, clip: true);
+        void Add(string text, Cmd c, Action run, bool also = true) { if (Commands.For(c, at) is { Can: not Can.Never } a) m.Add(Commands.Menu(text, c), run, a.Ok && also); }
+
         if (pane.InOnline)
         {
             if (targets.Count > 0)
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
-                m.Add("Open in browser", () => OpenInBrowser(targets[0].IsUp ? pane.Path : pane.PathOf(targets[0])), single);
-                m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
-                m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-                m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(targets.Count > 1));
-                m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
-                if (!_maxPane)
-                {
-                    m.AddSeparator();
-                    m.Add(Commands.Menu("Copy to the other panel", Cmd.Copy), () => _files.CopyMove(false, targets));
-                    m.Add(Commands.Menu("Move to the other panel", Cmd.Move), () => _files.CopyMove(true, targets));
-                }
+                m.Add("Open in browser", () => OpenInBrowser(pane.PathOf(targets[0])), single);
+                Add("Cut", Cmd.Cut, () => _files.Copy(true, targets));
+                Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
+                Add("Rename", Cmd.Rename, () => pane.BeginRename(targets.Count > 1));
+                Add("Delete", Cmd.Delete, () => _files.DeleteItems(false, targets));
+                m.AddSeparator();
+                if (!_maxPane) Add("Copy to the other panel", Cmd.Copy, () => _files.CopyMove(false, targets));
+                Add("Move to the other panel", Cmd.Move, () => _files.CopyMove(true, targets));
                 m.AddSeparator();
             }
-            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
+            Add("Paste", Cmd.Paste, _files.Paste);
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
-            m.Add(Commands.Menu("New", Cmd.New), MakeDir);
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
+            Add("New", Cmd.New, MakeDir);
+            Add("Refresh", Cmd.Refresh, pane.Reload);
             if (OnlineService.AccountOf(pane.Path) is { } account) { m.AddSeparator(); m.Add($"Sign out of {account.Label}…", () => SignOut(account)); }
             m.Show(Handle, screen);
             return;
@@ -1059,38 +1068,38 @@ internal sealed class MainForm : ThemedForm
             if (targets.Count > 0)
             {
                 m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
-                m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-                if (!_maxPane) m.Add(Commands.Menu("Extract to the other panel", Cmd.Copy), () => _files.CopyMove(false, targets));
-                m.Add(Commands.Menu("Delete from archive", Cmd.Delete), () => _files.DeleteItems(false, targets));
+                Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
+                Add("Extract to the other panel", Cmd.Copy, () => _files.CopyMove(false, targets));
+                Add("Delete from archive", Cmd.Delete, () => _files.DeleteItems(false, targets));
                 m.AddSeparator();
             }
-            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip);
-            m.Add(Commands.Menu("Extract all to a folder", Cmd.Extract), () => _files.Extract(false));
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
+            Add("Paste", Cmd.Paste, _files.Paste);
+            Add("Extract all to a folder", Cmd.Extract, () => _files.Extract(false));
+            Add("Refresh", Cmd.Refresh, pane.Reload);
             m.Show(Handle, screen);
             return;
         }
         if (targets.Count > 0)
         {
             var first = targets[0]; var full = pane.PathOf(first);
-            if (single && first.IsDir) m.Add(Commands.Menu("Open in File Explorer", Cmd.OpenWith), () => OpenInExplorer(full));
-            else m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single && !first.IsDir) { m.Add(Commands.Menu("Open with…", Cmd.OpenWith), () => Native.OpenWith(Handle, full)); }
-            if (single && first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full));
-            if (single && !first.IsDir) m.Add(Commands.Menu("Show in File Explorer", Cmd.Reveal), RevealInExplorer);
+            if (!single || !first.IsDir) m.Add("Open\tEnter", () => pane.Open(first), single);
+            if (single)
+            {
+                if (first.IsDir) Add("Open in File Explorer", Cmd.OpenWith, () => OpenInExplorer(full)); else Add("Open with…", Cmd.OpenWith, () => Native.OpenWith(Handle, full));
+                if (first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full)); else Add("Show in File Explorer", Cmd.Reveal, RevealInExplorer);
+            }
             m.AddSeparator();
-            m.Add(Commands.Menu("Cut", Cmd.Cut), () => _files.Copy(true, targets));
-            m.Add(Commands.Menu("Copy", Cmd.ClipCopy), () => _files.Copy(false, targets));
-            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
-            m.Add("Copy as path\tAlt+Ins", () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
-            m.Add(Commands.Menu("Share", Cmd.Share), () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
-            bool zips = targets.All(FileCommands.IsZip);
-            if (zips || !results) m.AddSeparator();
-            if (!zips && !results) m.Add(Commands.Menu("Compress to ZIP", Cmd.Compress), () => _files.Compress(targets));
-            else if (zips)
+            Add("Cut", Cmd.Cut, () => _files.Copy(true, targets));
+            Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
+            Add("Paste", Cmd.Paste, _files.Paste);
+            Add("Copy as path", Cmd.CopyPath, () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
+            Add("Share", Cmd.Share, () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
+            m.AddSeparator();
+            if (!targets.All(Commands.IsZip)) Add("Compress to ZIP", Cmd.Compress, () => _files.Compress(targets));
+            else
             {
                 m.Add("Extract here", () => _files.Extract(true, targets));
-                m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
+                Add("Extract to folder", Cmd.Extract, () => _files.Extract(false, targets));
             }
             AddGit(m, pane, targets, false);
             if (pane.InCloud)
@@ -1101,20 +1110,20 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Free up space", () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); });
             }
             m.AddSeparator();
-            m.Add(Commands.Menu("Rename", Cmd.Rename), () => pane.BeginRename(targets.Count > 1));      // several marked items: one mask for all
-            m.Add(Commands.Menu("Delete", Cmd.Delete), () => _files.DeleteItems(false, targets));
+            Add("Rename", Cmd.Rename, () => pane.BeginRename(targets.Count > 1));      // several marked items: one mask for all
+            Add("Delete", Cmd.Delete, () => _files.DeleteItems(false, targets));
             m.AddSeparator();
-            m.Add("Properties\tAlt+Enter", () => Native.Properties(Handle, full), single);
+            Add("Properties", Cmd.Properties, () => Native.Properties(Handle, full), single);
         }
         else
         {
-            m.Add(Commands.Menu("New", Cmd.New), MakeDir, pane.Path.Length > 0);
-            m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
-            m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
-            m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
+            Add("New", Cmd.New, MakeDir);
+            Add("Paste", Cmd.Paste, _files.Paste);
+            Add("Refresh", Cmd.Refresh, pane.Reload);
+            Add("Open in Terminal", Cmd.Terminal, () => Native.Terminal(pane.Path));
             AddGit(m, pane, targets, onUp);
             m.AddSeparator();
-            m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
+            if (pane.Path.Length > 0) m.Add("Properties", () => Native.Properties(Handle, pane.Path));
         }
         m.AddSeparator();
         m.Add("Show more options\tShift+F10", () => ShowShell(pane, screen, ContextKind.Full));
@@ -1125,7 +1134,7 @@ internal sealed class MainForm : ThemedForm
     private void AddGit(NativeMenu m, PaneView pane, IReadOnlyList<Entry> targets, bool onUp)
     {
         var entries = GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
-        if (entries.Count > 0) m.AddSeparator();
+        m.AddSeparator();
         foreach (var e in entries)
             m.Add(e.Text, () => { if (e.Verb == GitVerb.Pull) GitPull(pane, e.Scope); else if (e.Verb == GitVerb.Push) GitPush(pane, e.Scope); else GitRestore(pane, e.Scope); }, e.Enabled);
     }

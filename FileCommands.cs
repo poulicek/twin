@@ -126,10 +126,9 @@ internal sealed class FileCommands
     {
         using var work = _work.Start(move ? "moving" : "copying");
         var src = _active();
-        if (_other() is not { } dst) { if (!move) DuplicateSelected(); return; }
+        if (_other() is not { } dst) { if (!move) DuplicateSelected(only); return; }
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        if (dst.Path.Length == 0) { src.ShowMessage("Open a folder in the other panel first"); return; }      // the source may be results found on all drives
         string verb = move ? "Move" : "Copy", to = dst.Path, question = $"{verb} {Count(items)} to the other panel?";
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
@@ -154,12 +153,11 @@ internal sealed class FileCommands
     private static List<OnlineDrive.Item> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineDrive.Item(pane.PathOf(i), i.IsDir, i.Time)).ToList();
 
     // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
-    private async void DuplicateSelected()
+    private async void DuplicateSelected(List<Entry>? only)
     {
         using var work = _work.Start("copying");
-        var pane = _active(); var items = pane.Targets();
-        if (pane.InOnline) { pane.ShowMessage(pane.Where.Refusal!); return; }
-        if (items.Count == 0 || pane.InZip || pane.Path.Length == 0) return;
+        var pane = _active(); var items = only ?? pane.Targets();
+        if (pane.InOnline) { await PasteItems(pane, pane.Path, Items(pane, items), false); return; }      // (pasting where they are: copies)
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList()); }
         catch (Exception ex) { Failed(work, pane, ex); }
@@ -200,10 +198,7 @@ internal sealed class FileCommands
     public async void Compress(List<Entry>? only = null)
     {
         var src = _active();
-        if (src.InZip || src.Path.Length == 0) { src.ShowMessage("Open a normal folder first"); return; }
-        if (src.InResults) { src.ShowMessage("Not available in search results"); return; }      // hits come from many folders: no archive belongs to them
         var items = only ?? src.Targets();
-        if (items.Count == 0) return;
         var paths = items.Select(src.PathOf).ToList();
         if (await Pack(src, paths, p => ZipOps.Compress(paths, p), "Compressing…") is not { } made) return;
         src.ClearSelection();
@@ -226,14 +221,11 @@ internal sealed class FileCommands
         catch (Exception ex) { Failed(work, pane, ex); return null; }
     }
 
-    public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
-
     // Alt+F9: unpack the marked .zip files (or the open archive) into a folder named after the archive; `here` = into the folder the archive is in
     public async void Extract(bool here, List<Entry>? only = null)
     {
         var src = _active();
-        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(IsZip).Select(src.PathOf).ToList();
-        if (zips.Count == 0) { src.ShowMessage("Select a .zip file first"); return; }
+        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(Commands.IsZip).Select(src.PathOf).ToList();
         bool inside = src.InZip; string? last = null;
         using var work = _work.Start("extracting"); using var busy = src.Busy("Extracting…");
         try
@@ -282,17 +274,20 @@ internal sealed class FileCommands
         src.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s)" + (src.InOnline ? " from OneDrive" : ""));
     }
 
+    // Salamander: Ctrl+V with a path on the clipboard goes there
+    public bool PastePath()
+    {
+        var pane = _active();
+        if (Clip.HasItems || pane.InZip || pane.Path.Length == 0 || Clip.TextLine() is not { } text || Places.Resolve(text, pane.Path) is not { } r) return false;
+        pane.Navigate(r.Dir, r.Focus); return true;
+    }
+
     public async void Paste()
     {
         var pane = _active(); var dir = pane.Path;      // the panel may show something else by the time the copy is done
         if (dir.Length == 0) return;
         using var work = _work.Start("pasting");
-        if (Clip.Get() is not { } clip)
-        {
-            // Salamander: Ctrl+V with a path on the clipboard goes there
-            if (!pane.InZip && Clip.TextLine() is { } text && Places.Resolve(text, pane.Path) is { } r) pane.Navigate(r.Dir, r.Focus);
-            return;
-        }
+        if (Clip.Get() is not { } clip) return;
         if (pane.InOnline || pane.InZip || clip.Online != null)
         {
             if (await PasteItems(pane, dir, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;

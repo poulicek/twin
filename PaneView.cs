@@ -548,7 +548,6 @@ internal sealed partial class PaneView : Control
 
     public void CalcDirSizes(bool selectedOnly)
     {
-        if (InZip || InOnline) return;
         if (selectedOnly && !_items.Any(e => e.IsDir && e.Sel)) selectedOnly = false;
         foreach (var e in _items) if (e.IsDir && Selectable(e) && (!selectedOnly || e.Sel)) CalcDirSize(e);
     }
@@ -733,7 +732,6 @@ internal sealed partial class PaneView : Control
             {
                 case Keys.Add: SelectSame(true, true); return true;
                 case Keys.Subtract: SelectSame(false, true); return true;
-                case Keys.C: CopyNames(true); return true;
             }
         }
         if (alt && !ctrl)
@@ -746,8 +744,6 @@ internal sealed partial class PaneView : Control
                 case Keys.Down: GoSelected(1, false); return true;
                 case Keys.Home: GoSelected(-1, true); return true;
                 case Keys.End: GoSelected(1, true); return true;
-                case Keys.Enter: ShowProps(); return true;
-                case Keys.Insert: CopyNames(!shift); return true;
                 case Keys.F10: if (shift) { ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Directory); return true; } break;
             }
         }
@@ -757,17 +753,15 @@ internal sealed partial class PaneView : Control
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
 
-    private void ShowProps()
+    public void ShowProps()
     {
         var c = Current; var h = FindForm()!.Handle;
-        if (InZip || InOnline) return;
         if (c != null && !c.IsUp) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
     }
 
-    private void CopyNames(bool full)
+    public void CopyNames(bool full)
     {
         var t = Targets();
-        if (t.Count == 0) return;
         Clipboard.SetText(string.Join("\r\n", t.Select(e => full ? PathOf(e) : e.Name)));
         ShowMessage("Copied " + (full ? "full names" : "names"));
     }
@@ -832,7 +826,6 @@ internal sealed partial class PaneView : Control
     public void BeginRename(bool marked)
     {
         if (Current is not { IsUp: false, IsDrive: false } c) return;
-        if (InZip) { ShowMessage("Cannot rename inside an archive"); return; }
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
         if (several.Count > 1) { BeginMultiRename(several); return; }
         _renaming = true; _rnItem = c; EnsureVisible();
@@ -855,7 +848,6 @@ internal sealed partial class PaneView : Control
     private void BeginNew(string name)
     {
         if (_path.Length == 0) return;
-        if (InZip) { ShowMessage("Cannot create items inside an archive"); return; }
         CancelEdit(false);
         var ne = new Entry { IsDir = true, IsNew = true, Name = name, Stem = name };
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
@@ -887,7 +879,6 @@ internal sealed partial class PaneView : Control
     public void BeginNewItem(List<NewChoice> choices)
     {
         if (_path.Length == 0) return;
-        if (InZip) { BeginNewFolder(); return; }
         BeginNew(UniqueName("New folder"));
         _ncAll = _ncShown = choices; _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;

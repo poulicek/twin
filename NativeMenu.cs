@@ -18,10 +18,16 @@ internal sealed class NativeMenu : IDisposable
 
     private readonly List<IntPtr> _bitmaps = new();
 
+    private bool _line, _any;
+    // A line before the next entry: never at the top or the bottom, never two (entries can be left out).
+    public void AddSeparator() => _line = _any;
+    private void Line() { if (_line) AppendMenuW(_menu, MF_SEPARATOR, IntPtr.Zero, null); _line = false; _any = true; }
+
     public void Add(string text, Action action, bool enabled = true, bool isChecked = false, Bitmap? icon = null)
     {
         var id = AllocId();
         _actions[id] = action;
+        Line();
         AppendMenuW(_menu, MF_STRING | (enabled ? 0 : MF_GRAYED) | (isChecked ? MF_CHECKED : 0), (IntPtr)id, text.Replace("&", "&&"));
         if (icon != null)
         {
@@ -45,11 +51,10 @@ internal sealed class NativeMenu : IDisposable
     [DllImport("user32.dll")] private static extern bool SetMenuItemInfoW(IntPtr hMenu, uint item, bool byPosition, ref MENUITEMINFO mii);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr h);
 
-    public void AddSeparator() => AppendMenuW(_menu, MF_SEPARATOR, IntPtr.Zero, null);
-
     public NativeMenu AddSubmenu(string text)
     {
         var child = new NativeMenu(this);
+        Line();
         AppendMenuW(_menu, MF_STRING | MF_POPUP, child._menu, text.Replace("&", "&&"));
         return child;
     }

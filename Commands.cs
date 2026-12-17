@@ -8,62 +8,73 @@ internal enum Cmd
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Theme, Update,
+    Properties, CopyPath, CopyName, Terminal,
 }
 
-// Where a command can run: everywhere, not in OneDrive, or only where there are real files (not inside an archive either).
-internal enum Needs { Nothing, NotOnline, RealFiles }
+// Where a command cannot run. Drives = the list of drives is shown; NoFolder = This PC also while it shows results (there is no folder to work in).
+[Flags] internal enum Not { None = 0, Zip = 1, Online = 2, Results = 4, Drives = 8, NoFolder = 16 | Drives }
 
-// The window's keyboard commands: which keys run them and where they are available. The key handler, the key bar, the F1 list, the Ctrl card
-// and the menus all take the keys from here, so a key is changed in one line. What a command does is in MainForm.Do; moving, marking and
+// What a command works on: nothing but the place, the marked items (else the one under the cursor), or only the one under the cursor.
+internal enum On { Place, Items, Cursor }
+
+// Where a command would run: the place a panel shows, what it would work on (".." is no item), and the other panel (null = one panel is shown).
+internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true);
+
+// Yes; not now (the menu shows it greyed); never in this place (the menu leaves it out, the key bar dims it). Why is said when a key is pressed anyway.
+internal enum Can { Yes, NotNow, Never }
+internal readonly record struct Answer(Can Can, string Why = "") { public bool Ok => Can == Can.Yes; }
+
+// The window's keyboard commands: which keys run them and where they are available (`For`). The key handler, the key bar, the F1 list, the Ctrl card
+// and the menus all take both from here, so a key or a rule is changed in one line (every rule is tested in tests/CommandsTests.cs). What a command does is in MainForm.Do; moving, marking and
 // sorting inside a list are the panel's own keys (PaneView.HandleKey).
 internal static class Commands
 {
     private const Keys C = Keys.Control, S = Keys.Shift, A = Keys.Alt;
 
-    private sealed record Def(Cmd Cmd, Keys[] Keys, Needs Needs = Needs.Nothing, bool TwoPanels = false);
+    private sealed record Def(Cmd Cmd, Keys[] Keys, On On = On.Place, Not Not = Not.None, bool TwoPanels = false);
 
     // the first key is the one shown in menus
     private static readonly Def[] All =
     {
         new(Cmd.Help, new[] { Keys.F1 }),
-        new(Cmd.Rename, new[] { Keys.F2, S | Keys.F6 }),
-        new(Cmd.OpenWith, new[] { Keys.F3 }, Needs.RealFiles),
-        new(Cmd.Share, new[] { Keys.F4 }, Needs.RealFiles),
-        new(Cmd.Copy, new[] { Keys.F5 }),
-        new(Cmd.Move, new[] { Keys.F6 }),
-        new(Cmd.New, new[] { Keys.F7 }),
-        new(Cmd.NewFile, new[] { S | Keys.F4 }, Needs.RealFiles),
-        new(Cmd.Delete, new[] { Keys.Delete, Keys.F8 }),
-        new(Cmd.DeleteForever, new[] { S | Keys.Delete, S | Keys.F8 }),
-        new(Cmd.Edit, new[] { C | S | Keys.E }, Needs.RealFiles),
-        new(Cmd.Reveal, new[] { C | Keys.E }, Needs.NotOnline),
+        new(Cmd.Rename, new[] { Keys.F2, S | Keys.F6 }, On.Cursor, Not.Zip | Not.Drives),
+        new(Cmd.OpenWith, new[] { Keys.F3 }, On.Cursor, Not.Zip | Not.Online),
+        new(Cmd.Share, new[] { Keys.F4 }, On.Items, Not.Zip | Not.Online | Not.Drives),
+        new(Cmd.Copy, new[] { Keys.F5 }, On.Items, Not.Drives),
+        new(Cmd.Move, new[] { Keys.F6 }, On.Items, Not.Drives, TwoPanels: true),
+        new(Cmd.New, new[] { Keys.F7 }, Not: Not.Zip | Not.Results | Not.NoFolder),
+        new(Cmd.NewFile, new[] { S | Keys.F4 }, Not: Not.Zip | Not.Online | Not.Results | Not.NoFolder),
+        new(Cmd.Delete, new[] { Keys.Delete, Keys.F8 }, On.Items, Not.Drives),
+        new(Cmd.DeleteForever, new[] { S | Keys.Delete, S | Keys.F8 }, On.Items, Not.Drives),
+        new(Cmd.Edit, new[] { C | S | Keys.E }, On.Cursor, Not.Zip | Not.Online | Not.Drives),
+        new(Cmd.Reveal, new[] { C | Keys.E }, Not: Not.Online),
 
-        new(Cmd.Cut, new[] { C | Keys.X }),
-        new(Cmd.ClipCopy, new[] { C | Keys.C, C | Keys.Insert }),
-        new(Cmd.Paste, new[] { C | Keys.V, S | Keys.Insert }),
-        new(Cmd.Compress, new[] { A | Keys.F5 }, Needs.NotOnline),
-        new(Cmd.Extract, new[] { A | Keys.F9 }, Needs.NotOnline),
+        new(Cmd.Cut, new[] { C | Keys.X }, On.Items, Not.Zip | Not.Drives),
+        new(Cmd.ClipCopy, new[] { C | Keys.C, C | Keys.Insert }, On.Items, Not.Drives),
+        new(Cmd.Paste, new[] { C | Keys.V, S | Keys.Insert }, Not: Not.Results | Not.NoFolder),
+        new(Cmd.Compress, new[] { A | Keys.F5 }, On.Items, Not.Zip | Not.Online | Not.Results | Not.Drives),
+        new(Cmd.Extract, new[] { A | Keys.F9 }, Not: Not.Online | Not.Drives),
 
         new(Cmd.SwitchPanel, new[] { Keys.Tab, S | Keys.Tab }),
         new(Cmd.PlacesLeft, new[] { A | Keys.F1 }),
         new(Cmd.PlacesRight, new[] { A | Keys.F2 }),
         new(Cmd.Places, new[] { S | Keys.F9 }),
         new(Cmd.ChangeDir, new[] { C | Keys.G, S | Keys.F7 }),
-        new(Cmd.Search, new[] { C | Keys.F }),
+        new(Cmd.Search, new[] { C | Keys.F }, Not: Not.Zip),
         new(Cmd.History, new[] { A | Keys.F12 }),
-        new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Needs.NotOnline),
+        new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Not: Not.Online | Not.NoFolder),
         new(Cmd.Refresh, new[] { C | Keys.R, C | Keys.F9 }),
 
         new(Cmd.OpenInOther, new[] { A | Keys.O }, TwoPanels: true),
-        new(Cmd.LocateRight, new[] { C | S | Keys.Right }, Needs.NotOnline, TwoPanels: true),
-        new(Cmd.LocateLeft, new[] { C | S | Keys.Left }, Needs.NotOnline, TwoPanels: true),
+        new(Cmd.LocateRight, new[] { C | S | Keys.Right }, On.Cursor, Not.Online, TwoPanels: true),
+        new(Cmd.LocateLeft, new[] { C | S | Keys.Left }, On.Cursor, Not.Online, TwoPanels: true),
         new(Cmd.SwapPanels, new[] { C | Keys.U }, TwoPanels: true),
-        new(Cmd.Compare, new[] { C | Keys.F10 }, Needs.NotOnline, TwoPanels: true),
+        new(Cmd.Compare, new[] { C | Keys.F10 }, Not: Not.Online | Not.NoFolder, TwoPanels: true),
 
-        new(Cmd.DirSizes, new[] { A | Keys.F10 }),
-        new(Cmd.DirSizesMarked, new[] { C | S | Keys.F10 }),
+        new(Cmd.DirSizes, new[] { A | Keys.F10 }, Not: Not.Zip | Not.Online | Not.Drives),
+        new(Cmd.DirSizesMarked, new[] { C | S | Keys.F10 }, Not: Not.Zip | Not.Online | Not.Drives),
         new(Cmd.Filter, new[] { C | Keys.F12 }),
-        new(Cmd.DriveInfo, new[] { C | Keys.L }, Needs.NotOnline),
+        new(Cmd.DriveInfo, new[] { C | Keys.L }, Not: Not.Online | Not.NoFolder),
         new(Cmd.Hidden, new[] { C | Keys.H }),
 
         new(Cmd.TogglePanels, new[] { C | Keys.P, C | S | Keys.P }),
@@ -72,6 +83,11 @@ internal static class Commands
         new(Cmd.KeyBar, new[] { C | Keys.B }),
         new(Cmd.Theme, new[] { C | S | Keys.T }),
         new(Cmd.Update, new[] { C | S | Keys.U }),
+
+        new(Cmd.Properties, new[] { A | Keys.Enter }, Not: Not.Zip | Not.Online),
+        new(Cmd.CopyPath, new[] { A | Keys.Insert, C | S | Keys.C }, On.Items, Not.Drives),
+        new(Cmd.CopyName, new[] { A | S | Keys.Insert }, On.Items, Not.Drives),
+        new(Cmd.Terminal, new[] { C | Keys.Divide }, Not: Not.Zip | Not.Online | Not.NoFolder),      // (also Ctrl+/ and Num /, by the character: MainForm.Run)
     };
 
     private static readonly Dictionary<Keys, Cmd> ByKey = All.SelectMany(d => d.Keys.Select(k => (k, d.Cmd))).ToDictionary(x => x.k, x => x.Cmd);
@@ -79,15 +95,35 @@ internal static class Commands
 
     public static Cmd? Find(Keys keyData) => ByKey.TryGetValue(keyData, out var c) ? c : null;
 
-    public static bool NeedsTwoPanels(Cmd c) => ByCmd[c].TwoPanels;
-
-    // Why the command cannot run in that place (null = it can).
-    public static string? Refusal(Cmd c, PaneLocation at) => ByCmd[c].Needs switch
+    // Can this command run here, and why not? Asked by every way to start one. The place comes first: what never works there is never only greyed.
+    public static Answer For(Cmd c, Situation s)
     {
-        Needs.RealFiles => at.Refusal,
-        Needs.NotOnline when at.Kind == LocationKind.Online => at.Refusal,
-        _ => null,
-    };
+        var d = ByCmd[c];
+        if (Place(d.Not, s) is { } never) return new(Can.Never, d.Not.HasFlag(Not.Drives) && d.On != On.Place && s is { Results: false, At.Kind: LocationKind.ThisPc } ? "Not available for a drive" : never);
+        if (c == Cmd.Compare && s.Other is { } o && Place(d.Not, o) is { } there) return new(Can.Never, there + " (the other panel)");
+        if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)
+        if (d.TwoPanels && s.Other == null) return new(Can.Never, "Only with two panels");
+
+        if (d.On == On.Items && s.Items.Count == 0 || d.On == On.Cursor && s.Cursor == null) return new(Can.NotNow, "Select an item first");
+        if (c is Cmd.Copy or Cmd.Move && s.Other is { } to)
+        {
+            if (to.Results) return new(Can.NotNow, "The other panel shows search results");
+            if (to.At.Kind == LocationKind.ThisPc) return new(Can.NotNow, "Open a folder in the other panel first");
+        }
+        if (c == Cmd.Edit && s.Cursor!.IsDir) return new(Can.NotNow, "Select a file first");
+        if (c == Cmd.Extract && s.At.Kind != LocationKind.Zip && !s.Items.Any(IsZip)) return new(Can.NotNow, "Select a .zip file first");
+        if (c == Cmd.Paste && !s.Clipboard) return new(Can.NotNow, "Nothing to paste");
+        return new(Can.Yes);
+    }
+
+    public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
+
+    private static string? Place(Not not, Situation s)
+    {
+        if (s.At.Kind == LocationKind.Zip && not.HasFlag(Not.Zip) || s.At.Kind == LocationKind.Online && not.HasFlag(Not.Online)) return s.At.Refusal;
+        if (s.Results && not.HasFlag(Not.Results)) return "Not available in search results";
+        return s.At.Kind == LocationKind.ThisPc && not.HasFlag(s.Results ? Not.NoFolder : Not.Drives) ? "Not available on This PC" : null;
+    }
 
     // "Ctrl+Shift+E" (the main key), and all keys of a command: "Del · F8"
     public static string Key(Cmd c) => Text(ByCmd[c].Keys[0]);
@@ -102,7 +138,7 @@ internal static class Commands
     private static string Text(Keys k)
     {
         var code = k & Keys.KeyCode;
-        var name = code switch { Keys.Delete => "Del", Keys.Insert => "Ins", Keys.Escape => "Esc", Keys.Left => "←", Keys.Right => "→", _ => code.ToString() };
+        var name = code switch { Keys.Delete => "Del", Keys.Insert => "Ins", Keys.Escape => "Esc", Keys.Left => "←", Keys.Right => "→", Keys.Divide => "/", _ => code.ToString() };
         return ((k & C) != 0 ? "Ctrl+" : "") + ((k & A) != 0 ? "Alt+" : "") + ((k & S) != 0 ? "Shift+" : "") + name;
     }
 }

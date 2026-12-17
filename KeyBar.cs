@@ -9,6 +9,8 @@ internal sealed class KeyBar : Control
     }.Select(c => (c.Item1.ToString(), c.Item2, Commands.Find(c.Item1)!.Value)).ToArray();
 
     public event Action<Cmd>? Clicked;
+    public Func<Cmd, bool> Off = _ => false;      // does not work in the place that is shown: dimmed (a click says why)
+    private readonly bool[] _off = new bool[Cells.Length];
     private int _hover = -1;
     private Font _font = null!, _keyFont = null!;
 
@@ -19,6 +21,14 @@ internal sealed class KeyBar : Control
         TabStop = false;
         MakeFonts();
         Theme.Changed += Invalidate;
+    }
+
+    // The panel shows something else: only a change is drawn.
+    public void Check()
+    {
+        bool changed = false;
+        for (int i = 0; i < Cells.Length; i++) if (Off(Cells[i].Cmd) is var off && off != _off[i]) { _off[i] = off; changed = true; }
+        if (changed) Invalidate();
     }
 
     private void MakeFonts() { float s = DeviceDpi / 96f; _font = Ui.Font(12.5f * s); _keyFont = Ui.Font(11.5f * s, FontStyle.Regular); }
@@ -64,11 +74,11 @@ internal sealed class KeyBar : Control
             var cap = new Rectangle(x, cell.Y + (cell.Height - kh) / 2, Math.Min(kw, avail), kh);
             Gfx.FillRound(g, p.Field, cap, (int)(4 * s));
             Gfx.StrokeRound(g, p.Stroke, cap, (int)(4 * s));
-            TextRenderer.DrawText(g, Cells[i].Key, _keyFont, cap, p.AccentText, f | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, Cells[i].Key, _keyFont, cap, _off[i] ? p.Dim : p.AccentText, f | TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis);
             int lx = cap.Right + gap;
             int lr = cell.Right - pad;
             if (labels && lr - lx > (int)(14 * s))
-                TextRenderer.DrawText(g, Cells[i].Label, _font, new Rectangle(lx, cell.Y, lr - lx, cell.Height), p.Text, f | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, Cells[i].Label, _font, new Rectangle(lx, cell.Y, lr - lx, cell.Height), _off[i] ? p.Dim : p.Text, f | TextFormatFlags.EndEllipsis);
         }
     }
 }
