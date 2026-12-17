@@ -33,7 +33,8 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 ## Git
 
 When [Git for Windows](https://git-scm.com/download/win) is installed, a folder inside a repository gets a **Git** column (hide it in the column menu):
-a green dot = unchanged, an amber `!` = changed (a folder: something inside changed), a blue `+` = new, not tracked yet, a red `×` = merge conflict.
+a green tick = unchanged, an amber `!` = changed (a folder: something inside changed), a blue `+` = new, not tracked yet, a red `×` = merge conflict, all in a ring like the OneDrive marks.
+A folder that is a repository of its own shows the state of what is in it (also in a folder that is no repository itself).
 Ignored items have no mark. The status line shows the branch, how far it is ahead (↑) or behind (↓) its upstream and how many items changed.
 
 The context menu of a panel in a repository has **Git pull** and **Git commit & push…** (commits everything that changed in the repository with the message you type,
