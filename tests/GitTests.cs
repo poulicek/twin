@@ -88,7 +88,6 @@ public sealed class GitTests
             var left = Git.Run(a, new[] { "status", "--porcelain=v1" }).Out;
             Assert.IsFalse(left.Contains("x/")); StringAssert.Contains(left, "y/1.txt"); StringAssert.Contains(left, "?? y/new.txt"); StringAssert.Contains(left, "M  top.txt");      // what was not asked for is as it was
             Assert.AreEqual("x only", Git.Run(bare, new[] { "log", "-1", "--format=%s" }).Out.Trim()); Assert.AreEqual(0, Git.Read(a)!.Ahead);
-            Assert.IsTrue(Git.Read(a)!.AtRoot); Assert.IsFalse(Git.Read(a + "\\x")!.AtRoot);
             Assert.IsTrue(Git.CommitAndPush(a, "the rest", true, new[] { a + "\\y\\new.txt" }).Ok);
             // a commit that is not pushed makes the repository folder (as seen from above) not at rest; the branch is known there
             G(a, "add", "-A"); G(a, "commit", "-m", "tidy"); Assert.IsTrue(Git.CommitAndPush(a, null, true).Ok);      // (nothing left over now)

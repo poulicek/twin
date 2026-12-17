@@ -1129,10 +1129,10 @@ internal sealed class MainForm : ThemedForm
         if (RepoItem(repo, targets) is { } branch)
         {
             var dir = pane.PathOf(targets[0]);
+            m.Add($"Git pull ({branch})", () => GitPull(pane, dir));      // it always pulls the whole branch, so it is offered on the repository folder itself only
             m.Add("Git commit & push this repository…", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
             return;
         }
-        if (repo.AtRoot) m.Add($"Git pull ({repo.Branch})", () => GitPull(pane, pane.Path));      // it always pulls the whole branch, so it is offered at the top only
         // what is committed: the marked items (new ones too), or everything in this folder (also what was deleted there)
         var send = targets.Where(t => pane.GitMarkOf(t) is GitMark.Changed or GitMark.New or GitMark.Conflict).ToList();
         bool here = targets.Count == 0;

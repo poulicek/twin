@@ -13,7 +13,6 @@ internal sealed class GitState
     public int Ahead, Behind;
     public int Changes;      // in the whole repository
     public bool HasConflict;
-    public bool AtRoot;      // the folder is the top of the repository (a pull is of the whole branch, so it belongs there)
     public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
@@ -38,7 +37,7 @@ internal sealed class GitState
     // tracked = the names in the folder as of the last commit.
     internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
     {
-        var s = new GitState { InRepo = true, AtRoot = prefix.Length == 0 };
+        var s = new GitState { InRepo = true };
         foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
         var rec = status.Split('\0');
         for (int i = 0; i < rec.Length; i++)
