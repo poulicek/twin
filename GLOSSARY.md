@@ -5,7 +5,7 @@ A dual-pane file manager: each panel shows one place and works on the items in i
 ## Language
 
 **Place**:
-What a panel can show: This PC, a folder, a ZIP archive or a OneDrive Online folder.
+What a panel can show: This PC, a folder, a ZIP archive or a OneDrive folder.
 _Avoid_: location, directory, source
 
 **Saved place**:
@@ -26,4 +26,4 @@ _Avoid_: sync, upload / download (those are only ways a transfer happens)
 
 **Online-only file**:
 A file in a synced OneDrive folder whose contents are not on this device; reading it would download it.
-_Avoid_: placeholder, cloud file, OneDrive Online (that is the drive opened without syncing)
+_Avoid_: placeholder, cloud file, OneDrive (that is the drive opened without syncing)

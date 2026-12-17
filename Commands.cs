@@ -10,7 +10,7 @@ internal enum Cmd
     TogglePanels, Maximize, Minimize, KeyBar, Theme, Update,
 }
 
-// Where a command can run: everywhere, not in OneDrive Online, or only where there are real files (not inside an archive either).
+// Where a command can run: everywhere, not in OneDrive, or only where there are real files (not inside an archive either).
 internal enum Needs { Nothing, NotOnline, RealFiles }
 
 // The window's keyboard commands: which keys run them and where they are available. The key handler, the key bar, the F1 list, the Ctrl card

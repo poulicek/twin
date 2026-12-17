@@ -145,8 +145,8 @@ internal sealed class MainForm : ThemedForm
         MainWindow = true;
         OnlineDrive.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
-        OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive Online",
-            "Paste the Application (client) ID of your own app registration (see README, \"OneDrive Online\"):", "")) : null;
+        OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive",
+            "Paste the Application (client) ID of your own app registration (see README, \"OneDrive\"):", "")) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
         // panes loaded, then exits (screen capture is useless while the session is locked).
         string? shot = null; Size? shotSize = null;
@@ -751,7 +751,7 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    // ---- OneDrive Online (onedrive:\) ------------------------------------------------------------------------------------
+    // ---- OneDrive (onedrive:\) ------------------------------------------------------------------------------------
     // Typed sharing link: the folder opens at once, named by OneDrive (a second link to the same folder reuses it); it is remembered in the settings.
     private async void OpenOnlineLink(PaneView pane, string link)
     {
@@ -1118,7 +1118,7 @@ internal sealed class MainForm : ThemedForm
 
     private void ShowShell(PaneView pane, Point screen, ContextKind kind)
     {
-        if (pane.Where.Refusal is { } why) { pane.ShowMessage(why); return; }      // the shell knows neither archives nor OneDrive Online
+        if (pane.Where.Refusal is { } why) { pane.ShowMessage(why); return; }      // the shell knows neither archives nor OneDrive
         var cur = pane.Current;
         List<string> paths;
         if (kind == ContextKind.Directory || cur == null || cur.IsUp || !pane.ContextOnItem)

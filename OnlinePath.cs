@@ -1,6 +1,6 @@
 namespace Twin;
 
-// The path rules of OneDrive Online: pure text, no network, no settings.
+// The path rules of OneDrive: pure text, no network, no settings.
 //   onedrive:\a\b        a folder of the own drive; "onedrive:\" is its root
 //   onedrive:\*Name\a    a folder in the drive of another account the user has signed in to ("*" cannot occur in a OneDrive name either)
 //   onedrive:\?Name\a    a folder opened from a sharing link ("?" cannot occur in a OneDrive name); "onedrive:\?Name" is a root of its own
@@ -8,7 +8,7 @@ internal static class OnlinePath
 {
     public const string Scheme = "onedrive:";
     public const string Root = "onedrive:\\";
-    public const string Title = "OneDrive Online";
+    public const string Title = "OneDrive";
     private const char SharedMark = '?', AccountMark = '*';
 
     public static bool Is(string path) => path.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);

@@ -70,7 +70,7 @@ internal static class OnlineDrive
     // Can it be opened without asking the user to sign in?
     public static bool Ready(string path) => KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
 
-    // What an account's drive is called: just "OneDrive Online" while there is only one.
+    // What an account's drive is called: just "OneDrive" while there is only one.
     public static string RootName(string? who) => who ?? (OnlineAuth.More().Count > 0 && OnlineAuth.Name() is { Length: > 0 } n ? n : OnlinePath.Title);
 
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
@@ -79,7 +79,7 @@ internal static class OnlineDrive
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var (m, rel) = OnlinePath.Split(path);
         if (OnlinePath.IsAccount(m)) m = RootName(OnlinePath.AccountName(m));
-        return rel.Length == 0 ? m! : (m == OnlinePath.Title ? "OneDrive" : m) + " › " + rel.Split('/').Last();
+        return rel.Length == 0 ? m! : m + " › " + rel.Split('/').Last();
     }
 
     // The folder a sharing link points to (a new mount; its name comes from OneDrive). It may be shared with one of the accounts only: `first` is asked first.

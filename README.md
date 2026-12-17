@@ -21,16 +21,16 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - In-panel search (`Ctrl+F`) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
   regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`).
-- Nothing is overwritten without asking: one question for the whole copy or move (*Overwrite*, *Skip these*, *Cancel*), also for ZIP archives and OneDrive Online.
+- Nothing is overwritten without asking: one question for the whole copy or move (*Overwrite*, *Skip these*, *Cancel*), also for ZIP archives and OneDrive.
 - Longer changes to a ZIP archive show the Windows progress window; *Cancel* leaves the archive as it was. Closing Twin while it copies or packs offers to close when finished.
-- Favorites, home and number keys can point to OneDrive Online and ZIP archives too, and are shared by all open windows.
+- Favorites, home and number keys can point to OneDrive and ZIP archives too, and are shared by all open windows.
 - Rename with variables (`[N]`, `[E]`, `[C:3]`, `[D]`…) for one or many items (`F2`), inline new folder / file
   (`F7`) with type suggestions.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
-## OneDrive Online (experimental)
+## OneDrive (experimental)
 
 Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Your own drive is the root, so paths look like
 `onedrive:\Documents\Reports` and work like any other path: type them in the address bar, add them to the favorites
@@ -38,7 +38,7 @@ Browse and edit a personal OneDrive through the Microsoft Graph API – nothing 
 OneDrive, or between two online folders (server-side). Browse, open (a read-only temporary copy, changes are not uploaded),
 rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
-- **Several accounts:** *Online accounts › Add OneDrive Online account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
+- **Several accounts:** *Online accounts › Add OneDrive account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
   `onedrive:\*name@example.com`, so both can be open side by side and files copied between them. Dragging between two accounts copies (Shift = move).
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
   The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a

@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Copy, move, delete, pack and paste between the panels, whatever kind of place they show: local folders (the shell does the work), ZIP
-// archives (ZipOps) and OneDrive Online (OnlineDrive). The commands act on the active panel; `other` is null while only one panel is shown.
+// archives (ZipOps) and OneDrive (OnlineDrive). The commands act on the active panel; `other` is null while only one panel is shown.
 internal sealed class FileCommands
 {
     private readonly Form _owner;

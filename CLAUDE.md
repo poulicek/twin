@@ -16,7 +16,7 @@ These notes say what is true now and why. When something changes, change its lin
 - `MainForm.cs` - the window: two panels, splitter, key handling (`Run`), what each command does (`Do`), menus, one / two panels, start-up. `PaneView.cs` - one panel: one custom double-buffered control that draws the address row, column header, rows, scrollbar and status line, and handles the mouse and the keys of the list. Partial files: `PaneSearch.cs`, `PaneRename.cs`, `PaneDrop.cs`, `PaneBusy.cs`.
 - `Native.cs` - Windows calls: known folders, `FileOp`, properties, open with, share, `ShellIcons`. `Places.cs` - system folders, default hot paths, `Resolve` for typed paths (`~`, `%ENV%`, `shell:downloads`, place names, relative, a file -> its folder).
 - `Theme.cs` (palettes, fonts, dark title bar and menus), `Controls.cs`, `DarkDialog.cs`, `NativeMenu.cs`, `HelpDialog.cs` (F1), `HintOverlay.cs` (Ctrl card), `KeyBar.cs`.
-- `PaneLocation.cs` - what kind of place a path is (This PC / folder / ZIP / OneDrive Online) and what follows: parent, root, breadcrumbs, title, listing, can it be watched, why a command is refused. `PaneView.Where` is the panel's location. A new kind of place starts here; do not test path prefixes elsewhere.
+- `PaneLocation.cs` - what kind of place a path is (This PC / folder / ZIP / OneDrive) and what follows: parent, root, breadcrumbs, title, listing, can it be watched, why a command is refused. `PaneView.Where` is the panel's location. A new kind of place starts here; do not test path prefixes elsewhere.
 - `OnlinePath.cs` - the `onedrive:` path rules (pure text). `OnlineDrive.cs` is only the network client and the opened links.
 - `Transfer.cs` - every copy / move with an archive or OneDrive on one side (folder to folder is the shell's, `FileCommands.ShellCopy`): `Plan` fixes the full paths, merges folders, finds `Clashes` and gives a second item of one name "name (2)"; `Run(overwrite)` carries it out and returns what was done, skipped, failed, left, and which local originals to recycle. Only originals whose copy arrived are removed. `FileCommands.Carry` is the one caller with dialogs (one question). OneDrive is behind `Transfer.ICloud` (`OnlineDrive.Cloud`; tests use a folder). Tested in `tests/TransferTests.cs`.
 - `Navigation.cs` - where a panel is, goes and was: overlapping reads (the user's wish beats a refresh, refreshes never pile up, `Hold` while a name is typed), Back / Forward (change only when the place opened), start-up fallback, the folder above a deleted one. No window; `PaneView.OnArrived` only shows what came. Something new on disk: `PaneView.Arrived(fullPath, rename)`, never `Navigate(_path, ...)`. `PaneList.cs` - items, order, cursor, marks; an item is known by `PaneList.Key` (folder + name), never by row or bare name.
@@ -70,10 +70,10 @@ These notes say what is true now and why. When something changes, change its lin
 ### Panel
 
 - **Listing** comes from `FileSystemEnumerable` on a pool thread, without further disk calls per file.
-- **Address and search are one box** (`_sbox`): text that looks like a path (`IsPathText`) goes there, anything else searches. This PC, archives and OneDrive Online use the plain `_edit` editor.
+- **Address and search are one box** (`_sbox`): text that looks like a path (`IsPathText`) goes there, anything else searches. This PC, archives and OneDrive use the plain `_edit` editor.
 - **Inline editor.** Hiding the TextBox raises LostFocus while it is still visible; `_closing` keeps that from cancelling what is being committed.
 - **Search options** belong to the panel and start at their defaults for every new search. Exact = the whole name (with contents: the whole line); it is a regular expression when it contains regex characters, else wildcards. Content search skips online-only files and says how many.
-- **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive Online, where everything has the cloud.
+- **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive, where everything has the cloud.
 - **Entering a folder** puts the cursor on "..", going up on the folder just left, Back / Forward on the remembered item.
 - **Copies next to the original** are named "name - Copy.ext"; a single one goes straight into renaming.
 - **Busy bar** (`PaneView.Busy`): painted once per screen refresh (`DwmFlush` on its own thread); a WinForms timer stuttered.
@@ -87,7 +87,7 @@ These notes say what is true now and why. When something changes, change its lin
 - **Dragging out**: the shell makes the data object (`ShellDrag.cs`); never build a FileDrop list by hand. **Dropping in** is handed to the shell's drop target of the folder under the mouse, so its rules apply; Twin itself refuses moving into the same folder or a folder into itself, and adds files to an open archive.
 - `Properties` uses `SHObjectProperties`; ShellExecuteEx fails for the profile folder.
 
-### OneDrive Online
+### OneDrive
 
 - `onedrive:\` is the root of the own drive; `onedrive:\*name@example.com\` the drive of a further account; `onedrive:\?Name\` is a folder opened from a sharing link. Links are separate from the own drive and forgotten on exit unless a favorite points into them. Nobody can go up from any of these roots. A link keeps the account it was opened with; all accounts are tried.
 - The token goes only to `https://graph.microsoft.com/`; pre-authorised upload / download addresses are fetched without it, HTTPS only.

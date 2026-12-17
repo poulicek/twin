@@ -28,7 +28,7 @@ internal sealed class PaneLocation
     // Two paths naming the same folder (a trailing '\' and the case do not matter).
     public static bool Same(string a, string b) => string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
-    // The folder above: "" = This PC, null = nothing above (This PC itself, the roots of OneDrive Online).
+    // The folder above: "" = This PC, null = nothing above (This PC itself, the roots of OneDrive).
     public static string? ParentOf(string path) =>
         path.Length == 0 || OnlinePath.IsRoot(path) ? null
         : OnlinePath.Is(path) ? OnlinePath.Parent(path)
@@ -60,7 +60,7 @@ internal sealed class PaneLocation
     // What to tell the user when a command needs real files; null = everything works here.
     public string? Refusal => Kind switch
     {
-        LocationKind.Online => "Not available in OneDrive Online",
+        LocationKind.Online => "Not available in OneDrive",
         LocationKind.Zip => "Not available inside an archive",
         _ => null,
     };

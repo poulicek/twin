@@ -109,5 +109,5 @@ internal sealed partial class PaneView
     }
 
     public string BusyStats() => string.Join("\r\n", _busyFrames.Zip(_busyFrames.Skip(1), (a, b) => (b - a).ToString("0.0")));
-    public void DebugBusy() { _busyLog = true; Show("onedrive:\\Documents", new(), -1, null); _loadBusy = Busy("Loading from OneDrive Online…"); }      // diagnostic: --busytest
+    public void DebugBusy() { _busyLog = true; Show("onedrive:\\Documents", new(), -1, null); _loadBusy = Busy("Loading from OneDrive…"); }      // diagnostic: --busytest
 }
