@@ -1129,7 +1129,6 @@ internal sealed class MainForm : ThemedForm
         if (RepoItem(repo, targets) is { } branch)
         {
             var dir = pane.PathOf(targets[0]);
-            m.Add($"Git pull ({branch})", () => GitPull(pane, dir));
             m.Add("Git commit & push this repository…", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
             return;
         }
