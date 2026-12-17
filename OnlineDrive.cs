@@ -370,6 +370,13 @@ internal static class OnlineDrive
     public static void CreateFolder(string parent, string name) =>
         Json(HttpMethod.Post, Url(parent, "/children"), new Dictionary<string, object> { ["name"] = name, ["folder"] = new Dictionary<string, object>(), ["@microsoft.graph.conflictBehavior"] = "fail" });
 
+    // A new small file; refused when the name is taken (Upload would replace the contents of the file that is there).
+    public static void CreateFile(string parent, string name, byte[] contents)
+    {
+        using var r = Send(HttpMethod.Put, Url(OnlinePath.Join(parent, name), "/content") + "?@microsoft.graph.conflictBehavior=fail", () => new ByteArrayContent(contents));
+        Check(r);
+    }
+
     private static void EnsureFolder(string parent, string name)
     {
         try { CreateFolder(parent, name); }

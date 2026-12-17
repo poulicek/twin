@@ -26,6 +26,13 @@ public class OnlineDriveTests
         return rest(u, r) ?? (u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{_account}\"}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : Ok("{\"value\":[]}"));
     }));
 
+    [TestMethod] public void A_new_file_never_replaces_one_that_is_there()
+    {
+        Answers((u, r) => r.Method == HttpMethod.Put ? u.Contains("a.txt:/content?@microsoft.graph.conflictBehavior=fail") ? Ok("{\"error\":{\"code\":\"nameAlreadyExists\",\"message\":\"taken\"}}", HttpStatusCode.Conflict) : Ok("{}") : null);
+        Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.CreateFile(@"onedrive:\x", "a.txt", []));
+        OnlineDrive.CreateFile(@"onedrive:\x", "b.txt", []);
+    }
+
     [TestMethod] public void A_folder_is_read_page_by_page()
     {
         Answers((u, _) => u.Contains("page2") ? Ok("{\"value\":[{\"name\":\"b.txt\",\"size\":5}]}") : u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a\",\"folder\":{}}],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/page2\"}") : null);

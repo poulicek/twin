@@ -261,14 +261,13 @@ internal sealed partial class PaneView : Control
     // Something new is at `full`: when the panel still shows that folder, the cursor goes there (rename: its name can be edited at once).
     public void Arrived(string full, bool rename = false)
     {
-        _arrTries = 0;
         var dir = PaneLocation.ParentOf(full) ?? "";
         if (!InResults && !_nav.Going && PaneLocation.Same(dir, _path)) _nav.Refresh(OnlinePath.Leaf(full), rename);
         else ShowMessage($"Created {OnlinePath.Leaf(full)} in {dir}");
     }
 
     // Something may have changed on disk (removed: what Twin deleted or moved away). Reload is what the user asks for.
-    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (_results is { } r) { DropGone(r, removed); return; } _nav.Refresh(); }
+    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (removed != null) _made.RemoveAll(m => removed.Contains(OnlinePath.Join(m.Dir, m.E.Name))); if (_results is { } r) { DropGone(r, removed); return; } _nav.Refresh(); }
 
     public void SetFilter(string mask)
     {
@@ -284,29 +283,31 @@ internal sealed partial class PaneView : Control
         foreach (var v in _nav.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
-    // OneDrive answers a listing from what it knows: something just made may be missing for a moment. Look again a few times, so that it does not seem lost.
-    private int _arrTries;
+    // ---- new items on OneDrive: in the list from the moment they are named, while the request runs and until the server lists them too ----
+    private sealed class Made { public string Dir = ""; public Entry E = null!; public long Done; }      // Done: when the request was finished (0 = still running)
+    private readonly List<Made> _made = new();
+    private System.Windows.Forms.Timer? _madeTimer;
+
+    // A listing has come: what it does not know yet is added to it, and it is asked again in a moment. For a minute and a half at most.
+    private void AddMade(string path, List<Entry> items)
+    {
+        _made.RemoveAll(m => PaneLocation.Same(m.Dir, path) && items.Any(x => x.Name.Equals(m.E.Name, StringComparison.OrdinalIgnoreCase)) || m.Done != 0 && Environment.TickCount64 - m.Done > 90_000);
+        var here = _made.Where(m => PaneLocation.Same(m.Dir, path)).ToList();
+        items.AddRange(here.Select(m => m.E));
+        if (!here.Any(m => m.Done != 0)) return;
+        if (_madeTimer == null) { _madeTimer = new() { Interval = 2500 }; _madeTimer.Tick += (_, _) => { _madeTimer.Stop(); if (InOnline && !InResults && _made.Count > 0) _nav.Refresh(); }; }
+        _madeTimer.Stop(); _madeTimer.Start();
+    }
 
     private void OnArrived(Navigation.Arrival a)
     {
+        if (_made.Count > 0) AddMade(a.Path, a.Items);
         if (a.Refreshed)
         {
             if (InResults) return;
             _dirGen++;
-            if (_pending is { } pd)
-            {
-                if (!InOnline || DateTime.UtcNow - pd.At > TimeSpan.FromSeconds(90) || a.Items.Any(x => x.Name.Equals(pd.Name, StringComparison.OrdinalIgnoreCase))) _pending = null;
-                else if (PaneLocation.Same(pd.Dir, a.Path)) { var ne = new Entry { IsDir = pd.IsDir, Size = pd.IsDir ? -1 : 0, Time = DateTime.Now }; ne.Rename(pd.Name); a.Items.Add(ne); }
-            }
             _list.Renew(WithUp(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
-            if (InOnline && _pending is { } pw && PaneLocation.Same(pw.Dir, a.Path) && a.Focus != null && _arrTries < 12)
-            {
-                _arrTries++; var wanted = a.Focus; var gen = _dirGen;
-                var t = new System.Windows.Forms.Timer { Interval = 1500 };
-                t.Tick += (_, _) => { t.Stop(); t.Dispose(); if (InOnline && !_nav.Going && gen == _dirGen) _nav.Refresh(wanted); };
-                t.Start();
-            }
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
             bool there = a.Focus != null && _list.Focus(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
@@ -878,7 +879,8 @@ internal sealed partial class PaneView : Control
     {
         string stem = System.IO.Path.GetFileNameWithoutExtension(name), ext = System.IO.Path.GetExtension(name);
         string n = name;
-        for (int i = 2; File.Exists(System.IO.Path.Combine(_path, n)) || Directory.Exists(System.IO.Path.Combine(_path, n)); i++) n = $"{stem} ({i}){ext}";
+        bool Taken(string x) => InOnline ? _items.Any(e => e.Name.Equals(x, StringComparison.OrdinalIgnoreCase)) : System.IO.Path.Exists(System.IO.Path.Combine(_path, x));
+        for (int i = 2; Taken(n); i++) n = $"{stem} ({i}){ext}";
         return n;
     }
 
@@ -1055,24 +1057,30 @@ internal sealed partial class PaneView : Control
     {
         if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
         if (_items.Any(x => !x.IsUp && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { ShowMessage("Already exists: " + name); return; }
-        using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…"); var dir = _path;
+        var dir = _path;
+        var made = new Made { Dir = dir, E = new Entry { IsDir = file == null, Size = file == null ? -1 : 0, Time = DateTime.Now } }; made.E.Rename(name);
+        _made.Add(made);
+        if (!InResults) { _list.Renew(_items.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
+        using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…");
         try
         {
             await Task.Run(() =>
             {
                 if (file == null) { OnlineDrive.CreateFolder(dir, name); return; }
                 var tmp = TempCopies.Default.NewFolder("new");
-                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineDrive.Cloud.Upload(f, dir, name); }
+                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineDrive.CreateFile(dir, name, File.ReadAllBytes(f)); }
                 finally { try { Directory.Delete(tmp, true); } catch { } }
             });
-            _pending = (dir, name, file == null, DateTime.UtcNow);
-            Arrived(OnlinePath.Join(dir, name));
+            made.Done = Environment.TickCount64;
+            if (InResults || !PaneLocation.Same(dir, _path)) ShowMessage($"Created {name} in {dir}"); else _nav.Refresh();
         }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex)
+        {
+            _made.Remove(made);
+            _list.Keep(l => l.Remove(made.E));
+            Invalidate(); ShowMessage(ex.Message);
+        }
     }
-
-    // What was just made on OneDrive stays in the list until the server lists it too (it may take a while), for at most a minute and a half.
-    private (string Dir, string Name, bool IsDir, DateTime At)? _pending;
 
     private async Task RenameOnline(Entry e, string name)
     {
