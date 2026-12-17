@@ -290,6 +290,7 @@ internal sealed partial class PaneView : Control
             _dirGen++;
             _list.Renew(WithUp(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
+            StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
             bool there = a.Focus != null && _list.Focus(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();

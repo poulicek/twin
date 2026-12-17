@@ -1006,6 +1006,7 @@ internal sealed class MainForm : ThemedForm
     {
         var cur = pane.Current;
         bool onItem = pane.ContextOnItem && cur != null && !cur.IsUp;
+        bool onUp = pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
         List<Entry> targets = new();
         if (onItem) { targets = pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
         bool single = targets.Count == 1;
@@ -1090,7 +1091,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
-            if (pane.GitInfo is { } repo && GitApplies(repo, targets)) { m.AddSeparator(); AddGit(m, pane, repo, targets); }
+            if (pane.GitInfo is { } repo && GitApplies(repo, targets)) { m.AddSeparator(); AddGit(m, pane, repo, targets, false); }
             if (pane.InCloud)
             {
                 m.AddSeparator();
@@ -1110,7 +1111,7 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
-            if (pane.GitInfo is { } repo2 && GitApplies(repo2, targets)) { m.AddSeparator(); AddGit(m, pane, repo2, targets); }
+            if (pane.GitInfo is { } repo2 && GitApplies(repo2, targets)) { m.AddSeparator(); AddGit(m, pane, repo2, targets, onUp); }
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
         }
@@ -1124,8 +1125,14 @@ internal sealed class MainForm : ThemedForm
     private static GitState? RepoItem(GitState repo, IReadOnlyList<Entry> targets) => targets.Count == 1 && targets[0].IsDir ? repo.NestedOf(targets[0].Name) : null;
     private static bool GitApplies(GitState repo, IReadOnlyList<Entry> targets) => repo.InRepo || RepoItem(repo, targets) != null;
 
-    private void AddGit(NativeMenu m, PaneView pane, GitState repo, IReadOnlyList<Entry> targets)
+    private void AddGit(NativeMenu m, PaneView pane, GitState repo, IReadOnlyList<Entry> targets, bool onUp)
     {
+        if (onUp && repo.AtRoot)      // ".." in the top folder of a repository is that repository: what its folder has in the list above
+        {
+            m.Add($"Git pull ({repo.Branch})", () => GitPull(pane, pane.Path));
+            AddPush(m, repo, repo.Changes > 0, "", () => GitCommitPush(pane, pane.Path, repo, new List<string> { "." }, "this repository"));
+            return;
+        }
         if (RepoItem(repo, targets) is { } inner)
         {
             var dir = pane.PathOf(targets[0]);

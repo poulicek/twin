@@ -37,7 +37,7 @@ a green tick = unchanged, an amber `!` = changed (a folder: something inside cha
 A folder that is a repository of its own shows the state of what is in it (amber also when commits wait to be pushed) (also in a folder that is no repository itself).
 Ignored items have no mark. The status line shows the branch, how far it is ahead (↑) or behind (↓) its upstream and how many items changed.
 
-Right-click a **repository folder** in the list above it for what concerns the whole repository: **Git pull** and **Git push** (it reads **Git commit & push…** when something is
+Right-click a **repository folder** in the list above it (or the `..` row inside its top folder) for what concerns the whole repository: **Git pull** and **Git push** (it reads **Git commit & push…** when something is
 waiting to be committed; a branch without an upstream is published on `origin`).
 
 Inside a repository the context menu has **Git commit & push…** for the marked items, or for everything in the folder and below when nothing is marked (new files and deletions included,

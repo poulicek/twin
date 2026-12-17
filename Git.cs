@@ -13,6 +13,7 @@ internal sealed class GitState
     public int Ahead, Behind;
     public int Changes;      // in the whole repository
     public bool HasConflict;
+    public bool AtRoot;      // the folder is the top of the repository
     public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
@@ -37,7 +38,7 @@ internal sealed class GitState
     // tracked = the names in the folder as of the last commit.
     internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
     {
-        var s = new GitState { InRepo = true };
+        var s = new GitState { InRepo = true, AtRoot = prefix.Length == 0 };
         foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
         var rec = status.Split('\0');
         for (int i = 0; i < rec.Length; i++)
@@ -128,6 +129,14 @@ internal static class Git
         catch (Exception ex) { return (-1, "", ex.Message); }
     }
 
+    // Is there a .git in this folder or above it? (looked for in the file system: asking git costs a process)
+    private static bool InsideRepo(string dir)
+    {
+        try { for (var d = dir; !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d)) if (Directory.Exists(Path.Combine(d, ".git")) || File.Exists(Path.Combine(d, ".git"))) return true; }
+        catch { }
+        return false;
+    }
+
     // The state of the repository around `dir`, null when `dir` is not in one (or git cannot say).
     public static GitState? Read(string dir)
     {
@@ -135,6 +144,12 @@ internal static class Git
         try
         {
             var nested = Task.Run(() => Nested(dir));
+            if (!InsideRepo(dir))      // no process for the many folders that are not in a repository
+            {
+                var only = nested.GetAwaiter().GetResult(); if (only.Count == 0) return null;
+                var plain = new GitState(); foreach (var (name, (mark, inner)) in only) plain.SetNested(name, mark, inner);
+                return plain;
+            }
             var prefix = Task.Run(() => Run(dir, new[] { "rev-parse", "--show-prefix" }));
             var status = Task.Run(() => Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal" }));
             var tree = Task.Run(() => Run(dir, new[] { "ls-tree", "--name-only", "-z", "HEAD" }));
