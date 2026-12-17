@@ -42,6 +42,8 @@ internal sealed class DarkDialog : ThemedForm
         if (IsHandleCreated) BeginInvoke(ApplyLayout);
     }
 
+    protected override void OnTheme() { base.OnTheme(); if (IsHandleCreated) ApplyLayout(); }      // (the text has colours of its own)
+
     private void ApplyLayout()
     {
         if (_ok == null) return;

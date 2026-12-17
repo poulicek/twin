@@ -707,7 +707,7 @@ internal sealed class MainForm : ThemedForm
             case Cmd.Theme:
                 Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");
                 var mode = Theme.Mode; _s.Change(s => s.Theme = mode);
-                _active.ShowMessage("Theme: " + mode); break;
+                _active.ShowMessage(mode == "auto" ? "Theme: follows Windows" : $"Theme: always {mode}"); break;
             case Cmd.Properties: _active.ShowProps(); break;
             case Cmd.CopyPath: _active.CopyNames(true); break;
             case Cmd.CopyName: _active.CopyNames(false); break;

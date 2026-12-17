@@ -136,7 +136,7 @@ internal sealed partial class PaneView : Control
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         InitPreview();
-        Theme.Changed += () => { ApplyEditTheme(); Invalidate(); };
+        Theme.Changed += () => { ApplyEditTheme(); Invalidate(); _pop?.Invalidate(); _rnPop?.Invalidate(); };
     }
 
     // ---- metrics ------------------------------------------------------------------------------------------------
@@ -156,8 +156,8 @@ internal sealed partial class PaneView : Control
     {
         var p = Theme.P;
         _edit.Font = _font;
-        _edit.BackColor = p.Field;
-        _edit.ForeColor = p.Text;
+        _edit.BackColor = _sbox.BackColor = p.Field;
+        _edit.ForeColor = _sbox.ForeColor = p.Text;
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Metrics(); Relayout(); RegisterDrop(); }
