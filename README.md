@@ -66,7 +66,7 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
   `%LOCALAPPDATA%\Twin\online.dat` (further accounts: `online-*.dat`); the sign-in token is only ever sent to `graph.microsoft.com`.
   *Online accounts* in the address-bar places menu has a *Sign out of …* for each account, by its name.
 - **Search and clipboard:** `Ctrl+F` uses OneDrive's own search (whole words and word starts); `Ctrl+C` / `X` / `V` work between OneDrive and local folders.
-- Not available online (yet): share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
+- Not available online (yet): share, properties, shell menu, folder sizes and ZIP browsing.
 
 ## Build
 
