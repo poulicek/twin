@@ -89,7 +89,14 @@ public sealed class GitTests
             Assert.IsFalse(left.Contains("x/")); StringAssert.Contains(left, "y/1.txt"); StringAssert.Contains(left, "?? y/new.txt"); StringAssert.Contains(left, "M  top.txt");      // what was not asked for is as it was
             Assert.AreEqual("x only", Git.Run(bare, new[] { "log", "-1", "--format=%s" }).Out.Trim()); Assert.AreEqual(0, Git.Read(a)!.Ahead);
             Assert.IsTrue(Git.Read(a)!.AtRoot); Assert.IsFalse(Git.Read(a + "\\x")!.AtRoot);
-            Assert.IsTrue(Git.CommitAndPush(a, "the rest", true, new[] { a + "\\y\\new.txt" }).Ok); Assert.IsTrue(Git.Run(bare, new[] { "ls-tree", "-r", "--name-only", "HEAD" }).Out.Contains("y/new.txt"));
+            Assert.IsTrue(Git.CommitAndPush(a, "the rest", true, new[] { a + "\\y\\new.txt" }).Ok);
+            // a commit that is not pushed makes the repository folder (as seen from above) not at rest; the branch is known there
+            G(a, "add", "-A"); G(a, "commit", "-m", "tidy"); Assert.IsTrue(Git.CommitAndPush(a, null, true).Ok);      // (nothing left over now)
+            var above = Path.GetDirectoryName(a)!; var branch = Git.Read(a)!.Branch;
+            Assert.AreEqual(GitMark.Clean, Git.Read(above)!.Of("work")); Assert.AreEqual(branch, Git.Read(above)!.NestedBranchOf("work")); Assert.IsNull(Git.Read(above)!.NestedBranchOf("nothing"));
+            File.WriteAllText(a + "\\y\\late.txt", "l"); G(a, "add", "-A"); G(a, "commit", "-m", "local only");
+            Assert.AreEqual(GitMark.Changed, Git.Read(above)!.Of("work")); Assert.AreEqual(0, Git.Read(a)!.Changes);
+            Assert.IsTrue(Git.CommitAndPush(a, null, true).Ok); Assert.AreEqual(GitMark.Clean, Git.Read(above)!.Of("work")); Assert.IsTrue(Git.Run(bare, new[] { "ls-tree", "-r", "--name-only", "HEAD" }).Out.Contains("y/new.txt"));
         }
         finally { Rm(bare); Rm(Path.GetDirectoryName(a)!); }
     }

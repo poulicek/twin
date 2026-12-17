@@ -1090,7 +1090,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
-            if (pane.GitInfo is { InRepo: true } repo) { m.AddSeparator(); AddGit(m, pane, repo, targets); }
+            if (pane.GitInfo is { } repo && GitApplies(repo, targets)) { m.AddSeparator(); AddGit(m, pane, repo, targets); }
             if (pane.InCloud)
             {
                 m.AddSeparator();
@@ -1110,7 +1110,7 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
-            if (pane.GitInfo is { InRepo: true } repo2) { m.AddSeparator(); AddGit(m, pane, repo2, targets); }
+            if (pane.GitInfo is { } repo2 && GitApplies(repo2, targets)) { m.AddSeparator(); AddGit(m, pane, repo2, targets); }
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
         }
@@ -1120,15 +1120,26 @@ internal sealed class MainForm : ThemedForm
     }
 
     // ---- git: what the context menu offers in a repository -------------------------------------------------------
+    // A folder in the list that is a repository of its own (when that is the one item the menu is for) gets the commands for that repository.
+    private static string? RepoItem(GitState repo, IReadOnlyList<Entry> targets) => targets.Count == 1 && targets[0].IsDir ? repo.NestedBranchOf(targets[0].Name) : null;
+    private static bool GitApplies(GitState repo, IReadOnlyList<Entry> targets) => repo.InRepo || RepoItem(repo, targets) != null;
+
     private void AddGit(NativeMenu m, PaneView pane, GitState repo, IReadOnlyList<Entry> targets)
     {
-        if (repo.AtRoot) m.Add($"Git pull ({repo.Branch})", () => GitPull(pane));      // it always pulls the whole branch, so it is offered at the top only
+        if (RepoItem(repo, targets) is { } branch)
+        {
+            var dir = pane.PathOf(targets[0]);
+            m.Add($"Git pull ({branch})", () => GitPull(pane, dir));
+            m.Add("Git commit & push this repository…", () => GitCommitPush(pane, dir, null, new List<string> { "." }, targets[0].Name));
+            return;
+        }
+        if (repo.AtRoot) m.Add($"Git pull ({repo.Branch})", () => GitPull(pane, pane.Path));      // it always pulls the whole branch, so it is offered at the top only
         // what is committed: the marked items (new ones too), or everything in this folder (also what was deleted there)
         var send = targets.Where(t => pane.GitMarkOf(t) is GitMark.Changed or GitMark.New or GitMark.Conflict).ToList();
         bool here = targets.Count == 0;
         string what = here ? "this folder" : send.Count == 1 ? "“" + send[0].Name + "”" : send.Count > 1 ? "selected" : "selected";
         bool can = (here ? repo.AnyMarked : send.Count > 0) || repo.Ahead > 0 || repo.Upstream.Length == 0;
-        m.Add($"Git commit & push {what}…", () => GitCommitPush(pane, send, here), can);
+        m.Add($"Git commit & push {what}…", () => GitCommitPush(pane, pane.Path, repo, here ? new List<string> { "." } : send.Select(pane.PathOf).ToList(), here ? "this folder" : send.Count == 1 ? send[0].Name : $"{send.Count} selected items"), can);
         var changed = targets.Where(t => pane.GitMarkOf(t) == GitMark.Changed).ToList();      // (new files are not git's to restore)
         if (targets.Count > 0) m.Add("Git restore…", () => GitRestore(pane, changed, false), changed.Count > 0);
         else m.Add("Git restore changes here…", () => GitRestore(pane, new(), true), repo.AnyChanged);
@@ -1146,9 +1157,8 @@ internal sealed class MainForm : ThemedForm
         else DarkDialog.Info(this, "Git restore", "Nothing was restored.\n\n" + text, 560);
     }
 
-    private async void GitPull(PaneView pane)
+    private async void GitPull(PaneView pane, string dir)
     {
-        var dir = pane.Path;
         using var work = _work.Start("pulling"); using var busy = pane.Busy("Git pull…");
         var (ok, text) = await Task.Run(() => Git.Pull(dir));
         pane.Reload();
@@ -1156,12 +1166,10 @@ internal sealed class MainForm : ThemedForm
         else DarkDialog.Info(this, "Git pull", "The pull did not work.\n\n" + text, 560);
     }
 
-    private async void GitCommitPush(PaneView pane, List<Entry> items, bool folder)
+    private async void GitCommitPush(PaneView pane, string dir, GitState? known, List<string> paths, string scope)
     {
-        if (pane.GitInfo is not { InRepo: true } repo) return;
-        var dir = pane.Path;
-        var paths = folder ? new List<string> { "." } : items.Select(pane.PathOf).ToList();
-        var scope = folder ? "this folder" : items.Count == 1 ? items[0].Name : $"{items.Count} selected items";
+        var repo = known ?? await Task.Run(() => Git.Read(dir));
+        if (repo is not { InRepo: true }) return;
         int n = paths.Count == 0 ? 0 : await Task.Run(() => Git.CountChanges(dir, paths));
         string? message = null;
         if (n > 0)

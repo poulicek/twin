@@ -12,6 +12,7 @@ internal sealed class GitState
     public string Branch = "", Upstream = "";
     public int Ahead, Behind;
     public int Changes;      // in the whole repository
+    public bool HasConflict;
     public bool AtRoot;      // the folder is the top of the repository (a pull is of the whole branch, so it belongs there)
     public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
@@ -50,6 +51,7 @@ internal sealed class GitState
             if (xy[0] is 'R' or 'C' || xy[1] is 'R' or 'C') i++;      // the old name follows
             s.Changes++;
             var mark = xy == "??" ? GitMark.New : xy.Contains('U') || xy is "AA" or "DD" ? GitMark.Conflict : GitMark.Changed;
+            if (mark == GitMark.Conflict) s.HasConflict = true;
             if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var rest = path[prefix.Length..];
             if (rest.Length == 0) continue;
@@ -61,7 +63,10 @@ internal sealed class GitState
     }
 
     // A folder that is a repository of its own shows what is in it, not what the repository around it makes of the folder (new, or changed as a submodule).
-    internal void Override(string name, GitMark m) => _marks[name] = m;
+    // (a repository folder: unchanged, unless something in it changed or commits wait to be pushed)
+    internal void SetNested(string name, GitMark m, string branch) { _marks[name] = m; _nested[name] = branch; }
+    private readonly Dictionary<string, string> _nested = new(StringComparer.OrdinalIgnoreCase);
+    public string? NestedBranchOf(string name) => _nested.GetValueOrDefault(name);      // the branch, when the item is a repository of its own
 
     private void Raise(string name, GitMark m)
     {
@@ -136,14 +141,14 @@ internal static class Git
             var (pc, po, _) = prefix.GetAwaiter().GetResult(); var (sc, so, _) = status.GetAwaiter().GetResult(); var (_, to, _) = tree.GetAwaiter().GetResult();
             var found = nested.GetAwaiter().GetResult();
             var s = pc == 0 && sc == 0 ? GitState.Parse(so, po.Trim(), to.Split('\0')) : found.Count > 0 ? new GitState() : null;
-            if (s != null) foreach (var (name, mark) in found) s.Override(name, mark);
+            if (s != null) foreach (var (name, (mark, branch)) in found) s.SetNested(name, mark, branch);
             return s;
         }
         catch { return null; }
     }
 
     // The folders in `dir` that are repositories of their own (they have a .git), each with its state: changed when anything in it is, else unchanged.
-    private static Dictionary<string, GitMark> Nested(string dir)
+    private static Dictionary<string, (GitMark Mark, string Branch)> Nested(string dir)
     {
         var repos = new List<string>();
         try
@@ -156,15 +161,15 @@ internal static class Git
             }
         }
         catch { }
-        var found = new System.Collections.Concurrent.ConcurrentDictionary<string, GitMark>(StringComparer.OrdinalIgnoreCase);
+        var found = new System.Collections.Concurrent.ConcurrentDictionary<string, (GitMark Mark, string Branch)>(StringComparer.OrdinalIgnoreCase);
         Parallel.ForEach(repos, new ParallelOptions { MaxDegreeOfParallelism = 6 }, d =>
         {
-            var r = Run(d, new[] { "status", "--porcelain=v1", "-z", "--untracked-files=normal" });
+            var r = Run(d, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal" });
             if (r.Code != 0) return;
-            var lines = r.Out.Split('\0').Where(x => x.Length >= 4 && !x.StartsWith("!!")).ToList();
-            found[Path.GetFileName(d)] = lines.Count == 0 ? GitMark.Clean : lines.Any(x => x.Substring(0, 2).Contains('U') || x.StartsWith("AA") || x.StartsWith("DD")) ? GitMark.Conflict : GitMark.Changed;
+            var st = GitState.Parse(r.Out, "", Array.Empty<string>());
+            found[Path.GetFileName(d)] = (st.HasConflict ? GitMark.Conflict : st.Changes > 0 || st.Ahead > 0 ? GitMark.Changed : GitMark.Clean, st.Branch);      // commits not pushed yet count: the repository is not at rest
         });
-        return new Dictionary<string, GitMark>(found, StringComparer.OrdinalIgnoreCase);
+        return new Dictionary<string, (GitMark Mark, string Branch)>(found, StringComparer.OrdinalIgnoreCase);
     }
 
     // What the user is told: what git said, in a few lines.
