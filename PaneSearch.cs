@@ -30,7 +30,7 @@ internal sealed partial class PaneView
         _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); };
         _sbox.KeyDown += SearchKey;
         _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); };
-        _sbox.LostFocus += (_, _) => { if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
+        _sbox.LostFocus += (_, _) => { Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
     }

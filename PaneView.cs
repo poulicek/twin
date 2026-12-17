@@ -233,6 +233,7 @@ internal sealed partial class PaneView : Control
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Activated?.Invoke(this); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     private bool Active => ContainsFocus;
+    private bool InBox => _sbox.Visible && _sbox.Focused;      // the address / search box has the keys: the cursor row is only outlined
 
     // The user went on from this box to something else in the window. Another window in front does not count: what was typed waits for the way back.
     private void WhenLeft(TextBox box, Action then)
@@ -640,8 +641,7 @@ internal sealed partial class PaneView : Control
             if (k == Keys.Enter && !alt && !shift) { if (ctrl) RevealCurrent(); else Open(Current); return true; }
             if (k == Keys.Back && !ctrl && !alt && !shift)
             {
-                if (_sbox.Text.Length == 0) EndSearch(true);
-                else { _sbox.Focus(); _sbox.Text = _sbox.Text[..^1]; _sbox.SelectionStart = _sbox.Text.Length; }
+                EndSearch(true);      // Backspace on the list: back to the folder that was searched (the box is for typing)
                 return true;
             }
         }
@@ -1414,13 +1414,13 @@ internal sealed partial class PaneView : Control
         var area = new Rectangle(0, RowsTop, Width, RowsHeight);
         var st = g.Save();
         g.SetClip(Rectangle.Intersect(area, clip), CombineMode.Intersect);
-        bool on = Active;
+        bool on = Active && !InBox;
         for (int r = 0; r < VisRows; r++)
         {
             int i = _top + r; if (i >= _items.Count) break;
             int y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
-            DrawRow(g, p, _items[i], i == _cursor, y, on);
+            DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
         }
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
@@ -1432,9 +1432,9 @@ internal sealed partial class PaneView : Control
         var rowR = new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
         if (cur)
         {
-            Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));
+            if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));
             // hairline (always one device pixel, whatever the DPI) in a soft tone: crisp, not heavy
-            Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : Theme.Blend(p.CursorOff, p.Text, 0.07), rowR, Px(5), 1f);
+            Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : InBox ? Theme.Blend(p.CursorOn, p.Accent, 0.5) : Theme.Blend(p.CursorOff, p.Text, 0.07), rowR, Px(5), 1f);
         }
         else if (it.Sel) Gfx.FillRound(g, Theme.Blend(p.Back, p.SelText, 0.10), rowR, Px(5));
 
