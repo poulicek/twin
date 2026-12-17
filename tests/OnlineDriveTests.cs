@@ -15,8 +15,8 @@ public class OnlineDriveTests
     }
 
     private readonly List<string> _log = new(); private readonly List<TimeSpan> _waits = new(); private string _account = "";
-    private readonly (HttpClient, Func<bool, string>, Func<string>, Action<TimeSpan>, Settings?) _real = (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config);
-    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = f => f ? "new" : "old"; OnlineDrive.Account = () => _account; OnlineDrive.Wait = _waits.Add; OnlineDrive.Config = new(); }
+    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Action<TimeSpan>, Settings?) _real = (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = (_, f) => f ? "new" : "old"; OnlineDrive.Account = _ => _account; OnlineDrive.Wait = _waits.Add; OnlineDrive.Config = new(); }
     [TestCleanup] public void After() => (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config) = _real;
 
     private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
@@ -75,9 +75,9 @@ public class OnlineDriveTests
         {
             Store("rA", "A");
             OnlineAuth.Http = new HttpClient(new Fake((_, body) => { bool first = body.Contains("rA"); asked.Add(first ? "A" : "B"); if (first) Store("rB", "B"); return Ok("{\"access_token\":\"" + (first ? "aA" : "aB") + "\",\"expires_in\":3600,\"refresh_token\":\"" + (first ? "rA2" : "rB2") + "\"}"); }));
-            Assert.AreEqual("aB", OnlineAuth.GetToken()); Assert.AreEqual("B", OnlineAuth.Account); CollectionAssert.AreEqual(new[] { "A", "B" }, asked);
+            Assert.AreEqual("aB", OnlineAuth.GetToken()); Assert.AreEqual("B", OnlineAuth.Id()); CollectionAssert.AreEqual(new[] { "A", "B" }, asked);
         }
-        finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = null; OnlineAuth.Http = http; Directory.Delete(dir, true); }
+        finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = AllTests.NoSignIn; OnlineAuth.Http = http; Directory.Delete(dir, true); }
     }
 
     [TestMethod] public void A_dragged_file_keeps_its_date()
@@ -124,4 +124,56 @@ public class OnlineDriveTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    // Two accounts from the first page of the sign-in to the files: the browser, the sign-in service and OneDrive are played here.
+    [TestMethod] public void Several_accounts_each_with_its_own_sign_in()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-two").FullName; var http = OnlineAuth.Http; var browser = OnlineAuth.OpenBrowser; string user = "b", page = ""; using var web = new HttpClient();
+        static string B64(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        OnlineAuth.StoreDir = dir; OnlineDrive.Token = (w, f) => OnlineAuth.GetToken(w, f); OnlineDrive.Account = w => OnlineAuth.Id(w);
+        try
+        {
+            OnlineAuth.OpenBrowser = url => { page = Uri.UnescapeDataString(url); var q = System.Text.RegularExpressions.Regex.Match(url, "redirect_uri=([^&]+).*&state=([^&]+)"); _ = web.GetAsync(Uri.UnescapeDataString(q.Groups[1].Value) + "?code=" + user + "&state=" + q.Groups[2].Value); };
+            OnlineAuth.Http = new HttpClient(new Fake((_, body) => { var who = System.Text.RegularExpressions.Regex.Match(body, "(?:&code=|refresh_token=r-)(\\w)").Groups[1].Value; return Ok($"{{\"access_token\":\"t-{who}\",\"expires_in\":3600,\"refresh_token\":\"r-{who}\",\"id_token\":\"x.{B64($"{{\"email\":\"{who}@example.com\",\"oid\":\"user-{who}\"}}")}.x\"}}"); }));
+            OnlineDrive.Http = new(new Fake((r, _) =>
+            {
+                var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); var who = r.Headers.Authorization!.Parameter![2..]; _log.Add(who + " " + u);
+                if (u.Contains("/shares/")) return who == "a" ? Ok("{}", HttpStatusCode.Forbidden) : Ok("{\"id\":\"I\",\"name\":\"Trip\",\"folder\":{},\"parentReference\":{\"driveId\":\"Other\"}}");
+                return u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{who}\",\"owner\":{{\"user\":{{\"displayName\":\"Person {who}\"}}}}}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : u.Contains("next") ? Ok("{\"value\":[]}") : Ok("{\"value\":[],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/next\"}");
+            }));
+            // the first account, from a version that knew no names
+            File.WriteAllBytes(dir + "\\online.dat", System.Security.Cryptography.ProtectedData.Protect("r-a\nA"u8.ToArray(), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+            Assert.AreEqual(OnlinePath.Title, OnlineDrive.RootName(null)); Assert.IsFalse(OnlineDrive.KnownMount(@"onedrive:\*b@example.com\x"));
+
+            Assert.AreEqual((@"onedrive:\*b@example.com", true), OnlineDrive.AddAccount()); StringAssert.Contains(page, "openid"); Assert.HasCount(2, Directory.GetFiles(dir));
+            CollectionAssert.AreEqual(new[] { null, "b@example.com" }, OnlineDrive.SignedIn()); Assert.AreEqual("Person a", OnlineDrive.RootName(null)); Assert.IsTrue(OnlineDrive.Ready(@"onedrive:\*B@example.com\x"));
+            _log.Clear(); OnlineDrive.Read(@"onedrive:\*b@example.com\x", null); Assert.IsTrue(_log.Any(x => x.Contains("drives/D-b/")) && _log.All(x => x.StartsWith("b "))); Assert.IsTrue(_log[^1].Contains("next"));
+            _log.Clear(); OnlineDrive.Read(@"onedrive:\x", null); Assert.IsTrue(_log.Any(x => x.Contains("drives/D-a/")) && _log.All(x => x.StartsWith("a ")));
+
+            Assert.AreEqual((@"onedrive:\*b@example.com", false), OnlineDrive.AddAccount()); user = "a"; Assert.AreEqual((@"onedrive:\", false), OnlineDrive.AddAccount()); Assert.HasCount(2, Directory.GetFiles(dir));
+            var link = OnlineDrive.MountFromLink("https://1drv.ms/f/x"); Assert.AreEqual("b@example.com", link.Account); OnlineDrive.AddMount(link); Assert.AreEqual("b@example.com", OnlineDrive.AccountOf(@"onedrive:\?Trip\y"));
+
+            // its sign-in has run out, and the user picks another account in the browser: it stays what it is
+            var real = OnlineAuth.Http; OnlineAuth.Http = new HttpClient(new Fake((r, body) => body.Contains("grant_type=refresh_token") ? Ok("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest) : Ok($"{{\"access_token\":\"t-c\",\"expires_in\":3600,\"refresh_token\":\"r-c\",\"id_token\":\"x.{B64("{\"email\":\"c@example.com\",\"oid\":\"user-c\"}")}.x\"}}")));
+            StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => OnlineAuth.GetToken("b@example.com", true)).Message, "b@example.com"); StringAssert.Contains(page, "login_hint=b@example.com"); Assert.AreEqual("b@example.com", OnlineAuth.More().Single()); OnlineAuth.Http = real; Assert.AreEqual("t-b", OnlineAuth.GetToken("b@example.com", true));
+
+            OnlineAuth.SignOut("b@example.com"); Assert.IsFalse(OnlineDrive.KnownMount(@"onedrive:\*b@example.com")); Assert.HasCount(1, Directory.GetFiles(dir)); Assert.IsTrue(OnlineAuth.SignedIn()); Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Read(@"onedrive:\*b@example.com", null)); Assert.IsNull(OnlineDrive.AccountOf(@"onedrive:\?Trip\y"));
+        }
+        finally { OnlineAuth.StoreDir = AllTests.NoSignIn; OnlineAuth.Http = http; OnlineAuth.OpenBrowser = browser; Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void The_drive_of_another_account_is_a_root_of_its_own()
+    {
+        const string root = @"onedrive:\*b@example.com"; Assert.IsTrue(OnlinePath.IsRoot(root)); Assert.IsNull(PaneLocation.ParentOf(root)); Assert.AreEqual(root, PaneLocation.ParentOf(root + @"\a")); Assert.AreEqual(root, PaneLocation.Of(root + @"\a\b").Root);
+        Assert.AreEqual("b@example.com|a", string.Join("|", PaneLocation.Of(root + @"\a").Crumbs().Select(c => c.Label))); Assert.AreEqual("b@example.com", PaneLocation.TitleOf(root)); Assert.AreEqual(root + @"\a", OnlinePath.Parse("od:/*b@example.com/a")); Assert.AreEqual("b@example.com › a", OnlineDrive.DisplayName(root + @"\a"));
+    }
+}
+
+// No test may see (or change) the sign-in of whoever runs the tests.
+[TestClass]
+public static class AllTests
+{
+    public static string NoSignIn = "";
+    [AssemblyInitialize] public static void Before(TestContext _) => OnlineAuth.StoreDir = NoSignIn = Directory.CreateTempSubdirectory("twin-nobody").FullName;
+    [AssemblyCleanup] public static void After() => Directory.Delete(NoSignIn, true);
 }

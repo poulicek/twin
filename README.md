@@ -38,6 +38,8 @@ Browse and edit a personal OneDrive through the Microsoft Graph API – nothing 
 OneDrive, or between two online folders (server-side). Browse, open (a read-only temporary copy, changes are not uploaded),
 rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
+- **Several accounts:** *Add another OneDrive account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
+  `onedrive:\*name@example.com`, so both can be open side by side and files copied between them. Dragging between two accounts copies (Shift = move).
 - **Sharing links:** paste a `https://1drv.ms/...` or `https://onedrive.live.com/...` folder link into the address bar.
   The folder opens at once, named by OneDrive (`onedrive:\?<name>`; a name cannot contain `?` on OneDrive, so it never clashes with a
   folder of your own drive), and is not remembered after Twin closes unless you add it to your favorites.
@@ -47,8 +49,8 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
   `OnlineClientId` in `settings.json` (*Personal Microsoft accounts only*, *Mobile and desktop applications* redirect URI `http://localhost`).
 - **Sign-in:** the browser opens the Microsoft sign-in page (authorization code + PKCE on a short-lived
   loopback listener, no client secret). The refresh token is kept encrypted for your Windows user in
-  `%LOCALAPPDATA%\Twin\online.dat`; the sign-in token is only ever sent to `graph.microsoft.com`.
-  The address-bar places menu has *Sign out of OneDrive Online*.
+  `%LOCALAPPDATA%\Twin\online.dat` (further accounts: `online-*.dat`); the sign-in token is only ever sent to `graph.microsoft.com`.
+  The address-bar places menu signs out of each account.
 - **Search and clipboard:** `Ctrl+F` uses OneDrive's own search (whole words and word starts); `Ctrl+C` / `X` / `V` work between OneDrive and local folders.
 - Not available online (yet): share, properties, shell menu, folder sizes, ZIP browsing and multi-rename.
 

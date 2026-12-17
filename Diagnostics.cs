@@ -53,7 +53,7 @@ internal static class Diagnostics
             OnlineDrive.Config = new Settings(); var hits = new List<string>(); var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                if (!OnlineAuth.SignedIn) throw new Exception("not signed in (this diagnostic never opens a sign-in)");
+                if (!OnlineAuth.SignedIn()) throw new Exception("not signed in (this diagnostic never opens a sign-in)");
                 var search = Search.Start(new SearchQuery("onedrive:\\Documents", args[2], Content: args[1] == "content"), true); var found = new List<Entry>();
                 while (search.Running) { Thread.Sleep(50); search.Take(found); }
                 hits.AddRange(found.Select(search.Query.PathOf)); if (search.Error != null) hits.Add("ERROR " + search.Error);
@@ -66,7 +66,7 @@ internal static class Diagnostics
             var log = new List<string>(); OnlineAuth.StoreDir = Path.Combine(Path.GetTempPath(), "twin-authtest"); OnlineDrive.Config = new Settings(); OnlineAuth.OpenBrowser = u => log.Add("browser asked to open " + u.Length + " chars");
             string? res = null; var t = new Thread(() => { try { OnlineAuth.GetToken(); res = "token"; } catch (Exception ex) { res = ex.Message; } }); t.Start();
             var sw = System.Diagnostics.Stopwatch.StartNew(); long worst = 0;
-            while (sw.ElapsedMilliseconds < 3000) { var a = sw.ElapsedMilliseconds; _ = OnlineAuth.SignedIn; worst = Math.Max(worst, sw.ElapsedMilliseconds - a); Thread.Sleep(50); }
+            while (sw.ElapsedMilliseconds < 3000) { var a = sw.ElapsedMilliseconds; _ = OnlineAuth.SignedIn(); worst = Math.Max(worst, sw.ElapsedMilliseconds - a); Thread.Sleep(50); }
             string? res2 = null; var t2 = new Thread(() => { try { OnlineAuth.GetToken(); res2 = "token"; } catch (Exception ex) { res2 = ex.Message; } }); t2.Start();      // a retry while the first waits
             Thread.Sleep(500); log.Add("opened browser " + log.Count(l => l.StartsWith("browser")) + "x");
             log.Add("waiting=" + OnlineAuth.Waiting + " slowest SignedIn=" + worst + " ms"); log.Add("cancel=" + OnlineAuth.CancelSignIn());

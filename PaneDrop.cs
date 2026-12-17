@@ -185,7 +185,7 @@ internal sealed partial class PaneView
                     if (isDir && (string.Equals(Trim(p), Trim(dir), StringComparison.OrdinalIgnoreCase) || Trim(dir).StartsWith(Trim(p) + "\\", StringComparison.OrdinalIgnoreCase))) return 0;      // a folder into itself
                 if (!ctrl && _online.All(o => string.Equals(Trim(OnlinePath.Parent(o.Path)), Trim(dir), StringComparison.OrdinalIgnoreCase))) return 0;      // moving to where it is
             }
-            uint want = ctrl ? Copy : (keys & 4) != 0 ? Move : _online.Count > 0 && OnlinePath.Is(dir) ? Move : Copy;
+            uint want = ctrl ? Copy : (keys & 4) != 0 ? Move : _online.Count > 0 && OnlinePath.Is(dir) && _online.All(o => string.Equals(OnlineDrive.AccountOf(o.Path), OnlineDrive.AccountOf(dir), StringComparison.OrdinalIgnoreCase)) ? Move : Copy;      // to another account: a copy, like to another drive
             return (_allowed & want) != 0 ? want : (_allowed & Copy) != 0 ? Copy : 0;
         }
 

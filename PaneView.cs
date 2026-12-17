@@ -185,7 +185,7 @@ internal sealed partial class PaneView : Control
     private Cols WantedCols()
     {
         bool results = InResults;
-        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && _inCloud && !results ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
+        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - Gutter - Px(26) - Px(260);
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
@@ -528,6 +528,7 @@ internal sealed partial class PaneView : Control
     public Cloud CloudOf(Entry e)
     {
         if (e.IsUp || e.IsDrive) return Cloud.None;
+        if (InOnline) return Cloud.Online;      // nothing of it is on this device
         int a = (int)e.Attr;
         if ((a & (RecallOnData | RecallOnOpen)) != 0) return Cloud.Online;
         if ((a & Pinned) != 0) return Cloud.Pinned;

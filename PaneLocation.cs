@@ -69,7 +69,7 @@ internal sealed class PaneLocation
     {
         if (path.Length == 0) return "This PC";
         var leaf = OnlinePath.Leaf(path);
-        return leaf.Length > 0 ? leaf : OnlinePath.Is(path) ? OnlinePath.Title : path;
+        return leaf.Length > 0 ? leaf : OnlinePath.Is(path) ? OnlineDrive.RootName(null) : path;
     }
 
     // Address bar segments, outermost first. A folder opened from a sharing link starts with itself.
@@ -79,7 +79,7 @@ internal sealed class PaneLocation
         if (Kind == LocationKind.ThisPc) { parts.Add(("This PC", "")); return parts; }
         if (Kind == LocationKind.Online)
         {
-            if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlinePath.Title, OnlinePath.Root));
+            if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlineDrive.RootName(null), OnlinePath.Root));
             var at = OnlinePath.Root;
             foreach (var s in OnlinePath.Segments(Path)) { at = OnlinePath.Join(at, s); parts.Add((OnlinePath.Leaf(at), at)); }
             return parts;

@@ -2,13 +2,14 @@ namespace Twin;
 
 // The path rules of OneDrive Online: pure text, no network, no settings.
 //   onedrive:\a\b        a folder of the own drive; "onedrive:\" is its root
+//   onedrive:\*Name\a    a folder in the drive of another account the user has signed in to ("*" cannot occur in a OneDrive name either)
 //   onedrive:\?Name\a    a folder opened from a sharing link ("?" cannot occur in a OneDrive name); "onedrive:\?Name" is a root of its own
 internal static class OnlinePath
 {
     public const string Scheme = "onedrive:";
     public const string Root = "onedrive:\\";
     public const string Title = "OneDrive Online";
-    private const char SharedMark = '?';
+    private const char SharedMark = '?', AccountMark = '*';
 
     public static bool Is(string path) => path.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
 
@@ -17,15 +18,20 @@ internal static class OnlinePath
     // segments -> canonical path
     public static string Build(IEnumerable<string> segments) => Root + string.Join("\\", segments);
 
-    // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\?Shared\a" -> ("Shared", "a")
+    // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\*Name\a" -> ("*Name", "a") (another account's); "onedrive:\?Shared\a" -> ("Shared", "a")
     public static (string? Mount, string Rel) Split(string path)
     {
         var s = Segments(path);
-        return s.Length > 0 && s[0].Length > 1 && s[0][0] == SharedMark ? (s[0][1..], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
+        return s.Length > 0 && s[0].Length > 1 && s[0][0] is SharedMark or AccountMark ? (s[0][0] == SharedMark ? s[0][1..] : s[0], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
     }
 
-    // the root of the own drive (null) or of a folder opened from a sharing link
-    public static string RootOf(string? mount) => mount == null ? Root : Root + SharedMark + mount;
+    // the root of an account's drive (null = the first account) or of a folder opened from a sharing link
+    public static string RootOf(string? mount) => mount == null ? Root : IsAccount(mount) ? Root + mount : Root + SharedMark + mount;
+    public static string AccountRoot(string? who) => who == null ? Root : Root + AccountMark + who;
+
+    // A whole drive of one of the user's accounts, not a folder from a link.
+    public static bool IsAccount(string? mount) => mount == null || mount[0] == AccountMark;
+    public static string? AccountName(string? mount) => mount?.TrimStart(AccountMark);
 
     // Each root stands on its own: there is nothing above it, not even This PC.
     public static bool IsRoot(string path) => Is(path) && Split(path).Rel.Length == 0;
@@ -36,7 +42,7 @@ internal static class OnlinePath
     public static string Parent(string path) => Segments(path) is { Length: > 0 } s ? Build(s.SkipLast(1)) : "";
 
     // the last name, also of a local path ("" for the root of the own drive)
-    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark) : Path.GetFileName(path.TrimEnd('\\'));
+    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark, AccountMark) : Path.GetFileName(path.TrimEnd('\\'));
 
     // typed text ("onedrive:", "od:/Docs/x", ".." allowed) -> canonical path, or null when it is not an online path
     public static string? Parse(string text)

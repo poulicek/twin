@@ -265,7 +265,7 @@ internal sealed class MainForm : ThemedForm
         {
             string otherwise = Native.Known(Native.Documents) ?? home;
             if (arg.Length > 0 && Places.Resolve(arg, Environment.CurrentDirectory) is { } r) saved = r.Dir;
-            else if (saved.Length == 0 || OnlinePath.Is(saved) && !(OnlineAuth.SignedIn && OnlineDrive.KnownMount(saved))) saved = otherwise;
+            else if (saved.Length == 0 || OnlinePath.Is(saved) && !OnlineDrive.Ready(saved)) saved = otherwise;
             p.Start(saved, OnlinePath.Is(saved) || OnlinePath.Is(_saved.Home) ? otherwise : _saved.Home);
         }
         Open(_l, args.Length > 0 ? args[0] : "", _s.Left);
@@ -758,8 +758,9 @@ internal sealed class MainForm : ThemedForm
         using var busy = pane.Busy("Opening the link…");
         try
         {
-            var m = await Task.Run(() => OnlineDrive.MountFromLink(link));
-            var known = OnlineDrive.Mounts().FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
+            var who = pane.InOnline ? OnlineDrive.AccountOf(pane.Path) : null;
+            var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
+            var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
             if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
             pane.Navigate(OnlinePath.RootOf(known.Name));
         }
@@ -774,12 +775,26 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
-    private void SignOutOnline()
+    private async void AddOnlineAccount(PaneView pane)
     {
-        if (!DarkDialog.Confirm(this, "Sign out", "Sign out of OneDrive Online?\n\nPanels showing OneDrive go back to a local folder. Your files are not touched; you can sign in again later.", "Sign out", false)) return;
-        OnlineAuth.SignOut();
-        foreach (var p in new[] { _l, _r }) if (p.InOnline) p.Navigate(Places.Home);
-        _active.ShowMessage("Signed out of OneDrive Online");
+        using var busy = pane.Busy("Waiting for the sign-in…");
+        try
+        {
+            var (root, added) = await Task.Run(OnlineDrive.AddAccount);
+            pane.Navigate(root);
+            pane.ShowMessage(added ? $"Added {OnlineDrive.DisplayName(root)}" : $"Twin is already signed in to {OnlineDrive.DisplayName(root)}");
+        }
+        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+    }
+
+    private void SignOutOnline(string? who)
+    {
+        var name = OnlineDrive.RootName(who);
+        if (!DarkDialog.Confirm(this, "Sign out", $"Sign out of {name}?\n\nPanels showing OneDrive go back to a local folder. Your files are not touched; you can sign in again later.", "Sign out", false)) return;
+        var shown = new[] { _l, _r }.Where(p => p.InOnline && string.Equals(OnlineDrive.AccountOf(p.Path), who, StringComparison.OrdinalIgnoreCase)).ToList();
+        OnlineAuth.SignOut(who);
+        foreach (var p in shown) p.Navigate(Places.Home);
+        _active.ShowMessage($"Signed out of {name}");
     }
 
     // F7: a name row opens at once (folder by default); Up / Down pick the type from the suggestions (ZIP from the marked items,
@@ -920,8 +935,16 @@ internal sealed class MainForm : ThemedForm
             foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{FavKey(f.Number)}" : ""), () => pane.Navigate(f.Path), f.There, PaneLocation.Same(f.Path, cur));
         }
         m.AddSeparator();
-        m.Add("OneDrive Online", () => pane.Navigate(OnlinePath.Root), isChecked: OnlinePath.Is(cur) && OnlinePath.Split(cur).Mount == null, icon: MenuGlyph("\uE753"));      // own drive only; a shared link is a place of its own
-        if (OnlineAuth.SignedIn) m.Add("Sign out of OneDrive Online", SignOutOnline);
+        // the drives of the accounts; a shared link is a place of its own
+        var signedIn = OnlineDrive.SignedIn();
+        foreach (var who in OnlineAuth.More().Prepend(null))
+        {
+            var root = OnlinePath.AccountRoot(who); var name = OnlineDrive.RootName(who);
+            m.Add(name == OnlinePath.Title ? name : OnlinePath.Title + " – " + name, () => pane.Navigate(root), isChecked: OnlinePath.Is(cur) && PaneLocation.Same(OnlinePath.RootOf(OnlinePath.Split(cur).Mount), root), icon: MenuGlyph("\uE753"));
+        }
+        if (signedIn.Count > 0) m.Add("Add another OneDrive account…", () => AddOnlineAccount(pane), !OnlineAuth.Waiting);
+        if (signedIn.Count == 1) m.Add("Sign out of " + OnlineDrive.RootName(signedIn[0]), () => SignOutOnline(signedIn[0]));
+        else if (signedIn.Count > 1) { var sub = m.AddSubmenu("Sign out of OneDrive Online"); foreach (var who in signedIn) sub.Add(OnlineDrive.RootName(who), () => SignOutOnline(who)); }
         var extra = Places.Extra();
         if (extra.Count > 0)
         {
@@ -1017,7 +1040,7 @@ internal sealed class MainForm : ThemedForm
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
             m.Add(Commands.Menu("New folder", Cmd.New), MakeDir);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
-            if (OnlineAuth.SignedIn) { m.AddSeparator(); m.Add("Sign out of OneDrive Online", SignOutOnline); }
+            if (OnlineDrive.AccountOf(pane.Path) is var account && OnlineAuth.SignedIn(account)) { m.AddSeparator(); m.Add("Sign out of " + OnlineDrive.RootName(account), () => SignOutOnline(account)); }
             m.Show(Handle, screen);
             return;
         }

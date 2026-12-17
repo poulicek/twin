@@ -9,14 +9,14 @@ namespace Twin;
 // Offline = no connection or no sign-in: whatever comes next would fail the same way.
 internal sealed class OnlineException(string message, bool offline = false) : Exception(message) { public bool Offline => offline; }
 
-// A place in a OneDrive: the own drive (`Home`, the root of "onedrive:\") or a folder opened from a sharing link (saved in settings.json;
-// it lives at "onedrive:\?Name", a first segment no real folder can have because OneDrive names cannot contain "?").
+// A folder opened from a sharing link (saved in settings.json; it lives at "onedrive:\?Name", a first segment no real folder can have because OneDrive names cannot contain "?").
 internal sealed class OnlineMount
 {
     public string Name { get; set; } = "";
     public string DriveId { get; set; } = "";
     public string ItemId { get; set; } = "";
     public string? Link { get; set; }
+    public string? Account { get; set; }      // the account that opened it (null = the first one)
 }
 
 // OneDrive through the Microsoft Graph API, shown as paths of the form  onedrive:\<mount>\folder\file  (nothing is mirrored on
@@ -28,11 +28,11 @@ internal static class OnlineDrive
     private const string Graph = "https://graph.microsoft.com/v1.0/";
 
     public static Settings? Config;                                     // set by MainForm
-    private static readonly OnlineMount Home = new() { Name = HomeName };
     // The way to OneDrive. Everything above it (addresses, paging, retries, uploads in pieces) is the same for the tests, which answer themselves.
     internal static HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
-    internal static Func<bool, string> Token = OnlineAuth.GetToken;      // true = the last one was refused
-    internal static Func<string> Account = () => OnlineAuth.Account;
+    // who = the account (null = the first one); true = its last token was refused
+    internal static Func<string?, bool, string> Token = (who, refused) => OnlineAuth.GetToken(who, refused);
+    internal static Func<string?, string> Account = who => OnlineAuth.Id(who);
     internal static Action<TimeSpan> Wait = Thread.Sleep;
 
     public readonly record struct Item(string Path, bool IsDir, DateTime Time)
@@ -52,33 +52,54 @@ internal static class OnlineDrive
     }
 
     // ---- mounts ------------------------------------------------------------------------------------------------------
-    public static List<OnlineMount> Mounts()
+    private static OnlineMount? Link(string name) => Config?.OnlineMounts.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public static bool KnownMount(string path) => OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
+
+    // The account whose sign-in opens this path. A link is opened by the account it was opened with, by any other when that one has been signed out.
+    public static string? AccountOf(string path)
     {
-        var l = new List<OnlineMount> { Home };
-        if (Config != null) l.AddRange(Config.OnlineMounts);
-        return l;
+        var mount = OnlinePath.Split(path).Mount;
+        if (OnlinePath.IsAccount(mount)) return OnlinePath.AccountName(mount);
+        var who = Link(mount!)?.Account;
+        return OnlineAuth.SignedIn(who) ? who : SignedIn().FirstOrDefault();
     }
 
-    private static OnlineMount? Find(string? name) => name == null ? Home : Mounts().FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
+    public static List<string?> SignedIn() => (OnlineAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(OnlineAuth.More()).ToList();
 
-    public static bool KnownMount(string path) => Find(OnlinePath.Split(path).Mount) != null;
+    // Can it be opened without asking the user to sign in?
+    public static bool Ready(string path) => KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
+
+    // What an account's drive is called: just "OneDrive Online" while there is only one.
+    public static string RootName(string? who) => who ?? (OnlineAuth.More().Count > 0 && OnlineAuth.Name() is { Length: > 0 } n ? n : OnlinePath.Title);
 
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
     public static string DisplayName(string path)
     {
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var (m, rel) = OnlinePath.Split(path);
-        return rel.Length == 0 ? m ?? OnlinePath.Title : (m ?? "OneDrive") + " › " + rel.Split('/').Last();
+        if (OnlinePath.IsAccount(m)) m = RootName(OnlinePath.AccountName(m));
+        return rel.Length == 0 ? m! : (m == OnlinePath.Title ? "OneDrive" : m) + " › " + rel.Split('/').Last();
     }
 
-    // The folder a sharing link points to (a new mount; its name comes from OneDrive).
-    public static OnlineMount MountFromLink(string link)
+    // The folder a sharing link points to (a new mount; its name comes from OneDrive). It may be shared with one of the accounts only: `first` is asked first.
+    public static OnlineMount MountFromLink(string link, string? first = null)
+    {
+        OnlineException? refused = null;
+        var all = SignedIn(); if (all.Remove(first) || all.Count == 0) all.Insert(0, first);
+        foreach (var who in all)
+            try { return OpenLink(link, who); }
+            catch (OnlineException ex) when (ex.Data["status"] is 401 or 403 or 404) { refused ??= ex; }
+        throw refused!;
+    }
+
+    private static OnlineMount OpenLink(string link, string? who)
     {
         var enc = "u!" + Convert.ToBase64String(Encoding.UTF8.GetBytes(link.Trim().Trim('"'))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        var j = Get(Graph + "shares/" + enc + "/driveItem?$select=id,name,folder,parentReference");
+        var j = Get(new(Graph + "shares/" + enc + "/driveItem?$select=id,name,folder,parentReference", who));
         if (!j.TryGetProperty("folder", out _)) throw new OnlineException("That link points to a file; open a link to a folder");
         var drive = j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "";
-        return new OnlineMount { Name = CleanName(j.GetProperty("name").GetString() ?? "Shared"), DriveId = drive, ItemId = j.GetProperty("id").GetString() ?? "", Link = link.Trim().Trim('"') };
+        return new OnlineMount { Name = CleanName(j.GetProperty("name").GetString() ?? "Shared"), DriveId = drive, ItemId = j.GetProperty("id").GetString() ?? "", Link = link.Trim().Trim('"'), Account = who };
     }
 
     public static string CleanName(string n)
@@ -90,41 +111,82 @@ internal static class OnlineDrive
     public static string UniqueMountName(string wanted)
     {
         var n = wanted; int i = 2;
-        while (Find(n) != null) n = $"{wanted} ({i++})";
+        while (Link(n) != null) n = $"{wanted} ({i++})";
         return n;
     }
 
     public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); }      // for this session; saved only while a saved place is in it (Settings.Change)
 
-    private sealed record OwnDrive(string Account, string Drive, string Root);
-    private static OwnDrive? _home;      // the own drive of the account it was asked for
-
-    private static (string Drive, string Item) Ids(OnlineMount m)
+    // An address and the account it is asked as (Token: one that is not an account of Twin yet).
+    private readonly record struct Address(string Url, string? Who, string? Token = null)
     {
-        if (m != Home) return (m.DriveId, m.ItemId);
-        Token(false);      // signs in when needed: only then it is known whose drive it is
-        var account = Account(); var h = _home;
-        if (h == null || h.Account != account)
-            _home = h = new(account, Get(Graph + "me/drive?$select=id").GetProperty("id").GetString() ?? "", Get(Graph + "me/drive/root?$select=id").GetProperty("id").GetString() ?? "");
-        return (h.Drive, h.Root);
+        public static Address operator +(Address a, string more) => a with { Url = a.Url + more };
+    }
+
+    private sealed record OwnDrive(string Account, string Drive, string Root);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OwnDrive> _own = new(StringComparer.OrdinalIgnoreCase);      // account -> its drive ("" = the first account)
+
+    private static OwnDrive Own(string? who)
+    {
+        Token(who, false);      // signs in when needed: only then it is known whose drive it is
+        var id = Account(who);
+        if (_own.TryGetValue(who ?? "", out var h) && h.Account == id) return h;
+        var (drive, owner) = DriveOf(new(Graph, who));
+        if (owner.Length > 0) OnlineAuth.Learn(who, owner);
+        return _own[who ?? ""] = new(id, drive, Get(new(Graph + "me/drive/root?$select=id", who)).GetProperty("id").GetString() ?? "");
+    }
+
+    private static (string Drive, string Owner) DriveOf(Address graph)
+    {
+        var j = Get(graph + "me/drive?$select=id,owner");
+        string owner = "";
+        if (j.TryGetProperty("owner", out var o) && o.TryGetProperty("user", out var u))
+            owner = u.TryGetProperty("email", out var e) && e.GetString() is { Length: > 0 } mail ? mail : u.TryGetProperty("displayName", out var n) ? n.GetString() ?? "" : "";
+        return (j.GetProperty("id").GetString() ?? "", owner);
+    }
+
+    // Signs in to one more account and returns the root of its drive; one that Twin has already is only opened (Added = false).
+    public static (string Root, bool Added) AddAccount()
+    {
+        bool added = true;
+        var who = OnlineAuth.Add(token =>
+        {
+            var (drive, owner) = DriveOf(new(Graph, null, token));
+            foreach (var have in SignedIn())
+                try
+                {
+                    OnlineAuth.GetToken(have, quiet: true);
+                    if (!Own(have).Drive.Equals(drive, StringComparison.OrdinalIgnoreCase)) continue;
+                    added = false; return (true, have);
+                }
+                catch (OnlineException ex) when (ex.Data["status"] is null) { }      // its sign-in has run out: cannot be compared
+            return (false, owner.Length > 0 ? owner : null);
+        });
+        return (OnlinePath.AccountRoot(who), added);
+    }
+
+    private static (string Drive, string Item) Ids(string? mount)
+    {
+        if (OnlinePath.IsAccount(mount)) { var h = Own(OnlinePath.AccountName(mount)); return (h.Drive, h.Root); }
+        var m = Link(mount!) ?? throw new OnlineException("Unknown OneDrive location: " + mount);
+        return (m.DriveId, m.ItemId);
     }
 
     private static string EscapePath(string rel) => string.Join("/", rel.Split('/').Select(Uri.EscapeDataString));
 
     // Graph address of the item at `path` (+ a suffix such as "/children"): .../drives/{d}/items/{id}:/rel:/children
-    private static string Url(string path, string suffix = "")
+    private static Address Url(string path, string suffix = "")
     {
         var (mn, rel) = OnlinePath.Split(path);
-        var m = Find(mn) ?? throw new OnlineException("Unknown OneDrive location: " + mn);
-        var (d, i) = Ids(m);
+        var (d, i) = Ids(mn);
         var b = Graph + "drives/" + Uri.EscapeDataString(d) + "/items/" + Uri.EscapeDataString(i);
-        return rel.Length == 0 ? b + suffix : b + ":/" + EscapePath(rel) + ":" + suffix;
+        return new(rel.Length == 0 ? b + suffix : b + ":/" + EscapePath(rel) + ":" + suffix, AccountOf(path));
     }
 
     private static (string Drive, string Id) ItemIds(string path)
     {
         var (mn, rel) = OnlinePath.Split(path);
-        if (rel.Length == 0 && Find(mn) is { } m) return Ids(m);
+        if (rel.Length == 0) return Ids(mn);
         var j = Get(Url(path) + "?$select=id,parentReference");
         return (j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "", j.GetProperty("id").GetString() ?? "");
     }
@@ -163,8 +225,11 @@ internal static class OnlineDrive
 
     // ---- HTTP --------------------------------------------------------------------------------------------------------
     // stoppable: for contents only; a change on the server that is under way is waited for
-    private static HttpResponseMessage Send(HttpMethod method, string url, Func<HttpContent?>? body = null, bool auth = true, bool stoppable = false)
+    // (string: a pre-authorised address, asked without the token)
+    private static HttpResponseMessage Send(HttpMethod method, string url, Func<HttpContent?>? body = null, bool stoppable = false) => Send(method, new Address(url, null), body, stoppable, auth: false);
+    private static HttpResponseMessage Send(HttpMethod method, Address to, Func<HttpContent?>? body = null, bool stoppable = false, bool auth = true)
     {
+        var url = to.Url;
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing a non-HTTPS address");
         if (auth && !url.StartsWith(Graph, StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing to send the sign-in token to " + new Uri(url).Host);
         bool force = false, refreshed = false;
@@ -172,7 +237,7 @@ internal static class OnlineDrive
         {
             if (stoppable) CheckStop();
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
-            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(force));
+            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", to.Token ?? Token(to.Who, force));
             HttpResponseMessage r;
             try { r = Await(ct => Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive", offline: true); }
@@ -207,7 +272,7 @@ internal static class OnlineDrive
         throw ex;
     }
 
-    private static JsonElement Json(HttpMethod method, string url, object? body = null)
+    private static JsonElement Json(HttpMethod method, Address url, object? body = null)
     {
         using var r = Send(method, url, body == null ? null : () => new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
         Check(r);
@@ -217,22 +282,22 @@ internal static class OnlineDrive
         return d.RootElement.Clone();
     }
 
-    private static JsonElement Get(string url) => Json(HttpMethod.Get, url);
+    private static JsonElement Get(Address url) => Json(HttpMethod.Get, url);
 
     // ---- browsing and simple operations ------------------------------------------------------------------------------
     public static List<Entry> Read(string path, Regex? filter)
     {
         var list = new List<Entry>();
-        string? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem";
+        Address? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem";
         while (url != null)
         {
-            var j = Get(url);
+            var j = Get(url.Value);
             foreach (var v in j.GetProperty("value").EnumerateArray())
             {
                 var e = Parse(v);
                 if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
             }
-            url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
+            url = j.TryGetProperty("@odata.nextLink", out var nl) && nl.GetString() is { } next ? url.Value with { Url = next } : null;
         }
         return list;
     }
@@ -243,13 +308,13 @@ internal static class OnlineDrive
     public static IEnumerable<Entry> Search(string root, string text) =>
         Hits(Pages(Url(root, "/search(q='" + Uri.EscapeDataString(text.Replace("'", "''")) + "')") + "?$top=200"), DrivePath(root));
 
-    private static IEnumerable<JsonElement> Pages(string? url)
+    private static IEnumerable<JsonElement> Pages(Address? url)
     {
         while (url != null)
         {
-            var j = Get(url);
+            var j = Get(url.Value);
             yield return j;
-            url = j.TryGetProperty("@odata.nextLink", out var nl) ? nl.GetString() : null;
+            url = j.TryGetProperty("@odata.nextLink", out var nl) && nl.GetString() is { } next ? url.Value with { Url = next } : null;
         }
     }
 
@@ -278,7 +343,7 @@ internal static class OnlineDrive
     private static string DrivePath(string path)
     {
         var (mount, rel) = OnlinePath.Split(path);
-        if (mount == null) return rel;
+        if (OnlinePath.IsAccount(mount)) return rel;
         var j = Get(Url(OnlinePath.RootOf(mount)) + "?$select=name,root,parentReference");
         if (j.TryGetProperty("root", out _)) return rel;
         return (ParentInDrive(j) + "/" + j.GetProperty("name").GetString() + "/" + rel).Trim('/');
@@ -373,7 +438,7 @@ internal static class OnlineDrive
     {
         for (int i = 0; i < 600; i++)
         {
-            using var r = Send(HttpMethod.Get, monitor, null, auth: false);
+            using var r = Send(HttpMethod.Get, monitor);
             if ((int)r.StatusCode is 303 or 302) return;
             Check(r);
             if (_work?.Cancelled == true) throw new OnlineException("no longer waited for, OneDrive may still finish this copy");
@@ -387,7 +452,7 @@ internal static class OnlineDrive
     }
 
     // files that come from somebody else's link carry the "from the internet" mark, like a browser download
-    private static bool Marked(string path) => OnlinePath.Split(path).Mount != null;
+    private static bool Marked(string path) => !OnlinePath.IsAccount(OnlinePath.Split(path).Mount);
 
     private static string SafeName(string name)
     {
@@ -414,7 +479,7 @@ internal static class OnlineDrive
         string? loc = (int)r0.StatusCode is 301 or 302 or 303 or 307 or 308 ? r0.Headers.Location?.ToString() : null;
         try
         {
-            if (loc != null) r1 = Send(HttpMethod.Get, loc, null, auth: false, stoppable: true); else Check(r0);
+            if (loc != null) r1 = Send(HttpMethod.Get, loc, null, stoppable: true); else Check(r0);
             Check(r1);
             var part = Transfer.Part(target);
             try
@@ -476,7 +541,7 @@ internal static class OnlineDrive
                 var c = new ByteArrayContent(buf, 0, n);
                 c.Headers.ContentRange = new ContentRangeHeaderValue(from, from + n - 1, len);
                 return c;
-            }, auth: false, stoppable: true);
+            }, stoppable: true);
             if ((int)r.StatusCode is not (200 or 201 or 202)) Check(r);
             pos += n;
         }

@@ -29,7 +29,8 @@ These notes say what is true now and why. When something changes, change its lin
 - `ShellItems.cs` - paths -> one shell object (menu, share, drag). Windows has no Explorer menu for items of different folders: refused with a message, never made from the first item's folder.
 - `RecycleBin.cs` - does the bin really take these items (no bin, switched off, too large, path too long)? `FolderSize.cs` - size of a folder, links not followed. `Promptly.cs` - ask drives in the background, go on after a moment (no `Directory.Exists` / `IsReady` for an arbitrary drive on the UI thread).
 - `NewName.cs` - F7: which type a typed name means (a folder unless the ending is exactly a known type).
-- `OnlineDrive.Http / Token / Account / Wait` are replaceable for tests (`tests/OnlineDriveTests.cs`). The own drive's ids belong to `OnlineAuth.Account`, new at every sign-in.
+- `OnlineDrive.Http / Token / Account / Wait` are replaceable for tests (`tests/OnlineDriveTests.cs`); all tests run with an empty `OnlineAuth.StoreDir`. A drive's ids belong to `OnlineAuth.Id(who)`, new at every sign-in.
+- Accounts: `who` = null is the first one (`online.dat`, paths without a mark, so old favorites stay valid), every further one its name (`online-<id>.dat`). Every request carries its account (`OnlineDrive.Address`, made by `Url(path)`); never send one without. A further account cannot be replaced by signing in as somebody else; the first one can.
 - `ZipOps.cs` - archives are changed in place (no second copy: large ZIPs) and all or nothing: every source file is opened before the archive is touched. Names differing only in case are the same when adding, separate when deleting / extracting. Extraction checks size and CRC (.NET does not).
 - `ZipOps.OpenToChange` has no write buffer on purpose: after a refused write (full disk) a buffer would be written again over the restored list.
 - `Native.FileOp` with `recycle`: the bin does not take it (`RecycleBin.Takes`) -> confirmations stay on, so Windows asks before deleting for good (`FOF_WANTNUKEWARNING` alone is ignored together with `FOF_NOCONFIRMATION`; measured).
@@ -71,7 +72,7 @@ These notes say what is true now and why. When something changes, change its lin
 - **Address and search are one box** (`_sbox`): text that looks like a path (`IsPathText`) goes there, anything else searches. This PC, archives and OneDrive Online use the plain `_edit` editor.
 - **Inline editor.** Hiding the TextBox raises LostFocus while it is still visible; `_closing` keeps that from cancelling what is being committed.
 - **Search options** belong to the panel and start at their defaults for every new search. Exact = the whole name (with contents: the whole line); it is a regular expression when it contains regex characters, else wildcards. Content search skips online-only files and says how many.
-- **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown only inside a synced OneDrive folder.
+- **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive Online, where everything has the cloud.
 - **Entering a folder** puts the cursor on "..", going up on the folder just left, Back / Forward on the remembered item.
 - **Copies next to the original** are named "name - Copy.ext"; a single one goes straight into renaming.
 - **Busy bar** (`PaneView.Busy`): painted once per screen refresh (`DwmFlush` on its own thread); a WinForms timer stuttered.
@@ -87,7 +88,7 @@ These notes say what is true now and why. When something changes, change its lin
 
 ### OneDrive Online
 
-- `onedrive:\` is the root of the own drive; `onedrive:\?Name\` is a folder opened from a sharing link. Links are separate from the own drive and forgotten on exit unless a favorite points into them. Nobody can go up from either root.
+- `onedrive:\` is the root of the own drive; `onedrive:\*name@example.com\` the drive of a further account; `onedrive:\?Name\` is a folder opened from a sharing link. Links are separate from the own drive and forgotten on exit unless a favorite points into them. Nobody can go up from any of these roots. A link keeps the account it was opened with; all accounts are tried.
 - The token goes only to `https://graph.microsoft.com/`; pre-authorised upload / download addresses are fetched without it, HTTPS only.
 - Sign-in (`OnlineAuth.cs`): code + PKCE in the default browser, personal accounts, built-in public client id (`OnlineClientId` in the settings overrides it). Start-up never opens a sign-in page. `Gate` is never held while waiting for the browser: the UI thread asks `SignedIn`.
 - Search is OneDrive's own (`search(q=...)`): a few requests, whole words or word starts, no wildcards or regex. Searching folder by folder would need too many requests.
