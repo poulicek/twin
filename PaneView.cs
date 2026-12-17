@@ -293,9 +293,14 @@ internal sealed partial class PaneView : Control
         {
             if (InResults) return;
             _dirGen++;
+            if (_pending is { } pd)
+            {
+                if (!InOnline || DateTime.UtcNow - pd.At > TimeSpan.FromSeconds(90) || a.Items.Any(x => x.Name.Equals(pd.Name, StringComparison.OrdinalIgnoreCase))) _pending = null;
+                else if (PaneLocation.Same(pd.Dir, a.Path)) { var ne = new Entry { IsDir = pd.IsDir, Size = pd.IsDir ? -1 : 0, Time = DateTime.Now }; ne.Rename(pd.Name); a.Items.Add(ne); }
+            }
             _list.Renew(WithUp(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
-            if (InOnline && a.Focus != null && !a.Items.Any(x => PaneList.Key(x) == a.Focus || x.Name == a.Focus) && _arrTries < 5)
+            if (InOnline && _pending is { } pw && PaneLocation.Same(pw.Dir, a.Path) && a.Focus != null && _arrTries < 12)
             {
                 _arrTries++; var wanted = a.Focus; var gen = _dirGen;
                 var t = new System.Windows.Forms.Timer { Interval = 1500 };
@@ -880,7 +885,7 @@ internal sealed partial class PaneView : Control
     public void BeginNewItem(List<NewChoice> choices)
     {
         if (_path.Length == 0) return;
-        if (InZip || InOnline) { BeginNewFolder(); return; }
+        if (InZip) { BeginNewFolder(); return; }
         BeginNew(UniqueName("New folder"));
         _ncAll = _ncShown = choices; _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
@@ -1004,7 +1009,7 @@ internal sealed partial class PaneView : Control
             if (text.IndexOfAny(new[] { ':', '*', '?', '"', '<', '>', '|' }) >= 0) { ShowMessage("Invalid characters in name"); return; }
             try
             {
-                if (InOnline) { _ = CreateOnline(text); return; }
+                if (InOnline) { _ = CreateOnline(text, nc is { IsFolder: false, Make: not null } ? nc : null); return; }
                 var full = System.IO.Path.Combine(_path, text);
                 if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); _list.Focus(text); EnsureVisible(); return; }
                 if (nc is not { IsFolder: false }) Directory.CreateDirectory(full);
@@ -1045,13 +1050,29 @@ internal sealed partial class PaneView : Control
         }
     }
 
-    private async Task CreateOnline(string name)
+    // file = a file type from the New list: made empty (or from its template) in a temporary folder and uploaded; null = a folder
+    private async Task CreateOnline(string name, NewChoice? file = null)
     {
         if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
-        using var busy = Busy("Creating the folder…"); var dir = _path;
-        try { await Task.Run(() => OnlineDrive.CreateFolder(dir, name)); Arrived(OnlinePath.Join(dir, name)); }
+        if (_items.Any(x => !x.IsUp && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { ShowMessage("Already exists: " + name); return; }
+        using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…"); var dir = _path;
+        try
+        {
+            await Task.Run(() =>
+            {
+                if (file == null) { OnlineDrive.CreateFolder(dir, name); return; }
+                var tmp = TempCopies.Default.NewFolder("new");
+                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineDrive.Cloud.Upload(f, dir, name); }
+                finally { try { Directory.Delete(tmp, true); } catch { } }
+            });
+            _pending = (dir, name, file == null, DateTime.UtcNow);
+            Arrived(OnlinePath.Join(dir, name));
+        }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
+
+    // What was just made on OneDrive stays in the list until the server lists it too (it may take a while), for at most a minute and a half.
+    private (string Dir, string Name, bool IsDir, DateTime At)? _pending;
 
     private async Task RenameOnline(Entry e, string name)
     {

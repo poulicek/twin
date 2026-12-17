@@ -820,8 +820,8 @@ internal sealed class MainForm : ThemedForm
     {
         var pane = _active;
         if (pane.Path.Length == 0) return;
-        if (pane.InZip || pane.InOnline) { pane.BeginNewFolder(); return; }
-        var marked = pane.Marked();
+        if (pane.InZip) { pane.BeginNewFolder(); return; }
+        var marked = pane.InOnline ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive)
         var list = new List<NewChoice>();
         if (marked.Count > 0)
         {

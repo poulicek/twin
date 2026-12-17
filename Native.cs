@@ -226,10 +226,36 @@ internal static class Native
     public static void Open(string path, string? workDir = null)
     {
         if (OnlinePath.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");
+        if (PictureTypes.Contains(System.IO.Path.GetExtension(path))) { OpenPicture(path, workDir); return; }
+        OpenPlain(path, workDir);
+    }
+
+    private static void OpenPlain(string path, string? workDir)
+    {
         if ((workDir == null || string.Equals(workDir.TrimEnd('\\'), System.IO.Path.GetDirectoryName(path)?.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) && OpenAsExplorer(path)) return;
         var psi = new ProcessStartInfo(path) { UseShellExecute = true };
         if (workDir != null) psi.WorkingDirectory = workDir;
         Process.Start(psi);
+    }
+
+    private static readonly HashSet<string> PictureTypes = new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif", ".tif", ".tiff", ".avif", ".jfif" };
+
+    // Windows' own launch API with the folder as "neighbouring files": the program is told which pictures lie next to this one, so the Photos
+    // app browses them with the arrow keys (started with the path alone it shows this one only). Falls back to the plain way when that fails.
+    private static void OpenPicture(string path, string? workDir)
+    {
+        Task.Run(async () =>
+        {
+            try
+            {
+                var file = await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+                var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(System.IO.Path.GetDirectoryName(path)!);
+                var options = new Windows.System.LauncherOptions { NeighboringFilesQuery = folder.CreateFileQuery() };
+                if (await Windows.System.Launcher.LaunchFileAsync(file, options)) return;
+            }
+            catch { }
+            try { OpenPlain(path, workDir); } catch { }
+        });
     }
 
     // Like Explorer: the file is handed over as a shell item (not as a path), so the program knows its folder. The Photos app then
