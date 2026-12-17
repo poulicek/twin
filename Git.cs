@@ -12,6 +12,7 @@ internal sealed class GitState
     public string Branch = "", Upstream = "";
     public int Ahead, Behind;
     public int Changes;      // in the whole repository
+    public bool InRepo;      // the folder is in a repository (else only folders that are repositories themselves have a mark)
     private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
 
@@ -32,7 +33,7 @@ internal sealed class GitState
     // tracked = the names in the folder as of the last commit.
     internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
     {
-        var s = new GitState();
+        var s = new GitState { InRepo = true };
         foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
         var rec = status.Split('\0');
         for (int i = 0; i < rec.Length; i++)
@@ -54,6 +55,9 @@ internal sealed class GitState
         }
         return s;
     }
+
+    // A folder that is a repository of its own shows what is in it, not what the repository around it makes of the folder (new, or changed as a submodule).
+    internal void Override(string name, GitMark m) => _marks[name] = m;
 
     private void Raise(string name, GitMark m)
     {
@@ -121,14 +125,42 @@ internal static class Git
         if (Exe == null) return null;
         try
         {
+            var nested = Task.Run(() => Nested(dir));
             var prefix = Task.Run(() => Run(dir, new[] { "rev-parse", "--show-prefix" }));
             var status = Task.Run(() => Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal" }));
             var tree = Task.Run(() => Run(dir, new[] { "ls-tree", "--name-only", "-z", "HEAD" }));
             var (pc, po, _) = prefix.GetAwaiter().GetResult(); var (sc, so, _) = status.GetAwaiter().GetResult(); var (_, to, _) = tree.GetAwaiter().GetResult();
-            if (pc != 0 || sc != 0) return null;
-            return GitState.Parse(so, po.Trim(), to.Split('\0'));
+            var found = nested.GetAwaiter().GetResult();
+            var s = pc == 0 && sc == 0 ? GitState.Parse(so, po.Trim(), to.Split('\0')) : found.Count > 0 ? new GitState() : null;
+            if (s != null) foreach (var (name, mark) in found) s.Override(name, mark);
+            return s;
         }
         catch { return null; }
+    }
+
+    // The folders in `dir` that are repositories of their own (they have a .git), each with its state: changed when anything in it is, else unchanged.
+    private static Dictionary<string, GitMark> Nested(string dir)
+    {
+        var repos = new List<string>();
+        try
+        {
+            foreach (var d in Directory.EnumerateDirectories(dir))
+            {
+                var g = Path.Combine(d, ".git");
+                if (Directory.Exists(g) || File.Exists(g)) repos.Add(d);
+                if (repos.Count >= 40) break;
+            }
+        }
+        catch { }
+        var found = new System.Collections.Concurrent.ConcurrentDictionary<string, GitMark>(StringComparer.OrdinalIgnoreCase);
+        Parallel.ForEach(repos, new ParallelOptions { MaxDegreeOfParallelism = 6 }, d =>
+        {
+            var r = Run(d, new[] { "status", "--porcelain=v1", "-z", "--untracked-files=normal" });
+            if (r.Code != 0) return;
+            var lines = r.Out.Split('\0').Where(x => x.Length >= 4 && !x.StartsWith("!!")).ToList();
+            found[Path.GetFileName(d)] = lines.Count == 0 ? GitMark.Clean : lines.Any(x => x.Substring(0, 2).Contains('U') || x.StartsWith("AA") || x.StartsWith("DD")) ? GitMark.Conflict : GitMark.Changed;
+        });
+        return new Dictionary<string, GitMark>(found, StringComparer.OrdinalIgnoreCase);
     }
 
     // What the user is told: what git said, in a few lines.

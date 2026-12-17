@@ -355,19 +355,16 @@ internal sealed partial class PaneView : Control
 
     private void DrawGitMark(Graphics g, Palette p, Rectangle r, GitMark m)
     {
+        // the same light look as the OneDrive marks: a ring and a sign in the same colour, all of one size
         var old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
         var c = m switch { GitMark.Clean => p.Green, GitMark.Changed => p.Amber, GitMark.New => p.Blue, _ => p.Danger };
-        using var fill = new SolidBrush(c);
-        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, u = r.Width / 10f;
-        if (m == GitMark.Clean) g.FillEllipse(fill, cx - 2.2f * u, cy - 2.2f * u, 4.4f * u, 4.4f * u);      // unchanged: only a quiet dot
-        else
-        {
-            g.FillEllipse(fill, r);
-            using var pen = new Pen(Color.White, Math.Max(1.2f, DeviceDpi / 96f * 1.4f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            if (m == GitMark.New) { g.DrawLine(pen, cx - 2.4f * u, cy, cx + 2.4f * u, cy); g.DrawLine(pen, cx, cy - 2.4f * u, cx, cy + 2.4f * u); }
-            else if (m == GitMark.Conflict) { g.DrawLine(pen, cx - 2f * u, cy - 2f * u, cx + 2f * u, cy + 2f * u); g.DrawLine(pen, cx - 2f * u, cy + 2f * u, cx + 2f * u, cy - 2f * u); }
-            else { g.DrawLine(pen, cx, cy - 2.7f * u, cx, cy + .5f * u); using var dot = new SolidBrush(Color.White); g.FillEllipse(dot, cx - .75f * u, cy + 1.9f * u, 1.5f * u, 1.5f * u); }
-        }
+        float w = Math.Max(1f, Px(1)), cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, u = r.Width / 10f;
+        using (var ring = new Pen(c, w)) g.DrawEllipse(ring, r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1);
+        using var pen = new Pen(c, Math.Max(1f, DeviceDpi / 96f * 1.2f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        if (m == GitMark.Clean) g.DrawLines(pen, new[] { new PointF(cx - 2.3f * u, cy + .1f * u), new PointF(cx - .6f * u, cy + 1.9f * u), new PointF(cx + 2.4f * u, cy - 1.8f * u) });
+        else if (m == GitMark.New) { g.DrawLine(pen, cx - 2.3f * u, cy, cx + 2.3f * u, cy); g.DrawLine(pen, cx, cy - 2.3f * u, cx, cy + 2.3f * u); }
+        else if (m == GitMark.Conflict) { g.DrawLine(pen, cx - 1.9f * u, cy - 1.9f * u, cx + 1.9f * u, cy + 1.9f * u); g.DrawLine(pen, cx - 1.9f * u, cy + 1.9f * u, cx + 1.9f * u, cy - 1.9f * u); }
+        else { g.DrawLine(pen, cx, cy - 2.6f * u, cx, cy + .6f * u); using var dot = new SolidBrush(c); g.FillEllipse(dot, cx - .7f * u, cy + 1.7f * u, 1.4f * u, 1.4f * u); }
         g.SmoothingMode = old;
     }
 
@@ -1479,7 +1476,7 @@ internal sealed partial class PaneView : Control
         if (ShowGit && GitMarkOf(it) is var gm && gm != GitMark.None)
         {
             int gd = Px(12);
-            DrawGitMark(g, p, new Rectangle(_xGit + Px(10), y + (_rowH - gd) / 2, gd, gd), gm);
+            DrawGitMark(g, p, new Rectangle(_xGit + Px(8), y + (_rowH - gd) / 2, gd, gd), gm);
         }
         if (ShowExt && it.Ext.Length > 0 && !inSearch)
             TextRenderer.DrawText(g, it.Ext, _small, new Rectangle(_xExt + Px(6), y, _wExt - Px(8), _rowH), it.Sel ? fg : p.Dim, Gfx.Cell);

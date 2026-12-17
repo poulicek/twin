@@ -1090,7 +1090,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
-            if (pane.GitInfo is { } repo) { m.AddSeparator(); AddGit(m, pane, repo); }
+            if (pane.GitInfo is { InRepo: true } repo) { m.AddSeparator(); AddGit(m, pane, repo); }
             if (pane.InCloud)
             {
                 m.AddSeparator();
@@ -1110,7 +1110,7 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
-            if (pane.GitInfo is { } repo2) { m.AddSeparator(); AddGit(m, pane, repo2); }
+            if (pane.GitInfo is { InRepo: true } repo2) { m.AddSeparator(); AddGit(m, pane, repo2); }
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
         }
@@ -1138,7 +1138,7 @@ internal sealed class MainForm : ThemedForm
 
     private async void GitCommitPush(PaneView pane)
     {
-        if (pane.GitInfo is not { } repo) return;
+        if (pane.GitInfo is not { InRepo: true } repo) return;
         var dir = pane.Path; string? message = null;
         if (repo.Changes > 0)
         {

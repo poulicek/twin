@@ -58,6 +58,13 @@ public sealed class GitTests
             var d = Git.Read(dir + "\\d")!;
             Assert.AreEqual(GitMark.Clean, d.Of("b.txt")); Assert.AreEqual(GitMark.New, d.Of("c.txt")); Assert.AreEqual(3, d.Changes);      // (the count is of the whole repository)
             Assert.IsNull(Git.Read(Temp("plain")));
+
+            // a repository inside a repository, and one in a folder that is no repository: the folder shows what is in it
+            var inner = dir + "\\inner"; Directory.CreateDirectory(inner); G(inner, "init"); Who(inner); File.WriteAllText(inner + "\\f.txt", "1"); G(inner, "add", "-A"); G(inner, "commit", "-m", "x");
+            Assert.AreEqual(GitMark.Clean, Git.Read(dir)!.Of("inner"));      // (the repository around it would call it new)
+            File.WriteAllText(inner + "\\g.txt", "1"); Assert.AreEqual(GitMark.Changed, Git.Read(dir)!.Of("inner"));
+            var outer = Git.Read(Path.GetDirectoryName(dir)!);      // temp folder: not a repository, but it holds one
+            Assert.IsNotNull(outer); Assert.IsFalse(outer!.InRepo); Assert.AreEqual(GitMark.Changed, outer.Of(Path.GetFileName(dir)));
         }
         finally { Rm(dir); }
     }
