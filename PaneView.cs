@@ -855,6 +855,7 @@ internal sealed partial class PaneView : Control
     private NewChoice? _ncCur, _ncPicked;      // what the typed name makes; what was suggested or picked (NewName.cs)
     private string _ncStem = "";
     private bool _ncSet;
+    private int _ncSelLen;      // how much of the name is selected after a type was picked: all but the extension
     private NewPopup? _pop;
 
     private string UniqueName(string name)
@@ -881,7 +882,13 @@ internal sealed partial class PaneView : Control
     }
 
     private void RefreshPop() { if (_pop != null && _ncShown != null) _pop.SetItems(_ncShown, _ncShown.IndexOf(_ncCur!)); }
-    private void PopPicked(int i) { if (_ncShown != null && i < _ncShown.Count) { ApplyChoice(_ncShown[i], true); RefreshPop(); } }
+    // A click on the list: the name stays selected (the editor keeps the focus; after the click is through, once more, in case Windows moved it)
+    private void PopPicked(int i)
+    {
+        if (_ncShown == null || i >= _ncShown.Count) return;
+        ApplyChoice(_ncShown[i], true); RefreshPop();
+        BeginInvoke(() => { if (_ncAll != null && _edit.Visible) { if (!_edit.Focused) _edit.Focus(); _edit.Select(0, _ncSelLen); } });
+    }
     private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _edit.TextChanged -= NewTextChanged; _ncAll = _ncShown = null; _ncCur = _ncPicked = null; }
 
     private void ApplyChoice(NewChoice c, bool setText)
@@ -901,7 +908,7 @@ internal sealed partial class PaneView : Control
             _ncSet = true;
             try { _edit.Text = name; } finally { _ncSet = false; }
             int selLen = c.IsFolder ? name.Length : Math.Max(0, name.Length - c.Ext.Length - 1);
-            _edit.Select(0, selLen);
+            _ncSelLen = selLen; _edit.Select(0, selLen);
         }
         Invalidate();
     }

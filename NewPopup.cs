@@ -12,6 +12,7 @@ internal sealed class NewPopup : Form
     public NewPopup()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        SetStyle(ControlStyles.Selectable, false);      // a click on a row must not take the focus from the name being edited (its selection would go grey)
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
     }
