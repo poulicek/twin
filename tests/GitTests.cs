@@ -1,0 +1,92 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using Twin;
+
+namespace Twin.Tests;
+
+// What the panels show of git (marks, branch) and what pull / commit & push do. The first tests need no git; the others run a real one in temporary folders.
+[TestClass]
+public sealed class GitTests
+{
+    [TestMethod]
+    public void Marks_come_from_the_status_of_the_whole_repository()
+    {
+        var status = "## main...origin/main [ahead 1, behind 2]\0 M src/a.cs\0?? new.txt\0A  src/b.cs\0R  x.txt\0old.txt\0UU c.txt\0?? tmp/\0?? src/n.cs\0";
+        var s = GitState.Parse(status, "", new[] { "src", "x.txt", "README", "c.txt", "" });
+        Assert.AreEqual("main", s.Branch); Assert.AreEqual("origin/main", s.Upstream); Assert.AreEqual(1, s.Ahead); Assert.AreEqual(2, s.Behind); Assert.AreEqual(7, s.Changes);
+        Assert.AreEqual("main ↑1 ↓2", s.Summary);
+        Assert.AreEqual(GitMark.Changed, s.Of("src"));        // something inside it changed
+        Assert.AreEqual(GitMark.New, s.Of("new.txt"));
+        Assert.AreEqual(GitMark.New, s.Of("tmp"));            // a folder that is new as a whole
+        Assert.AreEqual(GitMark.Changed, s.Of("x.txt"));      // renamed
+        Assert.AreEqual(GitMark.Conflict, s.Of("c.txt"));
+        Assert.AreEqual(GitMark.Clean, s.Of("README"));
+        Assert.AreEqual(GitMark.None, s.Of("elsewhere"));
+        Assert.AreEqual(GitMark.Clean, s.Of("readme"));       // Windows names
+        var inside = GitState.Parse(status, "src/", new[] { "a.cs", "z.cs" });
+        Assert.AreEqual(GitMark.Changed, inside.Of("a.cs")); Assert.AreEqual(GitMark.Changed, inside.Of("b.cs")); Assert.AreEqual(GitMark.New, inside.Of("n.cs")); Assert.AreEqual(GitMark.Clean, inside.Of("z.cs")); Assert.AreEqual(GitMark.None, inside.Of("new.txt"));
+    }
+
+    [TestMethod]
+    public void Branch_lines()
+    {
+        var a = GitState.Parse("## No commits yet on main\0", "", Array.Empty<string>()); Assert.AreEqual("main", a.Branch); Assert.AreEqual("", a.Upstream);
+        var b = GitState.Parse("## HEAD (no branch)\0", "", Array.Empty<string>()); Assert.AreEqual("detached", b.Branch);
+        var c = GitState.Parse("## dev\0", "", Array.Empty<string>()); Assert.AreEqual("dev", c.Branch); Assert.AreEqual(0, c.Ahead); Assert.AreEqual("dev", c.Summary);
+        var d = GitState.Parse("## dev...origin/dev [gone]\0", "", Array.Empty<string>()); Assert.AreEqual("origin/dev", d.Upstream); Assert.AreEqual(0, d.Behind);
+    }
+
+    private static void Rm(string dir) { try { foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal); Directory.Delete(dir, true); } catch { } }      // (git objects are read-only)
+    private static string Temp(string name) => Directory.CreateTempSubdirectory("twin-git-" + name).FullName;
+    private static void G(string dir, params string[] args) { var r = Git.Run(dir, args, 60000, false); Assert.AreEqual(0, r.Code, string.Join(' ', args) + ": " + r.Err); }
+    private static void Who(string dir) { G(dir, "config", "user.name", "Test"); G(dir, "config", "user.email", "test@example.com"); G(dir, "config", "commit.gpgsign", "false"); }
+
+    [TestMethod]
+    public void A_real_repository_is_read_folder_by_folder()
+    {
+        if (!Git.Available) Assert.Inconclusive("git is not installed");
+        var dir = Temp("read");
+        try
+        {
+            G(dir, "init"); Who(dir);
+            Directory.CreateDirectory(dir + "\\d"); File.WriteAllText(dir + "\\a.txt", "1"); File.WriteAllText(dir + "\\e.txt", "1"); File.WriteAllText(dir + "\\d\\b.txt", "1"); File.WriteAllText(dir + "\\.gitignore", "ig.txt\n");
+            G(dir, "add", "-A"); G(dir, "commit", "-m", "first");
+            File.WriteAllText(dir + "\\a.txt", "2"); File.WriteAllText(dir + "\\new.txt", "1"); File.WriteAllText(dir + "\\d\\c.txt", "1"); File.WriteAllText(dir + "\\ig.txt", "1");
+
+            var top = Git.Read(dir)!;
+            Assert.AreEqual(GitMark.Changed, top.Of("a.txt")); Assert.AreEqual(GitMark.New, top.Of("new.txt")); Assert.AreEqual(GitMark.Clean, top.Of("e.txt"));
+            Assert.AreEqual(GitMark.Changed, top.Of("d")); Assert.AreEqual(GitMark.None, top.Of("ig.txt")); Assert.AreEqual(GitMark.None, top.Of(".git")); Assert.AreEqual(3, top.Changes);
+            var d = Git.Read(dir + "\\d")!;
+            Assert.AreEqual(GitMark.Clean, d.Of("b.txt")); Assert.AreEqual(GitMark.New, d.Of("c.txt")); Assert.AreEqual(3, d.Changes);      // (the count is of the whole repository)
+            Assert.IsNull(Git.Read(Temp("plain")));
+        }
+        finally { Rm(dir); }
+    }
+
+    [TestMethod]
+    public void Commit_push_and_pull_between_two_copies()
+    {
+        if (!Git.Available) Assert.Inconclusive("git is not installed");
+        string bare = Temp("bare"), a = Temp("a") + "\\work", b = Temp("b") + "\\work";
+        try
+        {
+            G(bare, "init", "--bare");
+            G(Path.GetDirectoryName(a)!, "clone", bare, a); Who(a);
+            File.WriteAllText(a + "\\one.txt", "1");
+            Assert.IsTrue(Git.CommitAndPush(a, "one", hasUpstream: false).Ok);      // the first push publishes the branch
+            Assert.AreEqual(0, Git.Read(a)!.Changes);
+            G(Path.GetDirectoryName(b)!, "clone", bare, b); Who(b);
+            File.WriteAllText(a + "\\two.txt", "2");
+            var pushed = Git.CommitAndPush(a, "two", hasUpstream: true); Assert.IsTrue(pushed.Ok, pushed.Text);
+            G(b, "fetch"); Assert.AreEqual(1, Git.Read(b)!.Behind);      // b is behind by one
+            var pulled = Git.Pull(b); Assert.IsTrue(pulled.Ok, pulled.Text);
+            Assert.IsTrue(File.Exists(b + "\\two.txt"));
+            // nothing to commit: only what is waiting goes up
+            File.WriteAllText(b + "\\three.txt", "3"); G(b, "add", "-A"); G(b, "commit", "-m", "three");
+            Assert.AreEqual(1, Git.Read(b)!.Ahead); Assert.IsTrue(Git.CommitAndPush(b, null, true).Ok); Assert.AreEqual(0, Git.Read(b)!.Ahead);
+            // a failure says why, and a failed commit pushes nothing
+            File.WriteAllText(b + "\\four.txt", "4"); G(b, "config", "user.useConfigOnly", "true"); G(b, "config", "user.name", ""); G(b, "config", "user.email", "");
+            var bad = Git.CommitAndPush(b, "four", true); Assert.IsFalse(bad.Ok); StringAssert.Contains(bad.Text, "Nothing was pushed");
+        }
+        finally { foreach (var d in new[] { bare, Path.GetDirectoryName(a)!, Path.GetDirectoryName(b)! }) Rm(d); }
+    }
+}

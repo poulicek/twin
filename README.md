@@ -30,6 +30,16 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
+## Git
+
+When [Git for Windows](https://git-scm.com/download/win) is installed, a folder inside a repository gets a **Git** column (hide it in the column menu):
+a green dot = unchanged, an amber `!` = changed (a folder: something inside changed), a blue `+` = new, not tracked yet, a red `×` = merge conflict.
+Ignored items have no mark. The status line shows the branch, how far it is ahead (↑) or behind (↓) its upstream and how many items changed.
+
+The context menu of a panel in a repository has **Git pull** and **Git commit & push…** (commits everything that changed in the repository with the message you type,
+then pushes; a branch without an upstream is published on `origin`). Git's own message is shown when something goes wrong. Nothing here asks for a password
+on a console: sign-in goes through Git Credential Manager as usual.
+
 ## OneDrive (experimental)
 
 Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Your own drive is the root, so paths look like

@@ -88,7 +88,7 @@ internal sealed partial class PaneView : Control
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
     private bool _statusShown;
     private int _xPath, _wPath;                         // search results: relative folder of each hit, in its own column when there is room
-    private int _xStatus, _wStatus, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
+    private int _xStatus, _wStatus, _xGit, _wGit, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
     private int _xExt, _xSize, _xBytes, _xDate, _xTime, _xAttr, _wExt, _wSize, _wBytes, _wDate, _wTime, _wAttr, _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
     private readonly Rectangle[] _rOpt = new Rectangle[3];      // search mode: option toggles (subfolders, contents, exact)
@@ -147,7 +147,7 @@ internal sealed partial class PaneView : Control
         float s = DeviceDpi / 96f;
         _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s);
         _rowH = Px(26); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
-        _wStatus = Px(56); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
+        _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
         ApplyEditTheme();
     }
 
@@ -164,12 +164,12 @@ internal sealed partial class PaneView : Control
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); _view.Keep(); }
 
     // Column visibility (shared by both panels, chosen from the header's context menu); narrow panels drop columns on their own.
-    public bool ColStatus = true;
+    public bool ColStatus = true, ColGit = true;
     public bool ColExt = true, ColSize = true, ColBytes, ColDate = true, ColTime = true, ColAttr;
     public event Action<PaneView, Point>? ColumnsRequested;
     public void ApplyColumns() { Relayout(); Invalidate(); }
     // Columns drop out from the right (Attr, Time, Date, Bytes, [Path in results], Size, Status, Ext) until the name keeps at least MinName.
-    [Flags] private enum Cols { Ext = 1, Status = 2, Size = 4, Bytes = 8, Date = 16, Time = 32, Attr = 64, Path = 128 }
+    [Flags] private enum Cols { Ext = 1, Status = 2, Size = 4, Bytes = 8, Date = 16, Time = 32, Attr = 64, Path = 128, Git = 256 }
     private Cols _cols;
     private bool ShowAttr => (_cols & Cols.Attr) != 0;
     private bool ShowTime => (_cols & Cols.Time) != 0;
@@ -181,14 +181,15 @@ internal sealed partial class PaneView : Control
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
+    private bool ShowGit => (_cols & Cols.Git) != 0;
 
     private Cols WantedCols()
     {
         bool results = InResults;
-        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColSize ? Cols.Size : 0)
+        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - Gutter - Px(26) - Px(260);
-        var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
+        var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         int used = 0; var res = (Cols)0;
         foreach (var (c, w) in order)
         {
@@ -209,6 +210,7 @@ internal sealed partial class PaneView : Control
         _xDate = ShowDate ? x - _wDate : x; if (ShowDate) x = _xDate;
         _xBytes = ShowBytes ? x - _wBytes : x; if (ShowBytes) x = _xBytes;
         _xSize = ShowSize ? x - _wSize : x; if (ShowSize) x = _xSize;
+        _xGit = ShowGit ? x - _wGit : x; if (ShowGit) x = _xGit;
         _statusShown = ShowStatus; _xStatus = _statusShown ? x - _wStatus : x; if (_statusShown) x = _xStatus;
         _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
@@ -319,12 +321,54 @@ internal sealed partial class PaneView : Control
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
+        StartGit(path);
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
         Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
+    }
+
+    // ---- git ---------------------------------------------------------------------------------------------------
+    // What git says about the folder shown (null: no git, or the folder is not in a repository). Asked in the background after every listing; what was known stays
+    // on screen until the answer is there, but not when the panel went to another folder.
+    private GitState? _git; private string _gitPath = ""; private int _gitGen;
+    public GitState? GitInfo => _git;
+
+    private void StartGit(string path)
+    {
+        int gen = ++_gitGen;
+        bool local = Git.Available && path.Length > 0 && _loc.Kind == LocationKind.Folder;
+        if (!local || !PaneLocation.Same(path, _gitPath)) { if (_git != null) { _git = null; } }
+        _gitPath = path;
+        if (!local) return;
+        Task.Run(() => Git.Read(path)).ContinueWith(t =>
+        {
+            if (!IsHandleCreated || IsDisposed) return;
+            var found = t.IsCompletedSuccessfully ? t.Result : null;
+            BeginInvoke(() => { if (gen != _gitGen) return; bool had = _git != null; _git = found; if (had != (found != null)) Relayout(); Invalidate(); });
+        });
+    }
+
+    public GitMark GitMarkOf(Entry e) => _git == null || e.IsUp || e.IsDrive || e.IsNew || InResults ? GitMark.None : _git.Of(e.Name);
+
+    private void DrawGitMark(Graphics g, Palette p, Rectangle r, GitMark m)
+    {
+        var old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+        var c = m switch { GitMark.Clean => p.Green, GitMark.Changed => p.Amber, GitMark.New => p.Blue, _ => p.Danger };
+        using var fill = new SolidBrush(c);
+        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, u = r.Width / 10f;
+        if (m == GitMark.Clean) g.FillEllipse(fill, cx - 2.2f * u, cy - 2.2f * u, 4.4f * u, 4.4f * u);      // unchanged: only a quiet dot
+        else
+        {
+            g.FillEllipse(fill, r);
+            using var pen = new Pen(Color.White, Math.Max(1.2f, DeviceDpi / 96f * 1.4f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            if (m == GitMark.New) { g.DrawLine(pen, cx - 2.4f * u, cy, cx + 2.4f * u, cy); g.DrawLine(pen, cx, cy - 2.4f * u, cx, cy + 2.4f * u); }
+            else if (m == GitMark.Conflict) { g.DrawLine(pen, cx - 2f * u, cy - 2f * u, cx + 2f * u, cy + 2f * u); g.DrawLine(pen, cx - 2f * u, cy + 2f * u, cx + 2f * u, cy - 2f * u); }
+            else { g.DrawLine(pen, cx, cy - 2.7f * u, cx, cy + .5f * u); using var dot = new SolidBrush(Color.White); g.FillEllipse(dot, cx - .75f * u, cy + 1.9f * u, 1.5f * u, 1.5f * u); }
+        }
+        g.SmoothingMode = old;
     }
 
     private void Watch() => _watch.Show(_loc.CanWatch && !_away ? _path : null);
@@ -1350,6 +1394,7 @@ internal sealed partial class PaneView : Control
         }
         H("Name", Px(26), _xNameEnd - Px(26), "name");
         if (ShowStatus) H("Status", _xStatus, _wStatus, "");
+        if (ShowGit) H("Git", _xGit, _wGit, "");
         if (ShowPath) H("Path", _xPath, _wPath, "");
         if (ShowExt) H("Ext", _xExt, _wExt, "ext");
         if (ShowSize) H("Size", _xSize, _wSize, "size");
@@ -1431,6 +1476,11 @@ internal sealed partial class PaneView : Control
             int sd = Px(12);
             DrawBadge(g, p, new Rectangle(_xStatus + Px(8), y + (_rowH - sd) / 2, sd, sd), sc, false);
         }
+        if (ShowGit && GitMarkOf(it) is var gm && gm != GitMark.None)
+        {
+            int gd = Px(12);
+            DrawGitMark(g, p, new Rectangle(_xGit + Px(10), y + (_rowH - gd) / 2, gd, gd), gm);
+        }
         if (ShowExt && it.Ext.Length > 0 && !inSearch)
             TextRenderer.DrawText(g, it.Ext, _small, new Rectangle(_xExt + Px(6), y, _wExt - Px(8), _rowH), it.Sel ? fg : p.Dim, Gfx.Cell);
         if (ShowSize)
@@ -1505,6 +1555,8 @@ internal sealed partial class PaneView : Control
         string right = _free >= 0 ? Native.FormatSize(_free) + " free" : "";
         if (Current is { } c && CloudOf(c) != Cloud.None && _msg.Length == 0)
             right = CloudText(CloudOf(c)) + (right.Length > 0 ? "  ·  " + right : "");
+        if (_git != null && _msg.Length == 0 && !InResults && _git.Branch.Length > 0)
+            right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         TextRenderer.DrawText(g, text, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH), col, Gfx.Cell);

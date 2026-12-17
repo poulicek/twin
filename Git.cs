@@ -1,0 +1,160 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.RegularExpressions;
+namespace Twin;
+
+internal enum GitMark { None, Clean, Changed, New, Conflict }
+
+// What git says about one folder: for each item in it whether it is unchanged, changed, new (not tracked yet) or in conflict, and where the branch stands.
+// Items git does not know (or ignores) have no mark. A folder is changed when anything inside it is.
+internal sealed class GitState
+{
+    public string Branch = "", Upstream = "";
+    public int Ahead, Behind;
+    public int Changes;      // in the whole repository
+    private readonly Dictionary<string, GitMark> _marks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _tracked = new(StringComparer.OrdinalIgnoreCase);
+
+    public GitMark Of(string name) => _marks.TryGetValue(name, out var m) ? m : _tracked.Contains(name) ? GitMark.Clean : GitMark.None;
+
+    public string Summary => Branch + (Ahead > 0 ? $" ↑{Ahead}" : "") + (Behind > 0 ? $" ↓{Behind}" : "");
+
+    public static string Text(GitMark m) => m switch
+    {
+        GitMark.Clean => "Unchanged",
+        GitMark.Changed => "Changed",
+        GitMark.New => "New, not tracked",
+        GitMark.Conflict => "Merge conflict",
+        _ => "",
+    };
+
+    // status = `git status --porcelain=v1 -z -b` of the whole repository, prefix = where the folder is in it ("" = the top, else "a/b/"),
+    // tracked = the names in the folder as of the last commit.
+    internal static GitState Parse(string status, string prefix, IEnumerable<string> tracked)
+    {
+        var s = new GitState();
+        foreach (var t in tracked) if (t.Length > 0) s._tracked.Add(t);
+        var rec = status.Split('\0');
+        for (int i = 0; i < rec.Length; i++)
+        {
+            var r = rec[i];
+            if (r.StartsWith("## ")) { s.Branch_(r[3..]); continue; }
+            if (r.Length < 4) continue;
+            string xy = r[..2], path = r[3..];
+            if (xy == "!!") continue;
+            if (xy[0] is 'R' or 'C' || xy[1] is 'R' or 'C') i++;      // the old name follows
+            s.Changes++;
+            var mark = xy == "??" ? GitMark.New : xy.Contains('U') || xy is "AA" or "DD" ? GitMark.Conflict : GitMark.Changed;
+            if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var rest = path[prefix.Length..];
+            if (rest.Length == 0) continue;
+            int slash = rest.IndexOf('/');
+            if (slash < 0) s.Raise(rest, mark);
+            else s.Raise(rest[..slash], slash == rest.Length - 1 && mark == GitMark.New ? GitMark.New : mark == GitMark.Conflict ? GitMark.Conflict : GitMark.Changed);
+        }
+        return s;
+    }
+
+    private void Raise(string name, GitMark m)
+    {
+        static int Rank(GitMark x) => x switch { GitMark.Conflict => 3, GitMark.Changed => 2, GitMark.New => 1, _ => 0 };
+        if (!_marks.TryGetValue(name, out var old) || Rank(m) > Rank(old)) _marks[name] = m;
+    }
+
+    // "main...origin/main [ahead 1, behind 2]", "main", "No commits yet on main", "HEAD (no branch)"
+    private void Branch_(string line)
+    {
+        if (line.StartsWith("No commits yet on ")) { Branch = line["No commits yet on ".Length..]; return; }
+        if (line.StartsWith("HEAD (no branch)")) { Branch = "detached"; return; }
+        var info = Regex.Match(line, @" \[(.*)\]$");
+        var head = info.Success ? line[..info.Index] : line;
+        var parts = head.Split("...", 2);
+        Branch = parts[0]; Upstream = parts.Length > 1 ? parts[1] : "";
+        if (Regex.Match(info.Groups[1].Value, @"ahead (\d+)") is { Success: true } a) Ahead = int.Parse(a.Groups[1].Value);
+        if (Regex.Match(info.Groups[1].Value, @"behind (\d+)") is { Success: true } b) Behind = int.Parse(b.Groups[1].Value);
+    }
+}
+
+// The git of this PC (Git for Windows), run as a program; nothing happens when it is not installed.
+internal static class Git
+{
+    public static string? Exe = Find();
+    public static bool Available => Exe != null;
+
+    private static string? Find()
+    {
+        var dirs = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Concat(new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "cmd"),
+        });
+        foreach (var d in dirs)
+            try { var f = Path.Combine(d.Trim('"'), "git.exe"); if (d.Length > 0 && File.Exists(f)) return f; } catch { }
+        return null;
+    }
+
+    // Runs git in `dir`. Nothing may ask on a console (there is none): a missing sign-in fails instead of hanging. Reading never locks the repository.
+    public static (int Code, string Out, string Err) Run(string dir, IEnumerable<string> args, int timeoutMs = 20000, bool reading = true)
+    {
+        if (Exe == null) return (-1, "", "Git is not installed");
+        var psi = new ProcessStartInfo(Exe)
+        {
+            WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        if (reading) psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+        try
+        {
+            using var p = Process.Start(psi)!;
+            var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs)) { try { p.Kill(true); } catch { } return (-2, "", "Git did not answer in time"); }
+            return (p.ExitCode, o.GetAwaiter().GetResult(), e.GetAwaiter().GetResult());
+        }
+        catch (Exception ex) { return (-1, "", ex.Message); }
+    }
+
+    // The state of the repository around `dir`, null when `dir` is not in one (or git cannot say).
+    public static GitState? Read(string dir)
+    {
+        if (Exe == null) return null;
+        try
+        {
+            var prefix = Task.Run(() => Run(dir, new[] { "rev-parse", "--show-prefix" }));
+            var status = Task.Run(() => Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal" }));
+            var tree = Task.Run(() => Run(dir, new[] { "ls-tree", "--name-only", "-z", "HEAD" }));
+            var (pc, po, _) = prefix.GetAwaiter().GetResult(); var (sc, so, _) = status.GetAwaiter().GetResult(); var (_, to, _) = tree.GetAwaiter().GetResult();
+            if (pc != 0 || sc != 0) return null;
+            return GitState.Parse(so, po.Trim(), to.Split('\0'));
+        }
+        catch { return null; }
+    }
+
+    // What the user is told: what git said, in a few lines.
+    private static string Said((int Code, string Out, string Err) r)
+    {
+        var t = (r.Err.Trim() + "\n" + r.Out.Trim()).Trim();
+        return t.Length > 1500 ? t[..1500] + "…" : t.Length == 0 ? $"git stopped with code {r.Code}" : t;
+    }
+
+    public static (bool Ok, string Text) Pull(string dir)
+    {
+        var r = Run(dir, new[] { "pull", "--no-edit" }, 300000, false);
+        return (r.Code == 0, Said(r));
+    }
+
+    // Everything that changed is committed (`message`; none when there is nothing to commit), then pushed; a branch without an upstream is published on origin.
+    public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream)
+    {
+        if (message != null)
+        {
+            var add = Run(dir, new[] { "add", "-A" }, 120000, false);
+            if (add.Code != 0) return (false, "Nothing was committed.\n" + Said(add));
+            var commit = Run(dir, new[] { "commit", "-m", message }, 120000, false);
+            if (commit.Code != 0) return (false, "Nothing was pushed.\n" + Said(commit));
+        }
+        var push = Run(dir, hasUpstream ? new[] { "push" } : new[] { "push", "-u", "origin", "HEAD" }, 300000, false);
+        return push.Code == 0 ? (true, Said(push)) : (false, (message != null ? "Committed, but the push failed.\n" : "") + Said(push));
+    }
+}

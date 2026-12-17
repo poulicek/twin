@@ -7,7 +7,7 @@ namespace Twin;
 internal sealed class Palette
 {
     public Color Surround, Back, Text, Dim, HeaderText, Stroke, Field, Hover, CursorOn, CursorOff, SelText,
-        Accent, AccentText, Thumb, ThumbHot, Dialog, Danger, Green, Blue;
+        Accent, AccentText, Thumb, ThumbHot, Dialog, Danger, Green, Blue, Amber;
 }
 
 // Fonts: Segoe UI Variable Text / Segoe Fluent Icons on Windows 11, Segoe UI / Segoe MDL2 Assets elsewhere.
@@ -134,7 +134,7 @@ internal static class Theme
                 Accent = acc, AccentText = Blend(acc, Color.White, 0.45),
                 Thumb = Color.FromArgb(95, 95, 95), ThumbHot = Color.FromArgb(135, 135, 135),
                 Dialog = Color.FromArgb(40, 40, 40), Danger = Color.FromArgb(199, 62, 54),
-                Green = Color.FromArgb(108, 203, 95), Blue = Color.FromArgb(96, 165, 255),
+                Green = Color.FromArgb(108, 203, 95), Blue = Color.FromArgb(96, 165, 255), Amber = Color.FromArgb(240, 176, 58),
             };
         }
         var lb = Color.White;
@@ -146,7 +146,7 @@ internal static class Theme
             Accent = acc, AccentText = Blend(acc, Color.Black, 0.2),
             Thumb = Color.FromArgb(190, 190, 190), ThumbHot = Color.FromArgb(150, 150, 150),
             Dialog = Color.FromArgb(243, 243, 243), Danger = Color.FromArgb(196, 43, 28),
-            Green = Color.FromArgb(16, 124, 16), Blue = Color.FromArgb(0, 103, 192),
+            Green = Color.FromArgb(16, 124, 16), Blue = Color.FromArgb(0, 103, 192), Amber = Color.FromArgb(200, 118, 0),
         };
     }
 

@@ -233,7 +233,7 @@ internal sealed class MainForm : ThemedForm
             p.HistoryRequested += ShowNavHistory;
             p.ShowHidden = _s.ShowHidden;
             var cols = _s.Columns.Split(',');
-            p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus");
+            p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus"); p.ColGit = !cols.Contains("nogit");
             p.ColumnsRequested += ShowColumns;
             p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.Intercept = HintKey;
         }
@@ -849,9 +849,9 @@ internal sealed class MainForm : ThemedForm
         void Item(string text, Func<bool> get, Action<bool> set) => m.Add(text, () =>
         {
             set(!get());
-            var cols = string.Join(",", new[] { _l.ColExt ? "ext" : "", _l.ColSize ? "size" : "", _l.ColBytes ? "bytes" : "", _l.ColDate ? "date" : "", _l.ColTime ? "time" : "", _l.ColAttr ? "attr" : "", _l.ColStatus ? "" : "nostatus" }.Where(x => x.Length > 0));
+            var cols = string.Join(",", new[] { _l.ColExt ? "ext" : "", _l.ColSize ? "size" : "", _l.ColBytes ? "bytes" : "", _l.ColDate ? "date" : "", _l.ColTime ? "time" : "", _l.ColAttr ? "attr" : "", _l.ColStatus ? "" : "nostatus", _l.ColGit ? "" : "nogit" }.Where(x => x.Length > 0));
             _s.Change(s => s.Columns = cols);
-            _r.ColExt = _l.ColExt; _r.ColSize = _l.ColSize; _r.ColBytes = _l.ColBytes; _r.ColDate = _l.ColDate; _r.ColTime = _l.ColTime; _r.ColAttr = _l.ColAttr; _r.ColStatus = _l.ColStatus;
+            _r.ColExt = _l.ColExt; _r.ColSize = _l.ColSize; _r.ColBytes = _l.ColBytes; _r.ColDate = _l.ColDate; _r.ColTime = _l.ColTime; _r.ColAttr = _l.ColAttr; _r.ColStatus = _l.ColStatus; _r.ColGit = _l.ColGit;
             _l.ApplyColumns(); _r.ApplyColumns();
         }, true, get());
         m.Add("Name", () => { }, false, true);
@@ -862,6 +862,7 @@ internal sealed class MainForm : ThemedForm
         Item("Time", () => _l.ColTime, v => _l.ColTime = v);
         Item("Attributes", () => _l.ColAttr, v => _l.ColAttr = v);
         Item("OneDrive status", () => _l.ColStatus, v => _l.ColStatus = v);
+        if (Git.Available) Item("Git status", () => _l.ColGit, v => _l.ColGit = v);
         m.Show(Handle, screen);
     }
 
@@ -1089,6 +1090,7 @@ internal sealed class MainForm : ThemedForm
                 m.Add("Extract here", () => _files.Extract(true, targets));
                 m.Add(Commands.Menu("Extract to folder", Cmd.Extract), () => _files.Extract(false, targets));
             }
+            if (pane.GitInfo is { } repo) { m.AddSeparator(); AddGit(m, pane, repo); }
             if (pane.InCloud)
             {
                 m.AddSeparator();
@@ -1108,12 +1110,46 @@ internal sealed class MainForm : ThemedForm
             m.Add(Commands.Menu("Paste", Cmd.Paste), _files.Paste, clip && pane.Path.Length > 0);
             m.Add(Commands.Menu("Refresh", Cmd.Refresh), pane.Reload);
             m.Add("Open in Terminal", () => Native.Terminal(pane.Path), pane.Path.Length > 0);
+            if (pane.GitInfo is { } repo2) { m.AddSeparator(); AddGit(m, pane, repo2); }
             m.AddSeparator();
             m.Add("Properties", () => Native.Properties(Handle, pane.Path), pane.Path.Length > 0);
         }
         m.AddSeparator();
         m.Add("Show more options\tShift+F10", () => ShowShell(pane, screen, ContextKind.Full));
         m.Show(Handle, screen);
+    }
+
+    // ---- git: what the context menu offers in a repository -------------------------------------------------------
+    private void AddGit(NativeMenu m, PaneView pane, GitState repo)
+    {
+        m.Add($"Git pull ({repo.Branch})", () => GitPull(pane));
+        m.Add(repo.Changes > 0 ? $"Git commit & push… ({repo.Changes} changed)" : repo.Ahead > 0 ? $"Git push ({repo.Ahead} to send)" : "Git commit & push…", () => GitCommitPush(pane), repo.Changes > 0 || repo.Ahead > 0 || repo.Upstream.Length == 0);
+    }
+
+    private async void GitPull(PaneView pane)
+    {
+        var dir = pane.Path;
+        using var work = _work.Start("pulling"); using var busy = pane.Busy("Git pull…");
+        var (ok, text) = await Task.Run(() => Git.Pull(dir));
+        pane.Reload();
+        if (ok) pane.ShowMessage(text.Contains("Already up to date") ? "Git: already up to date" : "Git: pulled");
+        else DarkDialog.Info(this, "Git pull", "The pull did not work.\n\n" + text, 560);
+    }
+
+    private async void GitCommitPush(PaneView pane)
+    {
+        if (pane.GitInfo is not { } repo) return;
+        var dir = pane.Path; string? message = null;
+        if (repo.Changes > 0)
+        {
+            message = DarkDialog.Prompt(this, "Git commit & push", $"Commit all {repo.Changes} changed items of this repository ({repo.Branch}) and push. Commit message:", "", 0)?.Trim();
+            if (string.IsNullOrEmpty(message)) return;
+        }
+        using var work = _work.Start("pushing"); using var busy = pane.Busy("Git commit & push…");
+        var (ok, text) = await Task.Run(() => Git.CommitAndPush(dir, message, repo.Upstream.Length > 0));
+        pane.Reload();
+        if (ok) pane.ShowMessage(message != null ? "Git: committed and pushed" : "Git: pushed");
+        else DarkDialog.Info(this, "Git commit & push", text, 560);
     }
 
     private void ShowShell(PaneView pane, Point screen, ContextKind kind)
