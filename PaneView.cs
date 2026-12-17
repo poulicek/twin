@@ -1515,7 +1515,7 @@ internal sealed partial class PaneView : Control
     {
         _previewRect = Rectangle.Empty;
         string key = "";
-        var it = Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count ? _items[_cursor] : null;
+        var it = Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
         if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var path && Thumbs.Allowed(path, it.Attr)) key = path + "|" + it.Time.Ticks;
         if (key != _previewKey)
         {

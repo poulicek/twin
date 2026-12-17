@@ -28,6 +28,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   (`F7`) with type suggestions.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
+- Rest on a file for a moment to see its thumbnail, when Windows has one for it (in synced OneDrive folders also for online-only files, without downloading them).
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
 ## Git
