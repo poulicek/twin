@@ -57,7 +57,7 @@ internal sealed class Transfer
         if (_to.Kind == LocationKind.ThisPc) throw new IOException("Open a folder first");
         foreach (var kind in items.Select(KindOf).Distinct())
             if (_to.Kind == LocationKind.Zip && kind == LocationKind.Zip) throw new IOException("Copying between archives is not supported");
-            else if ((_to.Kind, kind) is (LocationKind.Zip, LocationKind.Online) or (LocationKind.Online, LocationKind.Zip)) throw new IOException("Archives and OneDrive cannot be combined");
+            else if ((_to.Kind, kind) is (LocationKind.Zip, LocationKind.Online) or (LocationKind.Online, LocationKind.Zip)) throw new IOException("Archives and online drives cannot be combined");
         _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 

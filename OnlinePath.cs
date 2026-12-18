@@ -1,33 +1,47 @@
 namespace Twin;
 
-// The path rules of OneDrive: pure text, no network, no settings.
+// The path rules of the online drives: pure text, no network, no settings.
 //   onedrive:\a\b        a folder of the own drive; "onedrive:\" is its root
 //   onedrive:\*Name\a    a folder in the drive of another account the user has signed in to ("*" cannot occur in a OneDrive name either)
 //   onedrive:\?Name\a    a folder opened from a sharing link ("?" cannot occur in a OneDrive name); "onedrive:\?Name" is a root of its own
+//   gdrive:\a\b          a folder of the Google Drive (My Drive); "gdrive:\" is its root. One account, no mounts: every segment is a name.
 internal static class OnlinePath
 {
     public const string Scheme = "onedrive:";
     public const string Root = "onedrive:\\";
     public const string Title = "OneDrive";
+    public const string GoogleScheme = "gdrive:";
+    public const string GoogleRoot = "gdrive:\\";
+    public const string GoogleTitle = "Google Drive";
     private const char SharedMark = '?', AccountMark = '*';
 
-    public static bool Is(string path) => path.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
+    public static bool IsGoogle(string path) => path.StartsWith(GoogleScheme, StringComparison.OrdinalIgnoreCase);
+    public static bool Is(string path) => IsGoogle(path) || path.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase);
 
-    public static string[] Segments(string path) => path[Scheme.Length..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+    // what the service of this path is called ("OneDrive" for anything that is not an online path)
+    public static string TitleOf(string path) => IsGoogle(path) ? GoogleTitle : Title;
+    private static string RootIn(string path) => IsGoogle(path) ? GoogleRoot : Root;
 
-    // segments -> canonical path
+    public static string[] Segments(string path) => path[(IsGoogle(path) ? GoogleScheme.Length : Scheme.Length)..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+
+    // segments -> canonical path (OneDrive)
     public static string Build(IEnumerable<string> segments) => Root + string.Join("\\", segments);
 
     // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\*Name\a" -> ("*Name", "a") (another account's); "onedrive:\?Shared\a" -> ("Shared", "a")
+    // Google Drive has no mounts: always (null, "a/b")
     public static (string? Mount, string Rel) Split(string path)
     {
         var s = Segments(path);
+        if (IsGoogle(path)) return (null, string.Join("/", s));
         return s.Length > 0 && s[0].Length > 1 && s[0][0] is SharedMark or AccountMark ? (s[0][0] == SharedMark ? s[0][1..] : s[0], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
     }
 
     // the root of an account's drive (null = the first account) or of a folder opened from a sharing link
     public static string RootOf(string? mount) => mount == null ? Root : IsAccount(mount) ? Root + mount : Root + SharedMark + mount;
     public static string AccountRoot(string? who) => who == null ? Root : Root + AccountMark + who;
+
+    // The root a path belongs to (a folder from a sharing link is a root of its own).
+    public static string RootFor(string path) => IsGoogle(path) ? GoogleRoot : RootOf(Split(path).Mount);
 
     // A whole drive of one of the user's accounts, not a folder from a link.
     public static bool IsAccount(string? mount) => mount == null || mount[0] == AccountMark;
@@ -39,16 +53,19 @@ internal static class OnlinePath
     public static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
     // "" above a root of the own drive
-    public static string Parent(string path) => Segments(path) is { Length: > 0 } s ? Build(s.SkipLast(1)) : "";
+    public static string Parent(string path) => Segments(path) is { Length: > 0 } s ? RootIn(path) + string.Join("\\", s.SkipLast(1)) : "";
 
     // the last name, also of a local path ("" for the root of the own drive)
-    public static string Leaf(string path) => Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark, AccountMark) : Path.GetFileName(path.TrimEnd('\\'));
+    public static string Leaf(string path) => IsGoogle(path) ? Segments(path).LastOrDefault() ?? ""
+        : Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark, AccountMark) : Path.GetFileName(path.TrimEnd('\\'));
 
-    // typed text ("onedrive:", "od:/Docs/x", ".." allowed) -> canonical path, or null when it is not an online path
+    // typed text ("onedrive:", "od:/Docs/x", "gdrive:", "gd:/x", ".." allowed) -> canonical path, or null when it is not an online path
     public static string? Parse(string text)
     {
         var s = text.Trim().Trim('"');
-        int skip = s.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase) ? Scheme.Length : s.StartsWith("od:", StringComparison.OrdinalIgnoreCase) ? 3 : -1;
+        bool google = s.StartsWith(GoogleScheme, StringComparison.OrdinalIgnoreCase) || s.StartsWith("gd:", StringComparison.OrdinalIgnoreCase);
+        int skip = s.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase) ? Scheme.Length : s.StartsWith("od:", StringComparison.OrdinalIgnoreCase) ? 3
+            : s.StartsWith(GoogleScheme, StringComparison.OrdinalIgnoreCase) ? GoogleScheme.Length : google ? 3 : -1;
         if (skip < 0) return null;
         var stack = new List<string>();
         foreach (var seg in s[skip..].Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
@@ -57,7 +74,7 @@ internal static class OnlinePath
             if (seg == "..") { if (stack.Count > 0) stack.RemoveAt(stack.Count - 1); continue; }
             stack.Add(seg);
         }
-        return Build(stack);
+        return (google ? GoogleRoot : Root) + string.Join("\\", stack);
     }
 
     // sharing links of the personal OneDrive (the only ones the consumer sign-in can open)

@@ -1,0 +1,201 @@
+using System.Net;
+using System.Net.Http;
+
+namespace Twin.Tests;
+
+// The paths of Google Drive and its client against answers made up here: no network, no account.
+[TestClass]
+[DoNotParallelize]
+public class GoogleDriveTests
+{
+    private const string Folder = "application/vnd.google-apps.folder", Doc = "application/vnd.google-apps.document", Shortcut = "application/vnd.google-apps.shortcut";
+
+    private sealed class Fake(Func<HttpRequestMessage, string, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override HttpResponseMessage Send(HttpRequestMessage r, CancellationToken c) { string body = ""; if (r.Content != null) { using var s = new StreamReader(r.Content.ReadAsStream(c), System.Text.Encoding.Latin1); body = s.ReadToEnd(); } return answer(r, body); }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) => Task.FromResult(Send(r, c));
+    }
+
+    private readonly List<string> _log = new(); private string _account = "";
+    private readonly (HttpClient, Func<bool, string>, Func<string>, Settings?, TimeSpan) _real = (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); GoogleDrive.Token = f => f ? "new" : "old"; GoogleDrive.Account = () => _account; OnlineDrive.Config = new(); }
+    [TestCleanup] public void After() => (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor) = _real;
+
+    private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
+    private static string F(string id, string name, string mime = "text/plain", long size = 0) => $"{{\"id\":\"{id}\",\"name\":\"{name}\",\"mimeType\":\"{mime}\",\"size\":\"{size}\",\"modifiedTime\":\"2024-01-02T03:04:05Z\"}}";
+    private static string Page(params string[] files) => "{\"files\":[" + string.Join(",", files) + "]}";
+
+    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineDrive.Http = new(new Fake((r, body) =>
+    {
+        var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body}");
+        return rest(u, r) ?? Ok(Page());
+    }));
+
+    // the root holds the folder "Docs" (d1) and the Google Doc "Plan"; Docs holds a.txt
+    private HttpResponseMessage? Tree(string u) =>
+        u.Contains("'root' in parents") ? Ok(Page(F("d1", "Docs", Folder), F("p1", "Plan", Doc))) :
+        u.Contains("'d1' in parents") ? Ok(Page(F("f1", "a.txt", "text/plain", 5))) : null;
+
+    // ---- the path rules ----------------------------------------------------------------------------------------------
+    [TestMethod] public void Typed_text_becomes_a_Google_Drive_path()
+    {
+        Assert.AreEqual(@"gdrive:\b\c", OnlinePath.Parse("gd:/a/../b/c"));
+        Assert.AreEqual(@"gdrive:\", OnlinePath.Parse("GDRIVE:"));
+        Assert.AreEqual(@"onedrive:\x", OnlinePath.Parse("od:x"));
+        Assert.IsNull(OnlinePath.Parse(@"C:\x"));
+    }
+
+    [TestMethod] public void Parents_roots_and_names_stay_in_Google_Drive()
+    {
+        Assert.AreEqual(@"gdrive:\a", OnlinePath.Parent(@"gdrive:\a\b")); Assert.AreEqual(@"gdrive:\", OnlinePath.Parent(@"gdrive:\a")); Assert.AreEqual("", OnlinePath.Parent(@"gdrive:\"));
+        Assert.IsTrue(OnlinePath.IsRoot(@"gdrive:\")); Assert.IsFalse(OnlinePath.IsRoot(@"gdrive:\a"));
+        Assert.AreEqual("?a*", OnlinePath.Leaf(@"gdrive:\x\?a*"));      // names that mean something on OneDrive are plain names here
+        Assert.AreEqual((null, "a/b"), OnlinePath.Split(@"gdrive:\a\b"));
+        Assert.AreEqual(@"gdrive:\", OnlinePath.RootFor(@"gdrive:\a")); Assert.AreEqual(@"onedrive:\", OnlinePath.RootFor(@"onedrive:\a"));
+        Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineDrive.MigrateOld(@"gdrive:\OneDrive\x"));      // (the first folder of the old OneDrive layout is no business of Drive)
+    }
+
+    [TestMethod] public void A_Drive_folder_is_a_place_of_its_own()
+    {
+        var l = PaneLocation.Of(@"gdrive:\a\b");
+        Assert.AreEqual(LocationKind.Online, l.Kind); Assert.AreEqual(@"gdrive:\", l.Root); Assert.AreEqual(@"gdrive:\a", l.Parent); Assert.IsNull(PaneLocation.ParentOf(@"gdrive:\"));
+        Assert.AreEqual("Not available in Google Drive", l.Refusal); Assert.AreEqual("Not available in OneDrive", PaneLocation.Of(@"onedrive:\a").Refusal);
+        CollectionAssert.AreEqual(new[] { "Google Drive", "a", "b" }, l.Crumbs().Select(c => c.Label).ToArray());
+        Assert.AreEqual("Google Drive", PaneLocation.TitleOf(@"gdrive:\"));
+    }
+
+    // ---- the client --------------------------------------------------------------------------------------------------
+    [TestMethod] public void A_path_is_followed_name_by_name_and_remembered()
+    {
+        Answers((u, _) => Tree(u));
+        var l = GoogleDrive.Read(@"gdrive:\Docs", null);
+        Assert.AreEqual("a.txt", string.Join(",", l.Select(e => e.Name))); Assert.AreEqual(5, l[0].Size);
+        GoogleDrive.Read(@"gdrive:\Docs", null);
+        Assert.AreEqual(1, _log.Count(x => x.Contains("'root' in parents")));      // the root was listed once
+        Assert.IsTrue(_log.All(x => x.Contains("[old]")));
+        Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null) is { Count: 2 });
+    }
+
+    [TestMethod] public void A_Google_Doc_is_a_Word_file_and_a_shortcut_shows_what_it_points_to()
+    {
+        Answers((u, _) => u.Contains("'root' in parents") ? Ok(Page(F("p1", "Plan", Doc), "{\"id\":\"s1\",\"name\":\"Link\",\"mimeType\":\"" + Shortcut + "\",\"shortcutDetails\":{\"targetId\":\"d9\",\"targetMimeType\":\"" + Folder + "\"}}", F("x1", "a/b.txt"))) : null);
+        var l = GoogleDrive.Read(@"gdrive:\", null);
+        Assert.AreEqual("Plan.docx,Link,a\u2215b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[1].IsDir); Assert.IsFalse(l[0].IsDir);
+    }
+
+    [TestMethod] public void A_file_that_is_not_there_is_not_found()
+    {
+        Answers((u, _) => Tree(u));
+        var ex = Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\Nope", null)); Assert.AreEqual(404, ex.Data["status"]);
+    }
+
+    [TestMethod] public void A_refused_token_is_renewed_once()
+    {
+        Answers((u, r) => u.Contains("'root' in parents") && r.Headers.Authorization!.Parameter == "old" ? Ok("", HttpStatusCode.Unauthorized) : null);
+        GoogleDrive.Read(@"gdrive:\", null); Assert.IsTrue(_log[^1].Contains("[new]"));
+        Answers((u, _) => u.Contains("'root' in parents") ? Ok("", HttpStatusCode.Unauthorized) : null); Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null));
+    }
+
+    [TestMethod] public void Deleting_moves_to_the_trash()
+    {
+        Answers((u, _) => Tree(u));
+        OnlineDrive.Delete(@"gdrive:\Docs\a.txt");
+        Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/f1?") && x.Contains("\"trashed\":true")));
+        Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE ")));
+    }
+
+    [TestMethod] public void Renaming_a_Google_Doc_keeps_its_ending_out_of_its_name()
+    {
+        Answers((u, _) => Tree(u));
+        OnlineDrive.Rename(@"gdrive:\Plan.docx", "Final.docx");
+        Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/p1?") && x.Contains("{\"name\":\"Final\"}")));
+        Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Rename(@"gdrive:\Docs", "Plan.docx"));      // taken
+    }
+
+    [TestMethod] public void A_new_file_never_replaces_one_that_is_there()
+    {
+        Answers((u, _) => Tree(u));
+        var ex = Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.CreateFile(@"gdrive:\Docs", "a.txt", [])); Assert.AreEqual(409, ex.Data["status"]);
+        OnlineDrive.CreateFile(@"gdrive:\Docs", "b.txt", [1, 2]);
+        Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("uploadType=multipart") && x.Contains("\"parents\":[\"d1\"]") && x.Contains("\"name\":\"b.txt\"")));
+    }
+
+    [TestMethod] public void A_move_changes_the_parent_and_the_name()
+    {
+        Answers((u, _) => Tree(u));
+        OnlineDrive.Cloud.Copy(new OnlineDrive.Item(@"gdrive:\Docs\a.txt", false, default), @"gdrive:\", "b.txt", move: true);
+        Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/f1?addParents=root&removeParents=d1") && x.Contains("{\"name\":\"b.txt\"}")));
+    }
+
+    [TestMethod] public void A_copy_of_a_folder_copies_what_is_in_it()
+    {
+        Answers((u, r) => Tree(u) ?? (r.Method == HttpMethod.Post && u.Contains("/files?fields=id") ? Ok("{\"id\":\"n1\"}") : null));
+        OnlineDrive.Cloud.Copy(new OnlineDrive.Item(@"gdrive:\Docs", true, default), @"gdrive:\", "Docs - Copy", move: false);
+        Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("\"name\":\"Docs - Copy\"") && x.Contains("\"mimeType\":\"" + Folder + "\"")));
+        Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("/files/f1/copy") && x.Contains("\"parents\":[\"n1\"]")));
+    }
+
+    [TestMethod] public void A_Google_Doc_is_downloaded_in_its_Office_format()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gd").FullName;
+        try
+        {
+            Answers((u, _) => Tree(u) ?? (u.Contains("/files/p1/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document") ? Ok("hello") : null));
+            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Plan.docx", false, default), dir, "Plan.docx");
+            Assert.AreEqual("hello", File.ReadAllText(Path.Combine(dir, "Plan.docx")));
+            Assert.AreEqual(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).ToLocalTime(), File.GetLastWriteTime(Path.Combine(dir, "Plan.docx")));
+            Assert.IsEmpty(Directory.GetFiles(dir, "*.part"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void A_large_file_goes_up_in_pieces_without_the_token()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gdup").FullName;
+        try
+        {
+            var f = Path.Combine(dir, "big.bin"); File.WriteAllBytes(f, new byte[25 << 20]); long got = 0;
+            Answers((u, r) =>
+            {
+                if (r.Method == HttpMethod.Post && u.Contains("uploadType=resumable")) { var s = Ok("{}"); s.Headers.Location = new Uri("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=X"); return s; }
+                if (!u.Contains("upload_id=X")) return Tree(u);
+                got += r.Content!.Headers.ContentLength ?? 0; return Ok("{}", got < 25 << 20 ? (HttpStatusCode)308 : HttpStatusCode.OK);
+            });
+            OnlineDrive.Cloud.Upload(f, @"gdrive:\Docs", "big.bin");
+            var up = _log.Where(x => x.Contains("upload_id=X")).ToList(); Assert.HasCount(4, up); Assert.IsTrue(up.All(x => x.Contains("[]"))); Assert.AreEqual(25 << 20, got);
+            Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("\"name\":\"big.bin\"") && x.Contains("\"parents\":[\"d1\"]")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void An_upload_over_a_file_replaces_its_contents()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gdup").FullName;
+        try
+        {
+            var f = Path.Combine(dir, "a.txt"); File.WriteAllText(f, "new");
+            Answers((u, _) => Tree(u));
+            OnlineDrive.Cloud.Upload(f, @"gdrive:\Docs", "a.txt");
+            Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/upload/drive/v3/files/f1?uploadType=media") && x.EndsWith("new")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void Search_hits_come_with_their_folder_below_the_place_searched()
+    {
+        Answers((u, _) =>
+            u.Contains("fullText contains 'x'") ? Ok("{\"files\":[" + F("h1", "x1.txt").TrimEnd('}') + ",\"parents\":[\"d2\"]}," + F("h2", "x2.txt").TrimEnd('}') + ",\"parents\":[\"zz\"]}]}") :
+            u.Contains("/files/d2?") ? Ok("{\"id\":\"d2\",\"name\":\"Sub\",\"mimeType\":\"" + Folder + "\",\"parents\":[\"d1\"]}") :
+            u.Contains("/files/zz?") ? Ok("{\"id\":\"zz\",\"name\":\"Other\",\"mimeType\":\"" + Folder + "\"}") : Tree(u));
+        var hits = OnlineDrive.Search(@"gdrive:\Docs", "x").ToList();
+        Assert.AreEqual("x1.txt", string.Join(",", hits.Select(h => h.Name))); Assert.AreEqual("Sub", hits[0].Folder);
+    }
+
+    [TestMethod] public void The_token_goes_only_to_Google()
+    {
+        Answers((_, _) => null);
+        Assert.IsFalse(_log.Any());
+        GoogleDrive.Read(@"gdrive:\", null);
+        Assert.IsTrue(_log.All(x => x.Contains("https://www.googleapis.com/")));
+    }
+}

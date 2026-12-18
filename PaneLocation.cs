@@ -50,7 +50,7 @@ internal sealed class PaneLocation
     public string? Root => Kind switch
     {
         LocationKind.ThisPc => null,
-        LocationKind.Online => OnlinePath.RootOf(OnlinePath.Split(Path).Mount),
+        LocationKind.Online => OnlinePath.RootFor(Path),
         _ => System.IO.Path.GetPathRoot(Path) is { Length: > 0 } r ? r : null,
     };
 
@@ -60,7 +60,7 @@ internal sealed class PaneLocation
     // What to tell the user when a command needs real files; null = everything works here.
     public string? Refusal => Kind switch
     {
-        LocationKind.Online => "Not available in OneDrive",
+        LocationKind.Online => "Not available in " + OnlinePath.TitleOf(Path),
         LocationKind.Zip => "Not available inside an archive",
         _ => null,
     };
@@ -69,7 +69,7 @@ internal sealed class PaneLocation
     {
         if (path.Length == 0) return "This PC";
         var leaf = OnlinePath.Leaf(path);
-        return leaf.Length > 0 ? leaf : OnlinePath.Is(path) ? OnlineDrive.RootName(null) : path;
+        return leaf.Length > 0 ? leaf : OnlinePath.IsGoogle(path) ? OnlinePath.GoogleTitle : OnlinePath.Is(path) ? OnlineDrive.RootName(null) : path;
     }
 
     // Address bar segments, outermost first. A folder opened from a sharing link starts with itself.
@@ -79,8 +79,8 @@ internal sealed class PaneLocation
         if (Kind == LocationKind.ThisPc) { parts.Add(("This PC", "")); return parts; }
         if (Kind == LocationKind.Online)
         {
-            if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlineDrive.RootName(null), OnlinePath.Root));
-            var at = OnlinePath.Root;
+            if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlinePath.IsGoogle(Path) ? OnlinePath.GoogleTitle : OnlineDrive.RootName(null), OnlinePath.RootFor(Path)));
+            var at = OnlinePath.IsGoogle(Path) ? OnlinePath.GoogleRoot : OnlinePath.Root;
             foreach (var s in OnlinePath.Segments(Path)) { at = OnlinePath.Join(at, s); parts.Add((OnlinePath.Leaf(at), at)); }
             return parts;
         }

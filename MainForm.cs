@@ -147,6 +147,14 @@ internal sealed class MainForm : ThemedForm
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
         OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive",
             "Paste the Application (client) ID of your own app registration (see README, \"OneDrive\"):", "")) : null;
+        GoogleAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
+        GoogleAuth.AskClient = () => IsHandleCreated ? ((string, string)?)Invoke(() =>
+        {
+            var id = DarkDialog.Prompt(this, "Google Drive", "Paste the client ID of your own OAuth client, type Desktop app (see README, \"Google Drive\"):", "");
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            var secret = DarkDialog.Prompt(this, "Google Drive", "... and its client secret:", "");
+            return string.IsNullOrWhiteSpace(secret) ? null : ((string, string)?)(id, secret);
+        }) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
         // panes loaded, then exits (screen capture is useless while the session is locked).
         string? shot = null; Size? shotSize = null;
@@ -617,7 +625,7 @@ internal sealed class MainForm : ThemedForm
     private bool Run(Keys keyData)
     {
         var k = keyData & Keys.KeyCode;
-        if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && OnlineAuth.CancelSignIn()) return true;      // waiting for the sign-in page: give up
+        if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && (OnlineAuth.CancelSignIn() || GoogleAuth.CancelSignIn())) return true;      // waiting for the sign-in page: give up
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         // while the Ctrl card is up: Ctrl+arrows move its highlight, Ctrl+Enter runs the highlighted action
         if (_hint.Visible && ctrl && !shift && !alt)
@@ -779,7 +787,7 @@ internal sealed class MainForm : ThemedForm
         using var busy = pane.Busy("Opening the link…");
         try
         {
-            var who = pane.InOnline ? OnlineDrive.AccountOf(pane.Path) : null;
+            var who = pane.InOnline && !OnlinePath.IsGoogle(pane.Path) ? OnlineDrive.AccountOf(pane.Path) : null;
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
             var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
             if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
@@ -788,7 +796,7 @@ internal sealed class MainForm : ThemedForm
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
 
-    // The item's page on the OneDrive website, in the default browser.
+    // The item's page on the website of OneDrive / Google Drive, in the default browser.
     private async void OpenInBrowser(string path)
     {
         using var busy = _active.Busy("Opening in the browser…");
@@ -808,7 +816,7 @@ internal sealed class MainForm : ThemedForm
         }
         if (all.All(x => x.Accounts.Count == 0)) return;
         var sub = m.AddSubmenu("Online accounts");
-        foreach (var (service, _) in all) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineAuth.Waiting);
+        foreach (var (service, accounts) in all) if (service.Several || accounts.Count == 0) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineAuth.Waiting && !GoogleAuth.Waiting);
         sub.AddSeparator();
         foreach (var a in all.SelectMany(x => x.Accounts)) sub.Add($"Sign out of {a.Label}…", () => SignOut(a));
     }

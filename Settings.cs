@@ -31,6 +31,8 @@ internal sealed class Settings
     public List<string> Favorites { get; set; } = new();
     public string? HomePath { get; set; }                         // the one "home" folder (Ctrl+;); null = the user profile folder
     public string? OnlineClientId { get; set; }                   // application (client) ID of the user's own app registration (online OneDrive)
+    public string? GoogleClientId { get; set; }                   // client ID and secret of the user's own Google Cloud OAuth client (Google Drive)
+    public string? GoogleClientSecret { get; set; }
     public List<OnlineMount> OnlineMounts { get; set; } = new();  // folders opened from sharing links
     public bool OnlinePathsV2 { get; set; }                       // saved onedrive: paths were converted to the layout with the own drive as root
     public Dictionary<string, string> FavoriteNames { get; set; } = new();     // friendly names of favourites (path -> name)

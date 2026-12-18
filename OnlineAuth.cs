@@ -124,7 +124,7 @@ internal static class OnlineAuth
     public static Action<string>? Notify;                // progress text for the user ("Sign in in the browser...")
 
     internal static string? StoreDir;      // diagnostics only: keeps the test away from the real sign-in
-    private static string StoreFolder => StoreDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin");
+    internal static string StoreFolder => StoreDir ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin");
 
     public static void SignOut(string? who = null) { if (Find(who) is { } s) lock (s.Gate) s.Forget(); }
 

@@ -72,6 +72,21 @@ rename, create folders, delete (to the OneDrive recycle bin) and copy / move are
 - **Search and clipboard:** `Ctrl+F` uses OneDrive's own search (whole words and word starts); `Ctrl+C` / `X` / `V` work between OneDrive and local folders.
 - Not available online (yet): share, properties, shell menu, folder sizes and ZIP browsing.
 
+## Google Drive (experimental)
+
+My Drive works like OneDrive does, as paths of the form `gdrive:\Folder\file` (also `gd:/Folder`): address bar, favorites, hot paths, both panels, copy / move (F5 / F6) between
+local folders, Drive and OneDrive, rename, new folders and files, delete, drag and drop, `Ctrl+F`, Open in browser. Pick *Google Drive* in the address-bar places menu to sign in.
+
+- **Setup (once):** Google has no ready-made application ID that Twin could ship. In the [Google Cloud console](https://console.cloud.google.com/) make a project, enable the *Google Drive API*, set up
+  the OAuth consent screen (add yourself as a test user) and create an *OAuth client ID* of type *Desktop app*. The first sign-in asks for its client ID and secret and keeps them in
+  `settings.json` (`GoogleClientId`, `GoogleClientSecret`; for a desktop app the secret is not confidential). Twin asks for the `drive` scope: Google treats it as restricted, so an app in
+  testing mode needs its sign-in renewed every 7 days unless the consent screen is published.
+- **Sign-in:** like OneDrive's (authorization code + PKCE on a short-lived loopback listener); one account. The refresh token is kept encrypted for your Windows user in
+  `%LOCALAPPDATA%\Twin\google.dat`; the sign-in token is only ever sent to `www.googleapis.com`. *Online accounts* has *Sign out of …*.
+- **What differs from OneDrive:** Google Docs, Sheets and Slides are shown as `.docx`, `.xlsx` and `.pptx` (drawings as `.pdf`) and downloaded in that format; other Google-only items (forms, sites) are listed but
+  cannot be downloaded. Delete moves to the Drive trash. Drive allows several items of one name in a folder: Twin uses the first one when you open or change it by path. `/` and `\` in a name are shown as look-alike characters.
+  Shortcuts show what they point to, but are renamed and deleted as the shortcut. Only My Drive (no shared drives, no *Shared with me*), no sharing links.
+
 ## Build
 
 .NET 10 SDK, Windows:
