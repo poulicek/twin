@@ -29,6 +29,14 @@ public class OnlineServicesTests
         Assert.AreEqual(@"gdrive:\", OnlineServices.AccountOf(@"gdrive:\x")!.Value.Root); Assert.AreEqual(@"onedrive:\", OnlineServices.AccountOf(@"onedrive:\x")!.Value.Root);
     }
 
+    [TestMethod] public void The_scheme_is_matched_without_regard_to_case_and_a_local_path_has_no_service()
+    {
+        Assert.AreSame(OnlineServices.For(@"onedrive:\a"), OnlineServices.For(@"ONEDRIVE:\b")); Assert.AreSame(OnlineServices.For(@"gdrive:\a"), OnlineServices.Of(@"GDrive:\"));
+        Assert.AreNotSame(OnlineServices.For(@"onedrive:\a"), OnlineServices.For(@"gdrive:\a"));
+        Assert.IsNull(OnlineServices.For(@"C:\gdrive:")); Assert.ThrowsExactly<InvalidOperationException>(() => OnlineServices.Of(@"C:\x"));
+        Assert.AreEqual(@"C:\x", OnlineServices.MigrateOld(@"C:\x")); Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineServices.MigrateOld(@"gdrive:\OneDrive\x"));
+    }
+
     [TestMethod] public void Equal_accounts_have_equal_hashes()
     {
         Assert.AreEqual(OnlineServices.AccountOf(@"gdrive:\*B@example.com")!.Value.GetHashCode(), OnlineServices.AccountOf(@"gdrive:\*b@example.com")!.Value.GetHashCode());

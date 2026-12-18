@@ -105,7 +105,7 @@ internal static class Places
 
     public static string NameOf(string path)
     {
-        if (OnlinePath.Is(path)) return OnlineDrive.DisplayName(path);
+        if (OnlinePath.Is(path)) return OnlineServices.Of(path).DisplayName(path);
         var q = Quick().FirstOrDefault(x => string.Equals(x.Path, path, StringComparison.OrdinalIgnoreCase));
         if (q != null) return q.Name;
         var leaf = Path.GetFileName(path.TrimEnd('\\'));
@@ -146,7 +146,7 @@ internal static class Places
     public static (string Dir, string? Focus)? Resolve(string input, string cwd)
     {
         var s = input.Trim().Trim('"');
-        if (OnlinePath.Parse(s) is { } op) return OnlineDrive.KnownMount(op) ? (op, null) : null;      // onedrive:\Mount\folder (the link form is handled by the panel)
+        if (OnlinePath.Parse(s) is { } op) return OnlineServices.Of(op).KnownMount(op) ? (op, null) : null;      // onedrive:\Mount\folder (the link form is handled by the panel)
         if (s.Length == 0 || s.Equals("this pc", StringComparison.OrdinalIgnoreCase) || s.Equals("computer", StringComparison.OrdinalIgnoreCase)) return ("", null);
         if (s.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
         {

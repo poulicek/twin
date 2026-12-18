@@ -274,9 +274,9 @@ internal sealed class MainForm : ThemedForm
             _s.Change(s =>
             {
                 if (s.OnlinePathsV2) return;
-                s.Favorites = s.Favorites.Select(OnlineDrive.MigrateOld).ToList();
-                s.FavoriteNames = s.FavoriteNames.ToDictionary(kv => OnlineDrive.MigrateOld(kv.Key), kv => kv.Value);
-                s.Left = OnlineDrive.MigrateOld(s.Left); s.Right = OnlineDrive.MigrateOld(s.Right);
+                s.Favorites = s.Favorites.Select(OnlineServices.MigrateOld).ToList();
+                s.FavoriteNames = s.FavoriteNames.ToDictionary(kv => OnlineServices.MigrateOld(kv.Key), kv => kv.Value);
+                s.Left = OnlineServices.MigrateOld(s.Left); s.Right = OnlineServices.MigrateOld(s.Right);
                 s.OnlinePathsV2 = true;
             });
         }
@@ -285,7 +285,7 @@ internal sealed class MainForm : ThemedForm
         {
             string otherwise = Native.Known(Native.Documents) ?? home;
             if (arg.Length > 0 && Places.Resolve(arg, Environment.CurrentDirectory) is { } r) saved = r.Dir;
-            else if (saved.Length == 0 || OnlinePath.Is(saved) && !OnlineDrive.Ready(saved)) saved = otherwise;
+            else if (saved.Length == 0 || OnlinePath.Is(saved) && !OnlineServices.Of(saved).Ready(saved)) saved = otherwise;
             p.Start(saved, OnlinePath.Is(saved) || OnlinePath.Is(_saved.Home) ? otherwise : _saved.Home);
         }
         Open(_l, args.Length > 0 ? args[0] : "", _s.Left);
@@ -397,7 +397,7 @@ internal sealed class MainForm : ThemedForm
             if (OnlinePath.Is(p))
             {
                 // an online folder has no name worth showing in menus: ask for a friendly one
-                name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineDrive.DisplayName(p));
+                name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(p).DisplayName(p));
                 if (name == null) return;
             }
             int n = _saved.Add(p, name?.Trim());
@@ -807,14 +807,14 @@ internal sealed class MainForm : ThemedForm
     private async void OpenInBrowser(string path)
     {
         using var busy = _active.Busy("Opening in the browser…");
-        try { var url = await Task.Run(() => OnlineDrive.WebUrl(path)); OnlineAuth.OpenBrowser(url); }
+        try { var url = await Task.Run(() => OnlineServices.Of(path).WebUrl(path)); OnlineAuth.OpenBrowser(url); }
         catch (Exception ex) { _active.ShowMessage(ex.Message); }
     }
 
     // The online part of the places menu: a row for every account (a service without one: the row signs in), then what can be done with the accounts.
     private void AddOnline(NativeMenu m, PaneView pane)
     {
-        var all = OnlineService.All.Select(s => (Service: s, Accounts: s.Accounts())).ToList();
+        var all = OnlineServices.All.Select(s => (Service: s, Accounts: s.Accounts())).ToList();
         bool At(string root) => OnlinePath.Is(pane.Path) && PaneLocation.Same(pane.Where.Root!, root);      // not for a folder from a sharing link: that is a place of its own
         foreach (var (service, accounts) in all)
         {
@@ -828,13 +828,13 @@ internal sealed class MainForm : ThemedForm
         foreach (var a in all.SelectMany(x => x.Accounts)) sub.Add($"Sign out of {a.Label}…", () => SignOut(a));
     }
 
-    private async void AddAccount(PaneView pane, OnlineService service)
+    private async void AddAccount(PaneView pane, IOnlineService service)
     {
         using var busy = pane.Busy("Waiting for the sign-in…");
         try
         {
             var (root, added) = await Task.Run(service.Add);
-            var label = OnlineService.AccountOf(root)?.Label ?? service.Name;
+            var label = OnlineServices.SignedAccount(root)?.Label ?? service.Name;
             pane.Navigate(root);
             pane.ShowMessage(added ? $"Added {label}" : $"Twin is already signed in to {label}");
         }
@@ -844,7 +844,7 @@ internal sealed class MainForm : ThemedForm
     private void SignOut(OnlineAccount a)
     {
         if (!DarkDialog.Confirm(this, "Sign out", $"Sign out of this account?\n\n   {a.Label}\n\nPanels showing it go back to a local folder. Your files are not touched; you can sign in again later.", "Sign out", false)) return;
-        var shown = new[] { _l, _r }.Where(p => OnlineService.AccountOf(p.Path)?.Root == a.Root).ToList();
+        var shown = new[] { _l, _r }.Where(p => OnlineServices.SignedAccount(p.Path)?.Root == a.Root).ToList();
         a.SignOut();
         foreach (var p in shown) p.Navigate(Places.Home);
         _active.ShowMessage($"Signed out of {a.Label}");
@@ -1083,7 +1083,7 @@ internal sealed class MainForm : ThemedForm
             m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
             Add("New", Cmd.New, MakeDir);
             Add("Refresh", Cmd.Refresh, pane.Reload);
-            if (OnlineService.AccountOf(pane.Path) is { } account) { m.AddSeparator(); m.Add($"Sign out of {account.Label}…", () => SignOut(account)); }
+            if (OnlineServices.SignedAccount(pane.Path) is { } account) { m.AddSeparator(); m.Add($"Sign out of {account.Label}…", () => SignOut(account)); }
             m.Show(Handle, screen);
             return;
         }

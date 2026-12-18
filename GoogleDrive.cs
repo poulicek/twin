@@ -174,7 +174,7 @@ internal static class GoogleDrive
     private static JsonElement Get(string url, string? who) => Json(HttpMethod.Get, url, who);
 
     // the account a path belongs to (null = the first one)
-    private static string? Who(string path) => OnlinePath.AccountName(OnlinePath.Split(path).Mount);
+    internal static string? Who(string path) => OnlinePath.AccountName(OnlinePath.Split(path).Mount);
     private static string Rel(string path) => OnlinePath.Split(path).Rel;
 
     // ---- paths -> items ---------------------------------------------------------------------------------------------
@@ -562,16 +562,7 @@ internal static class GoogleDrive
         return target;
     }
 
-    // Between OneDrive and Drive nothing is shared: through a temporary copy.
-    public static void Across(OnlineItem it, string destDir, string name, bool move)
-    {
-        var tmp = TempCopies.Default.NewFolder("transfer");
-        try
-        {
-            OnlineDrive.Cloud.Download(it, tmp, name);
-            OnlineDrive.Cloud.Upload(System.IO.Path.Combine(tmp, name), destDir, name);
-        }
-        finally { try { Directory.Delete(tmp, true); } catch { } }
-        if (move) OnlineDrive.Delete(it.Path);
-    }
+    // Is the account of this path known, and can it be opened without asking the user to sign in?
+    public static bool KnownMount(string path) => OnlinePath.Split(path).Mount is not { } m || GoogleAuth.SignedIn(OnlinePath.AccountName(m));
+    public static bool Ready(string path) => KnownMount(path) && GoogleAuth.SignedIn(Who(path));
 }

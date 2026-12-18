@@ -152,7 +152,7 @@ internal sealed class FileCommands
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
-        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineDrive.DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten) is not { } where) return;
+        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten) is not { } where) return;
         try
         {
             if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
@@ -165,7 +165,7 @@ internal sealed class FileCommands
                 var paths = at.Select(i => from[i].Path).ToList(); var names = at.Select(i => where.Names[i]).ToList();
                 bool plain = dir.Length == 0 && at.All(i => where.Names[i] == items[i].Name);
                 if (dir.Length > 0)
-                    if (dst.InOnline) await Task.Run(() => OnlineDrive.EnsureFolders(root, dir.Split('\\'))); else await Task.Run(() => Directory.CreateDirectory(to));
+                    if (dst.InOnline) await Task.Run(() => OnlineServices.Of(root).EnsureFolders(root, dir.Split('\\'))); else await Task.Run(() => Directory.CreateDirectory(to));
                 if (online || zip)
                 {
                     var byPath = paths.Zip(names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
@@ -211,7 +211,7 @@ internal sealed class FileCommands
         using var busy = online ? src.Busy("Deleting…") : null;
         try
         {
-            if (online) foreach (var p in paths) { await Task.Run(() => OnlineDrive.Delete(p)); _gone.Add(p); }
+            if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
             else if (zip is { } z)
             {
                 var names = items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList();
@@ -358,7 +358,7 @@ internal sealed class FileCommands
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
             var here = items.ToLookup(i => !move && OnlinePath.Is(i.Path) && PaneLocation.Same(OnlinePath.Parent(i.Path), to));
             var rest = here[false].ToList(); var same = here[true].ToList();
-            if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineDrive.Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
+            if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
             r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
         }
         catch (Exception ex) { Failed(work, pane, ex); }

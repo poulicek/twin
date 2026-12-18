@@ -434,7 +434,7 @@ internal sealed partial class PaneView : Control
         if (e.IsUp) { GoUp(); return; }
         var full = PathOf(e);
         if (e.IsDir) { Navigate(full, ".."); return; }
-        if (InOnline) { OpenCopy("Downloading " + e.Name + "…", () => OnlineDrive.CopyToOpen(full, e.Time)); return; }
+        if (InOnline) { OpenCopy("Downloading " + e.Name + "…", () => OnlineServices.Of(full).CopyToOpen(full, e.Time)); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { var inner = ZipEntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
         try { Native.Open(full, _path); }
@@ -1049,9 +1049,9 @@ internal sealed partial class PaneView : Control
         {
             await Task.Run(() =>
             {
-                if (file == null) { OnlineDrive.CreateFolder(dir, name); return; }
+                if (file == null) { OnlineServices.Of(dir).CreateFolder(dir, name); return; }
                 var tmp = TempCopies.Default.NewFolder("new");
-                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineDrive.CreateFile(dir, name, File.ReadAllBytes(f)); }
+                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineServices.Of(dir).CreateFile(dir, name, File.ReadAllBytes(f)); }
                 finally { try { Directory.Delete(tmp, true); } catch { } }
             });
             made.Done = Environment.TickCount64;
@@ -1069,7 +1069,7 @@ internal sealed partial class PaneView : Control
     {
         using var busy = Busy("Renaming…");
         var src = PathOf(e);
-        try { await Task.Run(() => OnlineDrive.Rename(src, name)); Renamed(new() { (e, name) }); }
+        try { await Task.Run(() => OnlineServices.Of(src).Rename(src, name)); Renamed(new() { (e, name) }); }
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 

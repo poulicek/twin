@@ -40,5 +40,5 @@ internal sealed class SavedPlaces(Settings s)
     // Which of them can be opened. A drive that does not answer within a moment counts as there: opening it will tell.
     public static bool[] There(IReadOnlyList<string> paths, Func<string, bool>? exists = null) => Promptly.Ask(paths, exists ?? Exists, late: true, failed: false);
 
-    public static bool Exists(string path) => OnlinePath.Is(path) ? OnlineDrive.KnownMount(path) : PaneLocation.Exists(path);
+    public static bool Exists(string path) => OnlinePath.Is(path) ? OnlineServices.Of(path).KnownMount(path) : PaneLocation.Exists(path);
 }

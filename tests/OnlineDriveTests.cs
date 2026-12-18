@@ -66,7 +66,7 @@ public class OnlineDriveTests
         {
             var f = Path.Combine(dir, "big.bin"); File.WriteAllBytes(f, new byte[25 << 20]); long got = 0;
             Answers((u, r) => { if (u.Contains("createUploadSession")) return Ok("{\"uploadUrl\":\"https://upload.example/x\"}"); if (!u.Contains("upload.example")) return null; got += r.Content!.Headers.ContentLength ?? 0; return Ok("{}", got < 25 << 20 ? HttpStatusCode.Accepted : HttpStatusCode.Created); });
-            OnlineDrive.Cloud.Upload(f, @"onedrive:\x", "big.bin");
+            OnlineServices.Cloud.Upload(f, @"onedrive:\x", "big.bin");
             var up = _log.Where(x => x.Contains("upload.example")).ToList(); Assert.HasCount(3, up); Assert.IsTrue(up.All(x => x.Contains("[]"))); Assert.AreEqual(25 << 20, got);
         }
         finally { Directory.Delete(dir, true); }
@@ -93,7 +93,7 @@ public class OnlineDriveTests
         try
         {
             Answers((u, _) => u.Contains("/content") ? Ok("x") : u.Contains("lastModified") ? Ok("{\"lastModifiedDateTime\":\"2020-05-06T07:08:09Z\"}") : null);
-            OnlineDrive.Cloud.Download(new OnlineItem(@"onedrive:\a.txt", false, default), dir, "a.txt"); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTimeUtc(dir + "\\a.txt"));
+            OnlineServices.Cloud.Download(new OnlineItem(@"onedrive:\a.txt", false, default), dir, "a.txt"); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTimeUtc(dir + "\\a.txt"));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -165,8 +165,8 @@ public class OnlineDriveTests
             StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => OnlineAuth.GetToken("b@example.com", true)).Message, "b@example.com"); StringAssert.Contains(page, "login_hint=b@example.com"); Assert.AreEqual("b@example.com", OnlineAuth.More().Single()); OnlineAuth.Http = real; Assert.AreEqual("t-b", OnlineAuth.GetToken("b@example.com", true));
 
             // what the menus show, and signing out of exactly that one; the first place is then free for the next account
-            CollectionAssert.AreEqual(new[] { "OneDrive – Person a", "OneDrive – b@example.com" }, OnlineService.All[0].Accounts().Select(x => x.Label).ToArray()); Assert.AreEqual("b@example.com", OnlineService.AccountOf(@"onedrive:\?Trip\y")!.Name); Assert.IsNull(OnlineService.AccountOf(@"C:\x"));
-            OnlineService.AccountOf(@"onedrive:\x")!.SignOut(); Assert.AreEqual("OneDrive – b@example.com", OnlineService.All[0].Accounts().Single().Label); user = "b"; Assert.AreEqual((@"onedrive:\*b@example.com", false), OnlineDrive.AddAccount()); user = "a"; Assert.AreEqual((@"onedrive:\", true), OnlineDrive.AddAccount()); Assert.AreEqual("OneDrive – a@example.com", OnlineService.AccountOf(@"onedrive:\x")!.Label); Assert.HasCount(2, Directory.GetFiles(dir));
+            CollectionAssert.AreEqual(new[] { "OneDrive – Person a", "OneDrive – b@example.com" }, OnlineServices.All[0].Accounts().Select(x => x.Label).ToArray()); Assert.AreEqual("b@example.com", OnlineServices.SignedAccount(@"onedrive:\?Trip\y")!.Name); Assert.IsNull(OnlineServices.SignedAccount(@"C:\x"));
+            OnlineServices.SignedAccount(@"onedrive:\x")!.SignOut(); Assert.AreEqual("OneDrive – b@example.com", OnlineServices.All[0].Accounts().Single().Label); user = "b"; Assert.AreEqual((@"onedrive:\*b@example.com", false), OnlineDrive.AddAccount()); user = "a"; Assert.AreEqual((@"onedrive:\", true), OnlineDrive.AddAccount()); Assert.AreEqual("OneDrive – a@example.com", OnlineServices.SignedAccount(@"onedrive:\x")!.Label); Assert.HasCount(2, Directory.GetFiles(dir));
 
             OnlineAuth.SignOut("b@example.com"); Assert.IsFalse(OnlineDrive.KnownMount(@"onedrive:\*b@example.com")); Assert.HasCount(1, Directory.GetFiles(dir)); Assert.IsTrue(OnlineAuth.SignedIn()); Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Read(@"onedrive:\*b@example.com", null)); Assert.IsNull(OnlineDrive.AccountOf(@"onedrive:\?Trip\y"));
         }

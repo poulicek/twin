@@ -5,7 +5,7 @@ namespace Twin;
 // the originals of a move only when their copy arrived. No window needed. Everything here is meant for pool threads.
 internal sealed class Transfer
 {
-    // What a transfer needs from OneDrive (the real one is OnlineDrive.Cloud; tests have their own).
+    // What a transfer needs from OneDrive (the real one is OnlineServices.Cloud; tests have their own).
     public interface ICloud
     {
         List<Entry> List(string dir);
@@ -61,7 +61,7 @@ internal sealed class Transfer
         _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
-    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineDrive.Cloud, names);
+    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names);
 
     public bool Empty => _top.Count == 0;
 

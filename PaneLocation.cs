@@ -96,7 +96,7 @@ internal sealed class PaneLocation
     public (List<Entry> Items, long Free) List(bool showHidden, Regex? filter) => Kind switch
     {
         LocationKind.Zip => (ZipOps.Read(Archive!.Value.Zip, Archive.Value.Inner, filter), -1),
-        LocationKind.Online => (OnlineDrive.Read(Path, filter), -1),
+        LocationKind.Online => (OnlineServices.Of(Path).Read(Path, filter), -1),
         LocationKind.ThisPc => (Drives(), -1),
         _ => Files(showHidden, filter),
     };

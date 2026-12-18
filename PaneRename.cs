@@ -114,7 +114,7 @@ internal sealed partial class PaneView
         using var busy = Busy("Renaming…");
         try
         {
-            await Task.Run(() => Renaming.Run(plan, (from, to, _) => OnlineDrive.Rename(from, System.IO.Path.GetFileName(to))));
+            await Task.Run(() => Renaming.Run(plan, (from, to, _) => OnlineServices.Of(from).Rename(from, System.IO.Path.GetFileName(to))));
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }

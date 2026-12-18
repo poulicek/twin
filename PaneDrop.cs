@@ -144,7 +144,7 @@ internal sealed partial class PaneView
             AutoScroll(c.Y);
             var dir = pane.DropFolder(c, out int row);
             // items of OneDrive in a local folder: the shell would fetch them while this window waits. (The right button asks for its menu; a link this window does not know is fetched by the window it comes from.)
-            _own = dir != null && (OnlinePath.Is(dir) || _online.Count > 0 && !pane.InZip && (keys & RightButton) == 0 && _online.All(o => OnlineDrive.KnownMount(o.Path)));
+            _own = dir != null && (OnlinePath.Is(dir) || _online.Count > 0 && !pane.InZip && (keys & RightButton) == 0 && _online.All(o => OnlineServices.Of(o.Path).KnownMount(o.Path)));
             if (dir != null && _own)
             {
                 LeaveTarget(); Folder = dir;

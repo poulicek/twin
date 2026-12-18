@@ -23,7 +23,7 @@ internal static class Diagnostics
             }
             foreach (var u in new[] { "https://1drv.ms/f/s!Abc", "https://onedrive.live.com/?id=1", "https://evil.example/1drv.ms", "http://1drv.ms/x", "C:\\x" }) l.Add($"{u} link={OnlinePath.IsLink(u)}");
             OnlineTransport.Config = new Settings { OnlineMounts = { new OnlineMount { Name = "Photos" } } };
-            foreach (var o in new[] { "onedrive:\\OneDrive\\Docs", "onedrive:\\Photos\\Trip", "onedrive:\\OneDrive", "onedrive:\\", "C:\\x" }) l.Add($"migrate {o} -> {OnlineDrive.MigrateOld(o)}");
+            foreach (var o in new[] { "onedrive:\\OneDrive\\Docs", "onedrive:\\Photos\\Trip", "onedrive:\\OneDrive", "onedrive:\\", "C:\\x" }) l.Add($"migrate {o} -> {OnlineServices.MigrateOld(o)}");
             File.WriteAllLines(args[1], l); return true;
         }
         if (args.Length == 3 && args[0] == "--onlinedrag")      // diagnostic: drops fake OneDrive items (virtual files) on the shell target of <folder>; result in <out>

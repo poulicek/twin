@@ -60,7 +60,7 @@ internal sealed class Search
             try
             {
                 if (!s.Query.CanRun || s.BadPattern) return;
-                if (OnlinePath.Is(s.Query.Root)) s.AskOneDrive(online ?? OnlineDrive.Search);
+                if (OnlinePath.Is(s.Query.Root)) s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
                 else if (ZipPath.Split(s.Query.Root) is { } zip) s.CrawlZip(zip.Zip, zip.Inner);
                 else if (s.Query.Root.Length > 0) s.Crawl(s.Query.Root, showHidden);
                 else foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))

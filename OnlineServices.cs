@@ -11,15 +11,50 @@ internal readonly record struct OnlineAccountKey(string Scheme, string? Who)
     public override int GetHashCode() => HashCode.Combine(Scheme, Who?.ToLowerInvariant());
 }
 
-// Which online service and which account a path belongs to: the one place that asks.
+// The online services Twin knows, and the one place that asks which of them (and which account) a path belongs to.
 internal static class OnlineServices
 {
+    public static readonly IOnlineService[] All = { new OneDriveService(), new GoogleDriveService() };      // (the order of the menus)
+
     // null = not an online path
-    public static OnlineService? For(string path) => !OnlinePath.Is(path) ? null : OnlineService.All[OnlinePath.IsGoogle(path) ? 1 : 0];
+    public static IOnlineService? For(string path) => All.FirstOrDefault(s => path.StartsWith(s.Scheme, StringComparison.OrdinalIgnoreCase));
+
+    // for a path that is known to be an online one
+    public static IOnlineService Of(string path) => For(path) ?? throw new InvalidOperationException("Not an online path: " + path);
 
     // The account whose sign-in opens this path (a folder from a OneDrive sharing link: the account it was opened with); null = not an online path.
-    public static OnlineAccountKey? AccountOf(string path) =>
-        !OnlinePath.Is(path) ? null
-        : OnlinePath.IsGoogle(path) ? new(OnlinePath.GoogleScheme, OnlinePath.AccountName(OnlinePath.Split(path).Mount))
-        : new(OnlinePath.Scheme, OnlineDrive.AccountOf(path));
+    public static OnlineAccountKey? AccountOf(string path) => For(path) is { } s ? new(s.Scheme, s.Who(path)) : null;
+
+    // The signed-in account of the menus whose drive this path is on (also a folder from a sharing link); null = none.
+    public static OnlineAccount? SignedAccount(string path) =>
+        AccountOf(path) is { } key ? All.SelectMany(s => s.Accounts()).FirstOrDefault(a => PaneLocation.Same(a.Root, key.Root)) : null;
+
+    // paths saved by older versions (any path: not an online one stays as it is)
+    public static string MigrateOld(string path) => For(path)?.MigrateOld(path) ?? path;
+
+    // ---- transfers between any two places, the service's own copy where it has one -------------------------------------
+    public static readonly Transfer.ICloud Cloud = new Steps();
+
+    private sealed class Steps : Transfer.ICloud
+    {
+        public List<Entry> List(string dir) => Of(dir).Read(dir, null);
+        public void Download(OnlineItem item, string localDir, string name) => Of(item.Path).Download(item, localDir, name);
+        public void Upload(string local, string dir, string name) => Of(dir).Upload(local, dir, name);
+        public void Delete(string path) => Of(path).Delete(path);
+
+        // within one service where it can, else (another service, or another account that shares nothing) through a temporary copy
+        public void Copy(OnlineItem item, string dir, string name, bool move)
+        {
+            var from = Of(item.Path);
+            if (from == Of(dir) && from.CopiesWithin(item.Path, dir)) { from.CopyWithin(item, dir, name, move); return; }
+            var tmp = TempCopies.Default.NewFolder("transfer");
+            try
+            {
+                from.Download(item, tmp, name);
+                Of(dir).Upload(System.IO.Path.Combine(tmp, name), dir, name);
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+            if (move) from.Delete(item.Path);
+        }
+    }
 }

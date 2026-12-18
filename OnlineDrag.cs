@@ -16,8 +16,8 @@ internal sealed class OnlineData : IDataObject
     private static readonly short CfItems = Cf(ItemsFormat), CfDesc = Cf("FileGroupDescriptorW"), CfContents = Cf("FileContents");
 
     // replaced by the diagnostic (--onlinedrag), which has no OneDrive
-    public static Func<string, List<Entry>> ListDir = p => OnlineDrive.Read(p, null);
-    public static Func<string, string> Download = OnlineDrive.CopyToDrag;
+    public static Func<string, List<Entry>> ListDir = p => OnlineServices.Of(p).Read(p, null);
+    public static Func<string, string> Download = p => OnlineServices.Of(p).CopyToDrag(p);
 
     private readonly List<Src> _roots;
     private List<(string Rel, Src Item)>? _files;      // every file and folder with its path below the dragged items

@@ -5,25 +5,3 @@ internal sealed record OnlineAccount(string Service, string Name, string Root, A
 {
     public string Label => Name.Length > 0 ? $"{Service} – {Name}" : Service;      // the name of the first account is known only after its drive was opened once
 }
-
-// An online drive service. The menus are made from this list: a new service is one more line here (and its own kind of place in PaneLocation).
-// Root = where its first account is (opening it signs in), Add = signs in to one more account (blocks: pool thread).
-internal sealed record OnlineService(string Name, string Root, Func<List<OnlineAccount>> Accounts, Func<(string Root, bool Added)> Add)
-{
-    public static readonly OnlineService[] All =
-    {
-        new(OnlinePath.Title, OnlinePath.Root,
-            () => OnlineDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.Title, OnlineAuth.Name(who), OnlinePath.AccountRoot(who), () => OnlineAuth.SignOut(who))).ToList(),
-            OnlineDrive.AddAccount),
-        new(OnlinePath.GoogleTitle, OnlinePath.GoogleRoot,
-            () => GoogleDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.GoogleTitle, GoogleAuth.Name(who), OnlinePath.GoogleAccountRoot(who), () => GoogleAuth.SignOut(who))).ToList(),
-            GoogleDrive.AddAccount),
-    };
-
-    // The account whose sign-in opens this path (also a folder from a sharing link); null = none.
-    public static OnlineAccount? AccountOf(string path)
-    {
-        if (OnlineServices.AccountOf(path) is not { } key) return null;
-        return All.SelectMany(s => s.Accounts()).FirstOrDefault(a => PaneLocation.Same(a.Root, key.Root));
-    }
-}

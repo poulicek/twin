@@ -34,7 +34,7 @@ internal static class OnlineDrive
     // Paths saved while the own drive was the first-level folder "OneDrive" and links were plain first-level names (`onedrive:\OneDrive\x`, `onedrive:\Photos\x`).
     public static string MigrateOld(string path)
     {
-        if (!OnlinePath.Is(path) || OnlinePath.IsGoogle(path)) return path;
+        if (!OnlinePath.Is(path)) return path;
         var s = OnlinePath.Segments(path);
         if (s.Length == 0) return path;
         if (s[0].Equals(HomeName, StringComparison.OrdinalIgnoreCase)) s = s.Skip(1).ToArray();
@@ -45,7 +45,7 @@ internal static class OnlineDrive
     // ---- mounts ------------------------------------------------------------------------------------------------------
     private static OnlineMount? Link(string name) => Config?.OnlineMounts.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    public static bool KnownMount(string path) => OnlinePath.IsGoogle(path) ? OnlinePath.Split(path).Mount is not { } g || GoogleAuth.SignedIn(OnlinePath.AccountName(g)) : OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
+    public static bool KnownMount(string path) => OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
 
     // The account whose sign-in opens this path. A link is opened by the account it was opened with, by any other when that one has been signed out.
     // (OneDrive paths only; which service and account any path belongs to is `OnlineServices.AccountOf`)
@@ -60,7 +60,7 @@ internal static class OnlineDrive
     public static List<string?> SignedIn() => (OnlineAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(OnlineAuth.More()).ToList();
 
     // Can it be opened without asking the user to sign in?
-    public static bool Ready(string path) => OnlinePath.IsGoogle(path) ? KnownMount(path) && GoogleAuth.SignedIn(OnlinePath.AccountName(OnlinePath.Split(path).Mount)) : KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
+    public static bool Ready(string path) => KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
 
     // What an account's drive is called: just "OneDrive" while there is only one.
     public static string RootName(string? who) => who ?? (OnlineAuth.More().Count > 0 && OnlineAuth.Name() is { Length: > 0 } n ? n : OnlinePath.Title);
@@ -68,7 +68,6 @@ internal static class OnlineDrive
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
     public static string DisplayName(string path)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleDrive.DisplayName(path);
         if (Config != null && Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var (m, rel) = OnlinePath.Split(path);
         if (OnlinePath.IsAccount(m)) m = RootName(OnlinePath.AccountName(m));
@@ -242,7 +241,6 @@ internal static class OnlineDrive
     // ---- browsing and simple operations ------------------------------------------------------------------------------
     public static List<Entry> Read(string path, Regex? filter)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleDrive.Read(path, filter);
         var list = new List<Entry>();
         Address? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem";
         while (url != null)
@@ -262,7 +260,6 @@ internal static class OnlineDrive
     // OneDrive's own search (Graph `search(q=...)`: the whole tree below `root` on the server, a few requests, read as they are needed). It matches
     // whole words / word starts in names and in the files' texts; which of its hits count is Twin's decision (Search.cs).
     public static IEnumerable<Entry> Search(string root, string text) =>
-        OnlinePath.IsGoogle(root) ? GoogleDrive.Search(root, text) :
         Hits(Pages(Url(root, "/search(q='" + Uri.EscapeDataString(text.Replace("'", "''")) + "')") + "?$top=200"), DrivePath(root));
 
     private static IEnumerable<JsonElement> Pages(Address? url)
@@ -309,7 +306,6 @@ internal static class OnlineDrive
     // The address of an item on the OneDrive website (opens in the browser).
     public static string WebUrl(string path)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleDrive.WebUrl(path);
         var s = Get(Url(path) + "?$select=webUrl").GetProperty("webUrl").GetString() ?? "";
         if (!s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("OneDrive gave no web address for this item");
         return s;
@@ -325,15 +321,12 @@ internal static class OnlineDrive
         return e;
     }
 
-    public static void CreateFolder(string parent, string name) { if (OnlinePath.IsGoogle(parent)) GoogleDrive.CreateFolder(parent, name); else CreateFolderOd(parent, name); }
-
-    private static void CreateFolderOd(string parent, string name) =>
+    public static void CreateFolder(string parent, string name) =>
         Json(HttpMethod.Post, Url(parent, "/children"), new Dictionary<string, object> { ["name"] = name, ["folder"] = new Dictionary<string, object>(), ["@microsoft.graph.conflictBehavior"] = "fail" });
 
     // A new small file; refused when the name is taken (Upload would replace the contents of the file that is there).
     public static void CreateFile(string parent, string name, byte[] contents)
     {
-        if (OnlinePath.IsGoogle(parent)) { GoogleDrive.CreateFile(parent, name, contents); return; }
         using var r = Send(HttpMethod.Put, Url(OnlinePath.Join(parent, name), "/content") + "?@microsoft.graph.conflictBehavior=fail", () => new ByteArrayContent(contents));
         Check(r);
     }
@@ -341,7 +334,6 @@ internal static class OnlineDrive
     // The folders below `parent` (made when missing, an existing one is used); returns the path of the last one.
     public static string EnsureFolders(string parent, IEnumerable<string> names)
     {
-        if (OnlinePath.IsGoogle(parent)) return GoogleDrive.EnsureFolders(parent, names);
         foreach (var n in names) { EnsureFolder(parent, n); parent = OnlinePath.Join(parent, n); }
         return parent;
     }
@@ -352,13 +344,10 @@ internal static class OnlineDrive
         catch (OnlineException ex) when (ex.Data["status"] is 409) { }      // already there: merge into it
     }
 
-    public static void Rename(string path, string newName) { if (OnlinePath.IsGoogle(path)) GoogleDrive.Rename(path, newName); else RenameOd(path, newName); }
-
-    private static void RenameOd(string path, string newName) => Json(HttpMethod.Patch, Url(path), new Dictionary<string, object> { ["name"] = newName });
+    public static void Rename(string path, string newName) => Json(HttpMethod.Patch, Url(path), new Dictionary<string, object> { ["name"] = newName });
 
     public static void Delete(string path)
     {
-        if (OnlinePath.IsGoogle(path)) { GoogleDrive.Delete(path); return; }
         using var r = Send(HttpMethod.Delete, Url(path));
         Check(r);
     }
@@ -371,23 +360,15 @@ internal static class OnlineDrive
     private sealed class Steps : Transfer.ICloud
     {
         public List<Entry> List(string dir) => Read(dir, null);
-        public void Download(OnlineItem item, string localDir, string name) { if (OnlinePath.IsGoogle(item.Path)) GoogleDrive.Cloud.Download(item, localDir, name); else DownloadTree(item.Path, item.IsDir, item.Time, localDir, name, Marked(item.Path)); }
-        public void Upload(string local, string dir, string name) { if (OnlinePath.IsGoogle(dir)) GoogleDrive.Cloud.Upload(local, dir, name); else UploadTree(local, dir, name); }
-        public void Copy(OnlineItem item, string dir, string name, bool move)
-        {
-            bool from = OnlinePath.IsGoogle(item.Path), to = OnlinePath.IsGoogle(dir);
-            if (from && to && OnlineServices.AccountOf(item.Path) == OnlineServices.AccountOf(dir)) GoogleDrive.CopyWithin(item, dir, name, move);      // (another account of Drive: through a temporary copy, too)
-            else if (from && to) GoogleDrive.Across(item, dir, name, move);
-            else if (from || to) GoogleDrive.Across(item, dir, name, move);
-            else CloudToCloud(item, dir, name, move);
-        }
+        public void Download(OnlineItem item, string localDir, string name) => DownloadTree(item.Path, item.IsDir, item.Time, localDir, name, Marked(item.Path));
+        public void Upload(string local, string dir, string name) => UploadTree(local, dir, name);
+        public void Copy(OnlineItem item, string dir, string name, bool move) => CloudToCloud(item, dir, name, move);
         public void Delete(string path) => OnlineDrive.Delete(path);
     }
 
     // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
     public static string Duplicate(OnlineItem it)
     {
-        if (OnlinePath.IsGoogle(it.Path)) return GoogleDrive.Duplicate(it);
         var dir = OnlinePath.Parent(it.Path); var leaf = OnlinePath.Leaf(it.Path);
         var have = Names(dir);
         int dot = it.IsDir ? -1 : leaf.LastIndexOf('.');
@@ -530,13 +511,11 @@ internal static class OnlineDrive
 
     // a file opened with its program (Enter): a temporary local copy; time = its last change, a changed file is another copy
     public static string CopyToOpen(string path, DateTime time) =>
-        OnlinePath.IsGoogle(path) ? GoogleDrive.CopyToOpen(path, time) :
         TempCopies.Default.ToOpen($"{path}|{time.Ticks}", SafeName(OnlinePath.Leaf(path)), target => DownloadFile(path, target, default, Marked(path)));
 
     // a file dragged out of Twin: a temporary copy for its contents (the reader deletes it)
     public static string CopyToDrag(string path)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleDrive.CopyToDrag(path);
         var target = System.IO.Path.Combine(TempCopies.Default.NewFolder("drag"), SafeName(OnlinePath.Leaf(path)));
         DownloadFile(path, target, default, false);
         return target;
