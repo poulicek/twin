@@ -97,7 +97,7 @@ internal static class OnlinePath
     // sharing links of the personal OneDrive (the only ones the consumer sign-in can open) and of Google Drive
     public static bool IsLink(string text) => IsGoogleLink(text) || IsOneDriveLink(text);
 
-    private static bool IsOneDriveLink(string text) =>
+    public static bool IsOneDriveLink(string text) =>
         Uri.TryCreate(text.Trim().Trim('"'), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
         && (u.Host.Equals("1drv.ms", StringComparison.OrdinalIgnoreCase) || u.Host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase));
 }

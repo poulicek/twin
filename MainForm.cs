@@ -627,7 +627,7 @@ internal sealed class MainForm : ThemedForm
     private bool Run(Keys keyData)
     {
         var k = keyData & Keys.KeyCode;
-        if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && (OnlineAuth.CancelSignIn() || GoogleAuth.CancelSignIn())) return true;      // waiting for the sign-in page: give up
+        if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && OnlineServices.All.Any(s => s.CancelSignIn())) return true;      // waiting for the sign-in page: give up
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         // while the Ctrl card is up: Ctrl+arrows move its highlight, Ctrl+Enter runs the highlighted action
         if (_hint.Visible && ctrl && !shift && !alt)
@@ -789,16 +789,9 @@ internal sealed class MainForm : ThemedForm
         using var busy = pane.Busy("Opening the link…");
         try
         {
-            if (OnlinePath.IsGoogleLink(link))
-            {
-                var gwho = OnlinePath.IsGoogle(pane.Path) ? OnlinePath.AccountName(OnlinePath.Split(pane.Path).Mount) : null;
-                pane.Navigate(await Task.Run(() => GoogleDrive.MountFromLink(link, gwho))); return;
-            }
-            var who = pane.InOnline && !OnlinePath.IsGoogle(pane.Path) ? OnlineDrive.AccountOf(pane.Path) : null;
-            var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
-            var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
-            if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineTransport.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
-            pane.Navigate(OnlinePath.RootOf(known.Name));
+            var service = OnlineServices.ForLink(link) ?? throw new OnlineException("That is not a link Twin can open");
+            var from = pane.Path;
+            pane.Navigate(await Task.Run(() => service.OpenLink(link, from)));
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }
     }
@@ -823,7 +816,7 @@ internal sealed class MainForm : ThemedForm
         }
         if (all.All(x => x.Accounts.Count == 0)) return;
         var sub = m.AddSubmenu("Online accounts");
-        foreach (var (service, accounts) in all) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineAuth.Waiting && !GoogleAuth.Waiting);
+        foreach (var (service, accounts) in all) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineServices.All.Any(s => s.Waiting));
         sub.AddSeparator();
         foreach (var a in all.SelectMany(x => x.Accounts)) sub.Add($"Sign out of {a.Label}…", () => SignOut(a));
     }

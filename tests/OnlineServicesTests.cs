@@ -37,6 +37,19 @@ public class OnlineServicesTests
         Assert.AreEqual(@"C:\x", OnlineServices.MigrateOld(@"C:\x")); Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineServices.MigrateOld(@"gdrive:\OneDrive\x"));
     }
 
+    [TestMethod] public void A_typed_link_belongs_to_the_service_that_owns_it()
+    {
+        Assert.AreSame(OnlineServices.All[0], OnlineServices.ForLink("https://1drv.ms/f/s!Abc")); Assert.AreSame(OnlineServices.All[1], OnlineServices.ForLink("https://drive.google.com/drive/folders/1AbCdEfGhIjKlM"));
+        Assert.IsNull(OnlineServices.ForLink("https://evil.example/1drv.ms")); Assert.IsNull(OnlineServices.ForLink(@"C:\x"));
+    }
+
+    [TestMethod] public void Each_service_says_what_delete_means_and_what_its_root_is_called()
+    {
+        Assert.AreEqual("recycle bin", OnlineServices.Of(@"onedrive:\").DeleteGoesTo); Assert.AreEqual("trash", OnlineServices.Of(@"gdrive:\").DeleteGoesTo);
+        Assert.AreEqual(OnlinePath.GoogleTitle, OnlineServices.Of(@"gdrive:\").Name); Assert.IsFalse(OnlineServices.All.Any(s => s.Waiting)); Assert.IsFalse(OnlineServices.All.Any(s => s.CancelSignIn()));
+        Assert.AreEqual(OnlinePath.GoogleTitle, PaneLocation.TitleOf(@"gdrive:\")); Assert.AreEqual(OnlinePath.Title, PaneLocation.TitleOf(@"onedrive:\"));
+    }
+
     [TestMethod] public void Equal_accounts_have_equal_hashes()
     {
         Assert.AreEqual(OnlineServices.AccountOf(@"gdrive:\*B@example.com")!.Value.GetHashCode(), OnlineServices.AccountOf(@"gdrive:\*b@example.com")!.Value.GetHashCode());

@@ -202,7 +202,7 @@ internal sealed class FileCommands
         var src = _active();
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        var (head, button) = src.InOnline ? ($"Delete from {OnlinePath.TitleOf(src.Path)}? The items go to its {(OnlinePath.IsGoogle(src.Path) ? "trash" : "recycle bin")}.", "Delete")
+        var (head, button) = src.InOnline ? ($"Delete from {OnlineServices.Of(src.Path).Name}? The items go to its {OnlineServices.Of(src.Path).DeleteGoesTo}.", "Delete")
             : src.InZip ? ("Delete from the archive? This cannot be undone.", "Delete")
             : permanent ? ($"Permanently delete {Count(items)}? This cannot be undone.", "Delete")
             : ($"Move {Count(items)} to the Recycle Bin?", "Recycle");

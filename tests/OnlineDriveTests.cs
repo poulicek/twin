@@ -33,6 +33,14 @@ public class OnlineDriveTests
         OnlineDrive.CreateFile(@"onedrive:\x", "b.txt", []);
     }
 
+    [TestMethod] public void A_sharing_link_opens_as_a_mount_that_a_second_link_reuses()
+    {
+        Answers((u, _) => u.Contains("/shares/") ? Ok("{\"id\":\"I\",\"name\":\"Trip\",\"folder\":{},\"parentReference\":{\"driveId\":\"Other\"}}") : null);
+        var service = OnlineServices.ForLink("https://1drv.ms/f/x")!;
+        Assert.AreEqual(@"onedrive:\?Trip", service.OpenLink("https://1drv.ms/f/x", @"C:\x")); Assert.AreEqual(@"onedrive:\?Trip", service.OpenLink("https://1drv.ms/f/y", @"onedrive:\a"));
+        Assert.HasCount(1, OnlineTransport.Config!.OnlineMounts);
+    }
+
     [TestMethod] public void A_folder_is_read_page_by_page()
     {
         Answers((u, _) => u.Contains("page2") ? Ok("{\"value\":[{\"name\":\"b.txt\",\"size\":5}]}") : u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a\",\"folder\":{}}],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/page2\"}") : null);

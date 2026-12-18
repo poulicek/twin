@@ -75,6 +75,15 @@ internal static class OnlineDrive
     }
 
     // The folder a sharing link points to (a new mount; its name comes from OneDrive). It may be shared with one of the accounts only: `first` is asked first.
+    // The place a sharing link leads to: its folder is a mount, a second link to the same folder reuses it; the mount is remembered in the settings while a saved place is in it.
+    public static string OpenLinkAsPlace(string link, string? first)
+    {
+        var m = MountFromLink(link, first);
+        var known = Config?.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
+        if (known == null) { m.Name = UniqueMountName(OnlineTransport.CleanName(m.Name)); AddMount(m); known = m; }
+        return OnlinePath.RootOf(known.Name);
+    }
+
     public static OnlineMount MountFromLink(string link, string? first = null)
     {
         OnlineException? refused = null;

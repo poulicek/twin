@@ -22,6 +22,9 @@ internal static class OnlineServices
     // for a path that is known to be an online one
     public static IOnlineService Of(string path) => For(path) ?? throw new InvalidOperationException("Not an online path: " + path);
 
+    // the service a typed sharing link belongs to; null = none
+    public static IOnlineService? ForLink(string text) => All.FirstOrDefault(s => s.OwnsLink(text));
+
     // The account whose sign-in opens this path (a folder from a OneDrive sharing link: the account it was opened with); null = not an online path.
     public static OnlineAccountKey? AccountOf(string path) => For(path) is { } s ? new(s.Scheme, s.Who(path)) : null;
 

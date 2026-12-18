@@ -14,11 +14,17 @@ internal interface IOnlineService
     List<OnlineAccount> Accounts();                            // the accounts Twin is signed in to
     (string Root, bool Added) Add();                           // signs in to one more account (blocks: pool thread)
     string? Who(string path);                                  // the account whose sign-in opens this path (null = the first one)
+    string RootName();                                         // what the root of the first account is called (just the service while there is one account)
+    string DeleteGoesTo { get; }                               // where a deleted item goes ("recycle bin", "trash"); the confirmation says so
+    bool Waiting { get; }                                      // a sign-in waits for the browser
+    bool CancelSignIn();                                       // Esc while it waits: gives it up; false = none waited
 
     // ---- places -------------------------------------------------------------------------------------------------------
     bool KnownMount(string path);                              // is the account / link of this path known (no network)
     bool Ready(string path);                                   // can it be opened without asking the user to sign in
     string DisplayName(string path);                           // for menus: favorites, the Ctrl card
+    bool OwnsLink(string text);                                // is this typed text a sharing link of this service
+    string OpenLink(string link, string fromPath);             // the place a sharing link leads to (blocks: pool thread); `fromPath` = where the user is, its account is asked first
     string MigrateOld(string path);                            // paths saved by older versions
 
     // ---- items (all of them block: pool thread) ------------------------------------------------------------------------
@@ -49,10 +55,16 @@ internal sealed class OneDriveService : IOnlineService
     public List<OnlineAccount> Accounts() => OnlineDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.Title, OnlineAuth.Name(who), OnlinePath.AccountRoot(who), () => OnlineAuth.SignOut(who))).ToList();
     public (string Root, bool Added) Add() => OnlineDrive.AddAccount();
     public string? Who(string path) => OnlineDrive.AccountOf(path);
+    public string RootName() => OnlineDrive.RootName(null);
+    public string DeleteGoesTo => "recycle bin";
+    public bool Waiting => OnlineAuth.Waiting;
+    public bool CancelSignIn() => OnlineAuth.CancelSignIn();
 
     public bool KnownMount(string path) => OnlineDrive.KnownMount(path);
     public bool Ready(string path) => OnlineDrive.Ready(path);
     public string DisplayName(string path) => OnlineDrive.DisplayName(path);
+    public bool OwnsLink(string text) => OnlinePath.IsOneDriveLink(text);
+    public string OpenLink(string link, string fromPath) => OnlineDrive.OpenLinkAsPlace(link, OnlineServices.For(fromPath) == this ? OnlineDrive.AccountOf(fromPath) : null);
     public string MigrateOld(string path) => OnlineDrive.MigrateOld(path);
 
     public List<Entry> Read(string path, Regex? filter) => OnlineDrive.Read(path, filter);
@@ -81,10 +93,16 @@ internal sealed class GoogleDriveService : IOnlineService
     public List<OnlineAccount> Accounts() => GoogleDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.GoogleTitle, GoogleAuth.Name(who), OnlinePath.GoogleAccountRoot(who), () => GoogleAuth.SignOut(who))).ToList();
     public (string Root, bool Added) Add() => GoogleDrive.AddAccount();
     public string? Who(string path) => GoogleDrive.Who(path);
+    public string RootName() => GoogleDrive.RootName(null);
+    public string DeleteGoesTo => "trash";
+    public bool Waiting => GoogleAuth.Waiting;
+    public bool CancelSignIn() => GoogleAuth.CancelSignIn();
 
     public bool KnownMount(string path) => GoogleDrive.KnownMount(path);
     public bool Ready(string path) => GoogleDrive.Ready(path);
     public string DisplayName(string path) => GoogleDrive.DisplayName(path);
+    public bool OwnsLink(string text) => OnlinePath.IsGoogleLink(text);
+    public string OpenLink(string link, string fromPath) => GoogleDrive.MountFromLink(link, OnlineServices.For(fromPath) == this ? GoogleDrive.Who(fromPath) : null);
     public string MigrateOld(string path) => path;      // (the layout of OneDrive's old versions is no business of Drive)
 
     public List<Entry> Read(string path, Regex? filter) => GoogleDrive.Read(path, filter);
