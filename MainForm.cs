@@ -231,6 +231,7 @@ internal sealed class MainForm : ThemedForm
             p.ItemsDropped += _files.Drop;
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
+            p.Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
             p.PatternForgotten += (pat, folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pat));
             p.PatternUsed += (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); };
             p.HistoryRequested += ShowNavHistory;

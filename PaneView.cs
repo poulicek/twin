@@ -641,6 +641,7 @@ internal sealed partial class PaneView : Control
     // ---- keyboard -----------------------------------------------------------------------------------------------
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (_edit.Visible && keyData is Keys.Tab or (Keys.Shift | Keys.Tab)) { if (RnActive && _rnSugg.Count > 0) ApplySugg(_rnSel >= 0 ? _rnSel : 0); return true; }      // Tab confirms the suggestion, it does not leave the editor
         if (_edit.Visible || _sbox.Focused) return base.ProcessCmdKey(ref msg, keyData);
         if (Intercept?.Invoke(keyData) == true) return true;
         if (HandleKey(keyData)) return true;
@@ -1038,7 +1039,7 @@ internal sealed partial class PaneView : Control
     private void CommitEdit()
     {
         if (_rnTargets != null && _renaming && _newEntry == null) { CommitMulti(_rnTargets, _edit.Text); return; }
-        var text = _edit.Text.Trim();
+        var text = _edit.Text.Trim(); string rawEdit = _edit.Text, rnPick = _rnPatPick;      // (EndRnUi clears the picked one)
         bool renaming = _renaming;
         var cur = _rnItem;
         bool isNew = _newEntry != null;
@@ -1081,6 +1082,7 @@ internal sealed partial class PaneView : Control
             if (RenameMask.HasVars(text)) text = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
             if (text.Length == 0 || text == cur.Name) return;
             if (text.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
+            RememberRename(rawEdit, cur.IsDir, rnPick);
             try
             {
                 if (InOnline) { _ = RenameOnline(cur, text); return; }

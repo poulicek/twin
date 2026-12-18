@@ -101,6 +101,11 @@ internal static class NamePatterns
         return HasVars(typed) ? typed : null;
     }
 
+    // The ending of a pattern (".txt", ".[E]") is the type of what it names, not part of the pattern for renaming: the item keeps its own.
+    private static readonly System.Text.RegularExpressions.Regex EndingRx = new(@"\.(?:\[E(?::[^\]]*)?\]|(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,5})$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    public static string Strip(string pattern) => EndingRx.Replace(pattern, "");
+    public static string ForRename(string pattern) => pattern.Contains("[E", StringComparison.OrdinalIgnoreCase) ? pattern : Strip(pattern) + ".[E]";
+
     // What is selected once a pattern is picked: its [Name], to be typed over; without one the caret goes before the extension.
     public static (int Start, int Length) Selection(string text, bool folder)
     {

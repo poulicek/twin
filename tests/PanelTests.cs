@@ -212,6 +212,12 @@ public class NewNameTests
         Assert.AreEqual(3, l.Count);
     }
 
+    [TestMethod] public void Patterns_read_for_renaming_keep_the_items_extension()
+    {
+        Assert.AreEqual("[Name] [D].[E]", NamePatterns.ForRename("[Name] [D].txt")); Assert.AreEqual("[D] [Name].[E]", NamePatterns.ForRename("[D] [Name]")); Assert.AreEqual("a [C:2].[E:L]", NamePatterns.ForRename("a [C:2].[E:L]"));
+        Assert.AreEqual("v1.5 [D].[E]", NamePatterns.ForRename("v1.5 [D]")); Assert.AreEqual("v1.5 x", NamePatterns.Strip("v1.5 x")); Assert.AreEqual("[Name] [D]", NamePatterns.Strip("[Name] [D].[E]")); Assert.AreEqual("a", NamePatterns.Strip("a.docx"));
+    }
+
     [TestMethod] public void A_pattern_can_be_forgotten()
     {
         var l = new List<NamePattern>(); var t = DateTime.Now;

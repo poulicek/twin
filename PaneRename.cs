@@ -11,6 +11,53 @@ internal sealed partial class PaneView
     private List<RenameMask.Var> _rnSugg = new();
     private int _rnSel = -1, _rnTok = -1;
 
+    // The remembered names (the same as for new items), as they read for renaming: the item keeps its extension ("[Name] [D].[E]").
+    public Func<(List<string> Folders, List<string> Files)>? Patterns;
+    public sealed record RnPat(string Show, List<(string Text, bool Folder)> From);
+    private List<RnPat> _rnPats = new();
+    private int _rnPatSel = -1;
+    private string _rnPatText = "", _rnPatPick = "";      // what applying the picked one put in the editor; the picked one
+    private bool ShowingPats => _newEntry == null && _rnSugg.Count == 0 && _rnPats.Count > 0;
+
+    private List<RnPat> RnPatterns()
+    {
+        var l = new List<RnPat>();
+        if (Patterns?.Invoke() is not var (folders, files)) return l;
+        foreach (var (text, folder) in folders.Select(t => (t, true)).Concat(files.Select(t => (t, false))))
+        {
+            var show = NamePatterns.ForRename(text);
+            if (l.FirstOrDefault(x => x.Show.Equals(show, StringComparison.OrdinalIgnoreCase)) is { } same) same.From.Add((text, folder));
+            else l.Add(new(show, new() { (text, folder) }));
+        }
+        return l;
+    }
+
+    // Up / Down walk the remembered names (when no "[" list is open); the name is put in the editor with its [Name] selected.
+    private void ApplyRnPattern(int i)
+    {
+        if (i < 0 || i >= _rnPats.Count) return;
+        var row = _rnPats[i]; _rnPatSel = i; _rnPatPick = row.Show; _rnPatText = row.Show;
+        _edit.Text = row.Show;
+        var (st, len) = NamePatterns.Selection(row.Show, false); _edit.Select(st, len);
+        UpdateRn();
+    }
+
+    private void ForgetRnPattern(int i)
+    {
+        if (i < 0 || i >= _rnPats.Count) return;
+        var row = _rnPats[i]; _rnPats.RemoveAt(i); _rnPatSel = -1;
+        foreach (var (text, folder) in row.From) PatternForgotten?.Invoke(text, folder);
+        UpdateRn();
+        BeginInvoke(() => { if (_edit.Visible && !_edit.Focused) _edit.Focus(); });
+    }
+
+    // What was typed for renaming, as a pattern to remember (null = nothing); without the extension, which is the item's own.
+    private void RememberRename(string typed, bool folder, string? pick = null)
+    {
+        pick ??= _rnPatPick;
+        if (NamePatterns.Of(typed, pick.Length > 0 ? pick : null) is { } p && NamePatterns.Strip(p) is { Length: > 0 } s) PatternUsed?.Invoke(s, folder);
+    }
+
     private void InitRename()
     {
         _edit.TextChanged += (_, _) => UpdateRn();
@@ -34,17 +81,18 @@ internal sealed partial class PaneView
 
     private void StartRnUi()
     {
-        _rnActive = true; _rnSel = -1;
+        _rnActive = true; _rnSel = -1; _rnPatSel = -1; _rnPatPick = ""; _rnPats = _newEntry == null ? RnPatterns() : new();
         _rnPop ??= new RenamePopup();
         _rnPop.Picked -= RnPicked; _rnPop.Picked += RnPicked;
+        _rnPop.Forget -= RnForget; _rnPop.Forget += RnForget;
         if (_newEntry == null) _rnPop.Show(FindForm());
         UpdateRn();
     }
 
     private void EndRnUi()
     {
-        _rnActive = false; _rnTargets = null; _rnSel = -1; _rnSugg = new();
-        if (_rnPop != null) { _rnPop.Picked -= RnPicked; _rnPop.Hide(); }
+        _rnActive = false; _rnTargets = null; _rnSel = -1; _rnSugg = new(); _rnPats = new(); _rnPatSel = -1; _rnPatPick = "";
+        if (_rnPop != null) { _rnPop.Picked -= RnPicked; _rnPop.Forget -= RnForget; _rnPop.Hide(); }
     }
 
     private string RnFolder(Entry e) => System.IO.Path.GetDirectoryName(PathOf(e)) ?? _path;
@@ -62,6 +110,7 @@ internal sealed partial class PaneView
     {
         if (!RnActive || _rnPop == null) return;
         string text = _edit.Text; int caret = Math.Clamp(_edit.SelectionStart, 0, text.Length);
+        if (_rnPatSel >= 0 && text != _rnPatText) _rnPatSel = -1;      // typed over
         // suggestions: the caret sits in an open "[..."
         var sugg = new List<RenameMask.Var>();
         _rnTok = -1;
@@ -97,7 +146,7 @@ internal sealed partial class PaneView
             prev.Add(new(cur.Name, n, n.Length == 0 || n.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0));
         }
         else hint = "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
-        _rnPop.SetState(sugg, _rnSel, prev, more, hint);
+        _rnPop.SetState(sugg, _rnSel, prev, more, hint, sugg.Count == 0 ? _rnPats.Select(p => p.Show).ToList() : new(), _rnPatSel);
         _rnPop.PlaceAt(_edit.RectangleToScreen(_edit.ClientRectangle), Px(380));
     }
 
@@ -117,7 +166,8 @@ internal sealed partial class PaneView
         if (hide.Visible) hide.Hide();
     }
 
-    private void RnPicked(int i) => ApplySugg(i);
+    private void RnPicked(int i) { if (ShowingPats) ApplyRnPattern(i); else ApplySugg(i); }
+    private void RnForget(int i) { if (ShowingPats) ForgetRnPattern(i); }
 
     private void ApplySugg(int i)
     {
@@ -133,6 +183,12 @@ internal sealed partial class PaneView
     // keys for the editor; true = handled
     private bool RnKey(KeyEventArgs e)
     {
+        if (RnActive && ShowingPats && !e.Alt && !e.Control)
+        {
+            int n = _rnPats.Count;
+            if (e.KeyCode is Keys.Up or Keys.Down) { ApplyRnPattern(e.KeyCode == Keys.Down ? (_rnPatSel + 1) % n : (_rnPatSel <= 0 ? n - 1 : _rnPatSel - 1)); return true; }
+            if (e.KeyCode == Keys.Delete && e.Shift && _rnPatSel >= 0) { ForgetRnPattern(_rnPatSel); return true; }
+        }
         if (!RnActive || _rnSugg.Count == 0 || e.Alt || e.Control) return false;
         if (e.KeyCode is Keys.Up or Keys.Down)
         {
@@ -182,6 +238,7 @@ internal sealed partial class PaneView
         var plan = RnPlan(targets, names);
         HashSet<string>? taken = InOnline ? _items.Where(x => !x.IsUp).Select(x => PathOf(x)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         if (Renaming.Problem(plan, taken == null ? null : p => taken.Contains(p)) is { } problem) { ShowMessage(problem); return false; }
+        RememberRename(_edit.Text, targets.All(t => t.IsDir));
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }
         EndRnUi(); Focus(); _nav.Release();
         if (InOnline) { _ = RenameOnlineMany(targets, names, plan); return true; }
