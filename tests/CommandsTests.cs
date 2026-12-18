@@ -26,7 +26,7 @@ public sealed class CommandsTests
     [DataRow(nameof(Cmd.Rename), "yy-yD")] [DataRow(nameof(Cmd.Delete), "yyyyD")] [DataRow(nameof(Cmd.DeleteForever), "yyyyD")]
     [DataRow(nameof(Cmd.OpenWith), "yy--y")] [DataRow(nameof(Cmd.Share), "yy--D")] [DataRow(nameof(Cmd.Edit), "yy--D")]
     [DataRow(nameof(Cmd.Compress), "y---D")] [DataRow(nameof(Cmd.Properties), "yy--y")] [DataRow(nameof(Cmd.CopyPath), "yyyyD")] [DataRow(nameof(Cmd.CopyName), "yyyyD")]
-    [DataRow(nameof(Cmd.DirSizes), "yy---")] [DataRow(nameof(Cmd.DirSizesMarked), "yy---")] [DataRow(nameof(Cmd.Search), "yy-yy")] [DataRow(nameof(Cmd.Terminal), "yy---")] [DataRow(nameof(Cmd.Compare), "yyy--")]
+    [DataRow(nameof(Cmd.DirSizes), "yy---")] [DataRow(nameof(Cmd.DirSizesMarked), "yy---")] [DataRow(nameof(Cmd.Search), "yyyyy")] [DataRow(nameof(Cmd.Terminal), "yy---")] [DataRow(nameof(Cmd.Compare), "yyy--")]
     [DataRow(nameof(Cmd.Reveal), "yyy-y")] [DataRow(nameof(Cmd.OpenInExplorer), "yyy--")] [DataRow(nameof(Cmd.LocateLeft), "yyy-y")] [DataRow(nameof(Cmd.LocateRight), "yyy-y")] [DataRow(nameof(Cmd.DriveInfo), "yyy--")]
     [DataRow(nameof(Cmd.Refresh), "yyyyy")] [DataRow(nameof(Cmd.Filter), "yyyyy")] [DataRow(nameof(Cmd.Hidden), "yyyyy")] [DataRow(nameof(Cmd.SwapPanels), "yyyyy")] [DataRow(nameof(Cmd.OpenInOther), "yyyyy")] [DataRow(nameof(Cmd.ChangeDir), "yyyyy")] [DataRow(nameof(Cmd.Places), "yyyyy")]
     public void Where_a_command_runs(string command, string want)

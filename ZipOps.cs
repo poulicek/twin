@@ -131,6 +131,36 @@ internal static class ZipOps
         return files.Values.Concat(dirs.Select(d => new Entry { Name = d.Key, Stem = d.Key, IsDir = true, Time = d.Value })).ToList();
     }
 
+    // Everything at or below a folder of the archive (folders are implied by the entry names), for a search. `visit` gets each folder once and each file
+    // with a way to read it; Folder is relative to `inner` ('\\' separators). It returns false to stop. Without `sub` only the first level is seen.
+    public static void Walk(string zip, string inner, bool sub, Func<Entry, Func<Stream>?, bool> visit)
+    {
+        using var za = OpenRead(zip);
+        string prefix = inner.Length == 0 ? "" : inner + "/"; bool there = inner.Length == 0;
+        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var en in za.Entries)
+        {
+            var full = N(en);
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            var parts = full[prefix.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries); there = true;
+            if (parts.Length == 0) continue;
+            bool isDir = full.EndsWith('/');
+            int folders = isDir ? parts.Length : parts.Length - 1;
+            for (int i = 0; i < folders && (sub || i == 0); i++)
+            {
+                var at = string.Join('\\', parts, 0, i);
+                if (!dirs.Add(at.Length == 0 ? parts[i] : at + "\\" + parts[i])) continue;
+                var d = new Entry { Name = parts[i], Stem = parts[i], IsDir = true, Time = en.LastWriteTime.LocalDateTime, Folder = at };
+                if (!visit(d, null)) return;
+            }
+            if (isDir || !sub && parts.Length > 1) continue;
+            var e = new Entry { Size = en.Length, Time = en.LastWriteTime.LocalDateTime, Folder = string.Join('\\', parts, 0, parts.Length - 1) };
+            e.Rename(parts[^1]);
+            if (!visit(e, () => en.Open())) return;
+        }
+        if (!there) throw new DirectoryNotFoundException("No longer in the archive: " + inner);
+    }
+
     private static string SafeTarget(string destDir, string rel)
     {
         var root = Path.GetFullPath(destDir).TrimEnd('\\') + "\\";

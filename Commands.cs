@@ -60,7 +60,7 @@ internal static class Commands
         new(Cmd.PlacesRight, new[] { A | Keys.F2 }),
         new(Cmd.Places, new[] { S | Keys.F9 }),
         new(Cmd.ChangeDir, new[] { C | Keys.G, S | Keys.F7 }),
-        new(Cmd.Search, new[] { C | Keys.F }, Not: Not.Zip),
+        new(Cmd.Search, new[] { C | Keys.F }),
         new(Cmd.History, new[] { A | Keys.F12 }),
         new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Not: Not.Online | Not.NoFolder),
         new(Cmd.Refresh, new[] { C | Keys.R, C | Keys.F9 }),

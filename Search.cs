@@ -13,7 +13,7 @@ internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bo
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
     public string[] Alternatives => (Content || Exact ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
-    public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name) is var p && OnlinePath.Is(Root) ? p : Native.Exact(p);
+    public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name) is var p && (OnlinePath.Is(Root) || ZipPath.Split(Root) != null) ? p : Native.Exact(p);
     public string Title => $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
 
@@ -61,6 +61,7 @@ internal sealed class Search
             {
                 if (!s.Query.CanRun || s.BadPattern) return;
                 if (OnlinePath.Is(s.Query.Root)) s.AskOneDrive(online ?? OnlineDrive.Search);
+                else if (ZipPath.Split(s.Query.Root) is { } zip) s.CrawlZip(zip.Zip, zip.Inner);
                 else if (s.Query.Root.Length > 0) s.Crawl(s.Query.Root, showHidden);
                 else foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
                 {
@@ -103,6 +104,12 @@ internal sealed class Search
     // Which of these are not on the disk any more (slow on a network: pool thread). None when the place itself does not answer: it may come back.
     public HashSet<Entry> Gone(IReadOnlyList<Entry> hits)
     {
+        if (ZipPath.Split(Query.Root) is { } z)      // (an archive that is gone does not answer: nothing is dropped)
+        {
+            var inner = hits.ToDictionary(x => x, x => string.Join('/', new[] { z.Inner, x.Folder?.Replace('\\', '/') ?? "", x.Name }.Where(p => p.Length > 0)));
+            var left = ZipOps.Still(z.Zip, hits.Select(x => (inner[x], x.IsDir)).ToList());
+            return hits.Where(x => !left.Contains((inner[x], x.IsDir))).ToHashSet();
+        }
         if (Query.Root.Length > 0 && !Directory.Exists(Query.Root)) return new();
         return hits.Where(x => !(x.IsDir ? Directory.Exists(Query.PathOf(x)) : File.Exists(Query.PathOf(x)))).ToHashSet();
     }
@@ -170,13 +177,49 @@ internal sealed class Search
         foreach (var e in en) if (!Found(e)) return;
     }
 
+    // Files of an archive: names and, for a text, the contents of every file (each is unpacked in memory, so large ones are skipped).
+    private void CrawlZip(string zip, string inner)
+    {
+        const long MaxUnpacked = 64L * 1024 * 1024;
+        ZipOps.Walk(zip, inner, Query.Sub, (e, open) =>
+        {
+            _stop.Token.ThrowIfCancellationRequested();
+            bool hit = Query.Content ? open != null && e.Size > 0 && e.Size <= MaxUnpacked && ContainsIn(open, e.Size) : _match(e.Name);
+            return !hit || Found(e);
+        });
+    }
+
+    private bool ContainsIn(Func<Stream> open, long size)
+    {
+        try
+        {
+            using var ms = new MemoryStream((int)size);
+            using (var s = open()) s.CopyTo(ms);
+            ms.Position = 0;
+            return ContainsIn(ms);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return false; }
+    }
+
     private bool Contains(string path)
+    {
+        _stop.Token.ThrowIfCancellationRequested();
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
+            return ContainsIn(fs);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return false; }
+    }
+
+    private bool ContainsIn(Stream fs)
     {
         var ct = _stop.Token; var needle = Query.Text.Trim();
         ct.ThrowIfCancellationRequested();
         try
         {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
             if (fs.Length == 0 || fs.Length > 256L * 1024 * 1024) return false;
             using var sr = new StreamReader(fs, TextOf(fs, needle), true, 64 * 1024);
             if (Query.Exact)      // a whole line must match the pattern
@@ -203,7 +246,7 @@ internal sealed class Search
     }
 
     // How a file without a mark at its start is read: UTF-8, what is not valid there by the code page of Windows; UTF-16 shows by its many zeros.
-    private System.Text.Encoding TextOf(FileStream fs, string needle)
+    private System.Text.Encoding TextOf(Stream fs, string needle)
     {
         var head = new byte[4096]; int n = fs.ReadAtLeast(head, head.Length, false); fs.Position = 0;
         int low = 0, high = 0; for (int i = 0; i + 1 < n; i += 2) { if (head[i] == 0) high++; if (head[i + 1] == 0) low++; }

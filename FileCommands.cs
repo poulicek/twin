@@ -214,7 +214,7 @@ internal sealed class FileCommands
             if (online) foreach (var p in paths) { await Task.Run(() => OnlineDrive.Delete(p)); _gone.Add(p); }
             else if (zip is { } z)
             {
-                var names = items.Select(i => (z.Inner.Length == 0 ? i.Name : z.Inner + "/" + i.Name, i.IsDir)).ToList();
+                var names = items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList();
                 await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
             }
             else await Delete(paths, recycle: !permanent);

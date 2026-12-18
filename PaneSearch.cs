@@ -37,7 +37,6 @@ internal sealed partial class PaneView
 
     public void BeginSearch()
     {
-        if (InZip) return;
         if (!_search)
         {
             _search = true;

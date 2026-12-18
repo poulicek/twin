@@ -253,4 +253,86 @@ public sealed class SearchTests
     {
         File.WriteAllBytes(Path.Combine(_dir, "old.txt"), System.Text.CodePagesEncodingProvider.Instance.GetEncoding(1250)!.GetBytes("velmi žluťoučký kůň")); Finds("žluťoučký kůň", "old.txt", content: true); Assert.AreEqual(1251, Search.PageFor("привет"));
     }
+
+    // ---- inside a ZIP archive ----
+
+    private string Zipped(params (string Name, string Text)[] entries)
+    {
+        var zip = Path.Combine(_dir, "a.zip");
+        using var za = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create);
+        foreach (var (name, text) in entries)
+        {
+            var e = za.CreateEntry(name);
+            using var w = new StreamWriter(e.Open()); w.Write(text);
+        }
+        return zip;
+    }
+
+    private string Tree() => Zipped(("readme.txt", "hello world"), ("docs/guide.md", "install guide"), ("docs/deep/notes.txt", "a secret word"), ("src/a.cs", "class A {}"), ("empty/", ""));
+
+    private static string Names(SearchQuery q) => string.Join("|", Run(q).Hits.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+
+    [TestMethod]
+    public void AnArchiveIsSearchedForNamesBelowTheFolderShown()
+    {
+        var zip = Tree();
+        Assert.AreEqual(@"docs\deep\notes.txt", Names(new SearchQuery(zip, "notes")));
+        Assert.AreEqual(@"deep\notes.txt|guide.md", Names(new SearchQuery(zip + @"\docs", "*.*")));      // relative to the folder shown
+        Assert.AreEqual("", Names(new SearchQuery(zip, "zzz")));
+    }
+
+    [TestMethod]
+    public void AFolderThatExistsOnlyInTheNamesOfItsFilesIsAHit()
+    {
+        var zip = Tree();
+        var (_, _, hits) = Run(new SearchQuery(zip, "deep"));
+        Assert.AreEqual(1, hits.Count); Assert.IsTrue(hits[0].IsDir); Assert.AreEqual("deep", hits[0].Name); Assert.AreEqual("docs", hits[0].Folder);
+        Assert.IsTrue(Run(new SearchQuery(zip, "empty")).Entries.Single().IsDir);      // a folder entry of its own
+        Assert.AreEqual("docs", Names(new SearchQuery(zip, "docs")));      // listed once, however many files lie in it
+    }
+
+    [TestMethod]
+    public void WithoutSubfoldersOnlyTheFolderShownIsSearched()
+    {
+        var zip = Tree();
+        Assert.AreEqual("docs|empty|readme.txt|src", Names(new SearchQuery(zip, "*", Sub: false)));
+        Assert.AreEqual("guide.md", Names(new SearchQuery(zip + @"\docs", "*.md", Sub: false)));
+        Assert.AreEqual("", Names(new SearchQuery(zip + @"\docs", "notes", Sub: false)));
+    }
+
+    [TestMethod]
+    public void TextInTheFilesOfAnArchiveIsFound()
+    {
+        var zip = Tree();
+        Assert.AreEqual(@"docs\deep\notes.txt", Names(new SearchQuery(zip, "SECRET", Content: true)));
+        Assert.AreEqual(@"docs\guide.md|readme.txt", Names(new SearchQuery(zip, "ll", Content: true)));      // folders are never hits of a text
+        Assert.AreEqual("", Names(new SearchQuery(zip, "nothing like it", Content: true)));
+    }
+
+    [TestMethod]
+    public void AHitInAnArchiveHasThePathOfAnItemInIt()
+    {
+        var zip = Tree(); var q = new SearchQuery(zip, "notes");
+        var hit = Run(q).Entries.Single();
+        Assert.AreEqual(zip + @"\docs\deep\notes.txt", q.PathOf(hit));
+        Assert.AreEqual("docs/deep/notes.txt", ZipPath.Split(q.PathOf(hit))!.Value.Inner);
+    }
+
+    [TestMethod]
+    public void AnArchiveSearchIsExactWhenAsked()
+    {
+        var zip = Tree();
+        Assert.AreEqual("readme.txt", Names(new SearchQuery(zip, @"^read.*\.txt$", Exact: true)));
+        Assert.AreEqual(@"src\a.cs", Names(new SearchQuery(zip, "a.cs", Exact: true)));
+    }
+
+    [TestMethod]
+    public void HitsThatAreNotInTheArchiveAnyMoreDropOut()
+    {
+        var zip = Tree(); var q = new SearchQuery(zip, "txt");
+        var (_, s, hits) = Run(q); Assert.AreEqual(2, hits.Count);
+        ZipOps.Delete(zip, new List<(string Name, bool IsDir)> { ("docs/deep/notes.txt", false) });
+        s.DropGone(hits); Assert.AreEqual("readme.txt", string.Join("|", hits.Select(h => h.Name)));
+        File.Delete(zip); s.DropGone(hits); Assert.AreEqual(1, hits.Count);      // the archive itself is gone: the place does not answer, nothing is dropped
+    }
 }
