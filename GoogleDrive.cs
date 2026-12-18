@@ -11,6 +11,13 @@ namespace Twin;
 // synchronous and meant for pool threads; the waiting, the stop button and the transport are those of OnlineDrive (OnlineDrive.Http, Await, Pause).
 // The sign-in token goes only to https://www.googleapis.com/; the address of a resumable upload carries its own authorisation and is used without it.
 //
+// A Drive folder opened from a link (saved in settings.json; it lives at "gdrive:\Opened by link\Name").
+internal sealed class GoogleLink
+{
+    public string Name { get; set; } = "";
+    public string Id { get; set; } = "";
+}
+
 // Drive is not a file system: items are known by id, a folder may hold several items of one name, and "Docs" are no files. So:
 //  - a path is resolved name by name (a folder is listed once, the answer is remembered for a minute and forgotten at every change); of several
 //    items of one name the first one is meant,
@@ -36,7 +43,13 @@ internal static class GoogleDrive
     private const string SharedName = "Shared with me";
     private static readonly Node SharedNode = new("sharedWithMe", "sharedWithMe", SharedName, FolderMime, true, -1, default, null, null);
 
-    private static Node Writable(Node n) => n.Id == SharedNode.Id ? throw new OnlineException("Open a folder that was shared with you first: nothing can be added to this list") : n;
+    // the folder of the folders opened from links: its entries are the links ("link:<id>"); deleting one forgets the link
+    private const string LinksName = "Opened by link";
+    private static readonly Node LinksNode = new("links", "links", LinksName, FolderMime, true, -1, default, null, null);
+    private static List<Node> LinkNodes() => (OnlineDrive.Config?.GoogleLinks ?? new()).Select(l => new Node("link:" + l.Id, l.Id, l.Name, FolderMime, true, -1, default, null, null)).ToList();
+
+    private static bool IsList(Node n) => n.Id == SharedNode.Id || n.Id == LinksNode.Id;
+    private static Node Writable(Node n) => IsList(n) || n.Id.StartsWith("link:", StringComparison.Ordinal) ? throw new OnlineException("Open a folder inside this list first: the list itself cannot be changed") : n;
 
     private static readonly Dictionary<string, (string Mime, string Ext)> Office = new()
     {
@@ -166,6 +179,7 @@ internal static class GoogleDrive
     private static List<Node> Children(Node folder)
     {
         if (!folder.IsDir) throw NotFound(folder.Name);
+        if (folder.Id == LinksNode.Id) return LinkNodes();
         var list = new List<Node>(); string? page = null;
         do
         {
@@ -174,7 +188,7 @@ internal static class GoogleDrive
             if (j.TryGetProperty("files", out var files)) foreach (var v in files.EnumerateArray()) list.Add(ToNode(v));
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
         } while (page != null);
-        if (folder.Id == RootNode.Id) list.Insert(0, SharedNode);
+        if (folder.Id == RootNode.Id) { list.Insert(0, SharedNode); if (OnlineDrive.Config?.GoogleLinks.Count > 0) list.Insert(1, LinksNode); }
         return list;
     }
 
@@ -225,6 +239,23 @@ internal static class GoogleDrive
         if (OnlineDrive.Config != null && OnlineDrive.Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
         var rel = OnlinePath.Split(path).Rel;
         return rel.Length == 0 ? OnlinePath.GoogleTitle : OnlinePath.GoogleTitle + " › " + rel.Split('/').Last();
+    }
+
+    // The folder a link points to: it is remembered (settings) as an entry of "Opened by link"; returns its path. A second link to it reuses the entry.
+    public static string MountFromLink(string link)
+    {
+        var id = OnlinePath.GoogleLinkId(link) ?? throw new OnlineException("That is not a link to a Google Drive folder");
+        var cfg = OnlineDrive.Config ?? throw new OnlineException("Google Drive is not available");
+        var j = Get(Api + $"files/{Esc(id)}?fields={Esc("id,name,mimeType")}&supportsAllDrives=true");
+        if (Str(j, "mimeType") != FolderMime) throw new OnlineException("That link points to a file; open a link to a folder");
+        if (!cfg.GoogleLinks.Any(l => l.Id == id))
+        {
+            var wanted = OnlineDrive.CleanName(Str(j, "name")); var name = wanted; int i = 2;
+            while (cfg.GoogleLinks.Any(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"{wanted} ({i++})";
+            cfg.Change(s => { if (!s.GoogleLinks.Any(l => l.Id == id)) s.GoogleLinks.Add(new GoogleLink { Name = name, Id = id }); });
+            Forget();
+        }
+        return OnlinePath.Join(OnlinePath.Join(OnlinePath.GoogleRoot, LinksName), cfg.GoogleLinks.First(l => l.Id == id).Name);
     }
 
     // Signs in when there is no sign-in yet; Added = false when Twin was signed in already.
@@ -286,6 +317,7 @@ internal static class GoogleDrive
 
     private static void Trash(Node n)
     {
+        if (n.Id.StartsWith("link:", StringComparison.Ordinal)) { var id = n.Id[5..]; OnlineDrive.Config?.Change(s => s.GoogleLinks.RemoveAll(l => l.Id == id)); Forget(); return; }      // only the link goes
         Writable(n);
         Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", new { trashed = true });
         Forget();
@@ -365,7 +397,8 @@ internal static class GoogleDrive
     // within Drive, on the server: a copy, or a move (Drive keeps the item and changes its parent)
     public static void CopyWithin(OnlineDrive.Item it, string destDir, string name, bool move)
     {
-        var src = Writable(Resolve(it.Path)); var dest = Writable(Resolve(destDir));
+        var src = Resolve(it.Path); if (move || IsList(src)) Writable(src);
+        var dest = Writable(Resolve(destDir));
         if (TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } old) Trash(old);      // the user was asked about it
         var drive = DriveName(name, src);
         if (move)

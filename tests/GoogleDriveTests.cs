@@ -207,6 +207,30 @@ public class GoogleDriveTests
         Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("\"parents\":[\"s1\"]")));
     }
 
+    [TestMethod] public void A_link_to_a_folder_gives_its_id()
+    {
+        Assert.AreEqual("1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro", OnlinePath.GoogleLinkId("https://drive.google.com/drive/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro"));
+        Assert.AreEqual("1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro", OnlinePath.GoogleLinkId("https://drive.google.com/drive/u/0/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro?usp=sharing"));
+        Assert.AreEqual("1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro", OnlinePath.GoogleLinkId("https://drive.google.com/open?id=1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro"));
+        Assert.IsNull(OnlinePath.GoogleLinkId("https://evil.example/drive.google.com/drive/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro"));
+        Assert.IsNull(OnlinePath.GoogleLinkId("http://drive.google.com/drive/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro")); Assert.IsNull(OnlinePath.GoogleLinkId("https://drive.google.com/"));
+        Assert.IsTrue(OnlinePath.IsLink("https://drive.google.com/drive/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro")); Assert.IsTrue(OnlinePath.IsLink("https://1drv.ms/f/s!Abc"));
+    }
+
+    [TestMethod] public void A_folder_opened_from_a_link_is_an_entry_of_Opened_by_link()
+    {
+        const string link = "https://drive.google.com/drive/folders/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro?usp=sharing";
+        Answers((u, _) => u.Contains("/files/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro?") ? Ok("{\"id\":\"1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro\",\"name\":\"Team: photos\",\"mimeType\":\"" + Folder + "\"}") : u.Contains("'1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro' in parents") ? Ok(Page(F("t1", "a.jpg"))) : null);
+        Assert.IsFalse(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link"));
+        var path = GoogleDrive.MountFromLink(link);
+        Assert.AreEqual(@"gdrive:\Opened by link\Team photos", path); Assert.AreEqual(path, GoogleDrive.MountFromLink(link)); Assert.HasCount(1, OnlineDrive.Config!.GoogleLinks);
+        Assert.AreEqual("a.jpg", string.Join(",", GoogleDrive.Read(path, null).Select(e => e.Name)));
+        Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link"));
+        Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Rename(path, "x"));
+        OnlineDrive.Delete(path); Assert.IsEmpty(OnlineDrive.Config.GoogleLinks);      // only the link is forgotten
+        Assert.IsFalse(_log.Any(x => x.StartsWith("PATCH ")));
+    }
+
     [TestMethod] public void The_token_goes_only_to_Google()
     {
         Answers((_, _) => null);

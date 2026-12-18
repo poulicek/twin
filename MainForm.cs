@@ -789,6 +789,7 @@ internal sealed class MainForm : ThemedForm
         using var busy = pane.Busy("Opening the link…");
         try
         {
+            if (OnlinePath.IsGoogleLink(link)) { pane.Navigate(await Task.Run(() => GoogleDrive.MountFromLink(link))); return; }
             var who = pane.InOnline && !OnlinePath.IsGoogle(pane.Path) ? OnlineDrive.AccountOf(pane.Path) : null;
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
             var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);

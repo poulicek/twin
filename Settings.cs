@@ -33,6 +33,7 @@ internal sealed class Settings
     public string? OnlineClientId { get; set; }                   // application (client) ID of the user's own app registration (online OneDrive)
     public string? GoogleClientId { get; set; }                   // client ID and secret of the user's own Google Cloud OAuth client (Google Drive)
     public string? GoogleClientSecret { get; set; }
+    public List<GoogleLink> GoogleLinks { get; set; } = new();    // Drive folders opened from links (gdrive:\Opened by link\name)
     public List<OnlineMount> OnlineMounts { get; set; } = new();  // folders opened from sharing links
     public bool OnlinePathsV2 { get; set; }                       // saved onedrive: paths were converted to the layout with the own drive as root
     public Dictionary<string, string> FavoriteNames { get; set; } = new();     // friendly names of favourites (path -> name)
@@ -67,7 +68,7 @@ internal sealed class Settings
             {
                 if (!System.IO.File.Exists(file)) return null;
                 var s = JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(file)) ?? throw new JsonException();
-                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.FavoriteNames ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new();
+                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.GoogleLinks ??= new(); s.FavoriteNames ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new();
                 return s;
             }
             catch (JsonException)

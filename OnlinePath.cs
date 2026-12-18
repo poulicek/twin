@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Twin;
 
 // The path rules of the online drives: pure text, no network, no settings.
@@ -77,8 +79,23 @@ internal static class OnlinePath
         return (google ? GoogleRoot : Root) + string.Join("\\", stack);
     }
 
-    // sharing links of the personal OneDrive (the only ones the consumer sign-in can open)
-    public static bool IsLink(string text) =>
+    // the id in a link to a Drive folder (also a file: the client tells it is none)
+    //   https://drive.google.com/drive/folders/<id>?usp=sharing   .../drive/u/0/folders/<id>   .../file/d/<id>/view   .../open?id=<id>
+    public static string? GoogleLinkId(string text)
+    {
+        if (!Uri.TryCreate(text.Trim().Trim('"'), UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps || !u.Host.Equals("drive.google.com", StringComparison.OrdinalIgnoreCase)) return null;
+        var m = Regex.Match(u.AbsolutePath, @"/(?:folders|d)/([\w-]{10,})");
+        if (m.Success) return m.Groups[1].Value;
+        m = Regex.Match(u.Query, @"[?&]id=([\w-]{10,})");
+        return m.Success ? m.Groups[1].Value : null;
+    }
+
+    public static bool IsGoogleLink(string text) => GoogleLinkId(text) != null;
+
+    // sharing links of the personal OneDrive (the only ones the consumer sign-in can open) and of Google Drive
+    public static bool IsLink(string text) => IsGoogleLink(text) || IsOneDriveLink(text);
+
+    private static bool IsOneDriveLink(string text) =>
         Uri.TryCreate(text.Trim().Trim('"'), UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
         && (u.Host.Equals("1drv.ms", StringComparison.OrdinalIgnoreCase) || u.Host.Equals("onedrive.live.com", StringComparison.OrdinalIgnoreCase));
 }
