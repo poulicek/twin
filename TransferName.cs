@@ -1,15 +1,17 @@
 namespace Twin;
 
 // Copy / Move (F5 / F6): where the items go and under which names, from the text typed after the fixed folder (the other panel's):
-// "Photos\[D]\[Name] [C:2].[E]". The last part is the name (a mask, as in renaming: every item gets its own), the parts before it are
-// folders below the fixed one (made when missing). Nothing can lead out of the fixed folder.
+// "Photos\[D:yyyyMMdd]\[Name] [C:2].[E]". The last part is the name (a mask, as in renaming), the parts before it are folders below the
+// fixed one (made when missing). Both are worked out for every item with that item as the reference: its date, its name, its number in
+// the order. Nothing can lead out of the fixed folder.
 internal static class TransferName
 {
+    // Dirs[i] / Names[i]: where item i goes below the fixed folder ("" = straight into it) and its name there.
     public sealed record Result(List<string> Dirs, List<string> Names)
     {
-        public string Dir => string.Join("\\", Dirs);
         // Nothing typed changed anything: the items keep their names and go straight into the fixed folder.
-        public bool IsPlain(IReadOnlyList<Entry> items) => Dirs.Count == 0 && Names.Select((n, i) => n == items[i].Name).All(x => x);
+        public bool IsPlain(IReadOnlyList<Entry> items) => Dirs.All(d => d.Length == 0) && Names.Select((n, i) => n == items[i].Name).All(x => x);
+        public string Path(int i) => Dirs[i].Length == 0 ? Names[i] : Dirs[i] + "\\" + Names[i];
     }
 
     private static readonly char[] Seps = { '\\', '/' };
@@ -33,27 +35,26 @@ internal static class TransferName
     public static (Result? Result, string? Problem) Resolve(string text, IReadOnlyList<Entry> items, string root)
     {
         var parts = text.Split(Seps);
-        var dirs = new List<string>();
-        var first = items[0];
-        string where = root;
-        foreach (var raw in parts[..^1])
-        {
-            var d = RenameMask.Expand(raw, first, where, 0).Trim();
-            if (d.Length == 0) continue;
-            if (Bad(d) is { } p) return (null, p);
-            dirs.Add(d); where = System.IO.Path.Combine(where, d);
-        }
         var mask = parts[^1];
-        var names = new List<string>();
+        var dirs = new List<string>(); var names = new List<string>();
         for (int i = 0; i < items.Count; i++)
         {
+            var dir = new List<string>(); string where = root;
+            foreach (var raw in parts[..^1])
+            {
+                var d = RenameMask.Expand(raw, items[i], where, i).Trim();
+                if (d.Length == 0) continue;
+                if (Bad(d) is { } p) return (null, p);
+                dir.Add(d); where = System.IO.Path.Combine(where, d);
+            }
             var n = mask.Trim().Length == 0 ? items[i].Name : RenameMask.Expand(mask, items[i], where, i).Trim();
             if (n.Length == 0) return (null, "Empty name");
-            if (Bad(n) is { } p) return (null, p);
-            names.Add(n);
+            if (Bad(n) is { } q) return (null, q);
+            dirs.Add(string.Join("\\", dir)); names.Add(n);
         }
-        if (names.GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) return (null, $"\"{twice.Key}\" would be used twice");
-        return (new Result(dirs, names), null);
+        var r = new Result(dirs, names);
+        if (Enumerable.Range(0, items.Count).GroupBy(r.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) return (null, $"\"{twice.Key}\" would be used twice");
+        return (r, null);
     }
 
     private static string? Bad(string part) =>

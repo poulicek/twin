@@ -153,23 +153,27 @@ internal sealed class FileCommands
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
         if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineDrive.DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten) is not { } where) return;
-        string to = where.Dirs.Count == 0 ? root : dst.InOnline ? OnlinePath.Join(root, where.Dir) : System.IO.Path.Combine(root, where.Dir);
-        var names = items.Select((e, i) => (from[i].Path, where.Names[i])).ToDictionary(x => x.Path, x => x.Item2, StringComparer.OrdinalIgnoreCase);
-        bool plain = where.IsPlain(items);
         try
         {
-            if (where.Dirs.Count > 0)
+            if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
+            using var busy1 = online || zip ? src.Busy(move ? "Moving…" : "Copying…") : null; using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
+            // the folders can differ from item to item ([D] is each one's date): one transfer for each folder
+            foreach (var group in Enumerable.Range(0, items.Count).GroupBy(i => where.Dirs[i], StringComparer.OrdinalIgnoreCase).ToList())
             {
-                if (dst.InZip) throw new IOException("A folder cannot be added inside an archive here");
-                if (dst.InOnline) await Task.Run(() => OnlineDrive.EnsureFolders(root, where.Dirs)); else await Task.Run(() => Directory.CreateDirectory(to));
+                var at = group.ToList(); string dir = group.Key;
+                string to = dir.Length == 0 ? root : dst.InOnline ? OnlinePath.Join(root, dir) : System.IO.Path.Combine(root, dir);
+                var paths = at.Select(i => from[i].Path).ToList(); var names = at.Select(i => where.Names[i]).ToList();
+                bool plain = dir.Length == 0 && at.All(i => where.Names[i] == items[i].Name);
+                if (dir.Length > 0)
+                    if (dst.InOnline) await Task.Run(() => OnlineDrive.EnsureFolders(root, dir.Split('\\'))); else await Task.Run(() => Directory.CreateDirectory(to));
+                if (online || zip)
+                {
+                    var byPath = paths.Zip(names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
+                    if (await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]) == null) return;
+                }
+                else if (plain) { if (!await ShellCopy(paths, to, move)) break; }
+                else if (!await ShellCopyAs(paths, names, to, move)) break;
             }
-            if (online || zip)
-            {
-                using var busy1 = src.Busy(move ? "Moving…" : "Copying…"); using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
-                if (await Carry(from, to, move, src, verb, null, "", plain ? null : i => names[i.Path]) == null) return;
-            }
-            else if (plain) await ShellCopy(from.Select(i => i.Path).ToList(), to, move);
-            else await ShellCopyAs(from.Select(i => i.Path).ToList(), where.Names, to, move);
         }
         catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();

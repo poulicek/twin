@@ -251,7 +251,7 @@ public class TransferNameTests
 
     [TestMethod] public void The_last_part_is_the_name_the_rest_are_folders()
     {
-        var (r, _) = R(@"Photos\2026\x.txt", E("a.txt")); CollectionAssert.AreEqual(new[] { "Photos", "2026" }, r!.Dirs); CollectionAssert.AreEqual(new[] { "x.txt" }, r.Names); Assert.AreEqual(@"Photos\2026", r.Dir);
+        var (r, _) = R(@"Photos\2026\x.txt", E("a.txt")); CollectionAssert.AreEqual(new[] { @"Photos\2026" }, r!.Dirs); CollectionAssert.AreEqual(new[] { "x.txt" }, r.Names); Assert.AreEqual(@"Photos\2026\x.txt", r.Path(0));
         Assert.IsTrue(R("a.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") })); Assert.IsFalse(R("b.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") })); Assert.IsFalse(R(@"d\a.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") }));
         CollectionAssert.AreEqual(new[] { "a.txt", "b" }, R(@"sub\", E("a.txt"), E("b")).R!.Names);      // nothing typed after the "\": the names stay
     }
@@ -259,9 +259,18 @@ public class TransferNameTests
     [TestMethod] public void Variables_make_names_per_item_and_folders_once()
     {
         CollectionAssert.AreEqual(new[] { "a 01.txt", "b 02" }, R("[Name] [C:2].[E]", E("a.txt"), E("b")).R!.Names);
-        var (r, _) = R("Trips [D:yyyy]\\[Name].[E]", E("a.txt"), E("b.md")); Assert.AreEqual("Trips 2026", r!.Dir); CollectionAssert.AreEqual(new[] { "a.txt", "b.md" }, r.Names);
+        var (r, _) = R("Trips [D:yyyy]\\[Name].[E]", E("a.txt"), E("b.md")); CollectionAssert.AreEqual(new[] { "Trips 2026", "Trips 2026" }, r!.Dirs); CollectionAssert.AreEqual(new[] { "a.txt", "b.md" }, r.Names);
         CollectionAssert.AreEqual(new[] { "Trips" }, R("[F]\\x", E("a.txt")).R!.Dirs);      // the fixed folder's name
         Assert.AreEqual("2026-03-05", R("[D]", E("a.txt")).R!.Names[0]);      // the date of the item, as when renaming
+    }
+
+    [TestMethod] public void Every_item_is_the_reference_of_its_own_folder_and_name()
+    {
+        Entry D(string name, int day) { var e = E(name); e.Time = new DateTime(2026, 3, day); return e; }
+        var (r, _) = R(@"[D:yyyyMMdd]\[Name] [C:2].[E]", D("a.txt", 5), D("b.txt", 7), D("c.txt", 5));
+        CollectionAssert.AreEqual(new[] { "20260305", "20260307", "20260305" }, r!.Dirs); CollectionAssert.AreEqual(new[] { "a 01.txt", "b 02.txt", "c 03.txt" }, r.Names);
+        Assert.AreEqual(@"20260307\b 02.txt", r.Path(1));
+        Assert.AreEqual("\"2026-03-05\\x\" would be used twice", R(@"[D]\x", D("a.txt", 5), D("b.txt", 5)).P); Assert.IsNull(R(@"[D]\x", D("a.txt", 5), D("b.txt", 6)).P);      // the same name in other folders is fine
     }
 
     [TestMethod] public void Nothing_leads_out_of_the_fixed_folder()

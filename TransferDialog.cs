@@ -127,8 +127,7 @@ internal sealed class TransferDialog : ThemedForm
         if (res != null)
         {
             int shown = Math.Min(6, _items.Count);
-            string dir = res.Dirs.Count > 0 ? res.Dir + "\\" : "";
-            for (int i = 0; i < shown; i++) prev.Add(new(_items[i].Name, dir + res.Names[i], false));
+            for (int i = 0; i < shown; i++) prev.Add(new(_items[i].Name, res.Path(i), false));
             more = _items.Count - shown;
         }
         _pop.SetState(vars, _selVar, prev, more, hint, _rows.Select(r => r.Show).ToList(), _selRow);
