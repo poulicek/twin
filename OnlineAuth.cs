@@ -179,7 +179,7 @@ internal static class OnlineAuth
                 (Main.Access, Main.Refresh, Main.Expires, Main.Id, Main.Name, Main.User) = (s.Access, s.Refresh, s.Expires, s.Id, s.Name, s.User);
                 Main.Save(); return null;
             }
-        var name = OnlineDrive.CleanName(s.Name.Length > 0 ? s.Name : who ?? "OneDrive"); var free = name; var taken = More();
+        var name = OnlineTransport.CleanName(s.Name.Length > 0 ? s.Name : who ?? "OneDrive"); var free = name; var taken = More();
         for (int i = 2; taken.Contains(free, StringComparer.OrdinalIgnoreCase); i++) free = $"{name} ({i})";
         lock (s.Gate)
         {
@@ -200,7 +200,7 @@ internal static class OnlineAuth
 
     private static string ClientId()
     {
-        var s = OnlineDrive.Config ?? throw new OnlineException("OneDrive is not available");
+        var s = OnlineTransport.Config ?? throw new OnlineException("OneDrive is not available");
         if (!Guid.TryParse(s.OnlineClientId, out _) && Guid.TryParse(BuiltInClientId, out _)) return BuiltInClientId;
         if (!Guid.TryParse(s.OnlineClientId, out _))
         {

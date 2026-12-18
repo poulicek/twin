@@ -9,9 +9,9 @@ internal sealed class Transfer
     public interface ICloud
     {
         List<Entry> List(string dir);
-        void Download(OnlineDrive.Item item, string localDir, string name);      // a folder with everything below; an existing file is replaced
+        void Download(OnlineItem item, string localDir, string name);      // a folder with everything below; an existing file is replaced
         void Upload(string local, string dir, string name);
-        void Copy(OnlineDrive.Item item, string dir, string name, bool move);      // within OneDrive
+        void Copy(OnlineItem item, string dir, string name, bool move);      // within OneDrive
         void Delete(string path);
     }
 
@@ -22,7 +22,7 @@ internal sealed class Transfer
         public List<string> Originals = new();                  // local items to put into the Recycle Bin (a move)
         public List<string> Gone = new();                       // OneDrive items that are not there any more
         public List<(string Name, string Problem)> Failed = new();
-        public List<OnlineDrive.Item> Left = new();             // what did not arrive
+        public List<OnlineItem> Left = new();             // what did not arrive
         public List<string> Targets = new();                    // where the chosen items arrived
         public List<string> Kept = new();                       // a move: the copy arrived, but the original is still where it was
 
@@ -39,7 +39,7 @@ internal sealed class Transfer
     // One step: a file, or a folder that does not exist there yet. A folder that does is merged: its Children are the steps.
     private sealed class Node
     {
-        public OnlineDrive.Item Item; public string Dir = "", Name = ""; public bool Clash; public State State; public string Problem = ""; public List<Node>? Children;
+        public OnlineItem Item; public string Dir = "", Name = ""; public bool Clash; public State State; public string Problem = ""; public List<Node>? Children;
         public bool Complete => Children?.All(c => c.Complete) ?? State == State.Arrived;
         public IEnumerable<Node> Steps => Children?.SelectMany(c => c.Steps) ?? new[] { this };
         public IEnumerable<Node> Arrived => Complete ? new[] { this } : Children?.SelectMany(c => c.Arrived) ?? Array.Empty<Node>();      // the largest complete parts
@@ -48,10 +48,10 @@ internal sealed class Transfer
 
     private readonly string _dest; private readonly bool _move; private readonly ICloud _cloud; private readonly PaneLocation _to;
     private readonly List<Node> _top;
-    private readonly Func<OnlineDrive.Item, string>? _names;      // the name an item gets there (copying under another name); null = its own
-    private string NameOf(OnlineDrive.Item i) => _names?.Invoke(i) ?? OnlinePath.Leaf(i.Path);
+    private readonly Func<OnlineItem, string>? _names;      // the name an item gets there (copying under another name); null = its own
+    private string NameOf(OnlineItem i) => _names?.Invoke(i) ?? OnlinePath.Leaf(i.Path);
 
-    private Transfer(List<OnlineDrive.Item> items, string dest, bool move, ICloud cloud, Func<OnlineDrive.Item, string>? names)
+    private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names)
     {
         _dest = dest; _move = move; _cloud = cloud; _to = PaneLocation.Of(dest); _names = names;
         if (_to.Kind == LocationKind.ThisPc) throw new IOException("Open a folder first");
@@ -61,7 +61,7 @@ internal sealed class Transfer
         _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
-    public static Transfer Plan(IEnumerable<OnlineDrive.Item> items, string dest, bool move, ICloud? cloud = null, Func<OnlineDrive.Item, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineDrive.Cloud, names);
+    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineDrive.Cloud, names);
 
     public bool Empty => _top.Count == 0;
 
@@ -94,18 +94,18 @@ internal sealed class Transfer
     private static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
     // The kind of place an item is in (an archive itself is a file in a folder).
-    private static LocationKind KindOf(OnlineDrive.Item item) => PaneLocation.Of(PaneLocation.ParentOf(item.Path) ?? "").Kind is var k && k == LocationKind.ThisPc ? LocationKind.Folder : k;
+    private static LocationKind KindOf(OnlineItem item) => PaneLocation.Of(PaneLocation.ParentOf(item.Path) ?? "").Kind is var k && k == LocationKind.ThisPc ? LocationKind.Folder : k;
 
     private List<Entry> List(string dir) => OnlinePath.Is(dir) ? _cloud.List(dir) : PaneLocation.Of(dir).List(true, null).Items;
 
     // Windows cuts dots and spaces at the end of a name: "a." would replace "a" without a question.
     private string NameThere(string name) => _to.Kind == LocationKind.Folder && name.TrimEnd('.', ' ') is { Length: > 0 } n ? n : name;
 
-    private List<Node> Group(List<OnlineDrive.Item> items, string dir, bool top = false)
+    private List<Node> Group(List<OnlineItem> items, string dir, bool top = false)
     {
         var there = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         if (items.Count > 0) foreach (var e in List(dir)) there.TryAdd(e.Name, e);
-        string Wanted(OnlineDrive.Item i) => NameThere(top ? NameOf(i) : OnlinePath.Leaf(i.Path));
+        string Wanted(OnlineItem i) => NameThere(top ? NameOf(i) : OnlinePath.Leaf(i.Path));
         var wanted = items.Select(Wanted).ToHashSet(StringComparer.OrdinalIgnoreCase); var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodes = new List<Node>();
         foreach (var item in items)
@@ -122,7 +122,7 @@ internal sealed class Transfer
             else
             {
                 node.Name = old.Name;
-                node.Children = Group(List(item.Path).Select(e => new OnlineDrive.Item(Join(item.Path, e.Name), e.IsDir, e.Time)).ToList(), Join(dir, old.Name));
+                node.Children = Group(List(item.Path).Select(e => new OnlineItem(Join(item.Path, e.Name), e.IsDir, e.Time)).ToList(), Join(dir, old.Name));
             }
         }
         return nodes;
@@ -166,7 +166,7 @@ internal sealed class Transfer
     private void Online(List<Node> steps, Action<string>? say, IWorkProgress? progress)
     {
         string? stop = null; int i = 0;
-        var at = progress == null ? null : new ItemSteps(progress, steps.Count); using var watched = OnlineDrive.Watch(at);
+        var at = progress == null ? null : new ItemSteps(progress, steps.Count); using var watched = OnlineTransport.Watch(at);
         foreach (var n in steps)
         {
             if (stop == null && progress?.Cancelled == true) stop = "Cancelled";

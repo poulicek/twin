@@ -117,7 +117,7 @@ public class ZipTests
     [TestMethod] public void Stopped_while_extracting_there_is_no_half_file()
     {
         Make(("a", A), ("d", D), ("b", B)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
-        var plan = Transfer.Plan(new[] { "a", "d", "b" }.Select(n => new OnlineDrive.Item(_zip + "\\" + n, false, default)), to, true);
+        var plan = Transfer.Plan(new[] { "a", "d", "b" }.Select(n => new OnlineItem(_zip + "\\" + n, false, default)), to, true);
         var r = plan.Run(true, null, new StopAt(2_000_000));
         Assert.IsTrue(r.Cancelled); Assert.HasCount(2, r.Left);
         CollectionAssert.AreEqual(new[] { "a" }, Directory.GetFiles(to).Select(Path.GetFileName).ToArray());
@@ -146,7 +146,7 @@ public class ZipTests
     [TestMethod] public void Stopped_after_the_copy_it_says_copied_not_moved()
     {
         Make(("a", A), ("b", B), ("c", C)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
-        var plan = Transfer.Plan(new[] { "a", "b" }.Select(n => new OnlineDrive.Item(_zip + "\\" + n, false, default)), to, true);
+        var plan = Transfer.Plan(new[] { "a", "b" }.Select(n => new OnlineItem(_zip + "\\" + n, false, default)), to, true);
         var r = plan.Run(true, null, new StopWhen(() => File.Exists(to + "\\b")));
         Assert.IsTrue(r.Cancelled); Assert.IsEmpty(r.Left); Assert.HasCount(2, r.Kept); Assert.AreEqual("Cancelled: 2 item(s) copied, the originals are still there", r.Summary(true));
         Holds(("a", A), ("b", B), ("c", C));
@@ -212,7 +212,7 @@ public class ZipTests
     {
         const string one = "á-old.txt", two = "é-old.txt"; Old(852, (one, A), (two, C)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to);
         var items = ZipOps.Read(_zip, "", null); Assert.HasCount(2, items);
-        var r = Transfer.Plan(items.Select(i => new OnlineDrive.Item(_zip + "\\" + i.Name, false, default)), to, true).Run(true);
+        var r = Transfer.Plan(items.Select(i => new OnlineItem(_zip + "\\" + i.Name, false, default)), to, true).Run(true);
         Assert.AreEqual(2, r.Done); Assert.IsEmpty(r.Failed); Assert.HasCount(2, Directory.GetFiles(to)); CollectionAssert.AreEquivalent(new[] { A.Length, C.Length }, Directory.GetFiles(to).Select(f => (int)new FileInfo(f).Length).ToArray()); Assert.IsEmpty(ZipOps.Read(_zip, "", null));
         Old(852, (one, A), (two, C)); ZipOps.Delete(_zip, new[] { (ZipOps.Read(_zip, "", null)[0].Name, false) }); Assert.HasCount(1, ZipOps.Read(_zip, "", null));
     }
@@ -227,7 +227,7 @@ public class ZipTests
     [TestMethod] public void A_name_with_a_dot_at_the_end_does_not_replace_another_file()
     {
         Make(("note.", A)); var to = Path.Combine(_dir, "out"); Directory.CreateDirectory(to); File.WriteAllText(to + "\\note", "mine");
-        var plan = Transfer.Plan(new[] { new OnlineDrive.Item(_zip + "\\note.", false, default) }, to, false); Assert.HasCount(1, plan.Clashes); plan.Run(false); Assert.AreEqual("mine", File.ReadAllText(to + "\\note"));
+        var plan = Transfer.Plan(new[] { new OnlineItem(_zip + "\\note.", false, default) }, to, false); Assert.HasCount(1, plan.Clashes); plan.Run(false); Assert.AreEqual("mine", File.ReadAllText(to + "\\note"));
     }
 
     [TestMethod] public void An_empty_archive_that_gets_files_begins_with_a_file()

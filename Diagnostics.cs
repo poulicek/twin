@@ -22,7 +22,7 @@ internal static class Diagnostics
                 l.Add($"{t} -> {p ?? "null"}" + (p == null ? "" : $" | parent={OnlinePath.Parent(p)} | leaf={OnlinePath.Leaf(p)} | split={OnlinePath.Split(p)}"));
             }
             foreach (var u in new[] { "https://1drv.ms/f/s!Abc", "https://onedrive.live.com/?id=1", "https://evil.example/1drv.ms", "http://1drv.ms/x", "C:\\x" }) l.Add($"{u} link={OnlinePath.IsLink(u)}");
-            OnlineDrive.Config = new Settings { OnlineMounts = { new OnlineMount { Name = "Photos" } } };
+            OnlineTransport.Config = new Settings { OnlineMounts = { new OnlineMount { Name = "Photos" } } };
             foreach (var o in new[] { "onedrive:\\OneDrive\\Docs", "onedrive:\\Photos\\Trip", "onedrive:\\OneDrive", "onedrive:\\", "C:\\x" }) l.Add($"migrate {o} -> {OnlineDrive.MigrateOld(o)}");
             File.WriteAllLines(args[1], l); return true;
         }
@@ -50,7 +50,7 @@ internal static class Diagnostics
         }
         if (args.Length == 3 && args[0] == "--onlinesearch")      // diagnostic: OneDrive search below Documents; args: names|content query. Needs an existing sign-in.
         {
-            OnlineDrive.Config = new Settings(); var hits = new List<string>(); var sw = System.Diagnostics.Stopwatch.StartNew();
+            OnlineTransport.Config = new Settings(); var hits = new List<string>(); var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 if (!OnlineAuth.SignedIn()) throw new Exception("not signed in (this diagnostic never opens a sign-in)");
@@ -63,7 +63,7 @@ internal static class Diagnostics
         }
         if (args.Length == 2 && args[0] == "--authtest")      // diagnostic: a pending sign-in must not block SignedIn, and Esc (CancelSignIn) must end it
         {
-            var log = new List<string>(); OnlineAuth.StoreDir = Path.Combine(Path.GetTempPath(), "twin-authtest"); OnlineDrive.Config = new Settings(); OnlineAuth.OpenBrowser = u => log.Add("browser asked to open " + u.Length + " chars");
+            var log = new List<string>(); OnlineAuth.StoreDir = Path.Combine(Path.GetTempPath(), "twin-authtest"); OnlineTransport.Config = new Settings(); OnlineAuth.OpenBrowser = u => log.Add("browser asked to open " + u.Length + " chars");
             string? res = null; var t = new Thread(() => { try { OnlineAuth.GetToken(); res = "token"; } catch (Exception ex) { res = ex.Message; } }); t.Start();
             var sw = System.Diagnostics.Stopwatch.StartNew(); long worst = 0;
             while (sw.ElapsedMilliseconds < 3000) { var a = sw.ElapsedMilliseconds; _ = OnlineAuth.SignedIn(); worst = Math.Max(worst, sw.ElapsedMilliseconds - a); Thread.Sleep(50); }

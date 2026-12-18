@@ -81,7 +81,7 @@ internal sealed class FileCommands
 
     // Everything else: to or from an archive or OneDrive. `question` is asked in any case, otherwise only when files would be overwritten.
     // null = the user said no. Throws when nothing could be done.
-    private async Task<Transfer.Result?> Carry(List<OnlineDrive.Item> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "", Func<OnlineDrive.Item, string>? name = null)
+    private async Task<Transfer.Result?> Carry(List<OnlineItem> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "", Func<OnlineItem, string>? name = null)
     {
         var plan = await Task.Run(() => Transfer.Plan(items, to, move, null, name));
         if (plan.Empty) { pane.ShowMessage("Already there"); return new(); }
@@ -180,7 +180,7 @@ internal sealed class FileCommands
         Refresh();
     }
 
-    private static List<OnlineDrive.Item> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineDrive.Item(pane.PathOf(i), i.IsDir, i.Time)).ToList();
+    private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
 
     // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
     private async void DuplicateSelected(List<Entry>? only)
@@ -262,7 +262,7 @@ internal sealed class FileCommands
         {
             foreach (var zip in zips)
             {
-                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineDrive.Item(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList());
+                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList());
                 var to = here ? Path.GetDirectoryName(zip)! : ZipOps.FolderFor(zip);
                 if (!here) Directory.CreateDirectory(to);
                 var r = await Carry(items, to, false, src, "Extract");
@@ -346,10 +346,10 @@ internal sealed class FileCommands
     }
 
     // Items dropped on a OneDrive folder or an open archive, `dir`.
-    public async void Drop(PaneView pane, string dir, List<OnlineDrive.Item> items, bool move) => await PasteItems(pane, dir, items, move);
+    public async void Drop(PaneView pane, string dir, List<OnlineItem> items, bool move) => await PasteItems(pane, dir, items, move);
 
     // From or to OneDrive or an archive. null = the user said no, or it failed.
-    private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineDrive.Item> items, bool move)
+    private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineItem> items, bool move)
     {
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…"); using var work = _work.Start(move ? "moving" : "copying");
         Transfer.Result? r = null;

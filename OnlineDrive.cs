@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using static Twin.OnlineTransport;
 
 namespace Twin;
 
@@ -27,19 +28,9 @@ internal static class OnlineDrive
     private const string HomeName = "OneDrive";
     private const string Graph = "https://graph.microsoft.com/v1.0/";
 
-    public static Settings? Config;                                     // set by MainForm
-    // The way to OneDrive. Everything above it (addresses, paging, retries, uploads in pieces) is the same for the tests, which answer themselves.
-    internal static HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
     // who = the account (null = the first one); true = its last token was refused
     internal static Func<string?, bool, string> Token = (who, refused) => OnlineAuth.GetToken(who, refused);
     internal static Func<string?, string> Account = who => OnlineAuth.Id(who);
-    internal static Action<TimeSpan> Wait = Thread.Sleep;
-
-    public readonly record struct Item(string Path, bool IsDir, DateTime Time)
-    {
-        public static Item Local(string path) { bool dir = Directory.Exists(path); return new(path, dir, dir ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path)); }
-    }
-
     // Paths saved while the own drive was the first-level folder "OneDrive" and links were plain first-level names (`onedrive:\OneDrive\x`, `onedrive:\Photos\x`).
     public static string MigrateOld(string path)
     {
@@ -102,12 +93,6 @@ internal static class OnlineDrive
         if (!j.TryGetProperty("folder", out _)) throw new OnlineException("That link points to a file; open a link to a folder");
         var drive = j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "";
         return new OnlineMount { Name = CleanName(j.GetProperty("name").GetString() ?? "Shared"), DriveId = drive, ItemId = j.GetProperty("id").GetString() ?? "", Link = link.Trim().Trim('"'), Account = who };
-    }
-
-    public static string CleanName(string n)
-    {
-        var c = string.Concat(n.Split(System.IO.Path.GetInvalidFileNameChars())).Trim();
-        return c.Length == 0 ? "Shared" : c;
     }
 
     public static string UniqueMountName(string wanted)
@@ -192,39 +177,6 @@ internal static class OnlineDrive
         var j = Get(Url(path) + "?$select=id,parentReference");
         return (j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "", j.GetProperty("id").GetString() ?? "");
     }
-
-    // ---- waiting -----------------------------------------------------------------------------------------------------
-    // The transfer this thread works on: told how far the file is, asked whether to stop.
-    [ThreadStatic] private static IWorkProgress? _work;
-    internal static IWorkProgress? Work => _work;
-    public static IDisposable Watch(IWorkProgress? work) { _work = work; return new Unwatch(); }
-    private sealed class Unwatch : IDisposable { public void Dispose() => _work = null; }
-    internal static void CheckStop() { if (_work?.Cancelled == true) throw new OperationCanceledException("Cancelled"); }
-
-    internal static TimeSpan Silence = TimeSpan.FromSeconds(90);      // a download that brings nothing for so long is over (the time limit of HttpClient ends with the headers)
-
-    internal static T Await<T>(Func<CancellationToken, Task<T>> start, bool stoppable, TimeSpan? limit = null)
-    {
-        var stop = new CancellationTokenSource(); var clock = System.Diagnostics.Stopwatch.StartNew();
-        var t = Task.Run(() => start(stop.Token));
-        while (Task.WaitAny(new Task[] { t }, 100) < 0)
-        {
-            bool cancelled = stoppable && _work?.Cancelled == true;
-            if (!cancelled && !(clock.Elapsed > limit)) continue;
-            stop.Cancel(); _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            if (cancelled) throw new OperationCanceledException("Cancelled");
-            throw new OnlineException("The connection to the online drive was lost", offline: true);
-        }
-        return t.GetAwaiter().GetResult();
-    }
-
-    internal static void Pause(TimeSpan time, bool stoppable)
-    {
-        if (!stoppable || _work == null) { Wait(time); return; }
-        for (var t = System.Diagnostics.Stopwatch.StartNew(); t.Elapsed < time;) { CheckStop(); Thread.Sleep(200); }
-    }
-
-    internal static string Text(HttpResponseMessage r) => Await(ct => r.Content.ReadAsStringAsync(ct), false, Silence);
 
     // ---- HTTP --------------------------------------------------------------------------------------------------------
     // stoppable: for contents only; a change on the server that is under way is waited for
@@ -419,9 +371,9 @@ internal static class OnlineDrive
     private sealed class Steps : Transfer.ICloud
     {
         public List<Entry> List(string dir) => Read(dir, null);
-        public void Download(Item item, string localDir, string name) { if (OnlinePath.IsGoogle(item.Path)) GoogleDrive.Cloud.Download(item, localDir, name); else DownloadTree(item.Path, item.IsDir, item.Time, localDir, name, Marked(item.Path)); }
+        public void Download(OnlineItem item, string localDir, string name) { if (OnlinePath.IsGoogle(item.Path)) GoogleDrive.Cloud.Download(item, localDir, name); else DownloadTree(item.Path, item.IsDir, item.Time, localDir, name, Marked(item.Path)); }
         public void Upload(string local, string dir, string name) { if (OnlinePath.IsGoogle(dir)) GoogleDrive.Cloud.Upload(local, dir, name); else UploadTree(local, dir, name); }
-        public void Copy(Item item, string dir, string name, bool move)
+        public void Copy(OnlineItem item, string dir, string name, bool move)
         {
             bool from = OnlinePath.IsGoogle(item.Path), to = OnlinePath.IsGoogle(dir);
             if (from && to && OnlineServices.AccountOf(item.Path) == OnlineServices.AccountOf(dir)) GoogleDrive.CopyWithin(item, dir, name, move);      // (another account of Drive: through a temporary copy, too)
@@ -433,7 +385,7 @@ internal static class OnlineDrive
     }
 
     // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
-    public static string Duplicate(Item it)
+    public static string Duplicate(OnlineItem it)
     {
         if (OnlinePath.IsGoogle(it.Path)) return GoogleDrive.Duplicate(it);
         var dir = OnlinePath.Parent(it.Path); var leaf = OnlinePath.Leaf(it.Path);
@@ -445,7 +397,7 @@ internal static class OnlineDrive
         return name;
     }
 
-    private static void CloudToCloud(Item it, string destDir, string name, bool move)
+    private static void CloudToCloud(OnlineItem it, string destDir, string name, bool move)
     {
         var (sd, _) = ItemIds(it.Path); var (dd, did) = ItemIds(destDir);
         if (!string.Equals(sd, dd, StringComparison.OrdinalIgnoreCase))
@@ -476,7 +428,7 @@ internal static class OnlineDrive
             using var r = Send(HttpMethod.Get, monitor);
             if ((int)r.StatusCode is 303 or 302) return;
             Check(r);
-            if (_work?.Cancelled == true) throw new OnlineException("no longer waited for, OneDrive may still finish this copy");
+            if (Work?.Cancelled == true) throw new OnlineException("no longer waited for, OneDrive may still finish this copy");
             using var d = JsonDocument.Parse(Text(r));
             var st = d.RootElement.TryGetProperty("status", out var s) ? s.GetString() : "";
             if (st == "completed") return;
@@ -488,12 +440,6 @@ internal static class OnlineDrive
 
     // files that come from somebody else's link carry the "from the internet" mark, like a browser download
     private static bool Marked(string path) => !OnlinePath.IsAccount(OnlinePath.Split(path).Mount);
-
-    internal static string SafeName(string name)
-    {
-        if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) throw new OnlineException("Cannot use this name on disk: " + name);
-        return name;
-    }
 
     private static void DownloadTree(string src, bool isDir, DateTime time, string destDir, string name, bool mark)
     {
@@ -522,7 +468,7 @@ internal static class OnlineDrive
                 using (var fs = File.Create(part))
                 {
                     var from = r1.Content.ReadAsStream(); var buf = new byte[1 << 17]; long done = 0, total = r1.Content.Headers.ContentLength ?? 0;
-                    for (int n; (n = Await(ct => from.ReadAsync(buf, ct).AsTask(), true, Silence)) > 0;) { fs.Write(buf, 0, n); done += n; _work?.Report(done, total); CheckStop(); }
+                    for (int n; (n = Await(ct => from.ReadAsync(buf, ct).AsTask(), true, Silence)) > 0;) { fs.Write(buf, 0, n); done += n; Work?.Report(done, total); CheckStop(); }
                     if (total > 0 && done != total) throw new OnlineException("The connection to OneDrive was lost", offline: true);
                 }
                 File.Move(part, target, true);
@@ -567,7 +513,7 @@ internal static class OnlineDrive
         long pos = 0;
         while (pos < len)
         {
-            _work?.Report(pos, len);
+            Work?.Report(pos, len);
             int n = 0;
             while (n < buf.Length && pos + n < len) { int k = fs.Read(buf, n, (int)Math.Min(buf.Length - n, len - pos - n)); if (k <= 0) break; n += k; }
             long from = pos;

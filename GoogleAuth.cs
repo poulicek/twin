@@ -183,7 +183,7 @@ internal static class GoogleAuth
                 (Main.Access, Main.Refresh, Main.Expires, Main.Id, Main.Name, Main.User) = (s.Access, s.Refresh, s.Expires, s.Id, s.Name, s.User);
                 Main.Save(); return (null, true);
             }
-        var name = OnlineDrive.CleanName(s.Name.Length > 0 ? s.Name : "Google account"); var free = name; var taken = More();
+        var name = OnlineTransport.CleanName(s.Name.Length > 0 ? s.Name : "Google account"); var free = name; var taken = More();
         for (int i = 2; taken.Contains(free, StringComparer.OrdinalIgnoreCase); i++) free = $"{name} ({i})";
         lock (s.Gate) { s.Name = free; s.Trial = false; s.Save(); }
         return (free, true);
@@ -191,7 +191,7 @@ internal static class GoogleAuth
 
     private static (string Id, string Secret) Client()
     {
-        var s = OnlineDrive.Config ?? throw new OnlineException("Google Drive is not available");
+        var s = OnlineTransport.Config ?? throw new OnlineException("Google Drive is not available");
         if (string.IsNullOrWhiteSpace(s.GoogleClientId) || string.IsNullOrWhiteSpace(s.GoogleClientSecret))
         {
             var got = AskClient?.Invoke();

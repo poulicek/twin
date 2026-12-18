@@ -20,9 +20,9 @@ public sealed class TransferTests
         private static void CopyTree(string a, string b) { if (File.Exists(a)) { File.Copy(a, b, true); return; } Directory.CreateDirectory(b); foreach (var f in Directory.GetFileSystemEntries(a)) CopyTree(f, Path.Combine(b, Path.GetFileName(f))); }
         private static void Remove(string p) { if (Directory.Exists(p)) Directory.Delete(p, true); else File.Delete(p); }
         public List<Entry> List(string dir) => PaneLocation.Of(Map(dir)).List(true, null).Items;
-        public void Download(OnlineDrive.Item i, string dir, string name) { Try(name); CopyTree(Map(i.Path), Path.Combine(dir, name)); }
+        public void Download(OnlineItem i, string dir, string name) { Try(name); CopyTree(Map(i.Path), Path.Combine(dir, name)); }
         public void Upload(string local, string dir, string name) { Try(name); CopyTree(local, Path.Combine(Map(dir), name)); }
-        public void Copy(OnlineDrive.Item i, string dir, string name, bool move) { Try(name); CopyTree(Map(i.Path), Path.Combine(Map(dir), name)); if (move) Remove(Map(i.Path)); }
+        public void Copy(OnlineItem i, string dir, string name, bool move) { Try(name); CopyTree(Map(i.Path), Path.Combine(Map(dir), name)); if (move) Remove(Map(i.Path)); }
         public void Delete(string path) => Remove(Map(path));
     }
 
@@ -55,10 +55,10 @@ public sealed class TransferTests
         return string.Join(" ", za.Entries.Where(e => e.Name.Length > 0).Select(e => { using var r = new StreamReader(e.Open()); return e.FullName + "=" + r.ReadToEnd(); }).OrderBy(x => x, StringComparer.Ordinal));
     }
 
-    private static List<OnlineDrive.Item> Items(string dir, params string[] names) =>
-        names.Select(n => new OnlineDrive.Item(Path.Combine(dir, n), !n.Contains('.'), DateTime.Now)).ToList();
+    private static List<OnlineItem> Items(string dir, params string[] names) =>
+        names.Select(n => new OnlineItem(Path.Combine(dir, n), !n.Contains('.'), DateTime.Now)).ToList();
 
-    private Transfer.Result Go(List<OnlineDrive.Item> items, string dest, bool move = false, string clashes = "", bool overwrite = true)
+    private Transfer.Result Go(List<OnlineItem> items, string dest, bool move = false, string clashes = "", bool overwrite = true)
     {
         var t = Transfer.Plan(items, dest, move, _cloud);
         Assert.AreEqual(clashes, string.Join(" ", t.Clashes));
@@ -195,7 +195,7 @@ public sealed class TransferTests
     public void NamesThatDifferInCaseAreSeparateEntries()
     {
         var zip = Zip("z", "README.md=1", "readme.md=2", "d/A.txt=3", "d/a.txt=4"); var to = Make("to");
-        Go(PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineDrive.Item(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList(), to, move: true);
+        Go(PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList(), to, move: true);
         Assert.AreEqual("README.md=1 d\\A.txt=3 d\\a (2).txt=4 readme (2).md=2", Show(to)); Assert.AreEqual("", Show(zip));
     }
 

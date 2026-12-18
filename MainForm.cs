@@ -143,7 +143,7 @@ internal sealed class MainForm : ThemedForm
     {
         _saved = new(_s);
         MainWindow = true;
-        OnlineDrive.Config = _s;
+        OnlineTransport.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
         OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive",
             "Paste the Application (client) ID of your own app registration (see README, \"OneDrive\"):", "")) : null;
@@ -797,7 +797,7 @@ internal sealed class MainForm : ThemedForm
             var who = pane.InOnline && !OnlinePath.IsGoogle(pane.Path) ? OnlineDrive.AccountOf(pane.Path) : null;
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
             var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
-            if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineDrive.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
+            if (known == null) { m.Name = OnlineDrive.UniqueMountName(OnlineTransport.CleanName(m.Name)); OnlineDrive.AddMount(m); known = m; }
             pane.Navigate(OnlinePath.RootOf(known.Name));
         }
         catch (Exception ex) { pane.ShowMessage(ex.Message); }

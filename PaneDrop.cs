@@ -10,7 +10,7 @@ internal sealed partial class PaneView
     private const int NoDrop = -1, WholePanel = -2;
     private int _dropRow = NoDrop;      // highlighted target while something is dragged over: a folder row, the whole panel, or nothing
     private DropTarget? _drop;
-    public event Action<PaneView, string, List<OnlineDrive.Item>, bool>? ItemsDropped;      // (pane, folder on OneDrive or in an archive, items, move)
+    public event Action<PaneView, string, List<OnlineItem>, bool>? ItemsDropped;      // (pane, folder on OneDrive or in an archive, items, move)
 
     private void RegisterDrop()
     {
@@ -50,7 +50,7 @@ internal sealed partial class PaneView
     // A drop that Twin does itself, to or from OneDrive: upload local files or move / copy OneDrive items (FileCommands does the work).
     private void DropItems(string dir, string[] files, List<(string Path, bool IsDir)> online, bool move)
     {
-        var items = online.Count > 0 ? online.Select(o => new OnlineDrive.Item(o.Path, o.IsDir, default)).ToList() : files.Select(OnlineDrive.Item.Local).ToList();
+        var items = online.Count > 0 ? online.Select(o => new OnlineItem(o.Path, o.IsDir, default)).ToList() : files.Select(OnlineItem.Local).ToList();
         if (items.Count > 0) ItemsDropped?.Invoke(this, dir, items, move);
     }
 
@@ -129,7 +129,7 @@ internal sealed partial class PaneView
                 }
                 uint shown = here ? Copy : 0; var p = Pt(pt); _image?.Drop(data, ref p, shown);
                 _target = null;      // Drop ends the target's drag: no DragLeave after it
-                if (zipDir != null) { pane.ItemsDropped?.Invoke(pane, zipDir, files.Select(OnlineDrive.Item.Local).ToList(), false); effect = Copy; }
+                if (zipDir != null) { pane.ItemsDropped?.Invoke(pane, zipDir, files.Select(OnlineItem.Local).ToList(), false); effect = Copy; }
                 else if (target != null) { effect = allowed; if (target.Drop(data, keys, pt, ref effect) != 0) effect = 0; pane.Refresh2(); }
             }
             catch (Exception ex) { effect = 0; pane.ShowMessage(ex.Message); }

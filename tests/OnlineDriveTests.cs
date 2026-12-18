@@ -15,12 +15,12 @@ public class OnlineDriveTests
     }
 
     private readonly List<string> _log = new(); private readonly List<TimeSpan> _waits = new(); private string _account = "";
-    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Action<TimeSpan>, Settings?) _real = (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config);
-    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = (_, f) => f ? "new" : "old"; OnlineDrive.Account = _ => _account; OnlineDrive.Wait = _waits.Add; OnlineDrive.Config = new(); }
-    [TestCleanup] public void After() => (OnlineDrive.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineDrive.Wait, OnlineDrive.Config) = _real;
+    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Action<TimeSpan>, Settings?) _real = (OnlineTransport.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineTransport.Wait, OnlineTransport.Config);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = (_, f) => f ? "new" : "old"; OnlineDrive.Account = _ => _account; OnlineTransport.Wait = _waits.Add; OnlineTransport.Config = new(); }
+    [TestCleanup] public void After() => (OnlineTransport.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineTransport.Wait, OnlineTransport.Config) = _real;
 
     private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
-    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineDrive.Http = new(new Fake((r, body) =>
+    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineTransport.Http = new(new Fake((r, body) =>
     {
         var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body.Length}");
         return rest(u, r) ?? (u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{_account}\"}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : Ok("{\"value\":[]}"));
@@ -93,7 +93,7 @@ public class OnlineDriveTests
         try
         {
             Answers((u, _) => u.Contains("/content") ? Ok("x") : u.Contains("lastModified") ? Ok("{\"lastModifiedDateTime\":\"2020-05-06T07:08:09Z\"}") : null);
-            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"onedrive:\a.txt", false, default), dir, "a.txt"); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTimeUtc(dir + "\\a.txt"));
+            OnlineDrive.Cloud.Download(new OnlineItem(@"onedrive:\a.txt", false, default), dir, "a.txt"); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetLastWriteTimeUtc(dir + "\\a.txt"));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -109,16 +109,16 @@ public class OnlineDriveTests
 
     [TestMethod] public void A_download_can_be_stopped_and_one_that_is_silent_ends()
     {
-        var dir = Directory.CreateTempSubdirectory("twin-slow").FullName; var silence = OnlineDrive.Silence;
+        var dir = Directory.CreateTempSubdirectory("twin-slow").FullName; var silence = OnlineTransport.Silence;
         try
         {
             Answers((u, _) => u.Contains("/content") ? new(HttpStatusCode.OK) { Content = new StreamContent(new Slow(20, 60_000)) } : null);
-            var items = new[] { "a", "b" }.Select(n => new OnlineDrive.Item(@"onedrive:\" + n, false, DateTime.Now)); var clock = System.Diagnostics.Stopwatch.StartNew();
+            var items = new[] { "a", "b" }.Select(n => new OnlineItem(@"onedrive:\" + n, false, DateTime.Now)); var clock = System.Diagnostics.Stopwatch.StartNew();
             var stop = new StopLater(400); var r = Transfer.Plan(items, dir, true).Run(true, null, stop); Assert.IsTrue(r.Cancelled); Assert.HasCount(2, r.Left); Assert.AreEqual(0, r.Done); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsTrue(stop.Told > 5); Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE")));
             Assert.IsTrue(r.Failed.All(f => f.Problem == "Cancelled"));
-            OnlineDrive.Silence = TimeSpan.FromMilliseconds(500); r = Transfer.Plan(items, dir, true).Run(true); Assert.IsFalse(r.Cancelled); Assert.HasCount(2, r.Left); StringAssert.Contains(r.Failed[0].Problem, "lost"); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsTrue(clock.ElapsedMilliseconds < 8000);
+            OnlineTransport.Silence = TimeSpan.FromMilliseconds(500); r = Transfer.Plan(items, dir, true).Run(true); Assert.IsFalse(r.Cancelled); Assert.HasCount(2, r.Left); StringAssert.Contains(r.Failed[0].Problem, "lost"); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsTrue(clock.ElapsedMilliseconds < 8000);
         }
-        finally { OnlineDrive.Silence = silence; Directory.Delete(dir, true); }
+        finally { OnlineTransport.Silence = silence; Directory.Delete(dir, true); }
     }
 
     [TestMethod] public void A_download_that_ends_early_is_not_a_file()
@@ -127,7 +127,7 @@ public class OnlineDriveTests
         try
         {
             Answers((u, _) => { if (!u.Contains("/content")) return null; var c = new StreamContent(new MemoryStream(new byte[500])); c.Headers.ContentLength = 900; return new(HttpStatusCode.OK) { Content = c }; });
-            var r = Transfer.Plan(new[] { new OnlineDrive.Item(@"onedrive:\a", false, DateTime.Now) }, dir, true).Run(true); Assert.HasCount(1, r.Failed); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE")));
+            var r = Transfer.Plan(new[] { new OnlineItem(@"onedrive:\a", false, DateTime.Now) }, dir, true).Run(true); Assert.HasCount(1, r.Failed); Assert.IsEmpty(Directory.GetFiles(dir)); Assert.IsFalse(_log.Any(x => x.StartsWith("DELETE")));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -142,7 +142,7 @@ public class OnlineDriveTests
         {
             OnlineAuth.OpenBrowser = url => { page = Uri.UnescapeDataString(url); var q = System.Text.RegularExpressions.Regex.Match(url, "redirect_uri=([^&]+).*&state=([^&]+)"); _ = web.GetAsync(Uri.UnescapeDataString(q.Groups[1].Value) + "?code=" + user + "&state=" + q.Groups[2].Value); };
             OnlineAuth.Http = new HttpClient(new Fake((_, body) => { var who = System.Text.RegularExpressions.Regex.Match(body, "(?:&code=|refresh_token=r-)(\\w)").Groups[1].Value; return Ok($"{{\"access_token\":\"t-{who}\",\"expires_in\":3600,\"refresh_token\":\"r-{who}\",\"id_token\":\"x.{B64($"{{\"email\":\"{who}@example.com\",\"oid\":\"user-{who}\"}}")}.x\"}}"); }));
-            OnlineDrive.Http = new(new Fake((r, _) =>
+            OnlineTransport.Http = new(new Fake((r, _) =>
             {
                 var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); var who = r.Headers.Authorization!.Parameter![2..]; _log.Add(who + " " + u);
                 if (u.Contains("/shares/")) return who == "a" ? Ok("{}", HttpStatusCode.Forbidden) : Ok("{\"id\":\"I\",\"name\":\"Trip\",\"folder\":{},\"parentReference\":{\"driveId\":\"Other\"}}");

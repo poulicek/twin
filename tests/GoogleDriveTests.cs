@@ -17,15 +17,15 @@ public class GoogleDriveTests
     }
 
     private readonly List<string> _log = new(); private string _account = "";
-    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Settings?, TimeSpan) _real = (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor);
-    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); GoogleDrive.Token = (_, f) => f ? "new" : "old"; GoogleDrive.Account = _ => _account; OnlineDrive.Config = new(); }
-    [TestCleanup] public void After() => (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor) = _real;
+    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Settings?, TimeSpan) _real = (OnlineTransport.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineTransport.Config, GoogleDrive.KeepFor);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); GoogleDrive.Token = (_, f) => f ? "new" : "old"; GoogleDrive.Account = _ => _account; OnlineTransport.Config = new(); }
+    [TestCleanup] public void After() => (OnlineTransport.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineTransport.Config, GoogleDrive.KeepFor) = _real;
 
     private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
     private static string F(string id, string name, string mime = "text/plain", long size = 0) => $"{{\"id\":\"{id}\",\"name\":\"{name}\",\"mimeType\":\"{mime}\",\"size\":\"{size}\",\"modifiedTime\":\"2024-01-02T03:04:05Z\"}}";
     private static string Page(params string[] files) => "{\"files\":[" + string.Join(",", files) + "]}";
 
-    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineDrive.Http = new(new Fake((r, body) =>
+    private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineTransport.Http = new(new Fake((r, body) =>
     {
         var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body}");
         return rest(u, r) ?? Ok(Page());
@@ -133,14 +133,14 @@ public class GoogleDriveTests
     [TestMethod] public void A_move_changes_the_parent_and_the_name()
     {
         Answers((u, _) => Tree(u));
-        OnlineDrive.Cloud.Copy(new OnlineDrive.Item(@"gdrive:\Docs\a.txt", false, default), @"gdrive:\", "b.txt", move: true);
+        OnlineDrive.Cloud.Copy(new OnlineItem(@"gdrive:\Docs\a.txt", false, default), @"gdrive:\", "b.txt", move: true);
         Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/f1?addParents=root&removeParents=d1") && x.Contains("{\"name\":\"b.txt\"}")));
     }
 
     [TestMethod] public void A_copy_of_a_folder_copies_what_is_in_it()
     {
         Answers((u, r) => Tree(u) ?? (r.Method == HttpMethod.Post && u.Contains("/files?fields=id") ? Ok("{\"id\":\"n1\"}") : null));
-        OnlineDrive.Cloud.Copy(new OnlineDrive.Item(@"gdrive:\Docs", true, default), @"gdrive:\", "Docs - Copy", move: false);
+        OnlineDrive.Cloud.Copy(new OnlineItem(@"gdrive:\Docs", true, default), @"gdrive:\", "Docs - Copy", move: false);
         Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("\"name\":\"Docs - Copy\"") && x.Contains("\"mimeType\":\"" + Folder + "\"")));
         Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("/files/f1/copy") && x.Contains("\"parents\":[\"n1\"]")));
     }
@@ -151,7 +151,7 @@ public class GoogleDriveTests
         try
         {
             Answers((u, _) => Tree(u) ?? (u.Contains("/files/p1/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document") ? Ok("hello") : null));
-            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Plan.docx", false, default), dir, "Plan.docx");
+            OnlineDrive.Cloud.Download(new OnlineItem(@"gdrive:\Plan.docx", false, default), dir, "Plan.docx");
             Assert.AreEqual("hello", File.ReadAllText(Path.Combine(dir, "Plan.docx")));
             Assert.AreEqual(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).ToLocalTime(), File.GetLastWriteTime(Path.Combine(dir, "Plan.docx")));
             Assert.IsEmpty(Directory.GetFiles(dir, "*.part"));
@@ -165,8 +165,8 @@ public class GoogleDriveTests
         try
         {
             Answers((u, _) => u.Contains("sharedWithMe=true") ? Ok(Page(F("s1", "s.txt"))) : u.Contains("/files/s1?alt=media") || u.Contains("/files/f1?alt=media") ? Ok("x") : Tree(u));
-            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Shared with me\s.txt", false, default), dir, "s.txt");
-            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Docs\a.txt", false, default), dir, "a.txt");
+            OnlineDrive.Cloud.Download(new OnlineItem(@"gdrive:\Shared with me\s.txt", false, default), dir, "s.txt");
+            OnlineDrive.Cloud.Download(new OnlineItem(@"gdrive:\Docs\a.txt", false, default), dir, "a.txt");
             StringAssert.Contains(File.ReadAllText(Path.Combine(dir, "s.txt") + ":Zone.Identifier"), "ZoneId=3"); Assert.IsFalse(File.Exists(Path.Combine(dir, "a.txt") + ":Zone.Identifier"));
         }
         finally { Directory.Delete(dir, true); }
@@ -246,11 +246,11 @@ public class GoogleDriveTests
         Answers((u, _) => u.Contains("/files/1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro?") ? Ok("{\"id\":\"1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro\",\"name\":\"Team: photos\",\"mimeType\":\"" + Folder + "\"}") : u.Contains("'1rFR-ZSTw_zbUPTNAf9YW-mL71EtwVnro' in parents") ? Ok(Page(F("t1", "a.jpg"))) : null);
         Assert.IsFalse(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link"));
         var path = GoogleDrive.MountFromLink(link);
-        Assert.AreEqual(@"gdrive:\Opened by link\Team photos", path); Assert.AreEqual(path, GoogleDrive.MountFromLink(link)); Assert.HasCount(1, OnlineDrive.Config!.GoogleLinks);
+        Assert.AreEqual(@"gdrive:\Opened by link\Team photos", path); Assert.AreEqual(path, GoogleDrive.MountFromLink(link)); Assert.HasCount(1, OnlineTransport.Config!.GoogleLinks);
         Assert.AreEqual("a.jpg", string.Join(",", GoogleDrive.Read(path, null).Select(e => e.Name)));
         Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link"));
         Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Rename(path, "x"));
-        OnlineDrive.Delete(path); Assert.IsEmpty(OnlineDrive.Config.GoogleLinks);      // only the link is forgotten
+        OnlineDrive.Delete(path); Assert.IsEmpty(OnlineTransport.Config.GoogleLinks);      // only the link is forgotten
         Assert.IsFalse(_log.Any(x => x.StartsWith("PATCH ")));
     }
 
@@ -268,7 +268,7 @@ public class GoogleDriveTests
         var dir = Directory.CreateTempSubdirectory("twin-gtwo").FullName; var http = GoogleAuth.Http; var browser = GoogleAuth.OpenBrowser; string user = "b", page = ""; using var web = new HttpClient();
         static string B64(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         OnlineAuth.StoreDir = dir; GoogleDrive.Token = (w, f) => GoogleAuth.GetToken(w, f); GoogleDrive.Account = w => GoogleAuth.Id(w);
-        OnlineDrive.Config = new Settings { GoogleClientId = "id", GoogleClientSecret = "secret" };
+        OnlineTransport.Config = new Settings { GoogleClientId = "id", GoogleClientSecret = "secret" };
         try
         {
             GoogleAuth.OpenBrowser = url => { page = Uri.UnescapeDataString(url); var q = System.Text.RegularExpressions.Regex.Match(url, "redirect_uri=([^&]+).*&state=([^&]+)"); _ = web.GetAsync(Uri.UnescapeDataString(q.Groups[1].Value) + "?code=" + user + "&state=" + q.Groups[2].Value); };
@@ -289,7 +289,7 @@ public class GoogleDriveTests
             Assert.AreEqual("f-a.txt", GoogleDrive.Read(@"gdrive:\x", null).Single().Name);
 
             Assert.AreEqual((@"gdrive:\*b@example.com", false), GoogleDrive.AddAccount()); user = "a"; Assert.AreEqual((@"gdrive:\", false), GoogleDrive.AddAccount()); Assert.HasCount(2, Directory.GetFiles(dir));
-            Assert.AreEqual(@"gdrive:\*b@example.com\Opened by link\Trip", GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK", null)); Assert.AreEqual("b@example.com", OnlineDrive.Config.GoogleLinks.Single().Account);      // shared with the second account only
+            Assert.AreEqual(@"gdrive:\*b@example.com\Opened by link\Trip", GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK", null)); Assert.AreEqual("b@example.com", OnlineTransport.Config.GoogleLinks.Single().Account);      // shared with the second account only
             Assert.IsFalse(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link")); Assert.IsTrue(GoogleDrive.Read(@"gdrive:\*b@example.com", null).Any(e => e.Name == "Opened by link"));
 
             // its sign-in has run out, and the user picks another account in the browser: it stays what it is
