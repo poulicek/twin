@@ -57,12 +57,9 @@ internal static class OnlineDrive
     public static bool KnownMount(string path) => OnlinePath.IsGoogle(path) ? OnlinePath.Split(path).Mount is not { } g || GoogleAuth.SignedIn(OnlinePath.AccountName(g)) : OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
 
     // The account whose sign-in opens this path. A link is opened by the account it was opened with, by any other when that one has been signed out.
-    // (an account of Google Drive is no account of OneDrive: its name starts with a mark that no OneDrive account name can have)
-    public const string GoogleAccount = "\u0001google";
-
+    // (OneDrive paths only; which service and account any path belongs to is `OnlineServices.AccountOf`)
     public static string? AccountOf(string path)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleAccount + OnlinePath.AccountName(OnlinePath.Split(path).Mount);
         var mount = OnlinePath.Split(path).Mount;
         if (OnlinePath.IsAccount(mount)) return OnlinePath.AccountName(mount);
         var who = Link(mount!)?.Account;
@@ -427,7 +424,7 @@ internal static class OnlineDrive
         public void Copy(Item item, string dir, string name, bool move)
         {
             bool from = OnlinePath.IsGoogle(item.Path), to = OnlinePath.IsGoogle(dir);
-            if (from && to && AccountOf(item.Path) == AccountOf(dir)) GoogleDrive.CopyWithin(item, dir, name, move);      // (another account of Drive: through a temporary copy, too)
+            if (from && to && OnlineServices.AccountOf(item.Path) == OnlineServices.AccountOf(dir)) GoogleDrive.CopyWithin(item, dir, name, move);      // (another account of Drive: through a temporary copy, too)
             else if (from && to) GoogleDrive.Across(item, dir, name, move);
             else if (from || to) GoogleDrive.Across(item, dir, name, move);
             else CloudToCloud(item, dir, name, move);

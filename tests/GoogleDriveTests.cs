@@ -69,7 +69,7 @@ public class GoogleDriveTests
         Assert.AreEqual((@"*b@example.com", "a/c"), OnlinePath.Split(@"gdrive:\*b@example.com\a\c")); Assert.AreEqual(@"gdrive:\*b@example.com", OnlinePath.RootFor(@"gdrive:\*b@example.com\a"));
         Assert.AreEqual(@"gdrive:\*b@example.com\a", OnlinePath.Parent(@"gdrive:\*b@example.com\a\c")); Assert.IsTrue(OnlinePath.IsRoot(@"gdrive:\*b@example.com")); Assert.AreEqual("b@example.com", OnlinePath.Leaf(@"gdrive:\*b@example.com"));
         Assert.AreEqual(@"gdrive:\*b@example.com\x", OnlinePath.Parse("gd:*b@example.com/x")); Assert.AreEqual((null, "*"), OnlinePath.Split(@"gdrive:\*"));
-        Assert.AreEqual("\u0001google", OnlineDrive.AccountOf(@"gdrive:\x")); Assert.AreEqual("\u0001googleb@example.com", OnlineDrive.AccountOf(@"gdrive:\*b@example.com\x")); Assert.AreNotEqual(OnlineDrive.AccountOf(@"gdrive:\x"), OnlineDrive.AccountOf(@"gdrive:\*b@example.com"));
+        Assert.AreEqual(new OnlineAccountKey("gdrive:", null), OnlineServices.AccountOf(@"gdrive:\x")); Assert.AreEqual(new OnlineAccountKey("gdrive:", "b@example.com"), OnlineServices.AccountOf(@"gdrive:\*b@example.com\x")); Assert.AreNotEqual(OnlineServices.AccountOf(@"gdrive:\x"), OnlineServices.AccountOf(@"gdrive:\*b@example.com"));
         Answers((u, _) => u.Contains("'root' in parents") ? Ok(Page(F("s1", "*star", Folder))) : null);
         Assert.AreEqual("\uFF0Astar", GoogleDrive.Read(@"gdrive:\", null).Single(e => e.Name.EndsWith("star")).Name);      // a name of Drive cannot look like the mark of an account
     }

@@ -23,8 +23,7 @@ internal sealed record OnlineService(string Name, string Root, Func<List<OnlineA
     // The account whose sign-in opens this path (also a folder from a sharing link); null = none.
     public static OnlineAccount? AccountOf(string path)
     {
-        if (!OnlinePath.Is(path)) return null;
-        var root = OnlinePath.IsGoogle(path) ? OnlinePath.RootFor(path) : OnlinePath.AccountRoot(OnlineDrive.AccountOf(path));
-        return All.SelectMany(s => s.Accounts()).FirstOrDefault(a => PaneLocation.Same(a.Root, root));
+        if (OnlineServices.AccountOf(path) is not { } key) return null;
+        return All.SelectMany(s => s.Accounts()).FirstOrDefault(a => PaneLocation.Same(a.Root, key.Root));
     }
 }
