@@ -1,14 +1,17 @@
 namespace Twin;
 
-// One use of the panel's inline editor, from the key that opens it until Enter or Esc. It owns the typed text and its selection, what is suggested, what
-// is picked, and what Enter means; it knows nothing of the TextBox, the list, the popups or the disk. The panel (PaneView) feeds it what the user did
-// (`Typed`, `Moved`, `Key`, `Pick`, `Forget`), draws `View` and carries out the one `Outcome` that `Commit` gives. Tested in tests/EditSessionTests.cs.
+// One use of the panel's inline editor, from the key that opens it until Enter or Esc: naming a new item, renaming one item, renaming several with one mask.
+// It owns the typed text and its selection, what is suggested, what is picked, and what Enter means; it knows nothing of the TextBox, the list, the popups
+// or the disk. The panel (PaneView) feeds it what the user did (`Typed`, `Moved`, `Key`, `PickRow`, `PickVar`, `Forget`), draws `View` and carries out the
+// one `Outcome` that `Commit` gives. Tested in tests/EditSessionTests.cs.
 internal sealed class EditSession
 {
-    public enum Kind { NewItem }
+    public enum Kind { NewItem, RenameOne, RenameMany }
     public enum EditKey { Up, Down, Enter, Tab, Forget }
 
     public const string NewHint = "Type [ for variables:  [Name]   [D] date   [C] number   [F] folder";
+    public const string RenameHint = "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
+    public const int PreviewRows = 6;
 
     // What a new-item session is given at the start; it creates and asks for nothing else.
     public sealed record NewContext(
@@ -21,20 +24,37 @@ internal sealed class EditSession
         IReadOnlyList<string> FilePatterns,
         Func<DateTime>? Now = null);                    // the clock, read once for each answer
 
+    // The same for renaming: one item, or the marked ones with one mask.
+    public sealed record RenameContext(
+        IReadOnlyList<Entry> Items,
+        Func<Entry, string> FolderOf,                   // the folder an item is really in (search results: its own)
+        Func<Entry, string> PathOf,
+        Func<HashSet<string>?> TakenPaths,              // OneDrive: the paths in the list (renaming checks them); null = the disk is asked
+        IReadOnlyList<string> FolderPatterns,
+        IReadOnlyList<string> FilePatterns,
+        Func<DateTime>? Now = null);
+
     // What Enter comes to. `Remember` = a name with variables was used: the panel passes it on.
     public abstract record Outcome { public (string Pattern, bool Folder)? Remember { get; init; } }
-    public sealed record Nothing : Outcome;                                  // nothing was typed
-    public sealed record Refused(string Message) : Outcome;                  // not a name that can be made
+    public sealed record Nothing : Outcome;                                  // nothing to do: the editor closes
+    public sealed record Refused(string Message) : Outcome { public bool KeepOpen { get; init; } }      // said; the editor closes, unless KeepOpen
     public sealed record MakeItem(string Name, NewChoice Type) : Outcome;    // "a\b" makes the folder "a" on the way
+    public sealed record RenameOne(Entry Item, string NewName) : Outcome;
+    public sealed record RenameMany(IReadOnlyList<Entry> Items, List<string> Names, List<Renaming.Item> Plan) : Outcome;
 
-    // What the panel shows: the text, the rows of types and remembered names, the variables of an open "[", and the line below.
+    public sealed record Preview(string Old, string New, bool Bad);
+
+    // What the panel shows: the text, the rows of types and remembered names (new item), the variables of an open "[", and the line below.
+    // Renaming shows the remembered names (`Pats`, when no variable list is open) and what the names will be (`Preview`).
     public sealed record Display(string Text, int SelStart, int SelLen, IReadOnlyList<NewChoice> Rows, int RowSel,
-        IReadOnlyList<RenameMask.Var> Vars, int VarSel, string Note, bool NoteBad, NewChoice? Shape);
+        IReadOnlyList<RenameMask.Var> Vars, int VarSel, string Note, bool NoteBad, NewChoice? Shape,
+        IReadOnlyList<string> Pats, int PatSel, IReadOnlyList<Preview> Preview, int More, string Hint);
 
     public Kind Mode { get; }
 
-    private readonly NewContext _ctx;
-    private readonly List<NewChoice> _all;
+    private readonly NewContext? _ctx;
+    private readonly RenameContext? _rc;
+    private readonly List<NewChoice> _all = new();
     private List<NewChoice> _pats = new(), _shown = new();
     private NewChoice? _cur, _picked, _shape;      // what the typed name makes; what was suggested or picked; what the new row shows
     private string _text = "", _stem = "New folder", _auto = "";      // _auto: the name that was put there, not typed: a "[D]" in it is text
@@ -43,12 +63,17 @@ internal sealed class EditSession
     private List<RenameMask.Var> _sugg = new();
     private int _sugSel = -1, _sugTok = -1;
     private readonly Queue<(string Pattern, bool Folder)> _forgotten = new();
+    // renaming: the remembered names as they read for renaming (the item keeps its extension), and which one was picked
+    private sealed record Pat(string Show, List<(string Text, bool Folder)> From);
+    private List<Pat> _rpats = new();
+    private int _patSel = -1;
+    private string _patText = "", _patPick = "";      // what applying the picked one put in the editor; the picked one
 
-    private EditSession(NewContext c) { Mode = Kind.NewItem; _ctx = c; _all = c.Choices; }
+    private EditSession(Kind mode, NewContext? c, RenameContext? r) { Mode = mode; _ctx = c; _rc = r; if (c != null) _all = c.Choices; }
 
     public static EditSession NewItem(NewContext c)
     {
-        var s = new EditSession(c);
+        var s = new EditSession(Kind.NewItem, c, null);
         s._text = s._auto = s.UniqueName("New folder");
         s._selLen = s._text.Length;
         var folder = c.Choices.First(x => x.IsFolder);
@@ -60,9 +85,36 @@ internal sealed class EditSession
         return s;
     }
 
+    // F2 on one item: its name, the part before the extension selected.
+    public static EditSession RenameOneItem(RenameContext c)
+    {
+        var e = c.Items[0];
+        var s = new EditSession(Kind.RenameOne, null, c) { _text = e.Name, _selLen = e.IsDir ? e.Name.Length : e.Stem.Length };
+        s._rpats = s.RnPatterns(); s.Recompute();
+        return s;
+    }
+
+    // F2 with several marked items: one mask for all.
+    public static EditSession RenameManyItems(RenameContext c)
+    {
+        var s = new EditSession(Kind.RenameMany, null, c) { _text = "[Name].[E]" };
+        s._selLen = s._text.Length; s._rpats = s.RnPatterns(); s.Recompute();
+        return s;
+    }
+
     public string Text => _text;
 
-    public Display View => new(_text, _selStart, _selLen, _shown, _cur == null ? -1 : _shown.IndexOf(_cur), _sugg, _sugSel, Note(out var bad), bad, _shape);
+    public Display View
+    {
+        get
+        {
+            if (Mode == Kind.NewItem) return new(_text, _selStart, _selLen, _shown, _cur == null ? -1 : _shown.IndexOf(_cur), _sugg, _sugSel, Note(out var bad), bad, _shape, Array.Empty<string>(), -1, Array.Empty<Preview>(), 0, "");
+            var prev = RenamePreview(out int more, out string hint);
+            bool pats = _sugg.Count == 0;
+            return new(_text, _selStart, _selLen, Array.Empty<NewChoice>(), -1, _sugg, _sugSel, "", false, null,
+                pats ? _rpats.Select(p => p.Show).ToList() : new(), pats ? _patSel : -1, prev, more, hint);
+        }
+    }
 
     // the remembered names the user forgot since the last call
     public List<(string Pattern, bool Folder)> TakeForgotten() { var l = _forgotten.ToList(); _forgotten.Clear(); return l; }
@@ -73,17 +125,24 @@ internal sealed class EditSession
     public void Typed(string text, int selStart, int selLen)
     {
         _text = text; _selStart = selStart; _selLen = selLen;
-        Retype(); Recompute();
+        if (Mode == Kind.NewItem) Retype();
+        Recompute();
     }
 
     // The caret or the selection moved (the variables offered depend on where the caret is).
     public void Moved(string text, int selStart, int selLen) { _text = text; _selStart = selStart; _selLen = selLen; Recompute(); }
 
-    // Up / Down walk the variables of an open "[", else the rows; Enter takes the highlighted variable; Tab the highlighted or the first;
+    // Up / Down walk the variables of an open "[", else the rows or the remembered names; Enter takes the highlighted variable; Tab the highlighted or the first;
     // Forget drops the remembered name that is picked. true = the key was used.
     public bool Key(EditKey key)
     {
         if (key == EditKey.Tab) { if (_sugg.Count == 0) return false; ApplySugg(_sugSel >= 0 ? _sugSel : 0); return true; }
+        if (Mode != Kind.NewItem && _sugg.Count == 0 && _rpats.Count > 0)      // the remembered names are shown
+        {
+            int n = _rpats.Count;
+            if (key is EditKey.Up or EditKey.Down) { ApplyPat(key == EditKey.Down ? (_patSel + 1) % n : (_patSel <= 0 ? n - 1 : _patSel - 1)); return true; }
+            if (key == EditKey.Forget && _patSel >= 0) { ForgetPat(_patSel); return true; }
+        }
         if (_sugg.Count > 0 && key is EditKey.Up or EditKey.Down)
         {
             int n = _sugg.Count;
@@ -91,6 +150,7 @@ internal sealed class EditSession
             return true;
         }
         if (_sugg.Count > 0 && key == EditKey.Enter && _sugSel >= 0) { ApplySugg(_sugSel); return true; }
+        if (Mode != Kind.NewItem) return false;
         if (key == EditKey.Forget) { if (_cur?.Pattern == null) return false; Forget(_shown.IndexOf(_cur)); return true; }
         if (key is EditKey.Up or EditKey.Down)
         {
@@ -102,8 +162,13 @@ internal sealed class EditSession
         return false;
     }
 
-    // A click on a row.
-    public void PickRow(int i) { if (i < 0 || i >= _shown.Count) return; Pick(_shown[i]); Recompute(); }
+    // A click on a row (a type or remembered name of a new item, a remembered name when renaming).
+    public void PickRow(int i)
+    {
+        if (Mode != Kind.NewItem) { ApplyPat(i); return; }
+        if (i < 0 || i >= _shown.Count) return;
+        Pick(_shown[i]); Recompute();
+    }
 
     // A click on a variable.
     public void PickVar(int i) { ApplySugg(i); }
@@ -111,6 +176,7 @@ internal sealed class EditSession
     // The × of a row, or Shift+Del on it: a remembered name goes from the list; what is typed stays.
     public void Forget(int i)
     {
+        if (Mode != Kind.NewItem) { ForgetPat(i); return; }
         if (i < 0 || i >= _shown.Count || _shown[i] is not { Pattern: { } text } row) return;
         _pats.Remove(row); _shown.Remove(row);
         if (_cur == row) _cur = ResolveNew(_text).Choice;
@@ -119,7 +185,13 @@ internal sealed class EditSession
     }
 
     // Enter.
-    public Outcome Commit()
+    public Outcome Commit() => Mode switch { Kind.NewItem => CommitNew(), Kind.RenameOne => CommitOne(), _ => CommitMany() };
+
+    // ---- a new item ----
+
+    private DateTime Clock => (_ctx?.Now ?? _rc?.Now ?? (() => DateTime.Now))();
+
+    private Outcome CommitNew()
     {
         string raw = _text.Trim();
         var (nc, name) = ResolveNew(raw, true);
@@ -130,16 +202,14 @@ internal sealed class EditSession
         return new MakeItem(name, nc) { Remember = pattern == null ? null : (pattern, nc.IsFolder) };
     }
 
-    // ---- inside ----
-
     private bool NewVars(string text) => text.Trim() != _auto && RenameMask.HasVars(text);
 
     // What Enter would make of the typed name, with the variables filled in (`commit`: also names taken on disk count).
     private (NewChoice Choice, string Name) ResolveNew(string text, bool commit = false)
     {
         if (!NewVars(text)) return NewName.Decide(text, _picked!, _all);
-        var names = _ctx.Listed();
-        return NewName.Resolve(text, _picked!, _all, SuggestedStem(_picked!), _ctx.Folder, n => names.Contains(n) || commit && _ctx.OnDisk(n), (_ctx.Now ?? (() => DateTime.Now))());
+        var names = _ctx!.Listed();
+        return NewName.Resolve(text, _picked!, _all, SuggestedStem(_picked!), _ctx.Folder, n => names.Contains(n) || commit && _ctx.OnDisk(n), Clock);
     }
 
     private static string SuggestedStem(NewChoice c) => c.IsFolder ? "New folder" : c.DefaultStem ?? "New " + c.Label;
@@ -148,7 +218,7 @@ internal sealed class EditSession
     {
         string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name);
         string n = name;
-        var listed = _ctx.Online ? _ctx.Listed() : null;
+        var listed = _ctx!.Online ? _ctx.Listed() : null;
         bool Taken(string x) => listed != null ? listed.Contains(x) : _ctx.OnDisk(x);
         for (int i = 2; Taken(n); i++) n = $"{stem} ({i}){ext}";
         return n;
@@ -201,6 +271,106 @@ internal sealed class EditSession
         _shown = _pats.Concat(NewName.Suggest(NewVars(_text) ? name : _text, now, _all)).ToList();
     }
 
+    // The line under the list: a hint, or the name the variables give.
+    private string Note(out bool bad)
+    {
+        string note = NewHint; bad = false;
+        if (NewVars(_text)) { var n = ResolveNew(_text).Name; bad = NewName.Problem(_text, n) != null; note = "\u2192  " + (n.Length == 0 ? "(empty)" : n); }
+        if (_sugg.Count > 0 && note == NewHint) note = "";
+        return note;
+    }
+
+    // ---- renaming ----
+
+    private IReadOnlyList<Entry> Items => _rc!.Items;
+    private static bool Bad(string name) => name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0;
+
+    // The remembered names as they read for renaming: the item keeps its extension ("[Name] [D].[E]"); the same one for folders and files is one row.
+    private List<Pat> RnPatterns()
+    {
+        var l = new List<Pat>();
+        foreach (var (text, folder) in _rc!.FolderPatterns.Select(t => (t, true)).Concat(_rc.FilePatterns.Select(t => (t, false))))
+        {
+            var show = NamePatterns.ForRename(text);
+            if (l.FirstOrDefault(x => x.Show.Equals(show, StringComparison.OrdinalIgnoreCase)) is { } same) same.From.Add((text, folder));
+            else l.Add(new(show, new() { (text, folder) }));
+        }
+        return l;
+    }
+
+    // Up / Down walk the remembered names (when no "[" list is open); the name is put in the editor with its [Name] selected.
+    private void ApplyPat(int i)
+    {
+        if (i < 0 || i >= _rpats.Count) return;
+        var row = _rpats[i]; _patSel = i; _patPick = _patText = row.Show;
+        _text = row.Show;
+        (_selStart, _selLen) = NamePatterns.Selection(row.Show, false);
+        Recompute();
+    }
+
+    private void ForgetPat(int i)
+    {
+        if (i < 0 || i >= _rpats.Count) return;
+        var row = _rpats[i]; _rpats.RemoveAt(i); _patSel = -1;
+        foreach (var f in row.From) _forgotten.Enqueue(f);
+        Recompute();
+    }
+
+    private List<string> Names(string mask)
+    {
+        var now = Clock; var l = new List<string>(Items.Count);
+        for (int i = 0; i < Items.Count; i++) l.Add(RenameMask.Expand(mask, Items[i], _rc!.FolderOf(Items[i]), i, now).Trim());
+        return l;
+    }
+
+    // What was typed for renaming, as a pattern to remember (null = nothing); without the extension, which is the item's own.
+    private (string Pattern, bool Folder)? Remembered(string typed, bool folder) =>
+        NamePatterns.Of(typed, _patPick.Length > 0 ? _patPick : null) is { } p && NamePatterns.Strip(p) is { Length: > 0 } s ? (s, folder) : null;
+
+    private Outcome CommitOne()
+    {
+        var cur = Items[0]; string text = _text.Trim();
+        if (text == cur.Name) return new Nothing();      // before the variables: a name may contain "[D]"
+        if (RenameMask.HasVars(text)) text = RenameMask.Expand(text, cur, _rc!.FolderOf(cur), 0, Clock).Trim();
+        if (text.Length == 0 || text == cur.Name) return new Nothing();
+        if (text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return new Refused("Invalid characters in name");
+        return new RenameOne(cur, text) { Remember = Remembered(_text, cur.IsDir) };
+    }
+
+    // All of them or, when one is in use, none: the plan is checked as a whole.
+    private Outcome CommitMany()
+    {
+        var names = Names(_text);
+        var plan = Items.Select((e, i) => new Renaming.Item(_rc!.PathOf(e), e.IsDir, names[i])).ToList();
+        var taken = _rc!.TakenPaths();
+        if (Renaming.Problem(plan, taken == null ? null : p => taken.Contains(p)) is { } problem) return new Refused(problem) { KeepOpen = true };
+        return new RenameMany(Items, names, plan) { Remember = Remembered(_text, Items.All(t => t.IsDir)) };
+    }
+
+    // What the new names will be: all of them for several items (the first few shown), the one name for one, or a hint.
+    private List<Preview> RenamePreview(out int more, out string hint)
+    {
+        var prev = new List<Preview>(); more = 0; hint = "";
+        if (Mode == Kind.RenameMany)
+        {
+            var names = Names(_text);
+            string Full(int i) => _rc!.FolderOf(Items[i]) + "\\" + names[i];
+            var dup = names.Select((_, i) => Full(i)).GroupBy(x => x, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            int shown = Math.Min(PreviewRows, names.Count);
+            for (int i = 0; i < shown; i++) prev.Add(new(Items[i].Name, names[i], Bad(names[i]) || dup.Contains(Full(i))));
+            more = names.Count - shown;
+        }
+        else if (Items[0] is var cur && _text.Trim() != cur.Name && RenameMask.HasVars(_text))
+        {
+            var n = RenameMask.Expand(_text, cur, _rc!.FolderOf(cur), 0, Clock).Trim();
+            prev.Add(new(cur.Name, n, Bad(n)));
+        }
+        else hint = RenameHint;
+        return prev;
+    }
+
+    // ---- both ----
+
     private void ApplySugg(int i)
     {
         if (i < 0 || i >= _sugg.Count || _sugTok < 0) return;
@@ -208,7 +378,7 @@ internal sealed class EditSession
         string tok = _sugg[i].Token; int at = _sugTok;
         _text = _text[..at] + tok + _text[caret..];
         _selStart = at + tok.Length; _selLen = 0;
-        Retype();
+        if (Mode == Kind.NewItem) Retype();
         _sugSel = -1;
         Recompute();
     }
@@ -216,6 +386,7 @@ internal sealed class EditSession
     // The variables offered: the caret sits in an open "[..."
     private void Recompute()
     {
+        if (_patSel >= 0 && _text != _patText) _patSel = -1;      // typed over
         int caret = Math.Clamp(_selStart, 0, _text.Length);
         var sugg = new List<RenameMask.Var>();
         _sugTok = -1;
@@ -224,19 +395,10 @@ internal sealed class EditSession
         {
             _sugTok = lb;
             string typed = _text.Substring(lb, caret - lb);
-            sugg = RenameMask.NewVars.Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
+            sugg = (Mode == Kind.NewItem ? RenameMask.NewVars : RenameMask.Vars).Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
         }
         if (!sugg.SequenceEqual(_sugg)) _sugSel = -1;
         _sugg = sugg;
         if (_sugSel >= sugg.Count) _sugSel = -1;
-    }
-
-    // The line under the list: a hint, or the name the variables give.
-    private string Note(out bool bad)
-    {
-        string note = NewHint; bad = false;
-        if (NewVars(_text)) { var n = ResolveNew(_text).Name; bad = NewName.Problem(_text, n) != null; note = "\u2192  " + (n.Length == 0 ? "(empty)" : n); }
-        if (_sugg.Count > 0 && note == NewHint) note = "";
-        return note;
     }
 }

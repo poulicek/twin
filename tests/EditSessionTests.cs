@@ -152,3 +152,109 @@ public class EditSessionNewItemTests
         s.Forget(0 + s.View.Rows.Count - 1); Assert.AreEqual(0, s.TakeForgotten().Count);      // a type has no cross
     }
 }
+
+[TestClass]
+public class EditSessionRenameTests
+{
+    private const string Dir = @"C:\work\Trips";
+    private static readonly DateTime Day = new(2026, 3, 5, 10, 0, 0), Old = new(2026, 1, 2);
+    private static Entry E(string name, bool dir = false) { var e = new Entry { IsDir = dir, Time = Old }; e.Rename(name); return e; }
+
+    private static EditSession.RenameContext Ctx(Entry[] items, string[]? folderPats = null, string[]? filePats = null, string[]? taken = null) =>
+        new(items, _ => Dir, e => Path.Combine(Dir, e.Name), () => taken == null ? null : new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase),
+            folderPats ?? Array.Empty<string>(), filePats ?? Array.Empty<string>(), () => Day);
+    private static EditSession One(Entry e, string[]? folderPats = null, string[]? filePats = null) => EditSession.RenameOneItem(Ctx(new[] { e }, folderPats, filePats));
+    private static EditSession Many(params Entry[] items) => EditSession.RenameManyItems(Ctx(items));
+    private static void Type(EditSession s, string text, int? caret = null) => s.Typed(text, caret ?? text.Length, 0);
+
+    [TestMethod] public void One_item_starts_on_its_name_with_the_part_before_the_extension_selected()
+    {
+        var v = One(E("report.txt")).View; Assert.AreEqual("report.txt", v.Text); Assert.AreEqual((0, 6), (v.SelStart, v.SelLen)); Assert.AreEqual(EditSession.RenameHint, v.Hint);
+        v = One(E("Docs", true)).View; Assert.AreEqual((0, 4), (v.SelStart, v.SelLen));
+    }
+
+    [TestMethod] public void One_item_shows_the_name_the_variables_make_and_whether_it_can_be_used()
+    {
+        var s = One(E("report.txt")); Type(s, "[Name] [D].[E]"); var p = s.View.Preview.Single(); Assert.AreEqual(("report.txt", "report 2026-01-02.txt", false), (p.Old, p.New, p.Bad)); Assert.AreEqual("", s.View.Hint);
+        Type(s, "a?[D]"); Assert.IsTrue(s.View.Preview.Single().Bad);
+        Type(s, "[NOW:yyyy]"); Assert.AreEqual("2026", s.View.Preview.Single().New);      // the clock is the one given
+        Type(s, "plain"); Assert.AreEqual(0, s.View.Preview.Count); Assert.AreEqual(EditSession.RenameHint, s.View.Hint);
+    }
+
+    [TestMethod] public void One_item_commit_says_what_to_rename()
+    {
+        var e = E("report.txt"); var s = One(e);
+        Assert.IsInstanceOfType<EditSession.Nothing>(s.Commit());      // unchanged
+        Type(s, "new.txt"); var r = (EditSession.RenameOne)s.Commit(); Assert.AreSame(e, r.Item); Assert.AreEqual("new.txt", r.NewName); Assert.IsNull(r.Remember);
+        Type(s, "[Name] [D].[E]"); Assert.AreEqual("report 2026-01-02.txt", ((EditSession.RenameOne)s.Commit()).NewName);
+        Type(s, "a?"); Assert.AreEqual("Invalid characters in name", ((EditSession.Refused)s.Commit()).Message);
+        Type(s, "   "); Assert.IsInstanceOfType<EditSession.Nothing>(s.Commit());
+    }
+
+    [TestMethod] public void A_name_that_is_the_old_name_with_brackets_is_not_expanded()
+    {
+        var s = One(E("[D] notes.txt")); Assert.IsInstanceOfType<EditSession.Nothing>(s.Commit());
+    }
+
+    [TestMethod] public void A_typed_name_with_variables_is_remembered_without_its_ending()
+    {
+        var s = One(E("report.txt")); Type(s, "Meeting [D].txt"); Assert.AreEqual(("Meeting [D]", false), ((EditSession.RenameOne)s.Commit()).Remember);
+        s = One(E("Docs", true)); Type(s, "Docs [C]"); Assert.AreEqual(("Docs [C]", true), ((EditSession.RenameOne)s.Commit()).Remember);
+    }
+
+    [TestMethod] public void Remembered_names_read_for_renaming_and_are_walked_with_Up_and_Down()
+    {
+        var s = One(E("report.txt"), new[] { "[Name] [D]" }, new[] { "[Name] [D].txt", "a [C]" });
+        CollectionAssert.AreEqual(new[] { "[Name] [D].[E]", "a [C].[E]" }, s.View.Pats.ToList());      // one row for the same name of a folder and a file
+        Assert.IsTrue(s.Key(EditSession.EditKey.Down)); var v = s.View; Assert.AreEqual("[Name] [D].[E]", v.Text); Assert.AreEqual((0, 6), (v.SelStart, v.SelLen)); Assert.AreEqual(0, v.PatSel);
+        s.Key(EditSession.EditKey.Down); Assert.AreEqual("a [C].[E]", s.Text); s.Key(EditSession.EditKey.Down); Assert.AreEqual("[Name] [D].[E]", s.Text);
+        s.Key(EditSession.EditKey.Up); s.Key(EditSession.EditKey.Up); Assert.AreEqual("[Name] [D].[E]", s.Text);
+        Type(s, "Mine [D].[E]"); Assert.AreEqual(-1, s.View.PatSel);      // typed over
+        Assert.AreEqual(("[Name] [D]", false), ((EditSession.RenameOne)s.Commit()).Remember);      // still that name
+    }
+
+    [TestMethod] public void A_remembered_name_is_forgotten_with_every_list_it_came_from()
+    {
+        var s = One(E("report.txt"), new[] { "[Name] [D]" }, new[] { "[Name] [D].txt" });
+        Assert.IsFalse(s.Key(EditSession.EditKey.Forget)); s.Key(EditSession.EditKey.Down); Assert.IsTrue(s.Key(EditSession.EditKey.Forget));
+        CollectionAssert.AreEqual(new[] { ("[Name] [D]", true), ("[Name] [D].txt", false) }, s.TakeForgotten()); Assert.AreEqual(0, s.View.Pats.Count);
+        s = One(E("report.txt"), new[] { "a [D]", "b [D]" }); s.Forget(1); CollectionAssert.AreEqual(new[] { ("b [D]", true) }, s.TakeForgotten()); Assert.AreEqual(1, s.View.Pats.Count);
+    }
+
+    [TestMethod] public void A_click_on_a_remembered_name_picks_it()
+    {
+        var s = One(E("report.txt"), new[] { "a [D]", "b [D]" }); s.PickRow(1); Assert.AreEqual("b [D].[E]", s.Text); s.PickRow(9); Assert.AreEqual("b [D].[E]", s.Text);
+    }
+
+    [TestMethod] public void The_variables_are_those_of_renaming_and_take_the_place_of_the_remembered_names()
+    {
+        var s = One(E("report.txt"), new[] { "a [D]" }); Type(s, "[", 1); var v = s.View;
+        Assert.AreEqual("[Name]", v.Vars[0].Token); Assert.AreEqual("Name without extension", v.Vars[0].Desc); Assert.AreEqual(0, v.Pats.Count);
+        Assert.IsTrue(s.Key(EditSession.EditKey.Up)); Assert.IsTrue(s.Key(EditSession.EditKey.Down)); Assert.IsTrue(s.Key(EditSession.EditKey.Enter)); Assert.AreEqual(0, s.View.Vars.Count);
+        Assert.AreEqual(1, s.View.Pats.Count);
+    }
+
+    [TestMethod] public void Several_items_start_on_one_mask_and_preview_the_first_names()
+    {
+        var items = Enumerable.Range(1, 8).Select(i => E($"p{i}.jpg")).ToArray(); var s = Many(items); var v = s.View;
+        Assert.AreEqual("[Name].[E]", v.Text); Assert.AreEqual((0, 10), (v.SelStart, v.SelLen)); Assert.AreEqual(EditSession.PreviewRows, v.Preview.Count); Assert.AreEqual(2, v.More); Assert.AreEqual("", v.Hint);
+        Type(s, "Trip [C:2]"); Assert.AreEqual(("p1.jpg", "Trip 01", false), (s.View.Preview[0].Old, s.View.Preview[0].New, s.View.Preview[0].Bad));
+        Type(s, "same"); Assert.IsTrue(s.View.Preview.All(p => p.Bad));      // all the same name
+    }
+
+    [TestMethod] public void Several_items_are_renamed_all_or_none()
+    {
+        var a = E("a.txt"); var b = E("b.txt"); var s = Many(a, b);
+        Type(s, "[Name] [C:2].[E]"); var r = (EditSession.RenameMany)s.Commit();
+        CollectionAssert.AreEqual(new[] { "a 01.txt", "b 02.txt" }, r.Names); Assert.AreEqual(Path.Combine(Dir, "a.txt"), r.Plan[0].Path); Assert.AreEqual("b 02.txt", r.Plan[1].New);
+        Type(s, "same"); var refused = (EditSession.Refused)s.Commit(); Assert.IsTrue(refused.KeepOpen); Assert.IsFalse(string.IsNullOrEmpty(refused.Message));      // the editor stays open
+        s = EditSession.RenameManyItems(Ctx(new[] { a, b }, taken: new[] { Path.Combine(Dir, "x 01.txt") })); Type(s, "x [C:2].txt");
+        Assert.IsTrue(((EditSession.Refused)s.Commit()).KeepOpen);      // OneDrive: a name already in the list
+    }
+
+    [TestMethod] public void Several_folders_remember_a_typed_mask_as_a_folder_name()
+    {
+        var s = Many(E("a", true), E("b", true)); Type(s, "Trip [C]"); Assert.AreEqual(("Trip [C]", true), ((EditSession.RenameMany)s.Commit()).Remember);
+        s = Many(E("a", true), E("b.txt")); Type(s, "Trip [C]"); Assert.AreEqual(("Trip [C]", false), ((EditSession.RenameMany)s.Commit()).Remember);
+    }
+}
