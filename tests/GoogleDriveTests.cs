@@ -17,8 +17,8 @@ public class GoogleDriveTests
     }
 
     private readonly List<string> _log = new(); private string _account = "";
-    private readonly (HttpClient, Func<bool, string>, Func<string>, Settings?, TimeSpan) _real = (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor);
-    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); GoogleDrive.Token = f => f ? "new" : "old"; GoogleDrive.Account = () => _account; OnlineDrive.Config = new(); }
+    private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Settings?, TimeSpan) _real = (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor);
+    [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); GoogleDrive.Token = (_, f) => f ? "new" : "old"; GoogleDrive.Account = _ => _account; OnlineDrive.Config = new(); }
     [TestCleanup] public void After() => (OnlineDrive.Http, GoogleDrive.Token, GoogleDrive.Account, OnlineDrive.Config, GoogleDrive.KeepFor) = _real;
 
     private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
@@ -62,6 +62,16 @@ public class GoogleDriveTests
         Assert.AreEqual("Not available in Google Drive", l.Refusal); Assert.AreEqual("Not available in OneDrive", PaneLocation.Of(@"onedrive:\a").Refusal);
         CollectionAssert.AreEqual(new[] { "Google Drive", "a", "b" }, l.Crumbs().Select(c => c.Label).ToArray());
         Assert.AreEqual("Google Drive", PaneLocation.TitleOf(@"gdrive:\"));
+    }
+
+    [TestMethod] public void A_further_account_has_its_own_root_and_a_name_that_is_never_a_folder()
+    {
+        Assert.AreEqual((@"*b@example.com", "a/c"), OnlinePath.Split(@"gdrive:\*b@example.com\a\c")); Assert.AreEqual(@"gdrive:\*b@example.com", OnlinePath.RootFor(@"gdrive:\*b@example.com\a"));
+        Assert.AreEqual(@"gdrive:\*b@example.com\a", OnlinePath.Parent(@"gdrive:\*b@example.com\a\c")); Assert.IsTrue(OnlinePath.IsRoot(@"gdrive:\*b@example.com")); Assert.AreEqual("b@example.com", OnlinePath.Leaf(@"gdrive:\*b@example.com"));
+        Assert.AreEqual(@"gdrive:\*b@example.com\x", OnlinePath.Parse("gd:*b@example.com/x")); Assert.AreEqual((null, "*"), OnlinePath.Split(@"gdrive:\*"));
+        Assert.AreEqual("\u0001google", OnlineDrive.AccountOf(@"gdrive:\x")); Assert.AreEqual("\u0001googleb@example.com", OnlineDrive.AccountOf(@"gdrive:\*b@example.com\x")); Assert.AreNotEqual(OnlineDrive.AccountOf(@"gdrive:\x"), OnlineDrive.AccountOf(@"gdrive:\*b@example.com"));
+        Answers((u, _) => u.Contains("'root' in parents") ? Ok(Page(F("s1", "*star", Folder))) : null);
+        Assert.AreEqual("\uFF0Astar", GoogleDrive.Read(@"gdrive:\", null).Single(e => e.Name.EndsWith("star")).Name);      // a name of Drive cannot look like the mark of an account
     }
 
     // ---- the client --------------------------------------------------------------------------------------------------
@@ -145,6 +155,19 @@ public class GoogleDriveTests
             Assert.AreEqual("hello", File.ReadAllText(Path.Combine(dir, "Plan.docx")));
             Assert.AreEqual(new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc).ToLocalTime(), File.GetLastWriteTime(Path.Combine(dir, "Plan.docx")));
             Assert.IsEmpty(Directory.GetFiles(dir, "*.part"));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [TestMethod] public void A_file_shared_by_somebody_else_carries_the_internet_mark()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gmark").FullName;
+        try
+        {
+            Answers((u, _) => u.Contains("sharedWithMe=true") ? Ok(Page(F("s1", "s.txt"))) : u.Contains("/files/s1?alt=media") || u.Contains("/files/f1?alt=media") ? Ok("x") : Tree(u));
+            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Shared with me\s.txt", false, default), dir, "s.txt");
+            OnlineDrive.Cloud.Download(new OnlineDrive.Item(@"gdrive:\Docs\a.txt", false, default), dir, "a.txt");
+            StringAssert.Contains(File.ReadAllText(Path.Combine(dir, "s.txt") + ":Zone.Identifier"), "ZoneId=3"); Assert.IsFalse(File.Exists(Path.Combine(dir, "a.txt") + ":Zone.Identifier"));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -237,5 +260,48 @@ public class GoogleDriveTests
         Assert.IsFalse(_log.Any());
         GoogleDrive.Read(@"gdrive:\", null);
         Assert.IsTrue(_log.All(x => x.Contains("https://www.googleapis.com/")));
+    }
+
+    // Two accounts from the first page of the sign-in to the files: the browser, Google's sign-in service and Drive are played here.
+    [TestMethod] public void Several_accounts_each_with_its_own_sign_in()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gtwo").FullName; var http = GoogleAuth.Http; var browser = GoogleAuth.OpenBrowser; string user = "b", page = ""; using var web = new HttpClient();
+        static string B64(string s) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        OnlineAuth.StoreDir = dir; GoogleDrive.Token = (w, f) => GoogleAuth.GetToken(w, f); GoogleDrive.Account = w => GoogleAuth.Id(w);
+        OnlineDrive.Config = new Settings { GoogleClientId = "id", GoogleClientSecret = "secret" };
+        try
+        {
+            GoogleAuth.OpenBrowser = url => { page = Uri.UnescapeDataString(url); var q = System.Text.RegularExpressions.Regex.Match(url, "redirect_uri=([^&]+).*&state=([^&]+)"); _ = web.GetAsync(Uri.UnescapeDataString(q.Groups[1].Value) + "?code=" + user + "&state=" + q.Groups[2].Value); };
+            GoogleAuth.Http = new HttpClient(new Fake((_, body) => { var who = System.Text.RegularExpressions.Regex.Match(body, "(?:&code=|refresh_token=r-)(\\w)").Groups[1].Value; return Ok($"{{\"access_token\":\"t-{who}\",\"expires_in\":3600,\"refresh_token\":\"r-{who}\",\"id_token\":\"x.{B64($"{{\"email\":\"{who}@example.com\",\"sub\":\"user-{who}\"}}")}.x\"}}"); }));
+            Answers((u, r) =>
+            {
+                var who = r.Headers.Authorization!.Parameter![2..];
+                if (u.Contains("/files/LINKLINKLINK?")) return who == "a" ? Ok("{}", HttpStatusCode.NotFound) : Ok(F("LINKLINKLINK", "Trip", Folder));
+                return u.Contains("'root' in parents") ? Ok(Page(F("x", "x", Folder))) : u.Contains("'x' in parents") ? Ok(Page(F("f", "f-" + who + ".txt"))) : null;
+            });
+            // the first account, from a version that knew its name but not the id of the user
+            File.WriteAllBytes(dir + "\\google.dat", System.Security.Cryptography.ProtectedData.Protect("r-a\nA\na@example.com"u8.ToArray(), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+            Assert.AreEqual("Google Drive", GoogleDrive.RootName(null)); Assert.IsFalse(OnlineDrive.KnownMount(@"gdrive:\*b@example.com\x"));
+
+            Assert.AreEqual((@"gdrive:\*b@example.com", true), GoogleDrive.AddAccount()); StringAssert.Contains(page, "openid"); Assert.HasCount(2, Directory.GetFiles(dir));
+            CollectionAssert.AreEqual(new[] { null, "b@example.com" }, GoogleDrive.SignedIn()); Assert.AreEqual("a@example.com", GoogleDrive.RootName(null)); Assert.IsTrue(OnlineDrive.Ready(@"gdrive:\*B@example.com\x"));
+            Assert.AreEqual("f-b.txt", GoogleDrive.Read(@"gdrive:\*b@example.com\x", null).Single().Name);      // each path is read with its own account, and remembered apart
+            Assert.AreEqual("f-a.txt", GoogleDrive.Read(@"gdrive:\x", null).Single().Name);
+
+            Assert.AreEqual((@"gdrive:\*b@example.com", false), GoogleDrive.AddAccount()); user = "a"; Assert.AreEqual((@"gdrive:\", false), GoogleDrive.AddAccount()); Assert.HasCount(2, Directory.GetFiles(dir));
+            Assert.AreEqual(@"gdrive:\*b@example.com\Opened by link\Trip", GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK", null)); Assert.AreEqual("b@example.com", OnlineDrive.Config.GoogleLinks.Single().Account);      // shared with the second account only
+            Assert.IsFalse(GoogleDrive.Read(@"gdrive:\", null).Any(e => e.Name == "Opened by link")); Assert.IsTrue(GoogleDrive.Read(@"gdrive:\*b@example.com", null).Any(e => e.Name == "Opened by link"));
+
+            // its sign-in has run out, and the user picks another account in the browser: it stays what it is
+            var real = GoogleAuth.Http; GoogleAuth.Http = new HttpClient(new Fake((r, body) => body.Contains("grant_type=refresh_token") ? Ok("{\"error\":\"invalid_grant\"}", HttpStatusCode.BadRequest) : Ok($"{{\"access_token\":\"t-c\",\"expires_in\":3600,\"refresh_token\":\"r-c\",\"id_token\":\"x.{B64("{\"email\":\"c@example.com\",\"sub\":\"user-c\"}")}.x\"}}")));
+            StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => GoogleAuth.GetToken("b@example.com", true)).Message, "b@example.com"); StringAssert.Contains(page, "login_hint=b%40example.com".Replace("%40", "@")); Assert.AreEqual("b@example.com", GoogleAuth.More().Single()); GoogleAuth.Http = real; Assert.AreEqual("t-b", GoogleAuth.GetToken("b@example.com", true));
+
+            // what the menus show, and signing out of exactly that one; the first place is then free for the next account
+            CollectionAssert.AreEqual(new[] { "Google Drive – a@example.com", "Google Drive – b@example.com" }, OnlineService.All[1].Accounts().Select(x => x.Label).ToArray()); Assert.AreEqual("b@example.com", OnlineService.AccountOf(@"gdrive:\*b@example.com\y")!.Name);
+            OnlineService.AccountOf(@"gdrive:\x")!.SignOut(); Assert.AreEqual("Google Drive – b@example.com", OnlineService.All[1].Accounts().Single().Label); user = "b"; Assert.AreEqual((@"gdrive:\*b@example.com", false), GoogleDrive.AddAccount()); user = "a"; Assert.AreEqual((@"gdrive:\", true), GoogleDrive.AddAccount()); Assert.AreEqual("Google Drive – a@example.com", OnlineService.AccountOf(@"gdrive:\x")!.Label); Assert.HasCount(2, Directory.GetFiles(dir));
+
+            GoogleAuth.SignOut("b@example.com"); Assert.IsFalse(OnlineDrive.KnownMount(@"gdrive:\*b@example.com")); Assert.HasCount(1, Directory.GetFiles(dir)); Assert.IsTrue(GoogleAuth.SignedIn()); Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\*b@example.com", null));
+        }
+        finally { OnlineAuth.StoreDir = AllTests.NoSignIn; GoogleAuth.Http = http; GoogleAuth.OpenBrowser = browser; Directory.Delete(dir, true); }
     }
 }

@@ -789,7 +789,11 @@ internal sealed class MainForm : ThemedForm
         using var busy = pane.Busy("Opening the link…");
         try
         {
-            if (OnlinePath.IsGoogleLink(link)) { pane.Navigate(await Task.Run(() => GoogleDrive.MountFromLink(link))); return; }
+            if (OnlinePath.IsGoogleLink(link))
+            {
+                var gwho = OnlinePath.IsGoogle(pane.Path) ? OnlinePath.AccountName(OnlinePath.Split(pane.Path).Mount) : null;
+                pane.Navigate(await Task.Run(() => GoogleDrive.MountFromLink(link, gwho))); return;
+            }
             var who = pane.InOnline && !OnlinePath.IsGoogle(pane.Path) ? OnlineDrive.AccountOf(pane.Path) : null;
             var m = await Task.Run(() => OnlineDrive.MountFromLink(link, who));
             var known = _s.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
@@ -819,7 +823,7 @@ internal sealed class MainForm : ThemedForm
         }
         if (all.All(x => x.Accounts.Count == 0)) return;
         var sub = m.AddSubmenu("Online accounts");
-        foreach (var (service, accounts) in all) if (service.Several || accounts.Count == 0) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineAuth.Waiting && !GoogleAuth.Waiting);
+        foreach (var (service, accounts) in all) sub.Add($"Add {service.Name} account…", () => AddAccount(pane, service), !OnlineAuth.Waiting && !GoogleAuth.Waiting);
         sub.AddSeparator();
         foreach (var a in all.SelectMany(x => x.Accounts)) sub.Add($"Sign out of {a.Label}…", () => SignOut(a));
     }

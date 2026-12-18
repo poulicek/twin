@@ -6,7 +6,8 @@ namespace Twin;
 //   onedrive:\a\b        a folder of the own drive; "onedrive:\" is its root
 //   onedrive:\*Name\a    a folder in the drive of another account the user has signed in to ("*" cannot occur in a OneDrive name either)
 //   onedrive:\?Name\a    a folder opened from a sharing link ("?" cannot occur in a OneDrive name); "onedrive:\?Name" is a root of its own
-//   gdrive:\a\b          a folder of the Google Drive (My Drive); "gdrive:\" is its root. One account, no mounts: every segment is a name.
+//   gdrive:\a\b          a folder of the Google Drive (My Drive) of the first account; "gdrive:\" is its root
+//   gdrive:\*Name\a      a folder in the Drive of another account (names are shown without "*", so no name of Drive can look like this). No mounts besides that.
 internal static class OnlinePath
 {
     public const string Scheme = "onedrive:";
@@ -30,20 +31,21 @@ internal static class OnlinePath
     public static string Build(IEnumerable<string> segments) => Root + string.Join("\\", segments);
 
     // "onedrive:\a\b" -> (null, "a/b") (the own drive); "onedrive:\*Name\a" -> ("*Name", "a") (another account's); "onedrive:\?Shared\a" -> ("Shared", "a")
-    // Google Drive has no mounts: always (null, "a/b")
+    // "gdrive:\*Name\a" -> ("*Name", "a"); Google Drive has no other mounts
     public static (string? Mount, string Rel) Split(string path)
     {
         var s = Segments(path);
-        if (IsGoogle(path)) return (null, string.Join("/", s));
+        if (IsGoogle(path)) return s.Length > 0 && s[0].Length > 1 && s[0][0] == AccountMark ? (s[0], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
         return s.Length > 0 && s[0].Length > 1 && s[0][0] is SharedMark or AccountMark ? (s[0][0] == SharedMark ? s[0][1..] : s[0], string.Join("/", s.Skip(1))) : (null, string.Join("/", s));
     }
 
     // the root of an account's drive (null = the first account) or of a folder opened from a sharing link
     public static string RootOf(string? mount) => mount == null ? Root : IsAccount(mount) ? Root + mount : Root + SharedMark + mount;
     public static string AccountRoot(string? who) => who == null ? Root : Root + AccountMark + who;
+    public static string GoogleAccountRoot(string? who) => who == null ? GoogleRoot : GoogleRoot + AccountMark + who;
 
     // The root a path belongs to (a folder from a sharing link is a root of its own).
-    public static string RootFor(string path) => IsGoogle(path) ? GoogleRoot : RootOf(Split(path).Mount);
+    public static string RootFor(string path) => IsGoogle(path) ? GoogleAccountRoot(AccountName(Split(path).Mount)) : RootOf(Split(path).Mount);
 
     // A whole drive of one of the user's accounts, not a folder from a link.
     public static bool IsAccount(string? mount) => mount == null || mount[0] == AccountMark;
@@ -58,7 +60,7 @@ internal static class OnlinePath
     public static string Parent(string path) => Segments(path) is { Length: > 0 } s ? RootIn(path) + string.Join("\\", s.SkipLast(1)) : "";
 
     // the last name, also of a local path ("" for the root of the own drive)
-    public static string Leaf(string path) => IsGoogle(path) ? Segments(path).LastOrDefault() ?? ""
+    public static string Leaf(string path) => IsGoogle(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(AccountMark)
         : Is(path) ? (Segments(path).LastOrDefault() ?? "").TrimStart(SharedMark, AccountMark) : Path.GetFileName(path.TrimEnd('\\'));
 
     // typed text ("onedrive:", "od:/Docs/x", "gdrive:", "gd:/x", ".." allowed) -> canonical path, or null when it is not an online path

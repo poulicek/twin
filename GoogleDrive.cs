@@ -16,13 +16,14 @@ internal sealed class GoogleLink
 {
     public string Name { get; set; } = "";
     public string Id { get; set; } = "";
+    public string? Account { get; set; }      // the account that opened it (null = the first one)
 }
 
 // Drive is not a file system: items are known by id, a folder may hold several items of one name, and "Docs" are no files. So:
 //  - a path is resolved name by name (a folder is listed once, the answer is remembered for a minute and forgotten at every change); of several
 //    items of one name the first one is meant,
 //  - a Google Doc / Sheet / Slides file is shown as "name.docx / .xlsx / .pptx" (a drawing as .pdf) and downloaded in that Office format,
-//  - "/" and "\" in a name are shown as look-alike characters,
+//  - "/", "\" and "*" in a name are shown as look-alike characters ("*" marks the folder of a further account in a path),
 //  - deleting moves the item to the Drive trash, and a shortcut is shown as what it points to but renamed or deleted as the shortcut it is.
 internal static class GoogleDrive
 {
@@ -32,8 +33,9 @@ internal static class GoogleDrive
     private const int Chunk = 262144 * 32;                 // resumable uploads want multiples of 256 KiB
     private const int Small = 5 << 20;                     // up to this a file goes in one request
 
-    internal static Func<bool, string> Token = force => GoogleAuth.GetToken(force);      // (replaced by the tests)
-    internal static Func<string> Account = () => GoogleAuth.Id();
+    // who = the account (null = the first one)
+    internal static Func<string?, bool, string> Token = (who, force) => GoogleAuth.GetToken(who, force);      // (replaced by the tests)
+    internal static Func<string?, string> Account = who => GoogleAuth.Id(who);
     internal static TimeSpan KeepFor = TimeSpan.FromMinutes(1);      // how long what a folder held is believed
 
     // Id = the item itself (renamed, moved, deleted), Target = what it shows (listed, downloaded: differs for a shortcut).
@@ -46,7 +48,8 @@ internal static class GoogleDrive
     // the folder of the folders opened from links: its entries are the links ("link:<id>"); deleting one forgets the link
     private const string LinksName = "Opened by link";
     private static readonly Node LinksNode = new("links", "links", LinksName, FolderMime, true, -1, default, null, null);
-    private static List<Node> LinkNodes() => (OnlineDrive.Config?.GoogleLinks ?? new()).Select(l => new Node("link:" + l.Id, l.Id, l.Name, FolderMime, true, -1, default, null, null)).ToList();
+    private static bool Of(GoogleLink l, string? who) => string.Equals(l.Account, who, StringComparison.OrdinalIgnoreCase);
+    private static List<Node> LinkNodes(string? who) => (OnlineDrive.Config?.GoogleLinks ?? new()).Where(l => Of(l, who)).Select(l => new Node("link:" + l.Id, l.Id, l.Name, FolderMime, true, -1, default, null, null)).ToList();
 
     private static bool IsList(Node n) => n.Id == SharedNode.Id || n.Id == LinksNode.Id;
     private static Node Writable(Node n) => IsList(n) || n.Id.StartsWith("link:", StringComparison.Ordinal) ? throw new OnlineException("Open a folder inside this list first: the list itself cannot be changed") : n;
@@ -68,7 +71,7 @@ internal static class GoogleDrive
         if (mime == ShortcutMime && v.TryGetProperty("shortcutDetails", out var sd) && Str(sd, "targetId") is { Length: > 0 } t) { target = t; mime = Str(sd, "targetMimeType"); }
         string? export = null, ext = null;
         if (Office.TryGetValue(mime, out var o)) { export = o.Mime; ext = o.Ext; if (!name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) name += ext; }
-        name = name.Replace('/', '\u2215').Replace('\\', '\uFF3C');
+        name = name.Replace('/', '\u2215').Replace('\\', '\uFF3C').Replace('*', '\uFF0A');
         bool dir = mime == FolderMime;
         long size = !dir && long.TryParse(Str(v, "size"), out var n) ? n : 0;
         var time = v.TryGetProperty("modifiedTime", out var mt) && mt.TryGetDateTime(out var dt) ? dt.ToLocalTime() : default;
@@ -102,7 +105,7 @@ internal static class GoogleDrive
 
     // ---- HTTP -------------------------------------------------------------------------------------------------------
     // auth = false: an address that carries its own authorisation (a resumable upload)
-    private static HttpResponseMessage Send(HttpMethod method, string url, Func<HttpContent?>? body = null, bool stoppable = false, bool auth = true)
+    private static HttpResponseMessage Send(HttpMethod method, string url, string? who, Func<HttpContent?>? body = null, bool stoppable = false, bool auth = true)
     {
         if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing a non-HTTPS address");
         if (auth && !url.StartsWith("https://www.googleapis.com/", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Refusing to send the sign-in token to " + new Uri(url).Host);
@@ -111,7 +114,7 @@ internal static class GoogleDrive
         {
             if (stoppable) OnlineDrive.CheckStop();
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
-            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(force));
+            if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(who, force));
             HttpResponseMessage r;
             try { r = OnlineDrive.Await(ct => OnlineDrive.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to Google Drive", offline: true); }
@@ -123,7 +126,7 @@ internal static class GoogleDrive
                 busy = text.Contains("ateLimitExceeded", StringComparison.Ordinal);
                 if (text.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase))      // the sign-in was kept without the permission for Drive: it is no use, start anew
                 {
-                    r.Dispose(); GoogleAuth.SignOut();
+                    r.Dispose(); GoogleAuth.SignOut(who);
                     throw new OnlineException("Twin was not allowed to use your Drive files. Open Google Drive again, sign in and tick the permission to see and manage your Drive files");
                 }
                 r.Content = new StringContent(text, Encoding.UTF8, "application/json");
@@ -158,9 +161,9 @@ internal static class GoogleDrive
         throw ex;
     }
 
-    private static JsonElement Json(HttpMethod method, string url, object? body = null)
+    private static JsonElement Json(HttpMethod method, string url, string? who, object? body = null)
     {
-        using var r = Send(method, url, body == null ? null : () => new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
+        using var r = Send(method, url, who, body == null ? null : () => new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"));
         Check(r);
         var s = OnlineDrive.Text(r);
         if (s.Length == 0) return default;
@@ -168,51 +171,61 @@ internal static class GoogleDrive
         return d.RootElement.Clone();
     }
 
-    private static JsonElement Get(string url) => Json(HttpMethod.Get, url);
+    private static JsonElement Get(string url, string? who) => Json(HttpMethod.Get, url, who);
+
+    // the account a path belongs to (null = the first one)
+    private static string? Who(string path) => OnlinePath.AccountName(OnlinePath.Split(path).Mount);
+    private static string Rel(string path) => OnlinePath.Split(path).Rel;
 
     // ---- paths -> items ---------------------------------------------------------------------------------------------
     private static readonly ConcurrentDictionary<string, (Node Node, DateTime At)> _known = new();      // "a/b" (lower case) -> item
-    private static string _knownFor = "";
+    private static readonly Dictionary<string, string> _knownFor = new();      // account -> the id its entries were learned under
 
     private static void Forget() => _known.Clear();
 
-    private static List<Node> Children(Node folder)
+    private static List<Node> Children(Node folder, string? who)
     {
         if (!folder.IsDir) throw NotFound(folder.Name);
-        if (folder.Id == LinksNode.Id) return LinkNodes();
+        if (folder.Id == LinksNode.Id) return LinkNodes(who);
         var list = new List<Node>(); string? page = null;
         do
         {
             var j = Get(Api + "files?q=" + Esc(folder.Id == SharedNode.Id ? "sharedWithMe=true and trashed=false" : $"'{Q(folder.Target)}' in parents and trashed=false") + "&fields=" + Esc($"nextPageToken,files({Fields})")
-                + "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""));
+                + "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
             if (j.TryGetProperty("files", out var files)) foreach (var v in files.EnumerateArray()) list.Add(ToNode(v));
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
         } while (page != null);
-        if (folder.Id == RootNode.Id) { list.Insert(0, SharedNode); if (OnlineDrive.Config?.GoogleLinks.Count > 0) list.Insert(1, LinksNode); }
+        if (folder.Id == RootNode.Id) { list.Insert(0, SharedNode); if (OnlineDrive.Config?.GoogleLinks.Any(l => Of(l, who)) == true) list.Insert(1, LinksNode); }
         return list;
     }
 
-    private static string Key(string rel) => rel.ToLowerInvariant();
+    private static string Key(string? who, string rel) => (who ?? "").ToLowerInvariant() + "|" + rel.ToLowerInvariant();
 
     // remembers what a folder holds (of several items of one name the first one counts)
-    private static void Remember_(string rel, List<Node> kids)
+    private static void Remember_(string? who, string rel, List<Node> kids)
     {
         var seen = new HashSet<string>(); var now = DateTime.UtcNow;
-        foreach (var k in kids) if (seen.Add(Key(k.Name))) _known[Key(rel.Length == 0 ? k.Name : rel + "/" + k.Name)] = (k, now);
+        foreach (var k in kids) if (seen.Add(k.Name.ToLowerInvariant())) _known[Key(who, rel.Length == 0 ? k.Name : rel + "/" + k.Name)] = (k, now);
     }
 
     private static Node Resolve(string path)
     {
-        Token(false);      // signs in when needed
-        var account = Account();
-        lock (_known) if (_knownFor != account) { _known.Clear(); _knownFor = account; }
+        var who = Who(path);
+        Token(who, false);      // signs in when needed
+        var account = Account(who);
+        lock (_known)
+            if (!_knownFor.TryGetValue(who ?? "", out var was) || was != account)
+            {
+                foreach (var k in _known.Keys.Where(k => k.StartsWith((who ?? "").ToLowerInvariant() + "|", StringComparison.Ordinal)).ToList()) _known.TryRemove(k, out _);
+                _knownFor[who ?? ""] = account;
+            }
         var node = RootNode; var rel = ""; (Node Node, DateTime At) c;
-        foreach (var s in OnlinePath.Segments(path))
+        foreach (var s in Rel(path).Split('/', StringSplitOptions.RemoveEmptyEntries))
         {
             var parent = rel; rel = rel.Length == 0 ? s : rel + "/" + s;
-            if (_known.TryGetValue(Key(rel), out c) && DateTime.UtcNow - c.At < KeepFor) { node = c.Node; continue; }
-            Remember_(parent, Children(node));
-            node = _known.TryGetValue(Key(rel), out c) ? c.Node : throw NotFound(s);
+            if (_known.TryGetValue(Key(who, rel), out c) && DateTime.UtcNow - c.At < KeepFor) { node = c.Node; continue; }
+            Remember_(who, parent, Children(node, who));
+            node = _known.TryGetValue(Key(who, rel), out c) ? c.Node : throw NotFound(s);
         }
         return node;
     }
@@ -227,8 +240,8 @@ internal static class GoogleDrive
     public static List<Entry> Read(string path, Regex? filter)
     {
         var folder = Resolve(path);
-        var kids = Children(folder);
-        Remember_(string.Join("/", OnlinePath.Segments(path)), kids);
+        var kids = Children(folder, Who(path));
+        Remember_(Who(path), Rel(path), kids);
         var list = new List<Entry>(kids.Count);
         foreach (var k in kids) if (filter == null || k.IsDir || filter.IsMatch(k.Name)) list.Add(Make(k));
         return list;
@@ -237,35 +250,56 @@ internal static class GoogleDrive
     public static string DisplayName(string path)
     {
         if (OnlineDrive.Config != null && OnlineDrive.Config.FavoriteNames.TryGetValue(path, out var n) && n.Length > 0) return n;
-        var rel = OnlinePath.Split(path).Rel;
-        return rel.Length == 0 ? OnlinePath.GoogleTitle : OnlinePath.GoogleTitle + " › " + rel.Split('/').Last();
+        var rel = Rel(path);
+        return rel.Length == 0 ? RootName(Who(path)) : RootName(Who(path)) + " › " + rel.Split('/').Last();
     }
 
-    // The folder a link points to: it is remembered (settings) as an entry of "Opened by link"; returns its path. A second link to it reuses the entry.
-    public static string MountFromLink(string link)
+    // The accounts Twin is signed in to (null = the first one).
+    public static List<string?> SignedIn() => (GoogleAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(GoogleAuth.More()).ToList();
+
+    // What an account's drive is called: just "Google Drive" while there is only one.
+    public static string RootName(string? who) => who ?? (GoogleAuth.More().Count > 0 && GoogleAuth.Name() is { Length: > 0 } n ? n : OnlinePath.GoogleTitle);
+
+    // The folder a link points to: it is remembered (settings) as an entry of "Opened by link" of the account that opened it; returns its path. A second link to it reuses the entry.
+    // The folder may be shared with one of the accounts only: `first` is asked first, then the others.
+    public static string MountFromLink(string link, string? first = null)
     {
         var id = OnlinePath.GoogleLinkId(link) ?? throw new OnlineException("That is not a link to a Google Drive folder");
         var cfg = OnlineDrive.Config ?? throw new OnlineException("Google Drive is not available");
-        var j = Get(Api + $"files/{Esc(id)}?fields={Esc("id,name,mimeType")}&supportsAllDrives=true");
-        if (Str(j, "mimeType") != FolderMime) throw new OnlineException("That link points to a file; open a link to a folder");
-        if (!cfg.GoogleLinks.Any(l => l.Id == id))
-        {
-            var wanted = OnlineDrive.CleanName(Str(j, "name")); var name = wanted; int i = 2;
-            while (cfg.GoogleLinks.Any(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"{wanted} ({i++})";
-            cfg.Change(s => { if (!s.GoogleLinks.Any(l => l.Id == id)) s.GoogleLinks.Add(new GoogleLink { Name = name, Id = id }); });
-            Forget();
-        }
-        return OnlinePath.Join(OnlinePath.Join(OnlinePath.GoogleRoot, LinksName), cfg.GoogleLinks.First(l => l.Id == id).Name);
+        OnlineException? refused = null;
+        var all = SignedIn(); if (all.Remove(first) || all.Count == 0) all.Insert(0, first);
+        foreach (var who in all)
+            try { return OpenLink(cfg, id, who); }
+            catch (OnlineException ex) when (ex.Data["status"] is 401 or 403 or 404) { refused ??= ex; }
+        throw refused!;
     }
 
-    // Signs in when there is no sign-in yet; Added = false when Twin was signed in already.
-    public static (string Root, bool Added) AddAccount() => (OnlinePath.GoogleRoot, GoogleAuth.SignInNow());
+    private static string OpenLink(Settings cfg, string id, string? who)
+    {
+        var j = Get(Api + $"files/{Esc(id)}?fields={Esc("id,name,mimeType")}&supportsAllDrives=true", who);
+        if (Str(j, "mimeType") != FolderMime) throw new OnlineException("That link points to a file; open a link to a folder");
+        if (!cfg.GoogleLinks.Any(l => l.Id == id && Of(l, who)))
+        {
+            var wanted = OnlineDrive.CleanName(Str(j, "name")); var name = wanted; int i = 2;
+            while (cfg.GoogleLinks.Any(l => Of(l, who) && l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"{wanted} ({i++})";
+            cfg.Change(s => { if (!s.GoogleLinks.Any(l => l.Id == id && Of(l, who))) s.GoogleLinks.Add(new GoogleLink { Name = name, Id = id, Account = who }); });
+            Forget();
+        }
+        return OnlinePath.Join(OnlinePath.Join(OnlinePath.GoogleAccountRoot(who), LinksName), cfg.GoogleLinks.First(l => l.Id == id && Of(l, who)).Name);
+    }
+
+    // Signs in to one more account and returns the root of its drive; one that Twin has already is only renewed and opened (Added = false).
+    public static (string Root, bool Added) AddAccount()
+    {
+        var (who, added) = GoogleAuth.Add();
+        return (OnlinePath.GoogleAccountRoot(who), added);
+    }
 
     public static void CreateFolder(string parent, string name)
     {
         var p = Writable(Resolve(parent));
         if (TryResolve(OnlinePath.Join(parent, name)) != null) throw Exists();
-        Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", new { name, mimeType = FolderMime, parents = new[] { p.Target } });
+        Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", Who(parent), new { name, mimeType = FolderMime, parents = new[] { p.Target } });
         Forget();
     }
 
@@ -274,12 +308,12 @@ internal static class GoogleDrive
     {
         var p = Writable(Resolve(parent));
         if (TryResolve(OnlinePath.Join(parent, name)) != null) throw Exists();
-        Create(p, name, contents);
+        Create(p, Who(parent), name, contents);
     }
 
-    private static void Create(Node parent, string name, byte[] contents)
+    private static void Create(Node parent, string? who, string name, byte[] contents)
     {
-        using var r = Send(HttpMethod.Post, UploadApi + "files?uploadType=multipart&fields=id&supportsAllDrives=true", () =>
+        using var r = Send(HttpMethod.Post, UploadApi + "files?uploadType=multipart&fields=id&supportsAllDrives=true", who, () =>
         {
             var m = new MultipartContent("related");
             m.Add(new StringContent(JsonSerializer.Serialize(new { name, parents = new[] { parent.Target } }), Encoding.UTF8, "application/json"));
@@ -308,18 +342,18 @@ internal static class GoogleDrive
         var n = Writable(Resolve(path));
         var old = OnlinePath.Leaf(path);
         if (!old.Equals(newName, StringComparison.OrdinalIgnoreCase) && TryResolve(OnlinePath.Join(OnlinePath.Parent(path), newName)) != null) throw Exists();
-        Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", new { name = DriveName(newName, n) });
+        Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", Who(path), new { name = DriveName(newName, n) });
         Forget();
     }
 
     // to the trash of Drive: it can be taken out again there
-    public static void Delete(string path) => Trash(Resolve(path));
+    public static void Delete(string path) => Trash(Resolve(path), Who(path));
 
-    private static void Trash(Node n)
+    private static void Trash(Node n, string? who)
     {
-        if (n.Id.StartsWith("link:", StringComparison.Ordinal)) { var id = n.Id[5..]; OnlineDrive.Config?.Change(s => s.GoogleLinks.RemoveAll(l => l.Id == id)); Forget(); return; }      // only the link goes
+        if (n.Id.StartsWith("link:", StringComparison.Ordinal)) { var id = n.Id[5..]; OnlineDrive.Config?.Change(s => s.GoogleLinks.RemoveAll(l => l.Id == id && Of(l, who))); Forget(); return; }      // only the link goes
         Writable(n);
-        Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", new { trashed = true });
+        Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", who, new { trashed = true });
         Forget();
     }
 
@@ -328,7 +362,7 @@ internal static class GoogleDrive
     // The address of an item on the Google Drive website (opens in the browser).
     public static string WebUrl(string path)
     {
-        var s = Str(Get(Api + $"files/{Esc(Resolve(path).Id)}?fields=webViewLink&supportsAllDrives=true"), "webViewLink");
+        var s = Str(Get(Api + $"files/{Esc(Resolve(path).Id)}?fields=webViewLink&supportsAllDrives=true", Who(path)), "webViewLink");
         if (!s.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) throw new OnlineException("Google Drive gave no web address for this item");
         return s;
     }
@@ -338,14 +372,14 @@ internal static class GoogleDrive
     // Which of its hits count is Twin's decision (Search.cs).
     public static IEnumerable<Entry> Search(string root, string text)
     {
-        var top = Resolve(root);
-        string? topId = top.Id == "root" ? Str(Get(Api + "files/root?fields=id"), "id") : top.Target;
+        var top = Resolve(root); var who = Who(root);
+        string? topId = top.Id == "root" ? Str(Get(Api + "files/root?fields=id", who), "id") : top.Target;
         var up = new Dictionary<string, (string? Parent, string Name)>();      // what is known of the folders above the hits
         string? page = null;
         var q = $"(name contains '{Q(text)}' or fullText contains '{Q(text)}') and trashed=false";
         do
         {
-            var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({Fields},parents)") + "&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""));
+            var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({Fields},parents)") + "&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
             if (j.TryGetProperty("files", out var files))
                 foreach (var v in files.EnumerateArray())
                 {
@@ -357,7 +391,7 @@ internal static class GoogleDrive
                         if (parent == topId) { below = true; break; }
                         if (!up.TryGetValue(parent, out var f))
                         {
-                            try { var g = Get(Api + $"files/{Esc(parent)}?fields=id,name,parents&supportsAllDrives=true"); f = (g.TryGetProperty("parents", out var gp) && gp.GetArrayLength() > 0 ? gp[0].GetString() : null, ToNode(g).Name); }
+                            try { var g = Get(Api + $"files/{Esc(parent)}?fields=id,name,parents&supportsAllDrives=true", who); f = (g.TryGetProperty("parents", out var gp) && gp.GetArrayLength() > 0 ? gp[0].GetString() : null, ToNode(g).Name); }
                             catch (OnlineException ex) when (ex.Data["status"] is 403 or 404) { f = (null, ""); }      // not ours to see
                             up[parent] = f;
                         }
@@ -398,24 +432,24 @@ internal static class GoogleDrive
     public static void CopyWithin(OnlineDrive.Item it, string destDir, string name, bool move)
     {
         var src = Resolve(it.Path); if (move || IsList(src)) Writable(src);
-        var dest = Writable(Resolve(destDir));
-        if (TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } old) Trash(old);      // the user was asked about it
+        var dest = Writable(Resolve(destDir)); var who = Who(destDir);
+        if (TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } old) Trash(old, who);      // the user was asked about it
         var drive = DriveName(name, src);
         if (move)
         {
             var from = Resolve(OnlinePath.Parent(it.Path));
             if (from.Id == SharedNode.Id) throw new OnlineException("Items cannot be moved out of the shared list: copy them instead");
-            Json(HttpMethod.Patch, Api + $"files/{Esc(src.Id)}?addParents={Esc(dest.Target)}&removeParents={Esc(from.Target)}&supportsAllDrives=true", new { name = drive });
+            Json(HttpMethod.Patch, Api + $"files/{Esc(src.Id)}?addParents={Esc(dest.Target)}&removeParents={Esc(from.Target)}&supportsAllDrives=true", who, new { name = drive });
         }
-        else CopyNode(src, dest.Target, drive);
+        else CopyNode(src, dest.Target, drive, who);
         Forget();
     }
 
-    private static void CopyNode(Node src, string parent, string name)
+    private static void CopyNode(Node src, string parent, string name, string? who)
     {
-        if (!src.IsDir) { Json(HttpMethod.Post, Api + $"files/{Esc(src.Target)}/copy?supportsAllDrives=true", new { name, parents = new[] { parent } }); return; }
-        var made = Str(Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", new { name, mimeType = FolderMime, parents = new[] { parent } }), "id");
-        Transfer.Each(Children(src), k => k.Name, k => CopyNode(k, made, DriveName(k.Name, k)));
+        if (!src.IsDir) { Json(HttpMethod.Post, Api + $"files/{Esc(src.Target)}/copy?supportsAllDrives=true", who, new { name, parents = new[] { parent } }); return; }
+        var made = Str(Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", who, new { name, mimeType = FolderMime, parents = new[] { parent } }), "id");
+        Transfer.Each(Children(src, who), k => k.Name, k => CopyNode(k, made, DriveName(k.Name, k), who));
     }
 
     // ---- downloads and uploads --------------------------------------------------------------------------------------
@@ -439,7 +473,7 @@ internal static class GoogleDrive
         else if (n.Mime.StartsWith(AppsMime, StringComparison.Ordinal)) throw new OnlineException("This kind of Google Drive item cannot be downloaded");
         else url = Api + $"files/{Esc(n.Target)}?alt=media&supportsAllDrives=true";
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-        using var r = Send(HttpMethod.Get, url, stoppable: true);
+        using var r = Send(HttpMethod.Get, url, Who(path), stoppable: true);
         Check(r);
         var part = Transfer.Part(target);
         try
@@ -455,7 +489,11 @@ internal static class GoogleDrive
         catch { try { File.Delete(part); } catch { } throw; }      // an interrupted download leaves nothing behind
         var when = time != default ? time : n.Time;
         if (when != default) try { File.SetLastWriteTime(target, when); } catch { }
+        if (Marked(path)) try { File.WriteAllText(target + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch { }
     }
+
+    // files that come from somebody else (shared with the user, or from a link) carry the "from the internet" mark, like a browser download (as on OneDrive)
+    private static bool Marked(string path) => Rel(path).Split('/')[0] is SharedName or LinksName;
 
     // a local file or folder (with everything below) into a Drive folder; links are not followed
     private static void UploadTree(string local, string destDir, string name)
@@ -473,22 +511,22 @@ internal static class GoogleDrive
     // creates the file, or replaces the contents of the one that is there
     private static void UploadFile(string local, string dest)
     {
-        var parent = Writable(Resolve(OnlinePath.Parent(dest))); var name = OnlinePath.Leaf(dest);
+        var parent = Writable(Resolve(OnlinePath.Parent(dest))); var name = OnlinePath.Leaf(dest); var who = Who(dest);
         var old = TryResolve(dest);
         if (old is { IsDir: true }) throw new OnlineException("A folder of this name exists there");
         var len = new FileInfo(local).Length;
         if (len <= Small)
         {
             var bytes = File.ReadAllBytes(local);
-            if (old == null) { Create(parent, name, bytes); return; }
-            using var r = Send(HttpMethod.Patch, UploadApi + $"files/{Esc(old.Id)}?uploadType=media&supportsAllDrives=true", () => new ByteArrayContent(bytes), stoppable: true);
+            if (old == null) { Create(parent, who, name, bytes); return; }
+            using var r = Send(HttpMethod.Patch, UploadApi + $"files/{Esc(old.Id)}?uploadType=media&supportsAllDrives=true", who, () => new ByteArrayContent(bytes), stoppable: true);
             Check(r);
             Forget();
             return;
         }
         string start = old == null ? UploadApi + "files?uploadType=resumable&supportsAllDrives=true" : UploadApi + $"files/{Esc(old.Id)}?uploadType=resumable&supportsAllDrives=true";
         object meta = old == null ? new { name, parents = new[] { parent.Target } } : new { };
-        using var init = Send(old == null ? HttpMethod.Post : HttpMethod.Patch, start, () => new StringContent(JsonSerializer.Serialize(meta), Encoding.UTF8, "application/json"));
+        using var init = Send(old == null ? HttpMethod.Post : HttpMethod.Patch, start, who, () => new StringContent(JsonSerializer.Serialize(meta), Encoding.UTF8, "application/json"));
         Check(init);
         var up = init.Headers.Location?.ToString() ?? throw new OnlineException("Google Drive gave no upload address");
         using var fs = File.OpenRead(local);
@@ -500,7 +538,7 @@ internal static class GoogleDrive
             int n = 0;
             while (n < buf.Length && pos + n < len) { int k = fs.Read(buf, n, (int)Math.Min(buf.Length - n, len - pos - n)); if (k <= 0) break; n += k; }
             long from = pos;
-            using var r = Send(HttpMethod.Put, up, () =>
+            using var r = Send(HttpMethod.Put, up, who, () =>
             {
                 var c = new ByteArrayContent(buf, 0, n);
                 c.Headers.ContentRange = new ContentRangeHeaderValue(from, from + n - 1, len);

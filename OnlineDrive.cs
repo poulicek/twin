@@ -54,15 +54,15 @@ internal static class OnlineDrive
     // ---- mounts ------------------------------------------------------------------------------------------------------
     private static OnlineMount? Link(string name) => Config?.OnlineMounts.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    public static bool KnownMount(string path) => OnlinePath.IsGoogle(path) || OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
+    public static bool KnownMount(string path) => OnlinePath.IsGoogle(path) ? OnlinePath.Split(path).Mount is not { } g || GoogleAuth.SignedIn(OnlinePath.AccountName(g)) : OnlinePath.Split(path).Mount is not { } m || (OnlinePath.IsAccount(m) ? OnlineAuth.SignedIn(OnlinePath.AccountName(m)) : Link(m) != null);
 
     // The account whose sign-in opens this path. A link is opened by the account it was opened with, by any other when that one has been signed out.
-    // (Google Drive has one account, which is no account of OneDrive: it gets a name of its own that no OneDrive account can have)
+    // (an account of Google Drive is no account of OneDrive: its name starts with a mark that no OneDrive account name can have)
     public const string GoogleAccount = "\u0001google";
 
     public static string? AccountOf(string path)
     {
-        if (OnlinePath.IsGoogle(path)) return GoogleAccount;
+        if (OnlinePath.IsGoogle(path)) return GoogleAccount + OnlinePath.AccountName(OnlinePath.Split(path).Mount);
         var mount = OnlinePath.Split(path).Mount;
         if (OnlinePath.IsAccount(mount)) return OnlinePath.AccountName(mount);
         var who = Link(mount!)?.Account;
@@ -72,7 +72,7 @@ internal static class OnlineDrive
     public static List<string?> SignedIn() => (OnlineAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(OnlineAuth.More()).ToList();
 
     // Can it be opened without asking the user to sign in?
-    public static bool Ready(string path) => OnlinePath.IsGoogle(path) ? GoogleAuth.SignedIn() : KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
+    public static bool Ready(string path) => OnlinePath.IsGoogle(path) ? KnownMount(path) && GoogleAuth.SignedIn(OnlinePath.AccountName(OnlinePath.Split(path).Mount)) : KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
 
     // What an account's drive is called: just "OneDrive" while there is only one.
     public static string RootName(string? who) => who ?? (OnlineAuth.More().Count > 0 && OnlineAuth.Name() is { Length: > 0 } n ? n : OnlinePath.Title);
@@ -427,7 +427,8 @@ internal static class OnlineDrive
         public void Copy(Item item, string dir, string name, bool move)
         {
             bool from = OnlinePath.IsGoogle(item.Path), to = OnlinePath.IsGoogle(dir);
-            if (from && to) GoogleDrive.CopyWithin(item, dir, name, move);
+            if (from && to && AccountOf(item.Path) == AccountOf(dir)) GoogleDrive.CopyWithin(item, dir, name, move);      // (another account of Drive: through a temporary copy, too)
+            else if (from && to) GoogleDrive.Across(item, dir, name, move);
             else if (from || to) GoogleDrive.Across(item, dir, name, move);
             else CloudToCloud(item, dir, name, move);
         }

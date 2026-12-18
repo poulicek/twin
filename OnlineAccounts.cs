@@ -7,8 +7,8 @@ internal sealed record OnlineAccount(string Service, string Name, string Root, A
 }
 
 // An online drive service. The menus are made from this list: a new service is one more line here (and its own kind of place in PaneLocation).
-// Root = where its first account is (opening it signs in), Add = signs in to one more account (blocks: pool thread); Several = false: one account only.
-internal sealed record OnlineService(string Name, string Root, Func<List<OnlineAccount>> Accounts, Func<(string Root, bool Added)> Add, bool Several = true)
+// Root = where its first account is (opening it signs in), Add = signs in to one more account (blocks: pool thread).
+internal sealed record OnlineService(string Name, string Root, Func<List<OnlineAccount>> Accounts, Func<(string Root, bool Added)> Add)
 {
     public static readonly OnlineService[] All =
     {
@@ -16,15 +16,15 @@ internal sealed record OnlineService(string Name, string Root, Func<List<OnlineA
             () => OnlineDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.Title, OnlineAuth.Name(who), OnlinePath.AccountRoot(who), () => OnlineAuth.SignOut(who))).ToList(),
             OnlineDrive.AddAccount),
         new(OnlinePath.GoogleTitle, OnlinePath.GoogleRoot,
-            () => GoogleAuth.SignedIn() ? new() { new OnlineAccount(OnlinePath.GoogleTitle, GoogleAuth.Name(), OnlinePath.GoogleRoot, GoogleAuth.SignOut) } : new(),
-            GoogleDrive.AddAccount, Several: false),
+            () => GoogleDrive.SignedIn().Select(who => new OnlineAccount(OnlinePath.GoogleTitle, GoogleAuth.Name(who), OnlinePath.GoogleAccountRoot(who), () => GoogleAuth.SignOut(who))).ToList(),
+            GoogleDrive.AddAccount),
     };
 
     // The account whose sign-in opens this path (also a folder from a sharing link); null = none.
     public static OnlineAccount? AccountOf(string path)
     {
         if (!OnlinePath.Is(path)) return null;
-        var root = OnlinePath.IsGoogle(path) ? OnlinePath.GoogleRoot : OnlinePath.AccountRoot(OnlineDrive.AccountOf(path));
+        var root = OnlinePath.IsGoogle(path) ? OnlinePath.RootFor(path) : OnlinePath.AccountRoot(OnlineDrive.AccountOf(path));
         return All.SelectMany(s => s.Accounts()).FirstOrDefault(a => PaneLocation.Same(a.Root, root));
     }
 }
