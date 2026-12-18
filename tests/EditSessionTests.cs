@@ -258,3 +258,43 @@ public class EditSessionRenameTests
         s = Many(E("a", true), E("b.txt")); Type(s, "Trip [C]"); Assert.AreEqual(("Trip [C]", false), ((EditSession.RenameMany)s.Commit()).Remember);
     }
 }
+
+[TestClass]
+public class EditSessionAddressTests
+{
+    private static EditSession Start(string path = @"C:\work\a.zip", bool canSearch = true, Func<string, (string, string?)?>? resolve = null) =>
+        EditSession.AddressItem(new(path, resolve ?? (_ => null), canSearch));
+
+    [TestMethod] public void The_address_starts_with_all_of_it_selected()
+    {
+        var v = Start().View; Assert.AreEqual(@"C:\work\a.zip", v.Text); Assert.AreEqual((0, 13), (v.SelStart, v.SelLen));
+    }
+
+    [TestMethod] public void A_path_that_resolves_is_gone_to()
+    {
+        var s = Start(resolve: t => t == "~\\Docs" ? (@"C:\home\Docs", "x.txt") : null); s.Typed("  ~\\Docs ", 8, 0);
+        var go = (EditSession.GoTo)s.Commit(); Assert.AreEqual(@"C:\home\Docs", go.Dir); Assert.AreEqual("x.txt", go.Focus);
+    }
+
+    [TestMethod] public void Text_that_is_not_a_path_is_searched_where_the_place_can_be_searched()
+    {
+        var s = Start(); s.Typed("budget", 6, 0); Assert.AreEqual("budget", ((EditSession.Search)s.Commit()).Text);
+        s = Start(canSearch: false); s.Typed("budget", 6, 0); Assert.AreEqual("Path not found: budget", ((EditSession.Refused)s.Commit()).Message);
+    }
+
+    [TestMethod] public void Text_that_looks_like_a_path_is_never_searched()
+    {
+        foreach (var t in new[] { @"D:\nope", "a/b", "~x", "%NOPE%", ".\\x" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual("Path not found: " + t, ((EditSession.Refused)s.Commit()).Message, t); }
+    }
+
+    [TestMethod] public void A_OneDrive_link_is_opened_as_typed_without_quotes()
+    {
+        var s = Start(); s.Typed("\"https://1drv.ms/f/abc\"", 23, 0); Assert.AreEqual("https://1drv.ms/f/abc", ((EditSession.OpenLink)s.Commit()).Link);
+    }
+
+    [TestMethod] public void An_address_offers_no_variables_and_uses_no_keys()
+    {
+        var s = Start(); s.Typed("a [", 3, 0); Assert.AreEqual(0, s.View.Vars.Count);
+        Assert.IsFalse(s.Key(EditSession.EditKey.Down)); Assert.IsFalse(s.Key(EditSession.EditKey.Tab)); Assert.IsFalse(s.Key(EditSession.EditKey.Enter));
+    }
+}

@@ -39,7 +39,7 @@ internal sealed partial class PaneView
             _pop.Picked -= PopPicked; _pop.Picked += PopPicked;
             _pop.Forget -= ForgetPattern; _pop.Forget += ForgetPattern;
         }
-        else _rnPop.Show(FindForm());
+        else if (ses.Mode != EditSession.Kind.Address) _rnPop.Show(FindForm());
         _ses = ses;
         ShowSession();
     }

@@ -901,6 +901,7 @@ internal sealed partial class PaneView : Control
             if (_edit.SelectionStart != v.SelStart || _edit.SelectionLength != v.SelLen) _edit.Select(v.SelStart, v.SelLen);
         }
         finally { _writing = false; }
+        if (_ses.Mode == EditSession.Kind.Address) return;      // the text only
         var at = _edit.RectangleToScreen(_edit.ClientRectangle);
         if (_ses.Mode != EditSession.Kind.NewItem)
         {
@@ -962,6 +963,9 @@ internal sealed partial class PaneView : Control
             case EditSession.MakeItem make: MakeNew(make); break;
             case EditSession.RenameOne one: RenameNow(one); break;
             case EditSession.RenameMany many: RenameManyNow(many); break;
+            case EditSession.GoTo go: Navigate(go.Dir, go.Focus); break;
+            case EditSession.OpenLink link: OnlineLinkEntered?.Invoke(this, link.Link); break;
+            case EditSession.Search search: BeginSearch(search.Text); Focus(); break;
         }
     }
 
@@ -985,9 +989,6 @@ internal sealed partial class PaneView : Control
         catch (Exception ex) { ShowMessage(ex.Message); }
     }
 
-    private static bool LooksLikePath(string t) =>
-        t.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || t.StartsWith("~") || t.StartsWith("%") || t.StartsWith(".");
-
     public void BeginPathEdit()
     {
         if (_search) { _sbox.Focus(); _sbox.SelectAll(); return; }
@@ -998,7 +999,7 @@ internal sealed partial class PaneView : Control
         }
         _renaming = false;
         ShowEdit(_rAddr);
-        _edit.Text = _path; _edit.SelectAll();
+        StartSession(EditSession.AddressItem(new(_path, t => Places.Resolve(t, _path), !(_path.Length == 0 || InZip || InOnline))));
     }
 
     private void EditKey(object? s, KeyEventArgs e)
@@ -1028,22 +1029,8 @@ internal sealed partial class PaneView : Control
         Invalidate();
     }
 
-    // Enter in the editor: a session says what it comes to; otherwise it is the address of an archive.
-    private void CommitEdit()
-    {
-        if (_ses != null) { CommitSession(_ses); return; }
-        var text = _edit.Text.Trim();
-        _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
-        EndRnUi();
-        Focus();
-        _nav.Release();
-        if (OnlinePath.IsLink(text)) { OnlineLinkEntered?.Invoke(this, text.Trim().Trim('"')); return; }
-        var r = Places.Resolve(text, _path);
-        // like a browser's address bar: a path goes there, anything else is a search in the folder that was shown
-        if (r != null) Navigate(r.Value.Dir, r.Value.Focus);
-        else if (LooksLikePath(text) || _path.Length == 0 || InZip || InOnline) ShowMessage("Path not found: " + text);
-        else { BeginSearch(text); Focus(); }
-    }
+    // Enter in the editor: the session says what it comes to.
+    private void CommitEdit() { if (_ses != null) CommitSession(_ses); }
 
     // file = a file type from the New list: made empty (or from its template) in a temporary folder and uploaded; null = a folder
     private async Task CreateOnline(string name, NewChoice? file = null)

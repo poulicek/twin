@@ -1,12 +1,12 @@
 namespace Twin;
 
-// One use of the panel's inline editor, from the key that opens it until Enter or Esc: naming a new item, renaming one item, renaming several with one mask.
+// One use of the panel's inline editor, from the key that opens it until Enter or Esc: naming a new item, renaming one item, renaming several with one mask, the address of an archive.
 // It owns the typed text and its selection, what is suggested, what is picked, and what Enter means; it knows nothing of the TextBox, the list, the popups
 // or the disk. The panel (PaneView) feeds it what the user did (`Typed`, `Moved`, `Key`, `PickRow`, `PickVar`, `Forget`), draws `View` and carries out the
 // one `Outcome` that `Commit` gives. Tested in tests/EditSessionTests.cs.
 internal sealed class EditSession
 {
-    public enum Kind { NewItem, RenameOne, RenameMany }
+    public enum Kind { NewItem, RenameOne, RenameMany, Address }
     public enum EditKey { Up, Down, Enter, Tab, Forget }
 
     public const string NewHint = "Type [ for variables:  [Name]   [D] date   [C] number   [F] folder";
@@ -34,12 +34,21 @@ internal sealed class EditSession
         IReadOnlyList<string> FilePatterns,
         Func<DateTime>? Now = null);
 
+    // The address typed in an archive (a folder shows it as the search box instead): a path to go to, a OneDrive link, or text to search for.
+    public sealed record AddressContext(
+        string Path,
+        Func<string, (string Dir, string? Focus)?> Resolve,      // ~, shell:downloads, %ENV%, relative to the open place ... (Places.Resolve)
+        bool CanSearch);                                         // anything that is not a path searches, where the place can be searched
+
     // What Enter comes to. `Remember` = a name with variables was used: the panel passes it on.
     public abstract record Outcome { public (string Pattern, bool Folder)? Remember { get; init; } }
     public sealed record Nothing : Outcome;                                  // nothing to do: the editor closes
     public sealed record Refused(string Message) : Outcome { public bool KeepOpen { get; init; } }      // said; the editor closes, unless KeepOpen
     public sealed record MakeItem(string Name, NewChoice Type) : Outcome;    // "a\b" makes the folder "a" on the way
     public sealed record RenameOne(Entry Item, string NewName) : Outcome;
+    public sealed record GoTo(string Dir, string? Focus) : Outcome;           // navigate there, the cursor on Focus
+    public sealed record OpenLink(string Link) : Outcome;                    // a OneDrive sharing link
+    public sealed record Search(string Text) : Outcome;
     public sealed record RenameMany(IReadOnlyList<Entry> Items, List<string> Names, List<Renaming.Item> Plan) : Outcome;
 
     public sealed record Preview(string Old, string New, bool Bad);
@@ -54,6 +63,7 @@ internal sealed class EditSession
 
     private readonly NewContext? _ctx;
     private readonly RenameContext? _rc;
+    private AddressContext? _addr;
     private readonly List<NewChoice> _all = new();
     private List<NewChoice> _pats = new(), _shown = new();
     private NewChoice? _cur, _picked, _shape;      // what the typed name makes; what was suggested or picked; what the new row shows
@@ -102,12 +112,21 @@ internal sealed class EditSession
         return s;
     }
 
+    // The address of an archive, all of it selected.
+    public static EditSession AddressItem(AddressContext c)
+    {
+        var s = new EditSession(Kind.Address, null, null) { _text = c.Path, _addr = c };
+        s._selLen = s._text.Length;
+        return s;
+    }
+
     public string Text => _text;
 
     public Display View
     {
         get
         {
+            if (Mode == Kind.Address) return new(_text, _selStart, _selLen, Array.Empty<NewChoice>(), -1, _sugg, -1, "", false, null, Array.Empty<string>(), -1, Array.Empty<Preview>(), 0, "");
             if (Mode == Kind.NewItem) return new(_text, _selStart, _selLen, _shown, _cur == null ? -1 : _shown.IndexOf(_cur), _sugg, _sugSel, Note(out var bad), bad, _shape, Array.Empty<string>(), -1, Array.Empty<Preview>(), 0, "");
             var prev = RenamePreview(out int more, out string hint);
             bool pats = _sugg.Count == 0;
@@ -185,7 +204,7 @@ internal sealed class EditSession
     }
 
     // Enter.
-    public Outcome Commit() => Mode switch { Kind.NewItem => CommitNew(), Kind.RenameOne => CommitOne(), _ => CommitMany() };
+    public Outcome Commit() => Mode switch { Kind.NewItem => CommitNew(), Kind.RenameOne => CommitOne(), Kind.Address => CommitAddress(), _ => CommitMany() };
 
     // ---- a new item ----
 
@@ -369,6 +388,21 @@ internal sealed class EditSession
         return prev;
     }
 
+    // ---- an address ----
+
+    // like a browser's address bar: a path goes there, anything else is a search in the folder that was shown
+    private Outcome CommitAddress()
+    {
+        var text = _text.Trim();
+        if (OnlinePath.IsLink(text)) return new OpenLink(text.Trim('"'));
+        if (_addr!.Resolve(text) is { } r) return new GoTo(r.Dir, r.Focus);
+        if (LooksLikePath(text) || !_addr.CanSearch) return new Refused("Path not found: " + text);
+        return new Search(text);
+    }
+
+    private static bool LooksLikePath(string t) =>
+        t.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || t.StartsWith("~") || t.StartsWith("%") || t.StartsWith(".");
+
     // ---- both ----
 
     private void ApplySugg(int i)
@@ -386,6 +420,7 @@ internal sealed class EditSession
     // The variables offered: the caret sits in an open "[..."
     private void Recompute()
     {
+        if (Mode == Kind.Address) return;      // no variables in an address
         if (_patSel >= 0 && _text != _patText) _patSel = -1;      // typed over
         int caret = Math.Clamp(_selStart, 0, _text.Length);
         var sugg = new List<RenameMask.Var>();
