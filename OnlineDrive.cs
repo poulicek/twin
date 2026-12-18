@@ -377,6 +377,13 @@ internal static class OnlineDrive
         Check(r);
     }
 
+    // The folders below `parent` (made when missing, an existing one is used); returns the path of the last one.
+    public static string EnsureFolders(string parent, IEnumerable<string> names)
+    {
+        foreach (var n in names) { EnsureFolder(parent, n); parent = OnlinePath.Join(parent, n); }
+        return parent;
+    }
+
     private static void EnsureFolder(string parent, string name)
     {
         try { CreateFolder(parent, name); }

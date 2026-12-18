@@ -230,6 +230,17 @@ public sealed class TransferTests
     // ---- nothing to do, or not possible ----
 
     [TestMethod]
+    public void An_item_arrives_under_the_name_it_was_given()
+    {
+        var local = Make("local", "a.txt=1", "b.txt=2"); Make("cloud");
+        Transfer.Plan(Items(local, "a.txt", "b.txt"), "onedrive:\\", false, _cloud, i => "new " + Path.GetFileName(i.Path)).Run(true);
+        Assert.AreEqual("new a.txt=1 new b.txt=2", Show(_dir + "\\cloud")); Assert.IsTrue(File.Exists(local + "\\a.txt"));      // a copy
+        Make("local2", "c.txt=3"); var same = Items(Path.Combine(_dir, "local2"), "c.txt");
+        Assert.IsFalse(Transfer.Plan(same, Path.Combine(_dir, "local2"), false, _cloud, i => "d.txt").Empty);      // next to itself under another name
+        Assert.IsTrue(Transfer.Plan(same, Path.Combine(_dir, "local2"), false, _cloud, i => "C.TXT").Empty);
+    }
+
+    [TestMethod]
     public void AlreadyThere() { Make("cloud", "a.txt=1"); Assert.IsTrue(Transfer.Plan(Items("onedrive:\\", "a.txt"), "onedrive:\\", true, _cloud).Empty); }
 
     [TestMethod]

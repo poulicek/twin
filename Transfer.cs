@@ -48,18 +48,20 @@ internal sealed class Transfer
 
     private readonly string _dest; private readonly bool _move; private readonly ICloud _cloud; private readonly PaneLocation _to;
     private readonly List<Node> _top;
+    private readonly Func<OnlineDrive.Item, string>? _names;      // the name an item gets there (copying under another name); null = its own
+    private string NameOf(OnlineDrive.Item i) => _names?.Invoke(i) ?? OnlinePath.Leaf(i.Path);
 
-    private Transfer(List<OnlineDrive.Item> items, string dest, bool move, ICloud cloud)
+    private Transfer(List<OnlineDrive.Item> items, string dest, bool move, ICloud cloud, Func<OnlineDrive.Item, string>? names)
     {
-        _dest = dest; _move = move; _cloud = cloud; _to = PaneLocation.Of(dest);
+        _dest = dest; _move = move; _cloud = cloud; _to = PaneLocation.Of(dest); _names = names;
         if (_to.Kind == LocationKind.ThisPc) throw new IOException("Open a folder first");
         foreach (var kind in items.Select(KindOf).Distinct())
             if (_to.Kind == LocationKind.Zip && kind == LocationKind.Zip) throw new IOException("Copying between archives is not supported");
             else if ((_to.Kind, kind) is (LocationKind.Zip, LocationKind.Online) or (LocationKind.Online, LocationKind.Zip)) throw new IOException("Archives and OneDrive cannot be combined");
-        _top = Group(items.Where(i => !PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest)).ToList(), dest);      // what is already there stays as it is
+        _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
-    public static Transfer Plan(IEnumerable<OnlineDrive.Item> items, string dest, bool move, ICloud? cloud = null) => new(items.ToList(), dest, move, cloud ?? OnlineDrive.Cloud);
+    public static Transfer Plan(IEnumerable<OnlineDrive.Item> items, string dest, bool move, ICloud? cloud = null, Func<OnlineDrive.Item, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineDrive.Cloud, names);
 
     public bool Empty => _top.Count == 0;
 
@@ -99,15 +101,16 @@ internal sealed class Transfer
     // Windows cuts dots and spaces at the end of a name: "a." would replace "a" without a question.
     private string NameThere(string name) => _to.Kind == LocationKind.Folder && name.TrimEnd('.', ' ') is { Length: > 0 } n ? n : name;
 
-    private List<Node> Group(List<OnlineDrive.Item> items, string dir)
+    private List<Node> Group(List<OnlineDrive.Item> items, string dir, bool top = false)
     {
         var there = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
         if (items.Count > 0) foreach (var e in List(dir)) there.TryAdd(e.Name, e);
-        var wanted = items.Select(i => NameThere(OnlinePath.Leaf(i.Path))).ToHashSet(StringComparer.OrdinalIgnoreCase); var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string Wanted(OnlineDrive.Item i) => NameThere(top ? NameOf(i) : OnlinePath.Leaf(i.Path));
+        var wanted = items.Select(Wanted).ToHashSet(StringComparer.OrdinalIgnoreCase); var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var nodes = new List<Node>();
         foreach (var item in items)
         {
-            var name = NameThere(OnlinePath.Leaf(item.Path));
+            var name = Wanted(item);
             if (used.Contains(name)) name = FreeName(name, item.IsDir, n => there.ContainsKey(n) || wanted.Contains(n) || used.Contains(n));      // two items of one name: both arrive
             used.Add(name);
             var node = new Node { Item = item, Dir = dir, Name = name }; nodes.Add(node);

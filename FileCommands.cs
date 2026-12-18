@@ -13,6 +13,8 @@ internal sealed class FileCommands
     public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh, RunningWork work) { _work = work; _owner = owner; _active = active; _other = other; _refresh = refresh; }
 
     private readonly List<string> _gone = new();
+    public Func<(List<string> Folders, List<string> Files)>? Patterns;      // the remembered names (as for new items and renaming)
+    public Action<string, bool>? PatternUsed, PatternForgotten;
     private void Refresh() { var gone = _gone.ToArray(); _gone.Clear(); _refresh(gone); }
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
@@ -60,11 +62,28 @@ internal sealed class FileCommands
         return gone.Count > 0 ? throw Native.Missing(gone) : true;
     }
 
+    // Folder to folder, with names of their own (the ones that keep theirs go together). An existing folder is not merged into under another name.
+    private async Task<bool> ShellCopyAs(List<string> from, List<string> names, string to, bool move)
+    {
+        var keep = new List<string>(); var other = new List<(string From, string Name)>();
+        for (int i = 0; i < from.Count; i++) { if (names[i] == OnlinePath.Leaf(from[i])) keep.Add(from[i]); else other.Add((from[i], names[i])); }
+        if (move) { var outer = Outermost(from).ToHashSet(StringComparer.OrdinalIgnoreCase); keep = keep.Where(outer.Contains).ToList(); other = other.Where(o => outer.Contains(o.From)).ToList(); }
+        if (keep.Count > 0 && !await ShellCopy(keep, to, move)) return false;
+        int func = move ? Native.FO_MOVE : Native.FO_COPY;
+        foreach (var (p, name) in other)
+        {
+            var target = Path.Combine(to, name);
+            if (await Task.Run(() => Directory.Exists(target)) || Directory.Exists(p) && await Task.Run(() => Path.Exists(target))) throw new IOException("Already exists: " + name);
+            if (!await Shell(func, new[] { p }, target)) return false;
+        }
+        return true;
+    }
+
     // Everything else: to or from an archive or OneDrive. `question` is asked in any case, otherwise only when files would be overwritten.
     // null = the user said no. Throws when nothing could be done.
-    private async Task<Transfer.Result?> Carry(List<OnlineDrive.Item> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "")
+    private async Task<Transfer.Result?> Carry(List<OnlineDrive.Item> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "", Func<OnlineDrive.Item, string>? name = null)
     {
-        var plan = await Task.Run(() => Transfer.Plan(items, to, move));
+        var plan = await Task.Run(() => Transfer.Plan(items, to, move, null, name));
         if (plan.Empty) { pane.ShowMessage("Already there"); return new(); }
         var clash = plan.Clashes; bool? overwrite = true;
         if (clash.Count > 0)
@@ -129,21 +148,28 @@ internal sealed class FileCommands
         if (_other() is not { } dst) { if (!move) DuplicateSelected(only); return; }
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        string verb = move ? "Move" : "Copy", to = dst.Path, question = $"{verb} {Count(items)} to the other panel?";
+        string verb = move ? "Move" : "Copy", root = dst.Path, question = $"{verb} {Count(items)} to the other panel:";
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
+        // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
+        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineDrive.DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten) is not { } where) return;
+        string to = where.Dirs.Count == 0 ? root : dst.InOnline ? OnlinePath.Join(root, where.Dir) : System.IO.Path.Combine(root, where.Dir);
+        var names = items.Select((e, i) => (from[i].Path, where.Names[i])).ToDictionary(x => x.Path, x => x.Item2, StringComparer.OrdinalIgnoreCase);
+        bool plain = where.IsPlain(items);
         try
         {
+            if (where.Dirs.Count > 0)
+            {
+                if (dst.InZip) throw new IOException("A folder cannot be added inside an archive here");
+                if (dst.InOnline) await Task.Run(() => OnlineDrive.EnsureFolders(root, where.Dirs)); else await Task.Run(() => Directory.CreateDirectory(to));
+            }
             if (online || zip)
             {
                 using var busy1 = src.Busy(move ? "Moving…" : "Copying…"); using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
-                if (await Carry(from, to, move, src, verb, question, Names(items)) == null) return;
+                if (await Carry(from, to, move, src, verb, null, "", plain ? null : i => names[i.Path]) == null) return;
             }
-            else
-            {
-                if (!DarkDialog.Confirm(_owner, verb, question + "\n\n" + Names(items), verb)) return;
-                await ShellCopy(from.Select(i => i.Path).ToList(), to, move);
-            }
+            else if (plain) await ShellCopy(from.Select(i => i.Path).ToList(), to, move);
+            else await ShellCopyAs(from.Select(i => i.Path).ToList(), where.Names, to, move);
         }
         catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();

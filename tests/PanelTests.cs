@@ -238,6 +238,46 @@ public class NewNameTests
 }
 
 [TestClass]
+public class TransferNameTests
+{
+    private static Entry E(string name, bool dir = false) { var e = new Entry { IsDir = dir, Time = new DateTime(2026, 3, 5) }; e.Rename(name); return e; }
+    private static (TransferName.Result? R, string? P) R(string text, params Entry[] items) => TransferName.Resolve(text, items, @"C:\work\Trips");
+
+    [TestMethod] public void Defaults_to_the_names()
+    {
+        Assert.AreEqual("a.txt", TransferName.Default(new[] { E("a.txt") })); Assert.AreEqual("[Name].[E]", TransferName.Default(new[] { E("a.txt"), E("b") }));
+        Assert.AreEqual((0, 1), TransferName.Selection(new[] { E("a.txt") })); Assert.AreEqual((0, 4), TransferName.Selection(new[] { E("Docs", true) }));
+    }
+
+    [TestMethod] public void The_last_part_is_the_name_the_rest_are_folders()
+    {
+        var (r, _) = R(@"Photos\2026\x.txt", E("a.txt")); CollectionAssert.AreEqual(new[] { "Photos", "2026" }, r!.Dirs); CollectionAssert.AreEqual(new[] { "x.txt" }, r.Names); Assert.AreEqual(@"Photos\2026", r.Dir);
+        Assert.IsTrue(R("a.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") })); Assert.IsFalse(R("b.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") })); Assert.IsFalse(R(@"d\a.txt", E("a.txt")).R!.IsPlain(new[] { E("a.txt") }));
+        CollectionAssert.AreEqual(new[] { "a.txt", "b" }, R(@"sub\", E("a.txt"), E("b")).R!.Names);      // nothing typed after the "\": the names stay
+    }
+
+    [TestMethod] public void Variables_make_names_per_item_and_folders_once()
+    {
+        CollectionAssert.AreEqual(new[] { "a 01.txt", "b 02" }, R("[Name] [C:2].[E]", E("a.txt"), E("b")).R!.Names);
+        var (r, _) = R("Trips [D:yyyy]\\[Name].[E]", E("a.txt"), E("b.md")); Assert.AreEqual("Trips 2026", r!.Dir); CollectionAssert.AreEqual(new[] { "a.txt", "b.md" }, r.Names);
+        CollectionAssert.AreEqual(new[] { "Trips" }, R("[F]\\x", E("a.txt")).R!.Dirs);      // the fixed folder's name
+        Assert.AreEqual("2026-03-05", R("[D]", E("a.txt")).R!.Names[0]);      // the date of the item, as when renaming
+    }
+
+    [TestMethod] public void Nothing_leads_out_of_the_fixed_folder()
+    {
+        foreach (var t in new[] { @"..\x", @"a\..\..\x", @"C:\x", "a?", "[D:dd/MM]", "", ".", @"a\." }) if (t.Length > 0) Assert.IsNotNull(R(t, E("a.txt")).P, t);
+        Assert.AreEqual("Empty name", R("[E]", E("a")).P); Assert.AreEqual("\"x\" would be used twice", R("x", E("a.txt"), E("b.txt")).P);
+    }
+
+    [TestMethod] public void The_part_the_caret_is_in()
+    {
+        Assert.AreEqual((0, 3, false), TransferName.Segment(@"abc\def", 1)); Assert.AreEqual((4, 7, true), TransferName.Segment(@"abc\def", 5)); Assert.AreEqual((4, 4, true), TransferName.Segment(@"abc\", 4)); Assert.AreEqual((0, 0, true), TransferName.Segment("", 0));
+        Assert.AreEqual((0, 3, false), TransferName.Segment(@"abc\def", 3)); Assert.AreEqual((4, 7, true), TransferName.Segment(@"abc\def", 4));
+    }
+}
+
+[TestClass]
 public class ViewportTests
 {
     private int _count = 200, _rows = 20, _cursor; private readonly Viewport _v;

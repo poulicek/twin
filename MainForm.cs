@@ -206,7 +206,12 @@ internal sealed class MainForm : ThemedForm
         _maxPane = _s.SinglePane; ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
         _active = _s.ActivePane == 1 ? _r : _l;
-        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work);
+        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
+        {
+            Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns)),
+            PatternUsed = (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); },
+            PatternForgotten = (pat, folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pat)),
+        };
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
         {
