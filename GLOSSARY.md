@@ -5,8 +5,12 @@ A dual-pane file manager: each panel shows one place and works on the items in i
 ## Language
 
 **Place**:
-What a panel can show: This PC, a folder, a ZIP archive or a OneDrive folder.
+What a panel can show: This PC, a folder, a ZIP archive or a folder of an online service.
 _Avoid_: location, directory, source
+
+**Online service**:
+An account-backed drive reached over the network without syncing: OneDrive (`onedrive:\`) or Google Drive (`gdrive:\`). It owns its paths, sign-in, names and what delete means (recycle bin or trash). Twin sees one only through `IOnlineService`; each service is an adapter, and `OnlineServices` finds the service and the account of a path.
+_Avoid_: cloud, provider, backend; asking "is it Google?" outside an adapter
 
 **Saved place**:
 A place the user keeps for quick access: the home folder, a hot path (a number key) or a favorite. It stays saved when it cannot be reached.
