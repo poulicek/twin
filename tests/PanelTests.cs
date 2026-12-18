@@ -164,7 +164,7 @@ public class NewNameTests
     {
         var day = DateTime.Now.ToString("yyyy-MM-dd");
         Assert.AreEqual(day + " notes", V("[D] notes", Folder)); Assert.AreEqual(day + ".txt", V("[D]", Txt)); Assert.AreEqual($"Trips {DateTime.Now:yyyyMMdd}.md", V("[F] [D:yyyyMMdd].md", Folder));
-        Assert.AreEqual("photos " + day + ".zip", V("[N] [D]", Zip, "photos")); Assert.AreEqual("New Text.txt", V("[N].[E]", Txt, "New Text")); Assert.AreEqual("New folder", V("[N].[E]", Folder));
+        Assert.AreEqual("photos " + day + ".zip", V("[Name] [D]", Zip, "photos")); Assert.AreEqual("New Text.txt", V("[Name].[E]", Txt, "New Text")); Assert.AreEqual("New folder", V("[N].[E]", Folder));
         Assert.AreEqual("x [live].txt", V("x [live]", Txt));
     }
 
@@ -181,6 +181,31 @@ public class NewNameTests
         var d = Directory.CreateTempSubdirectory("twin").FullName;
         try { File.WriteAllText(Path.Combine(d, "a 1.txt"), ""); Assert.AreEqual("a 2.txt", NewName.Plain("a [C].txt", "New file", d)); Assert.AreEqual("a 1.txt", NewName.Plain("a 1.txt", "New file", d)); }
         finally { Directory.Delete(d, true); }
+    }
+
+    [TestMethod] public void Name_and_N_are_the_same_variable() => Assert.AreEqual(V("[N:U] x", Folder, "photos"), V("[Name:U] x", Folder, "photos"));
+
+    [TestMethod] public void The_most_used_patterns_come_first()
+    {
+        var l = new List<NamePattern>(); var t = new DateTime(2026, 1, 1);
+        NamePatterns.Record(l, "a [D]", t); NamePatterns.Record(l, "b [C]", t.AddDays(1)); NamePatterns.Record(l, "A [D]", t.AddDays(2)); NamePatterns.Record(l, "c [D]", t.AddDays(3)); NamePatterns.Record(l, "d [D]", t.AddDays(4));
+        CollectionAssert.AreEqual(new[] { "A [D]", "d [D]", "c [D]" }, NamePatterns.Top(l));
+        for (int i = 0; i < 30; i++) NamePatterns.Record(l, "x" + i + " [C]", t.AddDays(10 + i));
+        Assert.AreEqual(NamePatterns.Kept, l.Count); Assert.IsTrue(l.Any(p => p.Text == "A [D]"));      // the most used one stays
+    }
+
+    [TestMethod] public void What_is_remembered_as_a_pattern()
+    {
+        Assert.AreEqual("[Name] [D].txt", NamePatterns.Of("Meeting [D].txt", "[Name] [D].txt"));      // an own name typed over [Name]
+        Assert.AreEqual("[Name] [D].txt", NamePatterns.Of("[Name] [D].txt", "[Name] [D].txt"));
+        Assert.AreEqual("Meeting [C]", NamePatterns.Of("Meeting [C]", "[Name] [D]"));                 // changed: what was typed
+        Assert.IsNull(NamePatterns.Of("Meeting", "[Name] [D]")); Assert.IsNull(NamePatterns.Of("x [live]", null)); Assert.IsNull(NamePatterns.Of("plain", null));
+        Assert.AreEqual("[Name] [D].txt", NamePatterns.ForFile("[Name] [D]", Txt, All)); Assert.AreEqual("[Name].txt", NamePatterns.ForFile("[Name].[E]", Txt, All)); Assert.AreEqual("a [D].md", NamePatterns.ForFile("a [D].md", Md, All));
+    }
+
+    [TestMethod] public void Picking_a_pattern_selects_its_name()
+    {
+        Assert.AreEqual((4, 6), NamePatterns.Selection("[D] [Name] x.txt", false)); Assert.AreEqual((7, 0), NamePatterns.Selection("a [C:3].txt", false)); Assert.AreEqual((7, 0), NamePatterns.Selection("a.b [D]", true)); Assert.AreEqual((5, 0), NamePatterns.Selection("a.[E]", false));
     }
 
     [TestMethod] public void Problems_with_a_new_name()

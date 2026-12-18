@@ -16,7 +16,7 @@ internal static class NewName
         return (picked, ext.Length == 0 || picked.Pack != null ? text.TrimEnd('.') + "." + picked.Ext : text);      // "v1.Release" packed is "v1.Release.zip"; a file may have any other ending
     }
 
-    // The same with the variables of renaming filled in: [D] and [T] are now, [N] is the suggested name, [E] the ending of the picked type
+    // The same with the variables of renaming filled in: [D] and [T] are now, [Name] is the suggested name, [E] the ending of the picked type
     // and [C] the first number that gives a name not taken yet.
     public static (NewChoice Choice, string Name) Resolve(string text, NewChoice picked, IReadOnlyList<NewChoice> all, string suggested, string folder, Func<string, bool> taken)
     {
@@ -57,4 +57,59 @@ internal static class NewName
         if (Is(from, ext) || ext.Length > 0 && !to.IsFolder && to.Ext.StartsWith(ext, StringComparison.OrdinalIgnoreCase)) stem = text[..^(ext.Length + 1)];
         return to.IsFolder ? stem : stem.TrimEnd('.') + "." + to.Ext;
     }
+}
+
+// A name typed with variables for a new item, remembered (settings.json): F7 offers the most used ones first, folders and files apart.
+internal sealed class NamePattern
+{
+    public string Text { get; set; } = "";
+    public int Uses { get; set; }
+    public DateTime Last { get; set; }
+}
+
+internal static class NamePatterns
+{
+    public const int Shown = 3, Kept = 20;
+    private const string Name = "[Name]";
+
+    public static List<string> Top(IEnumerable<NamePattern> l) => l.OrderByDescending(p => p.Uses).ThenByDescending(p => p.Last).Take(Shown).Select(p => p.Text).ToList();
+
+    public static void Record(List<NamePattern> l, string text, DateTime now)
+    {
+        var p = l.FirstOrDefault(x => x.Text.Equals(text, StringComparison.OrdinalIgnoreCase));
+        if (p == null) l.Add(p = new NamePattern());
+        p.Text = text; p.Uses++; p.Last = now;
+        foreach (var old in l.OrderByDescending(x => x.Uses).ThenByDescending(x => x.Last).Skip(Kept).ToList()) l.Remove(old);
+    }
+
+    // Whether the text has a real variable ("[live]" is only text).
+    public static bool HasVars(string text) =>
+        System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\]\[]*)\]").Any(m => m.Groups[1].Value.Split(':')[0].ToUpperInvariant() is "NAME" or "N" or "E" or "F" or "C" or "D" or "T" or "NOW");
+
+    // What the typed name was as a pattern: the picked one while what stands around its [Name] is still there (an own name was typed
+    // over it), else the text itself when it has variables; null = nothing to remember.
+    public static string? Of(string typed, string? picked)
+    {
+        typed = typed.Trim();
+        if (picked != null)
+        {
+            int i = picked.IndexOf(Name, StringComparison.OrdinalIgnoreCase);
+            if (i < 0 ? typed.Equals(picked, StringComparison.OrdinalIgnoreCase)
+                      : typed.Length >= picked.Length - Name.Length && typed.StartsWith(picked[..i], StringComparison.OrdinalIgnoreCase) && typed.EndsWith(picked[(i + Name.Length)..], StringComparison.OrdinalIgnoreCase)) return picked;
+        }
+        return HasVars(typed) ? typed : null;
+    }
+
+    // What is selected once a pattern is picked: its [Name], to be typed over; without one the caret goes before the extension.
+    public static (int Start, int Length) Selection(string text, bool folder)
+    {
+        int i = text.IndexOf(Name, StringComparison.OrdinalIgnoreCase);
+        if (i >= 0) return (i, Name.Length);
+        int dot = folder ? -1 : text.LastIndexOf('.');
+        return (dot > 0 && !text[dot..].Contains(']') ? dot : text.Length, 0);
+    }
+
+    // A file pattern keeps the ending of its type ("[Name] [D]" made a text file: "[Name] [D].txt"), so picking it picks the type too.
+    public static string ForFile(string pattern, NewChoice type, IReadOnlyList<NewChoice> all) =>
+        NewName.Decide(System.Text.RegularExpressions.Regex.Replace(pattern.Trim(), @"\.\[E(:[^\]]*)?\]$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase), type, all).Name;
 }

@@ -865,10 +865,13 @@ internal sealed partial class PaneView : Control
     private NewChoice? _ncCur, _ncPicked;      // what the typed name makes; what was suggested or picked (NewName.cs)
     private string _ncStem = "";
     private bool _ncSet;
-    private int _ncSelLen;      // how much of the name is selected after a type was picked: all but the extension
+    private int _ncSelStart, _ncSelLen;      // what is selected after a type was picked (all but the extension) or a pattern ([Name])
+    private List<NewChoice> _ncPats = new();      // remembered names with variables, above the types
+    private string? _ncPat;      // the pattern picked last: what is remembered when an own name was typed over its [Name]
+    public event Action<string, bool>? PatternUsed;      // (pattern, folder?) a new item was named with variables
     private NewPopup? _pop;
     private string _ncAuto = "";      // the name that was put there, not typed: a "[D]" in it is text
-    private const string NewHint = "Type [ for variables:  [D] date   [C] number   [F] folder";
+    private const string NewHint = "Type [ for variables:  [Name]   [D] date   [C] number   [F] folder";
 
     private bool NewVars(string text) => text.Trim() != _ncAuto && RenameMask.HasVars(text);
     // What Enter would make of the typed name, with the variables filled in.
@@ -889,11 +892,15 @@ internal sealed partial class PaneView : Control
         return n;
     }
 
-    public void BeginNewItem(List<NewChoice> choices)
+    public void BeginNewItem(List<NewChoice> choices, IReadOnlyList<string>? folderPatterns = null, IReadOnlyList<string>? filePatterns = null)
     {
         if (_path.Length == 0) return;
         BeginNew(_ncAuto = UniqueName("New folder"));
-        _ncAll = _ncShown = choices; _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
+        _ncAll = choices; _ncPat = null;
+        var folder = choices.First(c => c.IsFolder);
+        _ncPats = (folderPatterns ?? Array.Empty<string>()).Select(t => new NewChoice { Pattern = t, Label = t, IsFolder = true, Icon = folder.Icon })
+            .Concat((filePatterns ?? Array.Empty<string>()).Select(t => { var c = PatternType(t); return new NewChoice { Pattern = t, Label = t, Ext = c.Ext, Icon = c.Icon }; })).ToList();
+        _ncShown = _ncPats.Concat(choices).ToList(); _ncCur = _ncPicked = choices.First(c => c.IsFolder); _ncStem = "New folder";
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
         _pop ??= new NewPopup();
         _pop.Picked += PopPicked;
@@ -902,15 +909,36 @@ internal sealed partial class PaneView : Control
         StartRnUi();      // shows the list of types, or the variables once "[" is typed
     }
 
+    // The type a file pattern makes: the one of its ending, else the file type picked, else the first one.
+    private NewChoice PatternType(string text)
+    {
+        var ext = text.LastIndexOf('.') is var d and > 0 ? text[(d + 1)..] : "";
+        return _ncAll!.FirstOrDefault(c => !c.IsFolder && c.Ext.Equals(ext, StringComparison.OrdinalIgnoreCase))
+            ?? (_ncPicked is { IsFolder: false } p ? p : _ncAll!.FirstOrDefault(c => !c.IsFolder && c.Pack == null) ?? _ncAll![0]);
+    }
+
+    // A remembered pattern: its text, with [Name] selected to be typed over.
+    private void ApplyPattern(NewChoice row)
+    {
+        var text = row.Pattern!;
+        _ncPicked = row.IsFolder ? _ncAll!.First(c => c.IsFolder) : PatternType(text);
+        _ncPat = text; _ncAuto = "";
+        _ncSet = true; try { _edit.Text = text; } finally { _ncSet = false; }
+        ApplyChoice(ResolveNew(text).Choice, false);
+        _ncCur = row;
+        (_ncSelStart, _ncSelLen) = NamePatterns.Selection(text, row.IsFolder); _edit.Select(_ncSelStart, _ncSelLen);
+    }
+    private void Pick(NewChoice row) { if (row.Pattern != null) ApplyPattern(row); else ApplyChoice(row, true); }
+
     private void RefreshPop() { if (_pop != null && _ncShown != null) _pop.SetItems(_ncShown, _ncShown.IndexOf(_ncCur!)); }
     // A click on the list: the name stays selected (the editor keeps the focus; after the click is through, once more, in case Windows moved it)
     private void PopPicked(int i)
     {
         if (_ncShown == null || i >= _ncShown.Count) return;
-        ApplyChoice(_ncShown[i], true); RefreshPop();
-        BeginInvoke(() => { if (_ncAll != null && _edit.Visible) { if (!_edit.Focused) _edit.Focus(); _edit.Select(0, _ncSelLen); } });
+        Pick(_ncShown[i]); RefreshPop(); UpdateRn();
+        BeginInvoke(() => { if (_ncAll != null && _edit.Visible) { if (!_edit.Focused) _edit.Focus(); _edit.Select(_ncSelStart, _ncSelLen); } });
     }
-    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _edit.TextChanged -= NewTextChanged; _ncAll = _ncShown = null; _ncCur = _ncPicked = null; }
+    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _edit.TextChanged -= NewTextChanged; _ncAll = _ncShown = null; _ncCur = _ncPicked = null; _ncPats = new(); _ncPat = null; }
 
     private void ApplyChoice(NewChoice c, bool setText)
     {
@@ -930,7 +958,7 @@ internal sealed partial class PaneView : Control
             _ncSet = true;
             try { _edit.Text = name; } finally { _ncSet = false; }
             int selLen = c.IsFolder ? name.Length : Math.Max(0, name.Length - c.Ext.Length - 1);
-            _ncSelLen = selLen; _edit.Select(0, selLen);
+            _ncSelStart = 0; _ncSelLen = selLen; _edit.Select(0, selLen);
         }
         Invalidate();
     }
@@ -941,7 +969,7 @@ internal sealed partial class PaneView : Control
         if (_ncSet || _ncAll == null) return;
         var (now, name) = ResolveNew(_edit.Text);
         if (now != _ncCur) ApplyChoice(now, false);
-        _ncShown = NewName.Suggest(NewVars(_edit.Text) ? name : _edit.Text, now, _ncAll);
+        _ncShown = _ncPats.Concat(NewName.Suggest(NewVars(_edit.Text) ? name : _edit.Text, now, _ncAll)).ToList();
         RefreshPop(); UpdateRn();
     }
 
@@ -977,7 +1005,7 @@ internal sealed partial class PaneView : Control
             e.SuppressKeyPress = true; e.Handled = true;
             int i = _ncShown.IndexOf(_ncCur!) + (e.KeyCode == Keys.Down ? 1 : -1);
             i = (i + _ncShown.Count) % _ncShown.Count;
-            ApplyChoice(_ncShown[i], true); RefreshPop(); UpdateRn();
+            Pick(_ncShown[i]); RefreshPop(); UpdateRn();
         }
         else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; CancelEdit(true); }
         else if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; CommitEdit(); }
@@ -1004,6 +1032,9 @@ internal sealed partial class PaneView : Control
         string raw = text; bool typed = raw.Length > 0;
         NewChoice? nc = null;
         if (_ncAll != null) (nc, text) = ResolveNew(raw, !InOnline);
+        string? pattern = nc != null && raw != _ncAuto ? NamePatterns.Of(raw, _ncPat) : null;      // remembered once the item is made
+        if (pattern != null && !nc!.IsFolder) pattern = NamePatterns.ForFile(pattern, nc, _ncAll!);
+        bool folderPattern = nc?.IsFolder == true;
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
         EndRnUi();
         Focus();
@@ -1013,6 +1044,7 @@ internal sealed partial class PaneView : Control
             DropNewEntry(); Invalidate();
             if (!typed) return;
             if (NewName.Problem(raw, text) is { } problem) { ShowMessage(problem); return; }
+            if (pattern != null) PatternUsed?.Invoke(pattern, folderPattern);
             try
             {
                 if (InOnline) { _ = CreateOnline(text, nc is { IsFolder: false, Make: not null } ? nc : null); return; }

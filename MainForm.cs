@@ -231,6 +231,7 @@ internal sealed class MainForm : ThemedForm
             p.ItemsDropped += _files.Drop;
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
+            p.PatternUsed += (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); };
             p.HistoryRequested += ShowNavHistory;
             p.ShowHidden = _s.ShowHidden;
             var cols = _s.Columns.Split(',');
@@ -850,7 +851,7 @@ internal sealed class MainForm : ThemedForm
         foreach (var t in ShellNew.Items())
             if (!(marked.Count > 0 && t.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)))
                 list.Add(new NewChoice { Label = string.Concat(t.Desc.Split(Path.GetInvalidFileNameChars())), Ext = t.Ext, Icon = t.Icon, Make = t.Create });
-        pane.BeginNewItem(list);
+        pane.BeginNewItem(list, NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
     }
 
     // Right-click on a column header: choose which columns are shown (applies to both panels).

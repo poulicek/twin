@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Rename with variables ("[N] [C:3].[E]"): suggestions while a "[" is open (Up / Down + Enter apply one), a live preview of the
+// Rename with variables ("[Name] [C:3].[E]"): suggestions while a "[" is open (Up / Down + Enter apply one), a live preview of the
 // resulting name(s), and the same editor for several marked items at once.
 internal sealed partial class PaneView
 {
@@ -28,7 +28,7 @@ internal sealed partial class PaneView
         _rnTargets = targets; _renaming = true; EnsureVisible();
         int y = RowsTop + (_cursor - _top) * _rowH;
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
-        _edit.Text = "[N].[E]"; _edit.SelectAll();
+        _edit.Text = "[Name].[E]"; _edit.SelectAll();
         StartRnUi();
     }
 
@@ -96,7 +96,7 @@ internal sealed partial class PaneView
             var n = RenameMask.Expand(text, cur, RnFolder(cur), 0).Trim();
             prev.Add(new(cur.Name, n, n.Length == 0 || n.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0));
         }
-        else hint = "Type [ for variables:  [N] name   [E] extension   [C] counter   [D] date";
+        else hint = "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
         _rnPop.SetState(sugg, _rnSel, prev, more, hint);
         _rnPop.PlaceAt(_edit.RectangleToScreen(_edit.ClientRectangle), Px(380));
     }

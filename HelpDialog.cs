@@ -28,8 +28,8 @@ internal sealed class HelpDialog : ThemedForm
             }),
             new Sec("Files", new[]
             {
-                (Commands.AllKeys(Cmd.Rename), "Rename (variables [N] [C] [D]…, several marked items at once)"), (Commands.Key(Cmd.OpenWith), "Open with… (folder: open in File Explorer)"), (Commands.Key(Cmd.Share), "Share"), (Commands.Key(Cmd.Edit), "Edit (the program Windows uses for editing the file type)"), (Commands.Key(Cmd.Reveal), "Show the item in File Explorer"), (Commands.Key(Cmd.NewFile), "New file"),
-                (Commands.Key(Cmd.Copy), "Copy"), (Commands.Key(Cmd.Move), "Move"), (Commands.Key(Cmd.New), "New folder / file / ZIP from selection (variables [D] [C] [F]…)"), (Commands.AllKeys(Cmd.Delete), "Recycle"), (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
+                (Commands.AllKeys(Cmd.Rename), "Rename (variables [Name] [C] [D]…, several marked items at once)"), (Commands.Key(Cmd.OpenWith), "Open with… (folder: open in File Explorer)"), (Commands.Key(Cmd.Share), "Share"), (Commands.Key(Cmd.Edit), "Edit (the program Windows uses for editing the file type)"), (Commands.Key(Cmd.Reveal), "Show the item in File Explorer"), (Commands.Key(Cmd.NewFile), "New file"),
+                (Commands.Key(Cmd.Copy), "Copy"), (Commands.Key(Cmd.Move), "Move"), (Commands.Key(Cmd.New), "New folder / file / ZIP from selection (variables [Name] [D] [C] [F]…; the names used most are offered first)"), (Commands.AllKeys(Cmd.Delete), "Recycle"), (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
                 ("Ctrl+C · X · V", "Clipboard (paste in the same folder makes a copy)"), ("Alt+Enter", "Properties"),
                 ("Alt+Ins · Alt+Shift+Ins", "Copy full name · name"),
             }),

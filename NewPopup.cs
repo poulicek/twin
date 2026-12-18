@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Suggestion list under the inline name editor of a new item: icon, type name, extension. Never takes focus (the editor keeps typing);
+// Suggestion list under the inline name editor of a new item: the remembered names with variables, then icon, type name, extension. Never takes focus (the editor keeps typing);
 // the pane drives the highlight with Up / Down, a click picks a row. The last line is a hint, or the name the variables give.
 internal sealed class NewPopup : Form
 {
@@ -30,6 +30,9 @@ internal sealed class NewPopup : Form
 
     private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
     private int RowH => Px(28);
+    private int Pats => _items.Count(c => c.Pattern != null) is var n && n < _items.Count ? n : 0;      // the remembered names, set apart by a line
+    private int Gap => Pats > 0 ? Px(9) : 0;
+    private int RowTop(int i) => Px(6) + i * RowH + (Pats > 0 && i >= Pats ? Gap : 0);
 
     public void SetItems(List<NewChoice> items, int sel)
     {
@@ -50,7 +53,7 @@ internal sealed class NewPopup : Form
         foreach (var c in _items)
             w = Math.Max(w, Px(44) + TextRenderer.MeasureText(c.Label, _f, Size.Empty, TextFormatFlags.NoPadding).Width + Px(70));
         w = Math.Max(w, Px(28) + TextRenderer.MeasureText(_note, _small, Size.Empty, TextFormatFlags.NoPadding).Width);
-        int h = _items.Count * RowH + Px(12) + (_note.Length > 0 ? Px(32) : 0);
+        int h = _items.Count * RowH + Gap + Px(12) + (_note.Length > 0 ? Px(32) : 0);
         var wa = Screen.FromRectangle(editScreen).WorkingArea;
         w = Math.Min(w, wa.Width - Px(20));
         int x = Math.Min(editScreen.X, wa.Right - w - Px(4));
@@ -59,7 +62,7 @@ internal sealed class NewPopup : Form
         Bounds = new Rectangle(x, y, w, h);
     }
 
-    private int RowAt(Point p) { int i = (p.Y - Px(6)) / RowH; return p.Y >= Px(6) && i >= 0 && i < _items.Count ? i : -1; }
+    private int RowAt(Point p) { for (int i = 0; i < _items.Count; i++) if (p.Y >= RowTop(i) && p.Y < RowTop(i) + RowH) return i; return -1; }
 
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = RowAt(e.Location) >= 0 ? Cursors.Hand : Cursors.Default; }
     protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && RowAt(e.Location) is var i and >= 0) Picked?.Invoke(i); }
@@ -74,6 +77,7 @@ internal sealed class NewPopup : Form
         for (int i = 0; i < _items.Count; i++, y += RowH)
         {
             var c = _items[i];
+            if (i == Pats && i > 0) { Gfx.Line(g, p.Stroke, Px(10), y + Gap / 2, Width - Px(10), y + Gap / 2); y += Gap; }
             var row = new Rectangle(Px(5), y, Width - Px(10), RowH);
             if (i == _sel)
             {
@@ -83,7 +87,7 @@ internal sealed class NewPopup : Form
             if (c.Icon != null) g.DrawImage(c.Icon, new Rectangle(row.X + Px(8), y + (RowH - Px(16)) / 2, Px(16), Px(16)));
             var tr = new Rectangle(row.X + Px(34), y, row.Width - Px(34) - Px(60), RowH);
             TextRenderer.DrawText(g, c.Label, _f, tr, p.Text, nf | TextFormatFlags.EndEllipsis);
-            if (c.Ext.Length > 0)
+            if (c.Pattern == null && c.Ext.Length > 0)
                 TextRenderer.DrawText(g, "." + c.Ext, _small, new Rectangle(row.Right - Px(64), y, Px(56), RowH), p.Dim, nf | TextFormatFlags.Right);
         }
         if (_note.Length == 0) return;

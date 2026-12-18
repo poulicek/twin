@@ -34,6 +34,8 @@ internal sealed class Settings
     public List<OnlineMount> OnlineMounts { get; set; } = new();  // folders opened from sharing links
     public bool OnlinePathsV2 { get; set; }                       // saved onedrive: paths were converted to the layout with the own drive as root
     public Dictionary<string, string> FavoriteNames { get; set; } = new();     // friendly names of favourites (path -> name)
+    public List<NamePattern> FolderPatterns { get; set; } = new();             // names with variables used for new folders (F7)
+    public List<NamePattern> FilePatterns { get; set; } = new();               // ... and for new files
 
     [JsonIgnore] public bool KeepFile;                            // diagnostics: changes stay in memory
     [JsonIgnore] public string? Problem { get; private set; }     // what to tell the user about the file
@@ -63,7 +65,7 @@ internal sealed class Settings
             {
                 if (!System.IO.File.Exists(file)) return null;
                 var s = JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(file)) ?? throw new JsonException();
-                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.FavoriteNames ??= new();
+                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.FavoriteNames ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new();
                 return s;
             }
             catch (JsonException)
@@ -114,6 +116,7 @@ internal sealed class Settings
     private void TakeOver(Settings now)
     {
         Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
+        FolderPatterns = now.FolderPatterns.ToList(); FilePatterns = now.FilePatterns.ToList();
         OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
     }
 

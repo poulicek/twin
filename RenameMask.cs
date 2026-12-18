@@ -3,14 +3,14 @@ using System.Text;
 
 namespace Twin;
 
-// Variables for renaming: "[N]" name, "[E]" extension, "[C:3]" counter ... Unknown [text] stays as typed (file names may contain brackets).
+// Variables for renaming: "[Name]" name ("[N]" also works), "[E]" extension, "[C:3]" counter ... Unknown [text] stays as typed (file names may contain brackets).
 internal static class RenameMask
 {
     public sealed record Var(string Token, string Desc);
 
     public static readonly Var[] Vars =
     {
-        new("[N]", "Name without extension"),
+        new("[Name]", "Name without extension"),
         new("[E]", "Extension"),
         new("[C]", "Counter 1, 2, 3 \u2026"),
         new("[C:3]", "Counter padded to 3 digits"),
@@ -19,9 +19,9 @@ internal static class RenameMask
         new("[T]", "Time modified (HH-mm-ss)"),
         new("[D:yyyyMMdd]", "Date modified, own format"),
         new("[F]", "Name of the parent folder"),
-        new("[N:U]", "Name in UPPERCASE"),
-        new("[N:L]", "Name in lowercase"),
-        new("[N:T]", "Name In Title Case"),
+        new("[Name:U]", "Name in UPPERCASE"),
+        new("[Name:L]", "Name in lowercase"),
+        new("[Name:T]", "Name In Title Case"),
         new("[E:U]", "Extension in UPPERCASE"),
         new("[E:L]", "Extension in lowercase"),
         new("[E:T]", "Extension In Title Case"),
@@ -31,7 +31,7 @@ internal static class RenameMask
     // The same for an item that is about to be made (NewName.Resolve): it has no date or name of its own yet.
     public static readonly Var[] NewVars = Vars.Select(v => v with { Desc = v.Token switch
     {
-        "[N]" => "Suggested name",
+        "[Name]" => "Suggested name",
         "[E]" => "Extension of the type",
         "[C]" => "First free number 1, 2, 3 \u2026",
         "[C:3]" => "First free number, 3 digits",
@@ -40,9 +40,9 @@ internal static class RenameMask
         "[T]" => "Current time (HH-mm-ss)",
         "[D:yyyyMMdd]" => "Current date, own format",
         "[F]" => "Name of this folder",
-        "[N:U]" => "Suggested name in UPPERCASE",
-        "[N:L]" => "Suggested name in lowercase",
-        "[N:T]" => "Suggested Name In Title Case",
+        "[Name:U]" => "Suggested name in UPPERCASE",
+        "[Name:L]" => "Suggested name in lowercase",
+        "[Name:T]" => "Suggested Name In Title Case",
         _ => v.Desc,
     } }).ToArray();
 
@@ -74,7 +74,7 @@ internal static class RenameMask
             string stem = e.IsDir ? e.Name : e.Stem, ext = e.IsDir ? "" : e.Ext;
             switch (name)
             {
-                case "N": val = Case(stem, arg); break;
+                case "NAME" or "N": val = Case(stem, arg); break;
                 case "E": val = Case(ext, arg); break;
                 case "F": val = Case(System.IO.Path.GetFileName(folder.TrimEnd('\\')), arg); break;
                 case "C":
@@ -89,7 +89,7 @@ internal static class RenameMask
                 case "NOW": val = Fmt(DateTime.Now, arg, "yyyy-MM-dd HH-mm-ss"); break;
             }
             if (val == null) { sb.Append(ch); continue; }          // not a variable: keep the bracket as text
-            if (name == "E" && val.Length == 0 && sb.Length > 0 && sb[^1] == '.') sb.Length--;      // "[N].[E]" on an item without extension
+            if (name == "E" && val.Length == 0 && sb.Length > 0 && sb[^1] == '.') sb.Length--;      // "[Name].[E]" on an item without extension
             sb.Append(val);
             i = close;
         }
