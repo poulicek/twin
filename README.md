@@ -26,7 +26,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - Favorites, home and number keys can point to OneDrive and ZIP archives too, and are shared by all open windows.
 - Rename with variables (`[Name]`, `[E]`, `[C:3]`, `[D]`…) for one or many items (`F2`), inline new folder / file
   (`F7`) with type suggestions and the same variables: `[D]` is today, `[C:3]` the first free number (`Report [D] [C:3].txt`).
-  The three names with variables used most often (for folders and for files) are offered first; picking one selects its `[Name]` to type over.
+  The three names with variables used most often (for folders and for files) are offered first; picking one selects its `[Name]` to type over; its × (or `Shift+Del`) forgets it.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
 - Rest on a file for a moment to see its thumbnail, when Windows has one for it (in synced OneDrive folders also for online-only files, without downloading them).

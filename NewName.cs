@@ -72,6 +72,8 @@ internal static class NamePatterns
     public const int Shown = 3, Kept = 20;
     private const string Name = "[Name]";
 
+    public static void Forget(List<NamePattern> l, string text) => l.RemoveAll(x => x.Text.Equals(text, StringComparison.OrdinalIgnoreCase));
+
     public static List<string> Top(IEnumerable<NamePattern> l) => l.OrderByDescending(p => p.Uses).ThenByDescending(p => p.Last).Take(Shown).Select(p => p.Text).ToList();
 
     public static void Record(List<NamePattern> l, string text, DateTime now)
@@ -86,11 +88,10 @@ internal static class NamePatterns
     public static bool HasVars(string text) =>
         System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\]\[]*)\]").Any(m => m.Groups[1].Value.Split(':')[0].ToUpperInvariant() is "NAME" or "N" or "E" or "F" or "C" or "D" or "T" or "NOW");
 
-    // What the typed name was as a pattern: the picked one while what stands around its [Name] is still there (an own name was typed
+    // What the typed name was as a pattern (spaces count, also at the ends): the picked one while what stands around its [Name] is still there (an own name was typed
     // over it), else the text itself when it has variables; null = nothing to remember.
     public static string? Of(string typed, string? picked)
     {
-        typed = typed.Trim();
         if (picked != null)
         {
             int i = picked.IndexOf(Name, StringComparison.OrdinalIgnoreCase);
@@ -110,6 +111,9 @@ internal static class NamePatterns
     }
 
     // A file pattern keeps the ending of its type ("[Name] [D]" made a text file: "[Name] [D].txt"), so picking it picks the type too.
-    public static string ForFile(string pattern, NewChoice type, IReadOnlyList<NewChoice> all) =>
-        NewName.Decide(System.Text.RegularExpressions.Regex.Replace(pattern.Trim(), @"\.\[E(:[^\]]*)?\]$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase), type, all).Name;
+    public static string ForFile(string pattern, NewChoice type, IReadOnlyList<NewChoice> all)
+    {
+        var p = System.Text.RegularExpressions.Regex.Replace(pattern, @"\.\[E(:[^\]]*)?\]$", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return NewName.Decide(p, type, all).Name == p.Trim() ? p : p.TrimEnd('.') + "." + type.Ext;      // (Decide trims)
+    }
 }

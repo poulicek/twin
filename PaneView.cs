@@ -869,6 +869,7 @@ internal sealed partial class PaneView : Control
     private List<NewChoice> _ncPats = new();      // remembered names with variables, above the types
     private string? _ncPat;      // the pattern picked last: what is remembered when an own name was typed over its [Name]
     public event Action<string, bool>? PatternUsed;      // (pattern, folder?) a new item was named with variables
+    public event Action<string, bool>? PatternForgotten;      // (pattern, folder?) its × or Shift+Del
     private NewPopup? _pop;
     private string _ncAuto = "";      // the name that was put there, not typed: a "[D]" in it is text
     private const string NewHint = "Type [ for variables:  [Name]   [D] date   [C] number   [F] folder";
@@ -904,6 +905,7 @@ internal sealed partial class PaneView : Control
         _edit.TextChanged -= NewTextChanged; _edit.TextChanged += NewTextChanged;
         _pop ??= new NewPopup();
         _pop.Picked += PopPicked;
+        _pop.Forget -= ForgetPattern; _pop.Forget += ForgetPattern;
         if (choices.FirstOrDefault(c => c.IsDefault) is { } dc) ApplyChoice(dc, true);
         RefreshPop();
         StartRnUi();      // shows the list of types, or the variables once "[" is typed
@@ -927,6 +929,16 @@ internal sealed partial class PaneView : Control
         ApplyChoice(ResolveNew(text).Choice, false);
         _ncCur = row;
         (_ncSelStart, _ncSelLen) = NamePatterns.Selection(text, row.IsFolder); _edit.Select(_ncSelStart, _ncSelLen);
+    }
+    // A remembered name goes from the list and the settings; what is typed stays.
+    private void ForgetPattern(int i)
+    {
+        if (_ncShown == null || i < 0 || i >= _ncShown.Count || _ncShown[i] is not { Pattern: { } text } row) return;
+        _ncPats.Remove(row); _ncShown.Remove(row);
+        if (_ncCur == row) _ncCur = ResolveNew(_edit.Text).Choice;
+        PatternForgotten?.Invoke(text, row.IsFolder);
+        RefreshPop(); UpdateRn();
+        BeginInvoke(() => { if (_ncAll != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
     }
     private void Pick(NewChoice row) { if (row.Pattern != null) ApplyPattern(row); else ApplyChoice(row, true); }
 
@@ -1000,6 +1012,7 @@ internal sealed partial class PaneView : Control
     private void EditKey(object? s, KeyEventArgs e)
     {
         if (RnKey(e)) { e.SuppressKeyPress = true; e.Handled = true; return; }
+        if (e.KeyCode == Keys.Delete && e.Shift && !e.Control && !e.Alt && _ncShown != null && _ncCur?.Pattern != null) { e.SuppressKeyPress = true; e.Handled = true; ForgetPattern(_ncShown.IndexOf(_ncCur)); return; }
         if (_ncShown != null && e.KeyCode is Keys.Up or Keys.Down && !e.Alt && !e.Control)
         {
             e.SuppressKeyPress = true; e.Handled = true;
@@ -1032,7 +1045,7 @@ internal sealed partial class PaneView : Control
         string raw = text; bool typed = raw.Length > 0;
         NewChoice? nc = null;
         if (_ncAll != null) (nc, text) = ResolveNew(raw, !InOnline);
-        string? pattern = nc != null && raw != _ncAuto ? NamePatterns.Of(raw, _ncPat) : null;      // remembered once the item is made
+        string? pattern = nc != null && raw != _ncAuto ? NamePatterns.Of(_edit.Text, _ncPat) : null;      // as typed, spaces too      // remembered once the item is made
         if (pattern != null && !nc!.IsFolder) pattern = NamePatterns.ForFile(pattern, nc, _ncAll!);
         bool folderPattern = nc?.IsFolder == true;
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit

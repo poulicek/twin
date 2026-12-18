@@ -203,6 +203,22 @@ public class NewNameTests
         Assert.AreEqual("[Name] [D].txt", NamePatterns.ForFile("[Name] [D]", Txt, All)); Assert.AreEqual("[Name].txt", NamePatterns.ForFile("[Name].[E]", Txt, All)); Assert.AreEqual("a [D].md", NamePatterns.ForFile("a [D].md", Md, All));
     }
 
+    [TestMethod] public void Spaces_count_in_a_pattern()
+    {
+        Assert.AreEqual(" a [D] ", NamePatterns.Of(" a [D] ", null)); Assert.AreEqual("a  [D]", NamePatterns.Of("a  [D]", "a [D]"));
+        Assert.AreEqual("[Name] [D] .txt", NamePatterns.ForFile("[Name] [D] ", Txt, All)); Assert.AreEqual(" x [D].txt", NamePatterns.ForFile(" x [D].txt", Txt, All));
+        var l = new List<NamePattern>(); var t = DateTime.Now;
+        NamePatterns.Record(l, "a [D]", t); NamePatterns.Record(l, "a  [D]", t); NamePatterns.Record(l, "a [D] ", t);
+        Assert.AreEqual(3, l.Count);
+    }
+
+    [TestMethod] public void A_pattern_can_be_forgotten()
+    {
+        var l = new List<NamePattern>(); var t = DateTime.Now;
+        NamePatterns.Record(l, "a [D]", t); NamePatterns.Record(l, "a  [D]", t); NamePatterns.Forget(l, "A [D]");
+        CollectionAssert.AreEqual(new[] { "a  [D]" }, l.Select(p => p.Text).ToList());
+    }
+
     [TestMethod] public void Picking_a_pattern_selects_its_name()
     {
         Assert.AreEqual((4, 6), NamePatterns.Selection("[D] [Name] x.txt", false)); Assert.AreEqual((7, 0), NamePatterns.Selection("a [C:3].txt", false)); Assert.AreEqual((7, 0), NamePatterns.Selection("a.b [D]", true)); Assert.AreEqual((5, 0), NamePatterns.Selection("a.[E]", false));

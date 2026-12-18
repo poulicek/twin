@@ -10,6 +10,8 @@ internal sealed class NewPopup : Form
     private bool _bad;
     private Font _f = null!, _small = null!;
     public event Action<int>? Picked;
+    public event Action<int>? Forget;      // the × of a remembered name
+    private int _hover = -1;
 
     public NewPopup()
     {
@@ -36,7 +38,7 @@ internal sealed class NewPopup : Form
 
     public void SetItems(List<NewChoice> items, int sel)
     {
-        _items = items; _sel = sel;
+        _items = items; _sel = sel; if (_hover >= items.Count) _hover = -1;
         float s = DeviceDpi / 96f;
         _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
         Invalidate();
@@ -64,8 +66,22 @@ internal sealed class NewPopup : Form
 
     private int RowAt(Point p) { for (int i = 0; i < _items.Count; i++) if (p.Y >= RowTop(i) && p.Y < RowTop(i) + RowH) return i; return -1; }
 
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Cursor = RowAt(e.Location) >= 0 ? Cursors.Hand : Cursors.Default; }
-    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && RowAt(e.Location) is var i and >= 0) Picked?.Invoke(i); }
+    private Rectangle CrossAt(int i) => new(Width - Px(5) - Px(30), RowTop(i), Px(30), RowH);      // the × of a remembered name, shown under the mouse or highlighted
+    private bool OnCross(Point p) => RowAt(p) is var i and >= 0 && _items[i].Pattern != null && CrossAt(i).Contains(p);
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        int i = RowAt(e.Location); Cursor = i >= 0 ? Cursors.Hand : Cursors.Default;
+        if (i != _hover) { _hover = i; Invalidate(); }
+    }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); if (_hover >= 0) { _hover = -1; Invalidate(); } }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || RowAt(e.Location) is not (var i and >= 0)) return;
+        if (OnCross(e.Location)) { _hover = -1; Forget?.Invoke(i); } else Picked?.Invoke(i);
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -87,6 +103,12 @@ internal sealed class NewPopup : Form
             if (c.Icon != null) g.DrawImage(c.Icon, new Rectangle(row.X + Px(8), y + (RowH - Px(16)) / 2, Px(16), Px(16)));
             var tr = new Rectangle(row.X + Px(34), y, row.Width - Px(34) - Px(60), RowH);
             TextRenderer.DrawText(g, c.Label, _f, tr, p.Text, nf | TextFormatFlags.EndEllipsis);
+            if (c.Pattern != null && (i == _hover || i == _sel))
+            {
+                var x = CrossAt(i); bool on = i == _hover && OnCross(PointToClient(MousePosition));
+                if (on) Gfx.FillRound(g, Theme.Blend(i == _sel ? p.CursorOn : Theme.Blend(p.Dialog, p.Text, 0.03), p.Text, 0.12), Rectangle.Inflate(x, -Px(3), -Px(4)), Px(4));
+                TextRenderer.DrawText(g, "\u2715", _small, x, on ? p.Text : p.Dim, nf | TextFormatFlags.HorizontalCenter);
+            }
             if (c.Pattern == null && c.Ext.Length > 0)
                 TextRenderer.DrawText(g, "." + c.Ext, _small, new Rectangle(row.Right - Px(64), y, Px(56), RowH), p.Dim, nf | TextFormatFlags.Right);
         }
