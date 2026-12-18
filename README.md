@@ -31,7 +31,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   The three names with variables used most often (for folders and for files) are offered first; picking one selects its `[Name]` to type over; its × (or `Shift+Del`) forgets it. Renaming (`F2`) offers the same names (the item keeps its extension, `[Name] [D].[E]`; `Up` / `Down` walk them) and remembers the ones typed there. `Tab` takes the highlighted variable while naming, it does not switch the panel.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).
-- Rest on a file for a moment to see its thumbnail, when Windows has one for it (in synced OneDrive folders also for online-only files, without downloading them).
+- Rest on a file for a moment to see its thumbnail, when Windows has one for it (in synced OneDrive folders also for online-only files, without downloading them; in OneDrive and Google Drive from the service itself, for images, video, PDF and Office files). `Ctrl+Q` (or the last cell of the key bar) switches previews on and off.
 - Columns drop out from the right when a panel gets narrow; the key bar (`Ctrl+B`) only shows when it fits.
 
 ## Git

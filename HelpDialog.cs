@@ -40,7 +40,7 @@ internal sealed class HelpDialog : ThemedForm
             {
                 ("Ctrl+F3 … F6", "Sort by name · ext · date · size"), (Commands.Key(Cmd.Search), "Search here by name or content (This PC: all drives; a;b = a or b)"), (Commands.Key(Cmd.Refresh), "Refresh"), ($"{Commands.Key(Cmd.Compress)} · {Commands.Key(Cmd.Extract)}", "Compress to ZIP · extract ZIP"), (Commands.Key(Cmd.Filter), "Filter"),
                 (Commands.Key(Cmd.Compare), "Compare folders"), (Commands.Key(Cmd.TogglePanels), "One / two panels"), (Commands.Key(Cmd.SwapPanels), "Swap panels"), (Commands.Key(Cmd.Hidden), "Hidden files"),
-                (Commands.Key(Cmd.KeyBar), "Show / hide the key bar"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
+                (Commands.Key(Cmd.KeyBar), "Show / hide the key bar"), (Commands.Key(Cmd.Previews), "Thumbnail previews on / off"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
                 (Commands.Key(Cmd.DirSizes), "Folder sizes"), ("Ctrl+T", "Link target"), (Commands.Key(Cmd.DriveInfo), "Drive info"), ("Num /", "Terminal here"),
                 (Commands.Key(Cmd.OpenInExplorer), "Open in File Explorer"), (Commands.Key(Cmd.Theme), "Theme: as Windows · dark · light"), (Commands.Key(Cmd.Update), "Check for updates"), ("Right-click", "Quick menu"),
                 ("Shift+right-click · Shift+F10", "Full Explorer menu"),

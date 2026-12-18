@@ -265,6 +265,19 @@ internal static class OnlineDrive
         return list;
     }
 
+    // The small picture OneDrive keeps of a file (images, video, PDF, Office files; null = none). Graph names the address of a pre-authorised
+    // picture, which is fetched without the token. Also for online-only files: nothing is downloaded.
+    public static byte[]? Thumbnail(string path)
+    {
+        JsonElement j;
+        try { j = Get(Url(path, "/thumbnails/0/medium")); }
+        catch (OnlineException ex) when (ex.Data["status"] is 404) { return null; }
+        if (j.ValueKind != JsonValueKind.Object || !j.TryGetProperty("url", out var u) || u.GetString() is not { Length: > 0 } url) return null;
+        using var r = Send(HttpMethod.Get, url);
+        Check(r);
+        return OnlineTransport.Bytes(r);
+    }
+
     // ---- search -------------------------------------------------------------------------------------------------------
     // OneDrive's own search (Graph `search(q=...)`: the whole tree below `root` on the server, a few requests, read as they are needed). It matches
     // whole words / word starts in names and in the files' texts; which of its hits count is Twin's decision (Search.cs).

@@ -7,7 +7,7 @@ internal enum Cmd
     SwitchPanel, PlacesLeft, PlacesRight, Places, ChangeDir, Search, History, OpenInExplorer, Refresh,
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
-    TogglePanels, Maximize, Minimize, KeyBar, Theme, Update,
+    TogglePanels, Maximize, Minimize, KeyBar, Previews, Theme, Update,
     Properties, CopyPath, CopyName, Terminal,
 }
 
@@ -81,6 +81,7 @@ internal static class Commands
         new(Cmd.Maximize, new[] { C | S | Keys.F11 }),
         new(Cmd.Minimize, new[] { S | Keys.Escape }),
         new(Cmd.KeyBar, new[] { C | Keys.B }),
+        new(Cmd.Previews, new[] { C | Keys.Q }),
         new(Cmd.Theme, new[] { C | S | Keys.T }),
         new(Cmd.Update, new[] { C | S | Keys.U }),
 

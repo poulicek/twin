@@ -6,9 +6,11 @@ namespace Twin;
 // Thumbnails of files, from the same shell source as File Explorer (only when the shell has a real thumbnail:
 // a program has none and gets nothing). Loaded in the background. In a OneDrive folder the thumbnails come from OneDrive, also for
 // online-only files and without downloading them; its first answer is "pending", so the question is repeated for a while.
+// In OneDrive and Google Drive (the listing itself) they come from the service (`IOnlineService.Thumbnail`), for files of the kinds in `OnlineKinds`.
 internal static class Thumbs
 {
     public const int Size = 192;
+    public static bool Enabled = true;      // the user's switch (Ctrl+Q): off = nothing is asked for, nothing is shown
     private static readonly Dictionary<string, Bitmap?> Cache = new();
     private static readonly HashSet<string> Pending = new();
     private static readonly HashSet<string> Late = new();      // still pending when we stopped asking
@@ -25,17 +27,17 @@ internal static class Thumbs
         {
             Task.Run(async () =>
             {
-                Bitmap? bmp = null; bool pending = false;
+                Bitmap? bmp = null; bool pending = false, failed = false;
                 for (int i = 0; i < 40; i++)
                 {
-                    try { bmp = Load(path, out pending); } catch { pending = false; }
+                    try { bmp = Load(path, out pending); } catch { pending = false; failed = OnlinePath.Is(path); }      // (a connection that failed is tried again when the cursor comes back)
                     if (!pending) break;
                     await Task.Delay(250).ConfigureAwait(false);
                 }
                 _ui?.Post(_ =>
                 {
                     Pending.Remove(key);
-                    if (pending) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
+                    if (pending || failed) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
                     if (Cache.Count > 60) { foreach (var o in Cache.Values) o?.Dispose(); Cache.Clear(); }
                     Cache[key] = bmp; Loaded?.Invoke();
                 }, null);
@@ -47,14 +49,24 @@ internal static class Thumbs
     // The cursor is on another file: what was late may be asked for again.
     public static void Moved() => Late.Clear();
 
-    // False for what must not be read just to show a picture: the OneDrive listing and files moved to slow storage (Offline without the
-    // recall flag of a cloud file).
+    // Online services have a picture for these kinds of files; a request for any other would only be answered with "none".
+    private static readonly HashSet<string> OnlineKinds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "jpg", "jpeg", "jpe", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif", "svg", "ico", "raw", "dng", "cr2", "nef", "arw",
+        "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "3gp", "pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp",
+    };
+
+    // False for what must not be read just to show a picture: switched off by the user, files moved to slow storage (Offline without the recall
+    // flag of a cloud file), online files of a kind that has no picture.
     public static bool Allowed(string path, FileAttributes attr) =>
-        path.Length > 3 && !OnlinePath.Is(path) && (attr & FileAttributes.Directory) == 0 && ((attr & FileAttributes.Offline) == 0 || (attr & (FileAttributes)0x440000) != 0);
+        Enabled && (OnlinePath.Is(path)
+            ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.'))
+            : path.Length > 3 && (attr & FileAttributes.Directory) == 0 && ((attr & FileAttributes.Offline) == 0 || (attr & (FileAttributes)0x440000) != 0));
 
     private static Bitmap? Load(string path, out bool pending)
     {
         pending = false;
+        if (OnlinePath.Is(path)) return Online(path);
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var f) != 0 || f == null) return null;
         IntPtr h = IntPtr.Zero;
@@ -79,6 +91,16 @@ internal static class Thumbs
             return res;
         }
         finally { if (h != IntPtr.Zero) DeleteObject(h); Marshal.FinalReleaseComObject(f); }
+    }
+
+    // The picture of the online service itself (a request: pool thread). Only for an account that is signed in: asking never opens a sign-in.
+    private static Bitmap? Online(string path)
+    {
+        var service = OnlineServices.Of(path);
+        if (!service.Ready(path) || service.Thumbnail(path) is not { Length: > 0 } bytes) return null;
+        using var ms = new MemoryStream(bytes);
+        using var img = Image.FromStream(ms);
+        return new Bitmap(img);
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }

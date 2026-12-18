@@ -77,6 +77,7 @@ internal static class OnlineTransport
     }
 
     internal static string Text(HttpResponseMessage r) => Await(ct => r.Content.ReadAsStringAsync(ct), false, Silence);
+    internal static byte[] Bytes(HttpResponseMessage r) => Await(ct => r.Content.ReadAsByteArrayAsync(ct), false, Silence);
 
     internal static string SafeName(string name)
     {

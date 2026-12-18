@@ -55,6 +55,15 @@ public class GoogleDriveTests
         Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineServices.MigrateOld(@"gdrive:\OneDrive\x"));      // (the first folder of the old OneDrive layout is no business of Drive)
     }
 
+    [TestMethod] public void A_thumbnail_comes_from_the_address_Drive_names_in_a_larger_size_without_the_token()
+    {
+        Answers((u, _) => u.Contains("files/f1?fields=thumbnailLink") ? Ok("{\"thumbnailLink\":\"https://lh3.example/pic=s220\"}") : u.Contains("lh3.example/pic=s400") ? Ok("PIC") : Tree(u));
+        CollectionAssert.AreEqual("PIC"u8.ToArray(), GoogleDrive.Thumbnail(@"gdrive:\Docs\a.txt"));
+        Assert.IsTrue(_log.Single(x => x.Contains("lh3.example")).Contains("[]"));
+        Assert.IsNull(GoogleDrive.Thumbnail(@"gdrive:\Docs"));      // a folder has none
+        
+    }
+
     [TestMethod] public void A_Drive_folder_is_a_place_of_its_own()
     {
         var l = PaneLocation.Of(@"gdrive:\a\b");

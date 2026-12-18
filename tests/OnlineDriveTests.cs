@@ -47,6 +47,25 @@ public class OnlineDriveTests
         var l = OnlineDrive.Read(@"onedrive:\x", null); Assert.AreEqual("a,b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[0].IsDir); Assert.AreEqual(5, l[1].Size);
     }
 
+    [TestMethod] public void A_thumbnail_is_fetched_from_the_address_Graph_names_without_the_token()
+    {
+        Answers((u, _) => u.Contains("/thumbnails/0/medium") ? Ok("{\"url\":\"https://thumbs.example/t.jpg\"}") : u.Contains("thumbs.example") ? Ok("PIC") : null);
+        CollectionAssert.AreEqual("PIC"u8.ToArray(), OnlineDrive.Thumbnail(@"onedrive:\x\a.jpg"));
+        Assert.IsTrue(_log.Single(x => x.Contains("thumbs.example")).Contains("[]")); Assert.IsTrue(_log.Single(x => x.Contains("/thumbnails/")).Contains("[old]"));
+        Answers((u, _) => u.Contains("/thumbnails/") ? Ok("{\"error\":{\"message\":\"none\"}}", HttpStatusCode.NotFound) : null);
+        Assert.IsNull(OnlineDrive.Thumbnail(@"onedrive:\x\a.jpg"));      // a file without a picture is no failure
+    }
+
+    [TestMethod] public void Previews_are_asked_for_online_files_that_can_have_one_and_only_while_switched_on()
+    {
+        Assert.IsTrue(Thumbs.Allowed(@"onedrive:\x\a.JPG", 0)); Assert.IsTrue(Thumbs.Allowed(@"gdrive:\x\a.pdf", 0));
+        Assert.IsFalse(Thumbs.Allowed(@"onedrive:\x\a.exe", 0)); Assert.IsFalse(Thumbs.Allowed(@"gdrive:\x\noext", 0));
+        Thumbs.Enabled = false;
+        try { Assert.IsFalse(Thumbs.Allowed(@"onedrive:\x\a.jpg", 0)); Assert.IsFalse(Thumbs.Allowed(@"C:\x\a.jpg", 0)); }
+        finally { Thumbs.Enabled = true; }
+        Assert.IsTrue(Thumbs.Allowed(@"C:\x\a.jpg", 0));
+    }
+
     [TestMethod] public void Another_account_means_another_drive()
     {
         Answers((_, _) => null); OnlineDrive.Read(@"onedrive:\", null); OnlineDrive.Read(@"onedrive:\", null); var first = _account;
