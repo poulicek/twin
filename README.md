@@ -85,7 +85,7 @@ local folders, Drive and OneDrive, rename, new folders and files, delete, drag a
   `%LOCALAPPDATA%\Twin\google.dat`; the sign-in token is only ever sent to `www.googleapis.com`. *Online accounts* has *Sign out of …*.
 - **What differs from OneDrive:** Google Docs, Sheets and Slides are shown as `.docx`, `.xlsx` and `.pptx` (drawings as `.pdf`) and downloaded in that format; other Google-only items (forms, sites) are listed but
   cannot be downloaded. Delete moves to the Drive trash. Drive allows several items of one name in a folder: Twin uses the first one when you open or change it by path. `/` and `\` in a name are shown as look-alike characters.
-  Shortcuts show what they point to, but are renamed and deleted as the shortcut. Only My Drive (no shared drives, no *Shared with me*), no sharing links.
+  Shortcuts show what they point to, but are renamed and deleted as the shortcut. *Shared with me* is a folder of the root (what others shared with you; folders in it open and copy normally, but nothing can be added to the list itself or moved out of it). No shared drives, no sharing links.
 
 ## Build
 

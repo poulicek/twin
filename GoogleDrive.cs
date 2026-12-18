@@ -32,6 +32,11 @@ internal static class GoogleDrive
     // Id = the item itself (renamed, moved, deleted), Target = what it shows (listed, downloaded: differs for a shortcut).
     private sealed record Node(string Id, string Target, string Name, string Mime, bool IsDir, long Size, DateTime Time, string? ExportMime, string? Ext);
     private static readonly Node RootNode = new("root", "root", "", FolderMime, true, -1, default, null, null);
+    // "Shared with me" is no folder of Drive but a query; it is shown as a folder of the root, and nothing can be put into it or changed about it
+    private const string SharedName = "Shared with me";
+    private static readonly Node SharedNode = new("sharedWithMe", "sharedWithMe", SharedName, FolderMime, true, -1, default, null, null);
+
+    private static Node Writable(Node n) => n.Id == SharedNode.Id ? throw new OnlineException("Open a folder that was shared with you first: nothing can be added to this list") : n;
 
     private static readonly Dictionary<string, (string Mime, string Ext)> Office = new()
     {
@@ -164,11 +169,12 @@ internal static class GoogleDrive
         var list = new List<Node>(); string? page = null;
         do
         {
-            var j = Get(Api + "files?q=" + Esc($"'{Q(folder.Target)}' in parents and trashed=false") + "&fields=" + Esc($"nextPageToken,files({Fields})")
+            var j = Get(Api + "files?q=" + Esc(folder.Id == SharedNode.Id ? "sharedWithMe=true and trashed=false" : $"'{Q(folder.Target)}' in parents and trashed=false") + "&fields=" + Esc($"nextPageToken,files({Fields})")
                 + "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""));
             if (j.TryGetProperty("files", out var files)) foreach (var v in files.EnumerateArray()) list.Add(ToNode(v));
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
         } while (page != null);
+        if (folder.Id == RootNode.Id) list.Insert(0, SharedNode);
         return list;
     }
 
@@ -226,7 +232,7 @@ internal static class GoogleDrive
 
     public static void CreateFolder(string parent, string name)
     {
-        var p = Resolve(parent);
+        var p = Writable(Resolve(parent));
         if (TryResolve(OnlinePath.Join(parent, name)) != null) throw Exists();
         Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", new { name, mimeType = FolderMime, parents = new[] { p.Target } });
         Forget();
@@ -235,7 +241,7 @@ internal static class GoogleDrive
     // A new small file; refused when the name is taken (Upload would replace the contents of the file that is there).
     public static void CreateFile(string parent, string name, byte[] contents)
     {
-        var p = Resolve(parent);
+        var p = Writable(Resolve(parent));
         if (TryResolve(OnlinePath.Join(parent, name)) != null) throw Exists();
         Create(p, name, contents);
     }
@@ -268,7 +274,7 @@ internal static class GoogleDrive
 
     public static void Rename(string path, string newName)
     {
-        var n = Resolve(path);
+        var n = Writable(Resolve(path));
         var old = OnlinePath.Leaf(path);
         if (!old.Equals(newName, StringComparison.OrdinalIgnoreCase) && TryResolve(OnlinePath.Join(OnlinePath.Parent(path), newName)) != null) throw Exists();
         Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", new { name = DriveName(newName, n) });
@@ -280,6 +286,7 @@ internal static class GoogleDrive
 
     private static void Trash(Node n)
     {
+        Writable(n);
         Json(HttpMethod.Patch, Api + $"files/{Esc(n.Id)}?supportsAllDrives=true", new { trashed = true });
         Forget();
     }
@@ -358,12 +365,13 @@ internal static class GoogleDrive
     // within Drive, on the server: a copy, or a move (Drive keeps the item and changes its parent)
     public static void CopyWithin(OnlineDrive.Item it, string destDir, string name, bool move)
     {
-        var src = Resolve(it.Path); var dest = Resolve(destDir);
+        var src = Writable(Resolve(it.Path)); var dest = Writable(Resolve(destDir));
         if (TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } old) Trash(old);      // the user was asked about it
         var drive = DriveName(name, src);
         if (move)
         {
             var from = Resolve(OnlinePath.Parent(it.Path));
+            if (from.Id == SharedNode.Id) throw new OnlineException("Items cannot be moved out of the shared list: copy them instead");
             Json(HttpMethod.Patch, Api + $"files/{Esc(src.Id)}?addParents={Esc(dest.Target)}&removeParents={Esc(from.Target)}&supportsAllDrives=true", new { name = drive });
         }
         else CopyNode(src, dest.Target, drive);
@@ -432,7 +440,7 @@ internal static class GoogleDrive
     // creates the file, or replaces the contents of the one that is there
     private static void UploadFile(string local, string dest)
     {
-        var parent = Resolve(OnlinePath.Parent(dest)); var name = OnlinePath.Leaf(dest);
+        var parent = Writable(Resolve(OnlinePath.Parent(dest))); var name = OnlinePath.Leaf(dest);
         var old = TryResolve(dest);
         if (old is { IsDir: true }) throw new OnlineException("A folder of this name exists there");
         var len = new FileInfo(local).Length;

@@ -73,14 +73,14 @@ public class GoogleDriveTests
         GoogleDrive.Read(@"gdrive:\Docs", null);
         Assert.AreEqual(1, _log.Count(x => x.Contains("'root' in parents")));      // the root was listed once
         Assert.IsTrue(_log.All(x => x.Contains("[old]")));
-        Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null) is { Count: 2 });
+        Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null) is { Count: 3 });      // (and the list of what was shared with the user)
     }
 
     [TestMethod] public void A_Google_Doc_is_a_Word_file_and_a_shortcut_shows_what_it_points_to()
     {
         Answers((u, _) => u.Contains("'root' in parents") ? Ok(Page(F("p1", "Plan", Doc), "{\"id\":\"s1\",\"name\":\"Link\",\"mimeType\":\"" + Shortcut + "\",\"shortcutDetails\":{\"targetId\":\"d9\",\"targetMimeType\":\"" + Folder + "\"}}", F("x1", "a/b.txt"))) : null);
         var l = GoogleDrive.Read(@"gdrive:\", null);
-        Assert.AreEqual("Plan.docx,Link,a\u2215b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[1].IsDir); Assert.IsFalse(l[0].IsDir);
+        Assert.AreEqual("Shared with me,Plan.docx,Link,a\u2215b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[2].IsDir); Assert.IsFalse(l[1].IsDir);
     }
 
     [TestMethod] public void A_file_that_is_not_there_is_not_found()
@@ -195,6 +195,16 @@ public class GoogleDriveTests
     {
         Answers((u, _) => Ok("{\"error\":{\"code\":403,\"message\":\"Request had insufficient authentication scopes.\",\"errors\":[{\"reason\":\"insufficientPermissions\"}]}}", HttpStatusCode.Forbidden));
         var ex = Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null)); StringAssert.Contains(ex.Message, "tick");
+    }
+
+    [TestMethod] public void What_was_shared_with_the_user_is_a_folder_of_the_root()
+    {
+        Answers((u, _) => u.Contains("sharedWithMe=true") ? Ok(Page(F("s1", "Team", Folder))) : u.Contains("'s1' in parents") ? Ok(Page(F("t1", "plan.txt"))) : null);
+        Assert.AreEqual("Team", string.Join(",", GoogleDrive.Read(@"gdrive:\Shared with me", null).Select(e => e.Name)));
+        Assert.AreEqual("plan.txt", string.Join(",", GoogleDrive.Read(@"gdrive:\Shared with me\Team", null).Select(e => e.Name)));
+        Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.CreateFolder(@"gdrive:\Shared with me", "x"));      // nothing is put into the list itself
+        OnlineDrive.CreateFolder(@"gdrive:\Shared with me\Team", "x");      // a shared folder is a real one
+        Assert.IsTrue(_log.Any(x => x.StartsWith("POST ") && x.Contains("\"parents\":[\"s1\"]")));
     }
 
     [TestMethod] public void The_token_goes_only_to_Google()
