@@ -103,6 +103,11 @@ internal static class GoogleDrive
             {
                 var text = OnlineDrive.Text(r);
                 busy = text.Contains("ateLimitExceeded", StringComparison.Ordinal);
+                if (text.Contains("insufficient authentication scopes", StringComparison.OrdinalIgnoreCase))      // the sign-in was kept without the permission for Drive: it is no use, start anew
+                {
+                    r.Dispose(); GoogleAuth.SignOut();
+                    throw new OnlineException("Twin was not allowed to use your Drive files. Open Google Drive again, sign in and tick the permission to see and manage your Drive files");
+                }
                 r.Content = new StringContent(text, Encoding.UTF8, "application/json");
             }
             if (busy && attempt < 4)

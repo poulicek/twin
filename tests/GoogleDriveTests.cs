@@ -191,6 +191,12 @@ public class GoogleDriveTests
         Assert.AreEqual("x1.txt", string.Join(",", hits.Select(h => h.Name))); Assert.AreEqual("Sub", hits[0].Folder);
     }
 
+    [TestMethod] public void A_sign_in_without_the_Drive_permission_is_dropped()
+    {
+        Answers((u, _) => Ok("{\"error\":{\"code\":403,\"message\":\"Request had insufficient authentication scopes.\",\"errors\":[{\"reason\":\"insufficientPermissions\"}]}}", HttpStatusCode.Forbidden));
+        var ex = Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null)); StringAssert.Contains(ex.Message, "tick");
+    }
+
     [TestMethod] public void The_token_goes_only_to_Google()
     {
         Answers((_, _) => null);

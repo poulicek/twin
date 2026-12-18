@@ -219,6 +219,9 @@ internal static class GoogleAuth
                 throw ex;
             }
             var access = root.GetProperty("access_token").GetString(); int secs = root.GetProperty("expires_in").GetInt32();
+            // Google lets the user untick single permissions on its page: without the one for Drive nothing would work, and nothing is kept
+            if (signIn && root.TryGetProperty("scope", out var granted) && !(granted.GetString() ?? "").Split(' ').Contains("https://www.googleapis.com/auth/drive"))
+                throw new OnlineException("Sign-in failed: the permission to see and manage your Google Drive files was not given. Sign in again and tick it");
             lock (Gate)
             {
                 if (signIn)
