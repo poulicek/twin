@@ -249,13 +249,13 @@ internal static class GoogleDrive
 
     // The small picture Drive keeps of a file (null = none): files.get names a short-lived address (`...=s220`, the number is the size in pixels),
     // which is asked without the token (it is no address of the API).
-    public static byte[]? Thumbnail(string path)
+    public static byte[]? Thumbnail(string path, int size = 400)
     {
         var who = Who(path); var n = Resolve(path);
         if (n.IsDir || IsList(n)) return null;
         var j = Get(Api + "files/" + Esc(n.Target) + "?fields=thumbnailLink&supportsAllDrives=true", who);
         if (j.ValueKind != JsonValueKind.Object || Str(j, "thumbnailLink") is not { Length: > 0 } link) return null;
-        using var r = Send(HttpMethod.Get, System.Text.RegularExpressions.Regex.Replace(link, "=s\\d+$", "=s400"), who, auth: false);
+        using var r = Send(HttpMethod.Get, System.Text.RegularExpressions.Regex.Replace(link, "=s\\d+$", "=s" + Math.Max(size, 400)), who, auth: false);
         return r.IsSuccessStatusCode ? OnlineTransport.Bytes(r) : null;
     }
 

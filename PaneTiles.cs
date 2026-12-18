@@ -1,0 +1,273 @@
+using System.Drawing.Drawing2D;
+
+namespace Twin;
+
+// The tiles view of a panel: only the pictures of the folder, as a gallery of thumbnails. The list holds just the pictures while it is on (so marks, sorting,
+// F5 / F6 / F8 and dragging work as they always do) and the folders are not shown, so nothing can be entered. Another place resets it (`Show`).
+// The layout is TileGrid's; the thumbnails are Thumbs' (loaded in the background, a few at a time, only what is on the screen).
+internal sealed partial class PaneView
+{
+    public static int TileWish = 130;                  // the width of a tile in pixels at 96 dpi (Ctrl + wheel), the same for every panel
+    private bool _tiles;
+    private List<Entry>? _savedAll;                    // the whole listing, as it was before the folders and other files were left out
+    private readonly TileGrid _grid = new();
+    private int _tileHover = -1;
+    private Rectangle _rView;                          // the button that switches the view
+    private Font _iconsBig = null!;
+    private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
+
+    public bool Tiles => _tiles && !InResults && !InZip;
+
+    // Can the panel show tiles here: a folder (also online) with at least one picture in it. Once on, it can always be left.
+    public bool CanTiles => _tiles || !InResults && _loc.Kind is LocationKind.Folder or LocationKind.Online && _items.Any(Pictures.Is);
+
+    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), _items.Count, Px(8), Px(12)); return _grid; } }
+
+    private string TileTip() => _tiles ? "Back to the list (Backspace)" : CanTiles ? "Tiles: only the pictures (Ctrl + wheel changes their size)" : "Tiles: there are no pictures in this folder";
+
+    public void ToggleTiles()
+    {
+        if (_tiles) { LeaveTiles(); return; }
+        if (!CanTiles) { ShowMessage("There are no pictures in this folder"); return; }
+        ForgetKept(); CancelEdit(false); _qs = "";
+        _savedAll = new List<Entry>(_items);
+        foreach (var e in _items) if (!Pictures.Is(e)) e.Sel = false;
+        _list.Keep(l => l.RemoveAll(e => !Pictures.Is(e)));
+        if (Current is { } c && !Pictures.Is(c)) _cursor = 0;
+        _tiles = true; _tileHover = -1;
+        Relayout(); Grid.Center(_cursor); Invalidate();
+    }
+
+    // Back to the list: the whole listing at once (what is gone from it is gone), then read again.
+    public void LeaveTiles()
+    {
+        if (!_tiles) return;
+        CancelEdit(false); _tiles = false; _tileHover = -1; Thumbs.Want(this, new());
+        var now = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in _items) now.TryAdd(PaneList.Key(e), e);
+        var all = new List<Entry>();
+        foreach (var e in _savedAll ?? new())
+        {
+            if (!Pictures.Is(e)) all.Add(e);
+            else if (now.Remove(PaneList.Key(e), out var kept)) all.Add(kept);
+        }
+        all.AddRange(now.Values);      // (pictures that came while the tiles were shown)
+        _savedAll = null;
+        _list.Renew(all);
+        _view.Keep(); Relayout(); Invalidate();
+        _nav.Refresh();
+    }
+
+    // The listing of a place that is read again: only the pictures while tiles are shown.
+    private List<Entry> Shape(string path, List<Entry> items)
+    {
+        if (!_tiles) return WithUp(path, items);
+        _savedAll = WithUp(path, new List<Entry>(items));
+        items.RemoveAll(e => !Pictures.Is(e));
+        return items;
+    }
+
+    private void ZoomTiles(int dir)
+    {
+        int now = Math.Clamp(TileWish + dir * 20, 90, 350);
+        if (now == TileWish) return;
+        TileWish = now; Grid.Reveal(_cursor); Invalidate();
+    }
+
+    // ---- keys ----
+    private bool TileKey(Keys k, bool shift)
+    {
+        var g = Grid; int to;
+        switch (k)
+        {
+            case Keys.Left: to = g.Before(_cursor); break;
+            case Keys.Right: to = g.After(_cursor); break;
+            case Keys.Up: to = g.Up(_cursor); break;
+            case Keys.Down: to = g.Down(_cursor); break;
+            case Keys.PageUp: to = g.Page(_cursor, -1); break;
+            case Keys.PageDown: to = g.Page(_cursor, 1); break;
+            case Keys.Back: if (shift) return false; LeaveTiles(); return true;      // (there is no folder above: back to the list)
+            default: return false;
+        }
+        if (shift) ShiftMove(to, false); else MoveTo(to);
+        return true;
+    }
+
+    // ---- mouse ----
+    private int TileAt(Point pt) => pt.Y < RowsTop || pt.Y >= RowsTop + RowsHeight ? -1 : Grid.At(pt.X, pt.Y - RowsTop);
+
+    private Rectangle TileRect(int i) { var r = Grid.RectOf(i); r.Y += RowsTop; return r; }
+
+    private Rectangle BadgeOf(Rectangle tile) => new(tile.X + Px(8), tile.Y + Px(8), Px(22), Px(22));
+
+    private bool OnBadge(Point pt) => TileAt(pt) is var i and >= 0 && Rectangle.Inflate(BadgeOf(TileRect(i)), Px(4), Px(4)).Contains(pt);
+
+    private int BandOffset => Tiles ? Grid.Scroll : _top * _rowH;
+
+    private void TileDown(MouseEventArgs e)
+    {
+        int idx = TileAt(e.Location);
+        ContextOnItem = idx >= 0;
+        if (idx < 0) { if (e.Button == MouseButtons.Left) BeginBand(e); return; }
+        _qs = "";
+        var it = _items[idx];
+        if (e.Button == MouseButtons.Left)
+        {
+            if (OnBadge(e.Location) || (ModifierKeys & Keys.Control) != 0) { Toggle(it); _cursor = idx; }
+            else if ((ModifierKeys & Keys.Shift) != 0)
+            {
+                int a = Math.Min(_cursor, idx), b = Math.Max(_cursor, idx);
+                for (int i = a; i <= b; i++) if (Selectable(_items[i])) _items[i].Sel = true;
+                _cursor = idx;
+            }
+            else { _cursor = idx; if (e.Clicks == 1 && Selectable(it)) { _dragItem = PathOf(it); _dragFrom = e.Location; } }
+        }
+        else if (e.Button == MouseButtons.Right) _cursor = idx;
+        Invalidate();
+    }
+
+    private void TileBand(Point p)
+    {
+        var g = Grid;
+        if (p.Y < RowsTop) g.ScrollBy(-Px(30)); else if (p.Y >= RowsTop + RowsHeight) g.ScrollBy(Px(30));
+        _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + g.Scroll);
+        var hit = g.Touching(Rectangle.FromLTRB(Math.Min(_bandX0, _bandX1), Math.Min(_bandY0, _bandY1), Math.Max(_bandX0, _bandX1), Math.Max(_bandY0, _bandY1))).ToHashSet();
+        for (int i = 0; i < _items.Count; i++) _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || hit.Contains(i));
+        if (hit.Count > 0) _cursor = hit.Max();
+        Invalidate();
+    }
+
+    private void TileWheel(MouseEventArgs e)
+    {
+        if ((ModifierKeys & Keys.Control) != 0) { ZoomTiles(e.Delta > 0 ? 1 : -1); return; }
+        var g = Grid; g.ScrollBy(-(int)Math.Round(e.Delta / 120.0 * (g.Tile + g.Gap) * 0.5));
+        Invalidate();
+    }
+
+    // where the editor of a name goes: over the foot of the tile
+    private Rectangle EditRect()
+    {
+        if (!Tiles) return new Rectangle(Px(30), RowsTop + (_cursor - _top) * _rowH, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
+        var r = TileRect(_cursor);
+        return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
+    }
+
+    // ---- header: how many, and the sorting ----
+    private List<(string Title, string Key, Rectangle R)> TileChips()
+    {
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        var list = new List<(string, string, Rectangle)>();
+        int x = Width - Px(12), y = _barH + Px(4), h = _hdrH - Px(8);
+        foreach (var (t, k) in new[] { ("Size", "size"), ("Date", "date"), ("Name", "name") })
+        {
+            int w = TextRenderer.MeasureText(t, _small, Size.Empty, f).Width + Px(24) + (SortKey == k ? Px(14) : 0);
+            x -= w; list.Insert(0, (t, k, new Rectangle(x, y, w, h))); x -= Px(2);
+        }
+        return list;
+    }
+
+    private void DrawTileHeader(Graphics g, Palette p)
+    {
+        int y = _barH;
+        Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
+        var chips = TileChips();
+        string count = _items.Count == 1 ? "1 picture" : _items.Count + " pictures";
+        TextRenderer.DrawText(g, count, _small, new Rectangle(Px(14), y, Math.Max(0, chips[0].R.X - Px(60)), _hdrH), p.HeaderText, Gfx.Cell);
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int sw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
+        if (chips[0].R.X - sw - Px(14) > Px(120)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(chips[0].R.X - sw - Px(8), y, sw, _hdrH), p.Dim, Gfx.Cell);
+        foreach (var (t, k, r) in chips)
+        {
+            bool on = SortKey == k;
+            if (on) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.20), r, r.Height / 2);
+            else if (t == _hoverHdr) Gfx.FillRound(g, Color.FromArgb(p.Hover.A * 60 / 100, p.Hover), r, r.Height / 2);
+            var tr = new Rectangle(r.X + Px(12), r.Y, r.Width - Px(24) - (on ? Px(14) : 0), r.Height);
+            TextRenderer.DrawText(g, t, _small, tr, on ? p.AccentText : p.HeaderText, Gfx.Cell);
+            if (on)
+            {
+                int tw = Math.Min(tr.Width, TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width);
+                Gfx.Glyph(g, SortDesc ? "" : "", _iconsSmall, new Rectangle(tr.X + tw + Px(2), r.Y, Px(12), r.Height), p.AccentText);
+            }
+        }
+    }
+
+    // ---- the gallery ----
+    private void DrawTiles(Graphics g, Palette p, Rectangle clip)
+    {
+        var grid = Grid; var area = _tileArea = new Rectangle(0, RowsTop, Width, RowsHeight);
+        var (first, last) = grid.Visible();
+        int size = Thumbs.Bucket(grid.Tile);
+        var wanted = new HashSet<string>();
+        for (int i = first; i <= last; i++)
+            if (_items[i] is var e && Thumbs.Allowed(PathOf(e), e.Attr, always: true)) wanted.Add(Thumbs.KeyOf(PathOf(e), e.Time, e.Size, size));
+        Thumbs.Want(this, wanted);      // (before asking: what is not on the screen when its turn comes is not loaded)
+        bool on = Active && !InBox;
+        var oldSm = g.SmoothingMode; var oldIp = g.InterpolationMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        for (int i = first; i <= last; i++)
+        {
+            var r = TileRect(i);
+            if (!r.IntersectsWith(area) || !r.IntersectsWith(clip)) continue;
+            var it = _items[i]; string path = PathOf(it);
+            Bitmap? bmp = Thumbs.Allowed(path, it.Attr, always: true) ? Thumbs.Get(path, it.Time, it.Size, size, tile: true) : null;
+            DrawTile(g, p, r, it, bmp, i == _cursor, i == _tileHover, on);
+        }
+        g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
+        if (_band) DrawBand(g, p);
+        var tr = ThumbRect();
+        if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
+        if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Bitmap? bmp, bool cursor, bool hover, bool on)
+    {
+        int rad = Px(10);
+        using var path = Gfx.Round(r, rad);
+        using (var b = new SolidBrush(Theme.Blend(p.Field, p.Text, 0.03))) g.FillPath(b, path);
+        if (bmp != null)
+        {
+            float k = Math.Max((float)r.Width / bmp.Width, (float)r.Height / bmp.Height), w = bmp.Width * k, h = bmp.Height * k;      // the picture fills the tile, the middle of it
+            using var tb = new TextureBrush(bmp, WrapMode.Clamp);
+            tb.TranslateTransform(r.X + (r.Width - w) / 2f, r.Y + (r.Height - h) / 2f); tb.ScaleTransform(k, k);
+            g.FillPath(tb, path);
+        }
+        else
+        {
+            var glyph = new Rectangle(r.X, r.Y + r.Height / 2 - Px(34), r.Width, Px(40)); var label = new Rectangle(r.X + Px(10), r.Y + r.Height / 2 + Px(8), r.Width - Px(20), Px(20));
+            if (_tileArea.Contains(glyph)) Gfx.Glyph(g, "\uE91B", _iconsBig, glyph, p.Dim);
+            if (_tileArea.Contains(label)) TextRenderer.DrawText(g, it.Name, _small, label, p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+        }
+        if (it.Sel) using (var b = new SolidBrush(Color.FromArgb(48, p.Accent))) g.FillPath(b, path);
+        else if (hover) using (var b = new SolidBrush(Color.FromArgb(Theme.Dark ? 22 : 16, Theme.Dark ? Color.White : Color.Black))) g.FillPath(b, path);
+
+        if (it.Sel || cursor)
+        {
+            var col = it.Sel || on ? p.Accent : Theme.Blend(p.Stroke, p.Text, 0.35);
+            using var pen = new Pen(col, it.Sel ? Px(3) : Px(2)) { Alignment = PenAlignment.Inset };
+            g.DrawPath(pen, path);
+        }
+
+        // the mark for selecting: a ring on the tile under the mouse (or the cursor), a tick when it is selected
+        var bd = BadgeOf(r);
+        if (it.Sel)
+        {
+            using (var b = new SolidBrush(p.Accent)) g.FillEllipse(b, bd);
+            if (_tileArea.Contains(bd)) Gfx.Glyph(g, "\uE73E", _icons, bd, Color.White);
+        }
+        else if (hover || cursor && on)
+        {
+            using (var b = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) g.FillEllipse(b, bd);
+            using var pen = new Pen(Color.FromArgb(225, 255, 255, 255), Math.Max(1.5f, Px(1.5f)));
+            g.DrawEllipse(pen, bd.X + .75f, bd.Y + .75f, bd.Width - 1.5f, bd.Height - 1.5f);
+        }
+
+        // the name, on a small dark pill (a tile without a picture shows it in the middle already)
+        if (bmp != null && (hover || cursor && on))
+        {
+            const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+            int tw = TextRenderer.MeasureText(g, it.Name, _small, Size.Empty, f).Width, ph = Px(24), pw = Math.Min(r.Width - Px(16), tw + Px(20));
+            var pill = new Rectangle(r.X + (r.Width - pw) / 2, r.Bottom - Px(8) - ph, pw, ph);
+            Gfx.FillRound(g, Color.FromArgb(165, 0, 0, 0), pill, Px(7));
+            if (_tileArea.Contains(pill)) TextRenderer.DrawText(g, it.Name, _small, Rectangle.Inflate(pill, -Px(8), 0), Color.White, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+        }
+    }
+}

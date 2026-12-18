@@ -146,7 +146,7 @@ internal sealed partial class PaneView : Control
     private void Metrics()
     {
         float s = DeviceDpi / 96f;
-        _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s);
+        _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         _rowH = Px(26); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
         _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
         ApplyEditTheme();
@@ -178,7 +178,7 @@ internal sealed partial class PaneView : Control
     private bool ShowSize => (_cols & Cols.Size) != 0;          // friendly size (KB / MB)
     private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
-    private int Gutter => _items.Count > VisRows ? Px(12) : 0;
+    private int Gutter => Tiles ? 0 : _items.Count > VisRows ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
@@ -219,7 +219,8 @@ internal sealed partial class PaneView : Control
         _rBack = new Rectangle(bx, by, _btn, _btn);
         _rFwd = new Rectangle(bx + _btn + Px(2), by, _btn, _btn);
         int ax = _rFwd.X + (int)Math.Round(_btn * _fwdT) + Px(6);      // the address bar slides as the forward button appears / disappears
-        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), Width - ax - Px(8)), _btn);
+        _rView = new Rectangle(Width - Px(8) - _btn, by, _btn, _btn);
+        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), _rView.X - Px(6) - ax), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
         for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
@@ -309,12 +310,13 @@ internal sealed partial class PaneView : Control
         {
             if (InResults) return;
             _dirGen++;
-            _list.Renew(WithUp(a.Path, a.Items));
+            _list.Renew(Shape(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
             bool there = a.Focus != null && _list.Focus(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
+            if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -340,6 +342,8 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
+        if (_tiles) Thumbs.Want(this, new());
+        _tiles = false; _savedAll = null;      // (another place: the list again)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
@@ -640,8 +644,8 @@ internal sealed partial class PaneView : Control
         for (int i = _cursor + dir; i >= 0 && i < n; i += dir) if (_items[i].Sel) { MoveTo(i); return; }
     }
 
-    private void EnsureVisible() => _view.Follow();
-    private void Scroll(int rows) { _view.Scroll(rows); Invalidate(); }
+    private void EnsureVisible() { if (Tiles) Grid.Reveal(_cursor); else _view.Follow(); }
+    private void Scroll(int rows) { if (Tiles) Grid.ScrollBy(rows * (Grid.Tile + Grid.Gap)); else _view.Scroll(rows); Invalidate(); }
 
     // ---- keyboard -----------------------------------------------------------------------------------------------
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -675,6 +679,7 @@ internal sealed partial class PaneView : Control
         { var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
         if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
+        if (Tiles && !ctrl && !alt && TileKey(k, shift)) return true;
 
         if (!ctrl && !alt)
         {
@@ -810,6 +815,7 @@ internal sealed partial class PaneView : Control
 
     private Point ContextAnchor()
     {
+        if (Tiles) { var t = TileRect(_cursor); return PointToScreen(new Point(t.X + t.Width / 2, Math.Clamp(t.Bottom, RowsTop, Height))); }
         int y = RowsTop + (_cursor - _top) * _rowH + _rowH;
         return PointToScreen(new Point(Px(60), Math.Clamp(y, RowsTop, Height)));
     }
@@ -836,8 +842,7 @@ internal sealed partial class PaneView : Control
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
         if (several.Count > 1) { BeginMultiRename(several); return; }
         _renaming = true; EnsureVisible();
-        int y = RowsTop + (_cursor - _top) * _rowH;
-        ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
+        ShowEdit(EditRect());
         StartSession(EditSession.RenameOneItem(RnContext(new List<Entry> { c })));
     }
 
@@ -853,6 +858,7 @@ internal sealed partial class PaneView : Control
     private void BeginNew(string name)
     {
         if (_path.Length == 0) return;
+        LeaveTiles();
         ForgetKept(); CancelEdit(false);
         var ne = new Entry { IsDir = true, IsNew = true, Name = name, Stem = name };
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
@@ -1076,12 +1082,13 @@ internal sealed partial class PaneView : Control
     }
 
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
+    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
 
     // sortable header under the mouse ("" = none)
     private string HeaderAt(Point pt)
     {
         if (pt.Y < _barH || pt.Y >= RowsTop) return "";
+        if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Title ?? "";
         if (pt.X < _xNameEnd) return pt.X >= Px(26) ? "Name" : "";
         if (ShowExt && pt.X < _xExt + _wExt) return "Ext";
         if (ShowStatus && pt.X >= _xStatus && pt.X < _xStatus + _wStatus) return "Status";
@@ -1100,7 +1107,7 @@ internal sealed partial class PaneView : Control
 
     private Rectangle ThumbRect()
     {
-        var (y, h) = _view.Thumb(RowsHeight, Px(28));
+        var (y, h) = Tiles ? Grid.Thumb(RowsHeight, Px(28)) : _view.Thumb(RowsHeight, Px(28));
         int w = _hoverThumb || _dragThumb ? Px(8) : Px(4);
         return h == 0 ? Rectangle.Empty : new Rectangle(Width - Px(6) - w, RowsTop + y, w, h);
     }
@@ -1129,7 +1136,7 @@ internal sealed partial class PaneView : Control
     }
     private void UpdateTip(int btn, int icon)
     {
-        string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", _ => "" };
+        string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
         if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 13 => "Exact match (* ? wildcards, regular expression)", 6 => "Close search (Esc)", _ => "" };
         if (t == _tipText) return;
         _tipText = t;
@@ -1137,7 +1144,7 @@ internal sealed partial class PaneView : Control
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
     }
 
-    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : -1;
+    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : _rView.Contains(p) ? 3 : -1;
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
@@ -1174,6 +1181,7 @@ internal sealed partial class PaneView : Control
                 case 0: GoBack(); return;
                 case 1: GoForward(); return;
                 case 2: PlacesRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2)))); return;
+                case 3: ToggleTiles(); return;
             }
             if (!_rAddr.Contains(e.Location)) return;
             if (_search) for (int i = 0; i < 3; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
@@ -1185,7 +1193,7 @@ internal sealed partial class PaneView : Control
         }
         if (e.Y < RowsTop)
         {
-            if (e.Button == MouseButtons.Right) { ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); return; }
+            if (e.Button == MouseButtons.Right) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); return; }
             if (e.Button != MouseButtons.Left) return;
             if (SortKeyOf(HeaderAt(e.Location)) is { } key) SetSort(key, true);
             return;
@@ -1193,10 +1201,11 @@ internal sealed partial class PaneView : Control
         var tr = ThumbRect();
         if (e.Button == MouseButtons.Left && OnBar(e.Location))
         {
-            if (tr.Contains(e.Location) || (e.X >= tr.X - Px(4) && e.Y >= tr.Top && e.Y <= tr.Bottom)) { _dragThumb = true; _dragY = e.Y; _dragTop = _top; Capture = true; }
-            else Scroll(e.Y < tr.Top ? -VisRows : VisRows);
+            if (tr.Contains(e.Location) || (e.X >= tr.X - Px(4) && e.Y >= tr.Top && e.Y <= tr.Bottom)) { _dragThumb = true; _dragY = e.Y; _dragTop = Tiles ? Grid.Scroll : _top; Capture = true; }
+            else { int page = Tiles ? Math.Max(1, RowsHeight / (Grid.Tile + Grid.Gap)) : VisRows; Scroll(e.Y < tr.Top ? -page : page); }
             return;
         }
+        if (Tiles) { TileDown(e); return; }
         int idx = RowAt(e.Y);
         ContextOnItem = idx >= 0 && idx < _items.Count;
         if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && !InZip && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
@@ -1225,7 +1234,7 @@ internal sealed partial class PaneView : Control
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
         {
-            ContextOnItem = RowAt(e.Y) is var i && i >= 0 && i < _items.Count;
+            ContextOnItem = Tiles ? TileAt(e.Location) >= 0 : RowAt(e.Y) is var i && i >= 0 && i < _items.Count;
             ContextRequested?.Invoke(this, PointToScreen(e.Location), (ModifierKeys & Keys.Shift) != 0 ? ContextKind.Full : ContextKind.Quick);
         }
     }
@@ -1242,12 +1251,13 @@ internal sealed partial class PaneView : Control
         _bandKept = keep ? _items.Where(x => x.Sel).Select(PaneList.Key).ToHashSet() : new();
         if (!keep) _list.Unmark();
         _band = true; Capture = true;
-        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + _top * _rowH;
+        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + BandOffset;
         Invalidate();
     }
 
     private void UpdateBand(Point p)
     {
+        if (Tiles) { TileBand(p); return; }
         if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
@@ -1259,7 +1269,7 @@ internal sealed partial class PaneView : Control
 
     private void DrawBand(Graphics g, Palette p)
     {
-        int top = RowsTop - _top * _rowH;
+        int top = RowsTop - BandOffset;
         var r = Rectangle.FromLTRB(Math.Min(_bandX0, _bandX1), top + Math.Min(_bandY0, _bandY1), Math.Max(_bandX0, _bandX1), top + Math.Max(_bandY0, _bandY1));
         using (var br = new SolidBrush(Color.FromArgb(46, p.Accent))) g.FillRectangle(br, r);
         using (var pen = new Pen(Color.FromArgb(150, p.Accent))) g.DrawRectangle(pen, r.X, r.Y, Math.Max(0, r.Width - 1), Math.Max(0, r.Height - 1));
@@ -1288,7 +1298,7 @@ internal sealed partial class PaneView : Control
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
-        if (e.Button == MouseButtons.Left && !OnBar(e.Location) && RowAt(e.Y) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
+        if (e.Button == MouseButtons.Left && !OnBar(e.Location) && !(Tiles && OnBadge(e.Location)) && (Tiles ? TileAt(e.Location) : RowAt(e.Y)) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -1296,6 +1306,7 @@ internal sealed partial class PaneView : Control
         base.OnMouseMove(e);
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
+        if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }
         if (_dragItem is { } di && e.Button == MouseButtons.Left)
         {
             var ds = SystemInformation.DragSize;
@@ -1303,7 +1314,7 @@ internal sealed partial class PaneView : Control
         }
         if (_dragThumb)
         {
-            _view.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28));
+            if (Tiles) Grid.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28)); else _view.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28));
             Invalidate(); return;
         }
         int hc = -1, hb = -1, hi = 0;
@@ -1327,12 +1338,14 @@ internal sealed partial class PaneView : Control
     {
         base.OnMouseLeave(e);
         if (_hoverHdr.Length > 0) { _hoverHdr = ""; Invalidate(); }
+        if (_tileHover != -1) { _tileHover = -1; Invalidate(); }
         if (_hoverCrumb != -1 || _hoverBtn != -1 || _hoverThumb || _hoverAddr) { _hoverCrumb = -1; _hoverBtn = -1; _hoverThumb = false; _hoverAddr = false; _hoverIcon = 0; Invalidate(); }
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (Tiles) { TileWheel(e); return; }
         _view.Wheel(e.Delta, SystemInformation.MouseWheelScrollLines);
         Invalidate();
     }
@@ -1380,6 +1393,8 @@ internal sealed partial class PaneView : Control
         DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
         if (_fwdT > 0.02) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
+        if (Tiles) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), _rView, Px(5));
+        DrawNav(g, p, _rView, _tiles ? "\uE8FD" : "\uE80A", CanTiles, 3);      // the switch: a grid (to tiles) or a list (back)
         var box = _rAddr;
         Gfx.FillRound(g, p.Field, box, Px(6));
         Gfx.StrokeRound(g, p.Stroke, box, Px(6));
@@ -1442,6 +1457,7 @@ internal sealed partial class PaneView : Control
     }
     private void DrawHeader(Graphics g, Palette p)
     {
+        if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         void H(string t, int x, int w, string key)              // titles are always left-aligned
@@ -1477,6 +1493,7 @@ internal sealed partial class PaneView : Control
         var area = new Rectangle(0, RowsTop, Width, RowsHeight);
         var st = g.Save();
         g.SetClip(Rectangle.Intersect(area, clip), CombineMode.Intersect);
+        if (Tiles) { _previewRect = Rectangle.Empty; DrawTiles(g, p, clip); g.Restore(st); return; }
         bool on = Active && !InBox;
         for (int r = 0; r < VisRows; r++)
         {
@@ -1501,7 +1518,7 @@ internal sealed partial class PaneView : Control
     private void InitPreview()
     {
         _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
-        Thumbs.Loaded += () => { if (IsHandleCreated && _previewReady) Invalidate(); };
+        Thumbs.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles)) Invalidate(); };
     }
 
     private void DrawPreview(Graphics g, Palette p)
@@ -1665,6 +1682,7 @@ internal sealed partial class PaneView : Control
             var sel = Summary(true);
             var all = Summary(false);
             if (sel.Files + sel.Dirs > 0) { text = $"{sel.Files + sel.Dirs} of {all.Files + all.Dirs} selected · {Native.FormatSize(sel.Size)}"; col = p.SelText; }
+            else if (Tiles) text = $"{all.Files} pictures · {Native.FormatSize(all.Size)}";
             else text = _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
         }
         string right = _free >= 0 ? Native.FormatSize(_free) + " free" : "";

@@ -37,7 +37,7 @@ internal interface IOnlineService
     void Rename(string path, string newName);
     void Delete(string path);                                  // to the recycle bin / trash of the service
     string Duplicate(OnlineItem item);                         // a copy next to the original; returns the new name
-    byte[]? Thumbnail(string path);                            // the service's own small picture of a file (image bytes); null = it has none
+    byte[]? Thumbnail(string path, int size);                  // the service's own small picture of a file (image bytes, about `size` pixels or more); null = it has none
 
     // ---- transfers ----------------------------------------------------------------------------------------------------
     void Download(OnlineItem item, string localDir, string name);
@@ -77,7 +77,7 @@ internal sealed class OneDriveService : IOnlineService
     public void Rename(string path, string newName) => OnlineDrive.Rename(path, newName);
     public void Delete(string path) => OnlineDrive.Delete(path);
     public string Duplicate(OnlineItem item) => OnlineDrive.Duplicate(item);
-    public byte[]? Thumbnail(string path) => OnlineDrive.Thumbnail(path);
+    public byte[]? Thumbnail(string path, int size) => OnlineDrive.Thumbnail(path, size);
 
     public void Download(OnlineItem item, string localDir, string name) => OnlineDrive.Cloud.Download(item, localDir, name);
     public void Upload(string local, string dir, string name) => OnlineDrive.Cloud.Upload(local, dir, name);
@@ -116,7 +116,7 @@ internal sealed class GoogleDriveService : IOnlineService
     public void Rename(string path, string newName) => GoogleDrive.Rename(path, newName);
     public void Delete(string path) => GoogleDrive.Delete(path);
     public string Duplicate(OnlineItem item) => GoogleDrive.Duplicate(item);
-    public byte[]? Thumbnail(string path) => GoogleDrive.Thumbnail(path);
+    public byte[]? Thumbnail(string path, int size) => GoogleDrive.Thumbnail(path, size);
 
     public void Download(OnlineItem item, string localDir, string name) => GoogleDrive.Cloud.Download(item, localDir, name);
     public void Upload(string local, string dir, string name) => GoogleDrive.Cloud.Upload(local, dir, name);

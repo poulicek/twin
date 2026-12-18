@@ -22,8 +22,7 @@ internal sealed partial class PaneView
     {
         CancelEdit(false);
         _renaming = true; EnsureVisible();
-        int y = RowsTop + (_cursor - _top) * _rowH;
-        ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
+        ShowEdit(EditRect());
         StartSession(EditSession.RenameManyItems(RnContext(targets)));
     }
 

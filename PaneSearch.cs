@@ -37,6 +37,7 @@ internal sealed partial class PaneView
 
     public void BeginSearch()
     {
+        LeaveTiles();
         if (!_search)
         {
             _search = true;

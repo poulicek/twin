@@ -15,30 +15,47 @@ internal static class Thumbs
     private static readonly HashSet<string> Pending = new();
     private static readonly HashSet<string> Late = new();      // still pending when we stopped asking
     private static SynchronizationContext? _ui;
+    private static readonly SemaphoreSlim Gate = new(4);        // a gallery asks for dozens at once: only a few are loaded at a time
+    private static readonly Dictionary<object, HashSet<string>> Wanted = new();      // what each gallery shows now: the rest of its requests is dropped
     public static event Action? Loaded;
 
+    // The sizes that are asked for (a window that is resized would otherwise load every picture again for every pixel).
+    public static int Bucket(int px) => px <= 256 ? 256 : px <= 384 ? 384 : 512;
+    public static string KeyOf(string path, DateTime stamp, long length, int size = Size) => path + "|" + stamp.Ticks + "|" + length + "|" + size;
+    public static void Want(object owner, HashSet<string> keys) { lock (Wanted) Wanted[owner] = keys; }
+    private static bool IsWanted(string key) { lock (Wanted) return Wanted.Values.Any(w => w.Contains(key)); }
+
     // The thumbnail if it is ready; null if there is none or it is still being loaded (Loaded is raised when it arrives).
-    public static Bitmap? Get(string path, DateTime stamp, long length)
+    // tile: asked for by a gallery (dropped when it scrolled away before its turn came, and wanted whatever the switch for the card says)
+    public static Bitmap? Get(string path, DateTime stamp, long length, int size = Size, bool tile = false)
     {
         _ui ??= SynchronizationContext.Current;
-        string key = path + "|" + stamp.Ticks + "|" + length;
+        string key = KeyOf(path, stamp, length, size);
         if (Cache.TryGetValue(key, out var b)) return b;
         if (!Late.Contains(key) && Pending.Add(key))
         {
             Task.Run(async () =>
             {
-                Bitmap? bmp = null; bool pending = false, failed = false;
+                Bitmap? bmp = null; bool pending = false, failed = false, dropped = false;
                 for (int i = 0; i < 40; i++)
                 {
-                    try { bmp = Load(path, out pending); } catch { pending = false; failed = OnlinePath.Is(path); }      // (a connection that failed is tried again when the cursor comes back)
+                    await Gate.WaitAsync().ConfigureAwait(false);
+                    try
+                    {
+                        if (tile && !IsWanted(key)) { dropped = true; break; }
+                        bmp = Load(path, size, out pending);
+                    }
+                    catch { pending = false; failed = OnlinePath.Is(path); }      // (a connection that failed is tried again when the cursor comes back)
+                    finally { Gate.Release(); }
                     if (!pending) break;
                     await Task.Delay(250).ConfigureAwait(false);
                 }
                 _ui?.Post(_ =>
                 {
                     Pending.Remove(key);
+                    if (dropped) return;
                     if (pending || failed) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
-                    if (Cache.Count > 60) { foreach (var o in Cache.Values) o?.Dispose(); Cache.Clear(); }
+                    if (Cache.Count > 160) { foreach (var o in Cache.Values) o?.Dispose(); Cache.Clear(); }
                     Cache[key] = bmp; Loaded?.Invoke();
                 }, null);
             });
@@ -58,21 +75,21 @@ internal static class Thumbs
 
     // False for what must not be read just to show a picture: switched off by the user, files moved to slow storage (Offline without the recall
     // flag of a cloud file), online files of a kind that has no picture.
-    public static bool Allowed(string path, FileAttributes attr) =>
-        Enabled && (OnlinePath.Is(path)
+    public static bool Allowed(string path, FileAttributes attr, bool always = false) =>
+        (Enabled || always) && (OnlinePath.Is(path)
             ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.'))
             : path.Length > 3 && (attr & FileAttributes.Directory) == 0 && ((attr & FileAttributes.Offline) == 0 || (attr & (FileAttributes)0x440000) != 0));
 
-    private static Bitmap? Load(string path, out bool pending)
+    private static Bitmap? Load(string path, int size, out bool pending)
     {
         pending = false;
-        if (OnlinePath.Is(path)) return Online(path);
+        if (OnlinePath.Is(path)) return Online(path, size);
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var f) != 0 || f == null) return null;
         IntPtr h = IntPtr.Zero;
         try
         {
-            int hr = f.GetImage(new SIZE { cx = Size, cy = Size }, 0x8 /* thumbnail only */, out h);
+            int hr = f.GetImage(new SIZE { cx = size, cy = size }, 0x8 /* thumbnail only */, out h);
             pending = hr == unchecked((int)0x8004B205);      // WTS_E_EXTRACTIONPENDING
             if (hr != 0 || h == IntPtr.Zero) return null;
             if (GetObject(h, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
@@ -94,13 +111,16 @@ internal static class Thumbs
     }
 
     // The picture of the online service itself (a request: pool thread). Only for an account that is signed in: asking never opens a sign-in.
-    private static Bitmap? Online(string path)
+    private static Bitmap? Online(string path, int size)
     {
         var service = OnlineServices.Of(path);
-        if (!service.Ready(path) || service.Thumbnail(path) is not { Length: > 0 } bytes) return null;
+        if (!service.Ready(path) || service.Thumbnail(path, size) is not { Length: > 0 } bytes) return null;
         using var ms = new MemoryStream(bytes);
         using var img = Image.FromStream(ms);
-        return new Bitmap(img);
+        double k = Math.Min(1.0, (double)size / Math.Max(img.Width, img.Height));      // (the service may answer with more than was asked for)
+        var res = new Bitmap(Math.Max(1, (int)(img.Width * k)), Math.Max(1, (int)(img.Height * k)));
+        using (var g = Graphics.FromImage(res)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, res.Width, res.Height); }
+        return res;
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct SIZE { public int cx, cy; }
