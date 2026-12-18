@@ -1,4 +1,6 @@
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 
 namespace Twin;
 
@@ -14,8 +16,28 @@ internal static class OnlineTransport
 {
     public static Settings? Config;                                     // set by MainForm
     // The way to the services. Everything above it (addresses, paging, retries, uploads in pieces) is the same for the tests, which answer themselves.
-    internal static HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
+    internal static HttpClient Http = new(Handler(false)) { Timeout = TimeSpan.FromMinutes(10) };
+    internal static TimeSpan Reply = TimeSpan.FromSeconds(45);      // a request without a body that gets no answer for so long is lost, for both services alike (a dead connection would wait for the 10 minutes of HttpClient)
     internal static Action<TimeSpan> Wait = Thread.Sleep;
+
+    // The handler of every online connection. .NET tries only the first address of a host and waits for it without limit, so a network whose IPv6
+    // leads nowhere (measured: graph.microsoft.com and googleapis.com) hangs for good while IPv4 answers in a second. IPv4 first, each address on its own time.
+    internal static SocketsHttpHandler Handler(bool redirect = true) => new()
+    {
+        AllowAutoRedirect = redirect,
+        ConnectCallback = async (ctx, ct) =>
+        {
+            var all = await Dns.GetHostAddressesAsync(ctx.DnsEndPoint.Host, ct);
+            Exception? last = null;
+            foreach (var a in all.Where(a => a.AddressFamily == AddressFamily.InterNetwork).Concat(all.Where(a => a.AddressFamily != AddressFamily.InterNetwork)))
+            {
+                var s = new Socket(a.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try { using var give = CancellationTokenSource.CreateLinkedTokenSource(ct); give.CancelAfter(TimeSpan.FromSeconds(8)); await s.ConnectAsync(new IPEndPoint(a, ctx.DnsEndPoint.Port), give.Token); return new NetworkStream(s, true); }
+                catch (Exception ex) { s.Dispose(); last = ex; if (ct.IsCancellationRequested) throw; }
+            }
+            throw last ?? new HttpRequestException("No address for " + ctx.DnsEndPoint.Host);
+        },
+    };
 
     public static string CleanName(string n)
     {

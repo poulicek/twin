@@ -32,7 +32,7 @@ internal sealed class FileCommands
     private async Task<bool> Delete(IReadOnlyList<string> all, bool recycle) { var paths = Outermost(all); var h = _owner.Handle; using var free = FolderWatch.LetGo(paths); return await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
 
     // It did not work: the panel says so, and closing the window when finished does not hide it.
-    private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex.Message); }
+    private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex); }
 
     // Work on an archive or with OneDrive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
     private Task<T> WithProgress<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);

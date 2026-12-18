@@ -74,6 +74,15 @@ internal static class Places
         return _sharePoint;
     }
 
+    // A synced work folder is named after its organisation ("OneDrive - <org>", "SharePoint - <org>"), so it is not taken for the personal OneDrive that Twin opens online.
+    internal static string SyncedName(string? path, string kind)
+    {
+        var leaf = path == null ? "" : Path.GetFileName(path.TrimEnd('\\'));
+        if (leaf.StartsWith("OneDrive - ", StringComparison.OrdinalIgnoreCase)) return kind == "OneDrive" ? leaf : kind + leaf[10..];
+        if (kind == "SharePoint" && leaf.Length > 0 && !leaf.Equals("SharePoint", StringComparison.OrdinalIgnoreCase)) return kind + " - " + leaf;
+        return kind;
+    }
+
     // The preset folders, in Ctrl+1..9 order.
     public static List<Place> Quick()
     {
@@ -86,8 +95,8 @@ internal static class Places
         Add("Pictures", Native.Known(Native.Pictures));
         Add("Music", Native.Known(Native.Music));
         Add("Videos", Native.Known(Native.Videos));
-        Add("OneDrive", OneDrive());
-        if (SharePoint() is { } sp) Add("SharePoint", sp); else Add("Temp", Path.GetTempPath().TrimEnd('\\'));
+        Add(SyncedName(OneDrive(), "OneDrive"), OneDrive());
+        if (SharePoint() is { } sp) Add(SyncedName(sp, "SharePoint"), sp); else Add("Temp", Path.GetTempPath().TrimEnd('\\'));
         return l;
     }
 

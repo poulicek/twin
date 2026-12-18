@@ -116,7 +116,7 @@ internal static class GoogleDrive
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
             if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Token(who, force));
             HttpResponseMessage r;
-            try { r = OnlineTransport.Await(ct => OnlineTransport.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable); }
+            try { r = OnlineTransport.Await(ct => OnlineTransport.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable, req.Content == null ? OnlineTransport.Reply : null); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to Google Drive", offline: true); }
             if (r.StatusCode == System.Net.HttpStatusCode.Unauthorized && auth && !refreshed) { refreshed = force = true; r.Dispose(); continue; }
             bool busy = (int)r.StatusCode is 429 or 500 or 502 or 503 or 504;
@@ -155,7 +155,7 @@ internal static class GoogleDrive
             System.Net.HttpStatusCode.NotFound => "Not found on Google Drive" + (msg.Length > 0 ? ": " + msg : ""),
             System.Net.HttpStatusCode.Conflict => "Already exists on Google Drive",
             System.Net.HttpStatusCode.Forbidden => "Google Drive denied access" + (msg.Length > 0 ? ": " + msg : ""),
-            _ => msg.Length > 0 ? msg : $"Google Drive error {(int)r.StatusCode}",
+            _ => msg.Length > 0 ? msg : $"Google Drive error {(int)r.StatusCode} {r.ReasonPhrase}".TrimEnd(),
         });
         ex.Data["status"] = (int)r.StatusCode;
         throw ex;

@@ -202,7 +202,7 @@ internal static class OnlineDrive
             using var req = new HttpRequestMessage(method, url) { Content = body?.Invoke() };
             if (auth) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", to.Token ?? Token(to.Who, force));
             HttpResponseMessage r;
-            try { r = Await(ct => Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable); }
+            try { r = Await(ct => Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), stoppable, req.Content == null ? Reply : null); }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException("No connection to OneDrive", offline: true); }
             if (r.StatusCode == System.Net.HttpStatusCode.Unauthorized && auth && !refreshed) { refreshed = force = true; r.Dispose(); continue; }
             if ((int)r.StatusCode is 429 or 503 or 504 && attempt < 4)
@@ -229,7 +229,7 @@ internal static class OnlineDrive
             System.Net.HttpStatusCode.NotFound => "Not found on OneDrive" + (msg.Length > 0 ? ": " + msg : ""),
             System.Net.HttpStatusCode.Conflict => "Already exists on OneDrive",
             System.Net.HttpStatusCode.Forbidden => "OneDrive denied access" + (msg.Length > 0 ? ": " + msg : ""),
-            _ => msg.Length > 0 ? msg : $"OneDrive error {(int)r.StatusCode}",
+            _ => msg.Length > 0 ? msg : $"OneDrive error {(int)r.StatusCode} {r.ReasonPhrase}".TrimEnd(),
         });
         ex.Data["status"] = (int)r.StatusCode;
         throw ex;

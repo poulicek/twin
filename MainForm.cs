@@ -747,7 +747,7 @@ internal sealed class MainForm : ThemedForm
             if (_active.ZipInfo is { } zi) target = zi.Zip;      // inside an archive: select the archive itself
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
         }
-        catch (Exception ex) { _active.ShowMessage(ex.Message); }
+        catch (Exception ex) { _active.ShowMessage(ex); }
     }
 
     private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
@@ -764,7 +764,7 @@ internal sealed class MainForm : ThemedForm
         if (path == null) { if (_active.Current is not { IsDir: false } c) return; path = _active.PathOf(c); }
         // the program Windows has registered for editing this file type (Paint for pictures, Word for documents, Notepad for text, ...); no such program = the normal Open, for programs and scripts (that would run them) the choice of a program
         try { Process.Start(new ProcessStartInfo(path) { Verb = "edit", UseShellExecute = true, WorkingDirectory = _active.Path }); }
-        catch { try { if (Native.Runs(path)) Native.OpenWith(Handle, path); else Native.Open(path, _active.Path); } catch (Exception ex) { _active.ShowMessage(ex.Message); } }
+        catch { try { if (Native.Runs(path)) Native.OpenWith(Handle, path); else Native.Open(path, _active.Path); } catch (Exception ex) { _active.ShowMessage(ex); } }
     }
 
     private void NewFile()
@@ -779,7 +779,7 @@ internal sealed class MainForm : ThemedForm
             _active.Arrived(full);
             EditFile(full);
         }
-        catch (Exception ex) { _active.ShowMessage(ex.Message); }
+        catch (Exception ex) { _active.ShowMessage(ex); }
     }
 
     // ---- OneDrive (onedrive:\) ------------------------------------------------------------------------------------
@@ -793,7 +793,7 @@ internal sealed class MainForm : ThemedForm
             var from = pane.Path;
             pane.Navigate(await Task.Run(() => service.OpenLink(link, from)));
         }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        catch (Exception ex) { pane.ShowMessage(ex); }
     }
 
     // The item's page on the website of OneDrive / Google Drive, in the default browser.
@@ -801,7 +801,7 @@ internal sealed class MainForm : ThemedForm
     {
         using var busy = _active.Busy("Opening in the browser…");
         try { var url = await Task.Run(() => OnlineServices.Of(path).WebUrl(path)); OnlineAuth.OpenBrowser(url); }
-        catch (Exception ex) { _active.ShowMessage(ex.Message); }
+        catch (Exception ex) { _active.ShowMessage(ex); }
     }
 
     // The online part of the places menu: a row for every account (a service without one: the row signs in), then what can be done with the accounts.
@@ -831,7 +831,7 @@ internal sealed class MainForm : ThemedForm
             pane.Navigate(root);
             pane.ShowMessage(added ? $"Added {label}" : $"Twin is already signed in to {label}");
         }
-        catch (Exception ex) { pane.ShowMessage(ex.Message); }
+        catch (Exception ex) { pane.ShowMessage(ex); }
     }
 
     private void SignOut(OnlineAccount a)
@@ -933,7 +933,7 @@ internal sealed class MainForm : ThemedForm
             var d = new DriveInfo(root);
             DarkDialog.Info(this, "Drive information", $"{d.Name}  {d.VolumeLabel}\n\nFile system:  {d.DriveFormat}\nType:  {d.DriveType}\nTotal:  {Native.FormatSize(d.TotalSize)}\nFree:  {Native.FormatSize(d.AvailableFreeSpace)}");
         }
-        catch (Exception ex) { _active.ShowMessage(ex.Message); }
+        catch (Exception ex) { _active.ShowMessage(ex); }
     }
 
     private void ShowHelp() { using var d = new HelpDialog(); d.ShowDialog(this); }

@@ -18,7 +18,7 @@ internal static class OnlineAuth
 {
     private const string Authority = "https://login.microsoftonline.com/consumers/oauth2/v2.0/";
     private const string Scopes = "Files.ReadWrite.All offline_access", SignInScopes = Scopes + " openid profile email";      // (who has signed in: the name of the account)
-    internal static HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    internal static HttpClient Http = new(OnlineTransport.Handler()) { Timeout = TimeSpan.FromSeconds(30) };
     private static readonly object Browser = new();      // one sign-in page at a time
 
     // One account. `Gate` only protects its fields and is never held while waiting (browser, network, dialogs): the UI thread asks `SignedIn` while a

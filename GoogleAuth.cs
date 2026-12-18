@@ -18,7 +18,7 @@ internal static class GoogleAuth
 {
     private const string AuthUrl = "https://accounts.google.com/o/oauth2/v2/auth", TokenUrl = "https://oauth2.googleapis.com/token";
     private const string Scopes = "https://www.googleapis.com/auth/drive openid email";
-    internal static HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    internal static HttpClient Http = new(OnlineTransport.Handler()) { Timeout = TimeSpan.FromSeconds(30) };
 
     public static Action<string> OpenBrowser = url => OnlineAuth.OpenBrowser(url);
     public static Func<(string Id, string Secret)?>? AskClient;      // set by MainForm: asks for the client ID and secret (runs on the UI thread)

@@ -103,7 +103,7 @@ internal sealed partial class PaneView : Control
     private bool _renaming;
     private Rectangle _editBox;
     private string _qs = "";
-    private string _msg = "";
+    private string _msg = ""; private bool _kept;
     private readonly System.Windows.Forms.Timer _msgTimer = new() { Interval = 4000 };
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 400 };
     private readonly FolderWatch _watch;
@@ -119,7 +119,7 @@ internal sealed partial class PaneView : Control
         _view = new(() => _items.Count, () => VisRows, () => _cursor);
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
-        _nav.Failed += ShowMessage;
+        _nav.Failed += m => ShowMessage(m, keep: true);
         _nav.Waiting += path => { _loadBusy?.Dispose(); _loadBusy = path != null && OnlinePath.Is(path) ? Busy("Loading from " + OnlinePath.TitleOf(path) + "…") : null; };
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
@@ -242,12 +242,14 @@ internal sealed partial class PaneView : Control
         if (IsHandleCreated) BeginInvoke(() => { if (!IsDisposed && box.Visible && !box.Focused && FindForm()?.ContainsFocus == true) then(); });      // (only now the focus is where it goes)
     }
 
-    public void ShowMessage(string m) { _msg = m; _msgTimer.Stop(); _msgTimer.Start(); Invalidate(); }
+    public void ShowMessage(string m, bool keep = false) { _msg = m; _kept = keep; _msgTimer.Stop(); if (!keep) _msgTimer.Start(); Invalidate(); }
+    public void ShowMessage(Exception ex) => ShowMessage(ex.Message, ex is OnlineException);      // a failed connection stays in the status bar until the user does something else
+    private void ForgetKept() { if (!_kept) return; _kept = false; _msg = ""; Invalidate(); }
 
     // ---- navigation / loading -----------------------------------------------------------------------------------
     public void Navigate(string path, string? focus = null, bool push = true)
     {
-        CancelEdit(false);
+        ForgetKept(); CancelEdit(false);
         if (!InResults) EndSearch(false);      // results stay until the place has opened
         _nav.Go(path, focus, push ? Here() : null);
     }
@@ -419,7 +421,7 @@ internal sealed partial class PaneView : Control
     // Jump to the n-th entry (0 = nearest) of the back or forward list, once that place has opened.
     public void GoHistory(bool back, int n)
     {
-        CancelEdit(false);
+        ForgetKept(); CancelEdit(false);
         _nav.Jump(back, n, Here());
     }
 
@@ -438,7 +440,7 @@ internal sealed partial class PaneView : Control
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { var inner = ZipEntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
         try { Native.Open(full, _path); }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex) { ShowMessage(ex); }
     }
 
     // The name inside the archive of an item shown here (a search hit lies in a folder below the one searched).
@@ -449,7 +451,7 @@ internal sealed partial class PaneView : Control
     {
         using var busy = Busy(text);
         try { var tmp = await Task.Run(copy); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex) { ShowMessage(ex); }
     }
 
     // Ctrl+Shift+arrow, link target: put the cursor on a file (going to its folder first).
@@ -611,7 +613,7 @@ internal sealed partial class PaneView : Control
     private void MoveTo(int i)
     {
         if (_items.Count == 0) return;
-        _cursor = Math.Clamp(i, 0, _items.Count - 1);
+        ForgetKept(); _cursor = Math.Clamp(i, 0, _items.Count - 1);
         _qs = "";
         EnsureVisible(); Invalidate();
     }
@@ -620,7 +622,7 @@ internal sealed partial class PaneView : Control
     private void ShiftMove(int target, bool inclusive)
     {
         if (_items.Count == 0) return;
-        int a = _cursor; target = Math.Clamp(target, 0, _items.Count - 1);
+        ForgetKept(); int a = _cursor; target = Math.Clamp(target, 0, _items.Count - 1);
         bool mode = !_items[a].Sel;
         int lo = Math.Min(a, target), hi = Math.Max(a, target);
         for (int i = lo; i <= hi; i++)
@@ -783,7 +785,7 @@ internal sealed partial class PaneView : Control
             else if (File.Exists(target)) Locate(target);
             else ShowMessage("Link target not found");
         }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex) { ShowMessage(ex); }
     }
 
     protected override void OnKeyPress(KeyPressEventArgs e)
@@ -851,7 +853,7 @@ internal sealed partial class PaneView : Control
     private void BeginNew(string name)
     {
         if (_path.Length == 0) return;
-        CancelEdit(false);
+        ForgetKept(); CancelEdit(false);
         var ne = new Entry { IsDir = true, IsNew = true, Name = name, Stem = name };
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
         _items.Insert(at, ne); _newEntry = ne; _cursor = at; _renaming = true; _qs = "";
@@ -872,7 +874,7 @@ internal sealed partial class PaneView : Control
     public void BeginNewItem(List<NewChoice> choices, IReadOnlyList<string>? folderPatterns = null, IReadOnlyList<string>? filePatterns = null)
     {
         if (_path.Length == 0) return;
-        CancelEdit(false);
+        ForgetKept(); CancelEdit(false);
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
             () => _items.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
@@ -989,7 +991,7 @@ internal sealed partial class PaneView : Control
             }
             Arrived(System.IO.Path.Combine(_path, text.Split('\\', '/')[0]));
         }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex) { ShowMessage(ex); }
     }
 
     public void BeginPathEdit()
@@ -1061,7 +1063,7 @@ internal sealed partial class PaneView : Control
         {
             _made.Remove(made);
             _list.Keep(l => l.Remove(made.E));
-            Invalidate(); ShowMessage(ex.Message);
+            Invalidate(); ShowMessage(ex);
         }
     }
 
@@ -1070,7 +1072,7 @@ internal sealed partial class PaneView : Control
         using var busy = Busy("Renaming…");
         var src = PathOf(e);
         try { await Task.Run(() => OnlineServices.Of(src).Rename(src, name)); Renamed(new() { (e, name) }); }
-        catch (Exception ex) { ShowMessage(ex.Message); }
+        catch (Exception ex) { ShowMessage(ex); }
     }
 
     // ---- mouse --------------------------------------------------------------------------------------------------
