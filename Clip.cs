@@ -6,9 +6,9 @@ namespace Twin;
 // there as files, so Twin keeps that list itself and puts only a mark there: when the mark is gone, something else was copied.
 internal static class Clip
 {
-    public sealed record Content(List<string> Paths, bool Cut, List<OnlineDrive.Item>? Online = null)
+    public sealed record Content(List<string> Paths, bool Cut, List<OnlineItem>? Online = null)
     {
-        public List<OnlineDrive.Item> Items => Online ?? Paths.Select(OnlineDrive.Item.Local).ToList();
+        public List<OnlineItem> Items => Online ?? Paths.Select(OnlineItem.Local).ToList();
     }
 
     private const string DropEffect = "Preferred DropEffect";      // the shell's mark for cut (2) / copy (5 = copy + link)
@@ -23,7 +23,7 @@ internal static class Clip
 
     public static bool HasItems => Online() != null || Clipboard.ContainsFileDropList();
 
-    public static void SetOnline(List<OnlineDrive.Item> items, bool cut)
+    public static void SetOnline(List<OnlineItem> items, bool cut)
     {
         _mark = Guid.NewGuid().ToByteArray();
         var d = new DataObject(); d.SetData(OnlineMark, new MemoryStream(_mark));
