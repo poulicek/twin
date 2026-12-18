@@ -17,12 +17,12 @@ internal static class NewName
     }
 
     // The same with the variables of renaming filled in: [D] and [T] are now, [Name] is the suggested name, [E] the ending of the picked type
-    // and [C] the first number that gives a name not taken yet.
-    public static (NewChoice Choice, string Name) Resolve(string text, NewChoice picked, IReadOnlyList<NewChoice> all, string suggested, string folder, Func<string, bool> taken)
+    // and [C] the first number that gives a name not taken yet. `now` is the clock, read once by the caller (it defaults to the real one).
+    public static (NewChoice Choice, string Name) Resolve(string text, NewChoice picked, IReadOnlyList<NewChoice> all, string suggested, string folder, Func<string, bool> taken, DateTime? now = null)
     {
         if (!RenameMask.HasVars(text)) return Decide(text, picked, all);
-        var e = new Entry { IsDir = picked.IsFolder, Name = suggested, Stem = suggested, Ext = picked.Ext, Time = DateTime.Now };
-        (NewChoice Choice, string Name) At(int i) => Decide(RenameMask.Expand(text, e, folder, i), picked, all);
+        var e = new Entry { IsDir = picked.IsFolder, Name = suggested, Stem = suggested, Ext = picked.Ext, Time = now ?? DateTime.Now };
+        (NewChoice Choice, string Name) At(int i) => Decide(RenameMask.Expand(text, e, folder, i, now), picked, all);
         var first = At(0);
         if (At(1).Name == first.Name) return first;      // no counter
         for (int i = 0; i < 100000; i++) if (At(i) is var r && !taken(r.Name)) return r;

@@ -31,3 +31,7 @@ _Avoid_: placeholder, cloud file, OneDrive (that is the drive opened without syn
 **Repository folder**:
 The top folder of a Git repository, seen as an item: in the list above it, or as ".." inside it. Commands on it concern the whole repository.
 _Avoid_: repo root, project folder
+
+**Editing session**:
+One use of the panel's inline editor, from the key that opens it (F2, F7, the address key) until Enter or Esc. It decides what is suggested and what Enter comes to; the panel only shows it.
+_Avoid_: editor (that is the text box), edit mode

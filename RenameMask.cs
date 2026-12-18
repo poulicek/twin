@@ -59,7 +59,7 @@ internal static class RenameMask
         }
     }
 
-    public static string Expand(string mask, Entry e, string folder, int index)
+    public static string Expand(string mask, Entry e, string folder, int index, DateTime? now = null)
     {
         var sb = new StringBuilder();
         for (int i = 0; i < mask.Length; i++)
@@ -86,7 +86,7 @@ internal static class RenameMask
                     }
                 case "D": val = Fmt(e.Time, arg, "yyyy-MM-dd"); break;
                 case "T": val = Fmt(e.Time, arg, "HH-mm-ss"); break;
-                case "NOW": val = Fmt(DateTime.Now, arg, "yyyy-MM-dd HH-mm-ss"); break;
+                case "NOW": val = Fmt(now ?? DateTime.Now, arg, "yyyy-MM-dd HH-mm-ss"); break;
             }
             if (val == null) { sb.Append(ch); continue; }          // not a variable: keep the bracket as text
             if (name == "E" && val.Length == 0 && sb.Length > 0 && sb[^1] == '.') sb.Length--;      // "[Name].[E]" on an item without extension
