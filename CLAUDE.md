@@ -1,4 +1,8 @@
-# Twin – project notes for Claude
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Twin
 
 Minimal dual-pane file manager for Windows with the default keys of Altap Salamander 4, dark and light mode, full Unicode and quick jumps to system folders.
 These notes say what is true now and why. When something changes, change its line here; do not append history (git has it).
@@ -6,7 +10,9 @@ These notes say what is true now and why. When something changes, change its lin
 ## Stack
 
 - .NET 10 WinForms, no packages in the app. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 is suppressed (no designer).
-- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP).
+- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); one test or class: add `--filter "FullyQualifiedName~Variables_are_filled_in"`. There is no linter.
+- A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
+- Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
 - Local install: `powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1`. In a tool shell of the Claude desktop app, writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 goes around it through the admin share.
 - Data in `%LOCALAPPDATA%\Twin`: `settings.json`, `online.dat` (OneDrive sign-in, DPAPI), `update.log`, `error.log` (unhandled UI errors).
 - Use what Windows offers (dialogs, menus, progress window, file operations) before drawing something new.
