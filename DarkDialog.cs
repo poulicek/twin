@@ -4,12 +4,13 @@ namespace Twin;
 internal sealed class DarkDialog : ThemedForm
 {
     private readonly Label _label = new() { AutoSize = false, UseMnemonic = false };
-    private readonly FieldBox? _box;
+    private readonly FieldBox? _box, _box2;      // _box2: a second field (Client)
+    private readonly Label? _cap1, _cap2;         // what the fields are for, above them
     private readonly RoundButton _ok = new() { Primary = true };
     private readonly RoundButton? _cancel, _other;      // _other: a second answer between the two
     private readonly int _wDesign;
 
-    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460, string? other = null, string no = "Cancel")
+    private DarkDialog(string title, string message, string? input, string ok, bool danger, bool cancel, int width = 460, string? other = null, string no = "Cancel", string? cap1 = null, string? cap2 = null, string? input2 = null)
     {
         Text = title;
         FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -20,6 +21,8 @@ internal sealed class DarkDialog : ThemedForm
         _label.Text = message;
         Controls.Add(_label);
         if (input != null) { _box = new FieldBox { Text = input }; Controls.Add(_box); }
+        if (cap1 != null) { _cap1 = new Label { AutoSize = false, UseMnemonic = false, Text = cap1 }; Controls.Add(_cap1); }
+        if (input2 != null) { _box2 = new FieldBox { Text = input2 }; Controls.Add(_box2); _cap2 = new Label { AutoSize = false, UseMnemonic = false, Text = cap2 ?? "" }; Controls.Add(_cap2); }
         _ok.Text = ok; _ok.Danger = danger; _ok.DialogResult = DialogResult.OK;
         Controls.Add(_ok); AcceptButton = _ok;
         if (other != null) { _other = new RoundButton { Text = other, DialogResult = DialogResult.Ignore }; Controls.Add(_other); }
@@ -55,9 +58,8 @@ internal sealed class DarkDialog : ThemedForm
         int y = _label.Bottom + Px(12);
         if (_box != null)
         {
-            _box.Font = Font;
-            _box.SetBounds(pad, y, tw, _box.FitHeight);
-            y = _box.Bottom + Px(18);
+            y = Field(_cap1, _box, pad, tw, y, _box2 == null ? 18 : 10);
+            if (_box2 != null) y = Field(_cap2, _box2, pad, tw, y, 18);
         }
         else y += Px(6);
         int bh = Px(28), gap = Px(8), right = w - pad;
@@ -69,6 +71,20 @@ internal sealed class DarkDialog : ThemedForm
         }
         var want = new Size(w, y + bh + pad + Px(2));
         if (ClientSize != want) ClientSize = want;
+    }
+
+    // a field with its caption above it; returns where the next thing starts
+    private int Field(Label? caption, FieldBox box, int pad, int tw, int y, int after)
+    {
+        if (caption != null)
+        {
+            caption.Font = Font; caption.ForeColor = Theme.P.Text; caption.BackColor = BackColor;
+            int h = TextRenderer.MeasureText(caption.Text, caption.Font, new Size(tw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Height;
+            caption.SetBounds(pad, y, tw, h + Px(2)); y = caption.Bottom + Px(4);
+        }
+        box.Font = Font;
+        box.SetBounds(pad, y, tw, box.FitHeight);
+        return box.Bottom + Px(after);
     }
 
     protected override void OnLoad(EventArgs e) { base.OnLoad(e); ApplyLayout(); if (Owner != null || Parent != null) CenterToParent(); }
@@ -85,6 +101,21 @@ internal sealed class DarkDialog : ThemedForm
         using var d = new DarkDialog(title, label, initial, "OK", false, true);
         d.Shown += (_, _) => { d._box!.Input.SelectionStart = 0; d._box.Input.SelectionLength = selLen < 0 ? initial.Length : selLen; };
         return d.ShowDialog(owner) == DialogResult.OK ? d._box!.Text : null;
+    }
+
+    // Two named fields and a button that does something on the side (help); the typed text stays while it does. `check` returns what is wrong with the answer, or null.
+    public static (string, string)? Fields(IWin32Window owner, string title, string message, string cap1, string cap2, string ok, string help, Action openHelp, Func<string, string, string?> check)
+    {
+        string a = "", b = "";
+        while (true)
+        {
+            using var d = new DarkDialog(title, message, a, ok, false, true, 540, help, cap1: cap1, cap2: cap2, input2: b);
+            var r = d.ShowDialog(owner); a = d._box!.Text.Trim(); b = d._box2!.Text.Trim();
+            if (r == DialogResult.Ignore) { openHelp(); continue; }
+            if (r != DialogResult.OK) return null;
+            if (check(a, b) is { } problem) { Info(owner, title, problem); continue; }
+            return (a, b);
+        }
     }
 
     public static bool Confirm(IWin32Window owner, string title, string message, string ok = "OK", bool danger = false, string no = "Cancel")

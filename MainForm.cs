@@ -148,13 +148,15 @@ internal sealed class MainForm : ThemedForm
         OnlineAuth.AskClientId = () => IsHandleCreated ? (string?)Invoke(() => DarkDialog.Prompt(this, "OneDrive",
             "Paste the Application (client) ID of your own app registration (see README, \"OneDrive\"):", "")) : null;
         GoogleAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
-        GoogleAuth.AskClient = () => IsHandleCreated ? ((string, string)?)Invoke(() =>
-        {
-            var id = DarkDialog.Prompt(this, "Google Drive", "Paste the client ID of your own OAuth client, type Desktop app (see README, \"Google Drive\"):", "");
-            if (string.IsNullOrWhiteSpace(id)) return null;
-            var secret = DarkDialog.Prompt(this, "Google Drive", "... and its client secret:", "");
-            return string.IsNullOrWhiteSpace(secret) ? null : ((string, string)?)(id, secret);
-        }) : null;
+        GoogleAuth.AskClient = () => IsHandleCreated ? ((string, string)?)Invoke(() => DarkDialog.Fields(this, "Connect Google Drive",
+            "Google gives apps like Twin no shared sign-in, so Twin needs an OAuth client of your own. It takes a few minutes, once:\n\n" +
+            "1.  In the Google Cloud console, create a project and turn on the Google Drive API.\n" +
+            "2.  Under Google Auth Platform, set up the consent screen (add your Google account as a test user, or publish the app).\n" +
+            "3.  Create an OAuth client of type Desktop app and paste its two values here.\n\n" +
+            "Twin keeps them in its settings file on this PC. The README has the details.",
+            "Client ID", "Client secret", "Continue", "Open Google Cloud console", () => OnlineAuth.OpenBrowser("https://console.cloud.google.com/auth/clients"),
+            (id, secret) => !id.EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase) ? "That does not look like a client ID. It ends with .apps.googleusercontent.com"
+                : secret.Length < 10 ? "The client secret is missing. It is shown next to the client ID when you create the client." : null)) : null;
         // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
         // panes loaded, then exits (screen capture is useless while the session is locked).
         string? shot = null; Size? shotSize = null;
