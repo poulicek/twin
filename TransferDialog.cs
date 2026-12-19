@@ -11,6 +11,8 @@ internal sealed class TransferDialog : ThemedForm
     private readonly Label _root = new() { AutoSize = false, UseMnemonic = false };
     private readonly FieldBox _box = new();
     private readonly RoundButton _ok = new() { Primary = true, DialogResult = DialogResult.OK }, _cancel = new() { DialogResult = DialogResult.Cancel };
+    private readonly RoundButton _zip = new() { DialogResult = DialogResult.Yes };      // "... as ZIP": Yes = the items go into one new archive
+    private readonly string _zipBase;
     private readonly RenamePopup _pop = new();
     private readonly List<Entry> _items;
     private readonly string _rootPath, _rootShown;
@@ -23,14 +25,14 @@ internal sealed class TransferDialog : ThemedForm
     private TransferName.Result? _result;
     private readonly int _wDesign = 520;
 
-    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten)
+    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, bool canZip, string zipBase)
     {
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _items = items; _rootPath = rootPath; _patterns = patterns; _used = used; _forgotten = forgotten;
         _label.Text = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
-        _ok.Text = verb; _cancel.Text = "Cancel";
-        Controls.AddRange(new Control[] { _label, _root, _box, _ok, _cancel });
+        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = verb + " as ZIP"; _zip.Visible = canZip; _zipBase = zipBase;
+        Controls.AddRange(new Control[] { _label, _root, _box, _zip, _ok, _cancel });
         AcceptButton = _ok; CancelButton = _cancel;
         _box.Text = TransferName.Default(items);
         _box.Input.TextChanged += (_, _) => Refresh2();
@@ -38,7 +40,7 @@ internal sealed class TransferDialog : ThemedForm
         _box.Input.MouseUp += (_, _) => Refresh2();
         _pop.Picked += i => Pick(i);
         _pop.Forget += Forget;
-        FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept()) e.Cancel = true; };
+        FormClosing += (_, e) => { if (DialogResult is DialogResult.OK or DialogResult.Yes && !Accept(DialogResult == DialogResult.Yes)) e.Cancel = true; };
         FormClosed += (_, _) => { _pop.Hide(); };
         ApplyLayout();
     }
@@ -72,8 +74,9 @@ internal sealed class TransferDialog : ThemedForm
         _box.Font = Font;
         _box.SetBounds(pad, _root.Bottom + Px(4), tw, _box.FitHeight);
         int y = _box.Bottom + Px(18), bh = Px(28), gap = Px(8), right = w - pad;
-        foreach (var b in new[] { _cancel, _ok })
+        foreach (var b in new[] { _cancel, _ok, _zip })
         {
+            if (!b.Visible) continue;
             int bw = Math.Max(Px(84), TextRenderer.MeasureText(b.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
             b.SetBounds(right - bw, y, bw, bh); right -= bw + gap;
         }
@@ -131,7 +134,8 @@ internal sealed class TransferDialog : ThemedForm
             more = _items.Count - shown;
         }
         _pop.SetState(vars, _selVar, prev, more, hint, _rows.Select(r => r.Show).ToList(), _selRow);
-        _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380));
+        // the popup opens under the buttons (or above the whole dialog), never over them: it is placed by the dialog from the question to the buttons
+        _pop.PlaceAt(RectangleToScreen(Rectangle.FromLTRB(_box.Left, _label.Top, _box.Right, Math.Max(_box.Bottom, _ok.Bottom))), Px(380));
         if (!_pop.Visible) _pop.Show(this);
     }
 
@@ -184,9 +188,16 @@ internal sealed class TransferDialog : ThemedForm
     }
 
     // OK: what is typed must lead to names; the patterns used are remembered (folders for the parts, names for the last one).
-    private bool Accept()
+    private bool Accept(bool zip)
     {
         string text = _box.Input.Text;
+        if (zip)      // the text names the archive; what was typed for the names of the items is not remembered
+        {
+            var (path, _) = TransferName.ResolveZip(text, _items, _rootPath, _zipBase);
+            if (path == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
+            _result = new TransferName.Result(new(), new()) { Zip = path };
+            return true;
+        }
         var (res, problem) = TransferName.Resolve(text, _items, _rootPath);
         if (res == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
         _result = res;
@@ -197,10 +208,11 @@ internal sealed class TransferDialog : ThemedForm
     }
 
     // null = cancelled
+    // canZip: the "... as ZIP" button is offered; zipBase: the name of the folder the items are in (the archive's name for several items)
     public static TransferName.Result? Ask(IWin32Window owner, string verb, string question, List<Entry> items, string rootPath, string rootShown,
-        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten)
+        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, bool canZip = false, string zipBase = "")
     {
-        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten);
-        return d.ShowDialog(owner) == DialogResult.OK ? d._result : null;
+        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, canZip, zipBase);
+        return d.ShowDialog(owner) is DialogResult.OK or DialogResult.Yes ? d._result : null;
     }
 }

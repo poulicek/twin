@@ -9,6 +9,8 @@ internal static class TransferName
     // Dirs[i] / Names[i]: where item i goes below the fixed folder ("" = straight into it) and its name there.
     public sealed record Result(List<string> Dirs, List<string> Names)
     {
+        // "Copy as ZIP": the one archive that holds the items, below the fixed folder ("dirs\name.zip"); Dirs / Names are then empty.
+        public string? Zip { get; init; }
         // Nothing typed changed anything: the items keep their names and go straight into the fixed folder.
         public bool IsPlain(IReadOnlyList<Entry> items) => Dirs.All(d => d.Length == 0) && Names.Select((n, i) => n == items[i].Name).All(x => x);
         public string Path(int i) => Dirs[i].Length == 0 ? Names[i] : Dirs[i] + "\\" + Names[i];
@@ -55,6 +57,37 @@ internal static class TransferName
         var r = new Result(dirs, names);
         if (Enumerable.Range(0, items.Count).GroupBy(r.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) return (null, $"\"{twice.Key}\" would be used twice");
         return (r, null);
+    }
+
+    // ---- as a ZIP -------------------------------------------------------------------------------------------------
+    // The archive's name when the field was left as it started: that of the one item, else that of the folder the items are in.
+    public static string ZipDefault(IReadOnlyList<Entry> items, string zipBase)
+    {
+        string n = items.Count == 1 ? (items[0].IsDir ? items[0].Name : items[0].Stem) : zipBase;
+        return string.IsNullOrWhiteSpace(n) ? "Archive" : n;
+    }
+
+    // "Copy as ZIP": the text is the archive's path below the fixed folder (folders, then the name; ".zip" is added when missing; the item's own
+    // ending is dropped, since the field starts with the item's name). Worked out with the first item as the reference. Path = "dirs\name.zip".
+    public static (string? Path, string? Problem) ResolveZip(string text, IReadOnlyList<Entry> items, string root, string zipBase)
+    {
+        if (items.Count == 0) return (null, "Nothing to pack");
+        var parts = text == Default(items) ? new[] { ZipDefault(items, zipBase) } : text.Split(Seps);
+        var dir = new List<string>(); string where = root;
+        foreach (var raw in parts[..^1])
+        {
+            var d = RenameMask.Expand(raw, items[0], where, 0).Trim();
+            if (d.Length == 0) continue;
+            if (Bad(d) is { } p) return (null, p);
+            dir.Add(d); where = System.IO.Path.Combine(where, d);
+        }
+        var mask = parts[^1];
+        var n = mask.Trim().Length == 0 ? ZipDefault(items, zipBase) : RenameMask.Expand(mask, items[0], where, 0).Trim();
+        if (items.Count == 1 && !items[0].IsDir && items[0].Ext.Length > 0 && n.EndsWith("." + items[0].Ext, StringComparison.OrdinalIgnoreCase)) n = n[..^(items[0].Ext.Length + 1)];
+        if (n.Length == 0) return (null, "Empty name");
+        if (!n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) n += ".zip";
+        if (Bad(n) is { } q) return (null, q);
+        return (string.Join("\\", dir.Append(n)), null);
     }
 
     private static string? Bad(string part) =>

@@ -152,7 +152,9 @@ internal sealed class FileCommands
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
-        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten) is not { } where) return;
+        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
+                canZip: !online && !zip, zipBase: Path.GetFileName(src.Path.TrimEnd('\\'))) is not { } where) return;
+        if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, from.Select(i => i.Path).ToList(), root, zipRel, move); return; }
         try
         {
             if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
@@ -178,6 +180,28 @@ internal sealed class FileCommands
         catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();
         Refresh();
+    }
+
+    // F5 / F6 "as ZIP": the items become one new archive in the other panel's folder (an archive of that name there is never overwritten: "name (2).zip").
+    // A move recycles the originals only once the archive is whole; a stopped or failed pack leaves them and no archive.
+    private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<string> paths, string root, string rel, bool move)
+    {
+        var made = await Pack(src, paths, p =>
+        {
+            var target = Path.Combine(root, rel); var dir = Path.GetDirectoryName(target)!;
+            Directory.CreateDirectory(dir);
+            target = Path.Combine(dir, Transfer.FreeName(Path.GetFileName(target), false, n => Path.Exists(Path.Combine(dir, n)), first: true));
+            ZipOps.CreateAt(target, paths, p);
+            return target;
+        }, move ? "Moving…" : "Copying…");
+        if (made != null && move)
+        {
+            try { await Delete(paths, recycle: true); }
+            catch (Exception ex) { Failed(work, src, ex); }
+        }
+        if (made != null) src.ClearSelection();
+        Refresh();
+        if (made != null && PaneLocation.Same(Path.GetDirectoryName(made) ?? "", dst.Path)) dst.Arrived(made);
     }
 
     private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
