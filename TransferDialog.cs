@@ -70,8 +70,8 @@ internal sealed class TransferDialog : ThemedForm
         int w = Px(_wDesign), pad = Px(20), tw = w - 2 * pad;
         _label.Font = Font; _label.ForeColor = Theme.P.Text; _label.BackColor = BackColor;
         int bh = Px(28), gap = Px(8);
-        _zip.Font = Font; _zip.Text = _asZip ? "✓ As ZIP archive" : "As ZIP archive";
-        int zw = Math.Max(Px(84), TextRenderer.MeasureText("✓ As ZIP archive", Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
+        _zip.Font = Font; _zip.Box = true;
+        int zw = Px(16 + 8) + TextRenderer.MeasureText(_zip.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4);
         _zip.SetBounds(w - pad - zw, pad, zw, bh);      // the choice sits on the question's row: nothing opens over it
         int lw = tw - zw - gap;
         var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(lw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
@@ -134,7 +134,8 @@ internal sealed class TransferDialog : ThemedForm
         _rows = vars.Count > 0 ? new() : Rows(TransferName.Segment(text, caret).Last);
         if (_selRow >= _rows.Count) _selRow = -1;
         var (_, problem) = TransferName.Resolve(text, _items, _rootPath);
-        string hint = problem ?? "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
+        string hint = problem ?? "";
+        if (vars.Count == 0 && _rows.Count == 0 && hint.Length == 0) { _pop.Hide(); return; }      // nothing to say
         _pop.SetState(vars, _selVar, new(), 0, hint, _rows.Select(r => r.Show).ToList(), _selRow);
         // the popup is as wide as the room left of the buttons (they are on the right): its lines are shortened, it never covers them
         _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_ok.Left, _cancel.Left) - _box.Left - Px(10));

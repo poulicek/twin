@@ -95,6 +95,7 @@ internal sealed class RoundButton : Control, IButtonControl
 {
     public bool Primary { get; set; }
     public bool Danger { get; set; }
+    public bool Box { get; set; }      // drawn as a check box with its text, no button around it
     public bool On { get => _on; set { _on = value; Invalidate(); } }      // a choice that stays set (a toggle: the owner flips it on Click)
     private bool _on;
     public DialogResult DialogResult { get; set; }
@@ -104,6 +105,24 @@ internal sealed class RoundButton : Control, IButtonControl
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
+    }
+
+    private void PaintBox(Graphics g, Palette p)
+    {
+        float s = DeviceDpi / 96f; int side = (int)Math.Round(16 * s), rad = (int)Math.Round(4 * s);
+        var r = new Rectangle(0, (Height - side) / 2, side, side);
+        if (_on) Gfx.FillRound(g, p.Accent, r, rad);
+        else { Gfx.FillRound(g, p.Field, r, rad); Gfx.StrokeRound(g, _hover ? p.Accent : p.Stroke, r, rad); }
+        if (_on)
+        {
+            var old = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var pen = new Pen(Color.White, Math.Max(1.5f, 1.8f * s)) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round, LineJoin = System.Drawing.Drawing2D.LineJoin.Round };
+            g.DrawLines(pen, new[] { new PointF(r.X + side * .26f, r.Y + side * .53f), new PointF(r.X + side * .44f, r.Y + side * .72f), new PointF(r.X + side * .76f, r.Y + side * .30f) });
+            g.SmoothingMode = old;
+        }
+        var t = new Rectangle(side + (int)Math.Round(8 * s), 0, Width - side - (int)Math.Round(8 * s), Height);
+        TextRenderer.DrawText(g, Text, Font, t, p.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        if (Focused && ShowFocusCues) Gfx.StrokeRound(g, p.AccentText, new Rectangle(0, 0, Width, Height), rad, 1.5f);
     }
 
     public void NotifyDefault(bool value) { _default = value; Invalidate(); }
@@ -128,6 +147,7 @@ internal sealed class RoundButton : Control, IButtonControl
     {
         var p = Theme.P; var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? p.Dialog);
+        if (Box) { PaintBox(g, p); return; }
         Color back, fore;
         if (Danger) { back = Theme.Blend(p.Danger, Color.Black, _down ? .2 : 0); if (_hover && !_down) back = Theme.Blend(p.Danger, Color.White, .12); fore = Color.White; }
         else if (Primary || _default) { back = _down ? Theme.Blend(p.Accent, Color.Black, .25) : _hover ? Theme.Blend(p.Accent, Color.White, .12) : p.Accent; fore = Color.White; }
