@@ -12,6 +12,9 @@ internal static class Media
         "mp4", "m4v", "mov", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "mpe", "3gp", "3g2", "flv", "ogv", "vob", "mts", "m2ts",
     };
 
+    // The search that finds them: one wildcard per ending, separated by ";" (the search takes alternatives).
+    public static readonly string Query = string.Join(";", Pictures.Concat(Videos).Select(x => "*." + x));
+
     public static bool Is(Entry e) => Plain(e) && (Pictures.Contains(e.Ext) || Videos.Contains(e.Ext));
     public static bool IsVideo(Entry e) => Plain(e) && Videos.Contains(e.Ext);
     private static bool Plain(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && !e.IsNew;

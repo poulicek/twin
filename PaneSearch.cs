@@ -27,10 +27,10 @@ internal sealed partial class PaneView
     private void InitSearch()
     {
         Controls.Add(_sbox);
-        _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); };
-        _sbox.KeyDown += SearchKey;
-        _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); };
-        _sbox.LostFocus += (_, _) => { Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
+        _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); UpdateSuggest(); };
+        _sbox.KeyDown += (s, e) => { if (!SuggestKey(e)) SearchKey(s, e); };
+        _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); UpdateSuggest(); };
+        _sbox.LostFocus += (_, _) => { HideSuggest(); Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
     }
@@ -91,7 +91,7 @@ internal sealed partial class PaneView
     {
         _query = i == 0 ? _query with { Sub = !_query.Sub } : i == 1 ? _query with { Content = !_query.Content } : _query with { Exact = !_query.Exact };
         UpdateCue();
-        _sbox.Focus(); Invalidate();
+        _sbox.Focus(); Invalidate(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) { _sDebounce.Stop(); RunSearch(_sbox.Text); }
     }
 
@@ -110,7 +110,7 @@ internal sealed partial class PaneView
     {
         if (!_search) return;
         bool had = InResults;
-        _sDebounce.Stop(); LeaveResults();
+        _sDebounce.Stop(); LeaveResults(); HideSuggest();
         _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = "";
         if (restore && had) BackToFolder();
         if (restore) Focus();
@@ -126,10 +126,11 @@ internal sealed partial class PaneView
                 e.SuppressKeyPress = true;
                 if (_sbox.Text.Trim().Length == 0) break;      // nothing to look for: the item under the cursor is not what Enter is about here
                 if (!e.Control && GoFromBox()) break;
+                RememberSearch(_sbox.Text);
                 if (_sDebounce.Enabled || !InResults) { _sDebounce.Stop(); RunSearch(_sbox.Text); Focus(); break; }      // just typed: look first
                 Focus(); if (e.Control) RevealCurrent(); break;      // Enter only hands the keys to the list
             case Keys.Down: case Keys.Up: case Keys.PageDown: case Keys.PageUp:
-                e.SuppressKeyPress = true; Focus();
+                e.SuppressKeyPress = true; RememberSearch(_sbox.Text); Focus();
                 HandleKey(e.KeyCode);
                 break;
             case Keys.F: if (e.Control) { e.SuppressKeyPress = true; _sbox.SelectAll(); } break;

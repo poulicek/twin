@@ -250,6 +250,9 @@ internal sealed class MainForm : ThemedForm
             p.Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
             p.PatternForgotten += (pat, folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pat));
             p.PatternUsed += (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); };
+            p.RecentSearches = () => _s.RecentSearches.ToList();
+            p.SearchRemembered += text => _s.Change(s => SearchSuggestions.Record(s.RecentSearches, text));
+            p.SearchForgotten += text => _s.Change(s => SearchSuggestions.Forget(s.RecentSearches, text));
             p.HistoryRequested += ShowNavHistory;
             p.ShowHidden = _s.ShowHidden;
             var cols = _s.Columns.Split(',');

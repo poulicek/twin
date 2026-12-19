@@ -15,6 +15,7 @@ internal sealed class RenamePopup : Form
     public event Action<int>? Forget;      // the × of a remembered name
     private List<string> _pats = new();      // remembered names, when no variable list is open
     private int _patSel = -1, _hover = -1;
+    public int Fixed;      // the first rows are not remembered names: no × (the address bar's preset)
 
     public RenamePopup()
     {
@@ -85,7 +86,7 @@ internal sealed class RenamePopup : Form
 
     private int SugAt(Point p) { int i = (p.Y - Px(6)) / SugH; return p.Y >= Px(6) && i >= 0 && i < Rows ? i : -1; }
     private Rectangle CrossAt(int i) => new(Width - Px(5) - Px(30), Px(6) + i * SugH, Px(30), SugH);
-    private bool OnCross(Point p) => _pats.Count > 0 && SugAt(p) is var i and >= 0 && CrossAt(i).Contains(p);
+    private bool OnCross(Point p) => _pats.Count > 0 && SugAt(p) is var i and >= 0 && i >= Fixed && CrossAt(i).Contains(p);
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
@@ -116,7 +117,7 @@ internal sealed class RenamePopup : Form
                 Gfx.StrokeRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.5), row, Px(5), 1f);
             }
             TextRenderer.DrawText(g, _pats[i], _f, new Rectangle(row.X + Px(10), y, row.Width - Px(50), SugH), p.Text, nf);
-            if (i == _hover || i == _patSel)
+            if (i >= Fixed && (i == _hover || i == _patSel))
             {
                 var x = CrossAt(i); bool on = i == _hover && OnCross(PointToClient(MousePosition));
                 if (on) Gfx.FillRound(g, Theme.Blend(i == _patSel ? p.CursorOn : Theme.Blend(p.Dialog, p.Text, 0.03), p.Text, 0.12), Rectangle.Inflate(x, -Px(3), -Px(3)), Px(4));
