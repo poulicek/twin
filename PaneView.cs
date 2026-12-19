@@ -1493,7 +1493,7 @@ internal sealed partial class PaneView : Control
         // what moves: everything from crumb `first` on (with the icon when nothing is common)
         int first = Math.Max(common, start);
         bool all = mode != 0 && common <= 0;
-        int x0 = !(mode != 0) ? 0 : all ? box.X + Px(2) : first > start ? rs[first].X - sep : first < parts.Count ? rs[first].X : x;
+        int x0 = !(mode != 0) ? 0 : all ? box.X + Px(2) : first >= parts.Count ? x : first > start ? rs[first].X - sep : rs[first].X;
         int tailW = Math.Max(0, x - x0);
         int shift = mode == 1 ? (int)Math.Round(-tailW * (1 - e)) : mode == 2 ? (int)Math.Round(-tailW * e) : 0;
         double k = mode == 1 ? e : mode == 2 ? 1 - e : 1;
