@@ -307,7 +307,7 @@ internal sealed partial class PaneView : Control
     public void SetFilter(string mask)
     {
         _filterText = mask.Trim();
-        _filter = _filterText.Length == 0 || _filterText == "*" || _filterText == "*.*" ? null : MaskRegex(_filterText);
+        _filter = _filterText.Length == 0 || _filterText == "*" || _filterText == "*.*" ? null : PaneList.MaskRegex(_filterText);
         if (_filter == null) _filterText = "";
         Refresh2();
     }
@@ -525,53 +525,23 @@ internal sealed partial class PaneView : Control
     public void ClearSelection() { _list.Unmark(); Invalidate(); }
     public void RestoreSelection() { _list.Remark(); Invalidate(); }
 
-    public void MarkWhere(Func<Entry, bool> pred)
-    {
-        foreach (var e in _items) if (Selectable(e) && !e.IsDir) e.Sel = pred(e);
-        Invalidate();
-    }
+    public void MarkFiles(Func<Entry, bool> which) { _list.MarkFiles(which); Invalidate(); }
 
     private void Toggle(Entry e) { if (Selectable(e)) e.Sel = !e.Sel; }
-
-    // Several masks: "*.jpg;*.png" (a space can be a part of a name)
-    internal static Regex MaskRegex(string mask)
-    {
-        var parts = mask.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(m => m == "*.*" ? "*" : m).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
-        return new Regex(string.Join("|", parts), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    }
 
     private void SelectByMask(bool select)
     {
         var f = FindForm();
         var m = DarkDialog.Prompt(f!, select ? "Select" : "Deselect", select ? "Select files matching (e.g. *.txt;*.md):" : "Deselect files matching:", "*.*");
         if (string.IsNullOrWhiteSpace(m)) return;
-        var rx = MaskRegex(m);
-        foreach (var e in _items) if (Selectable(e) && !e.IsDir && rx.IsMatch(e.Name)) e.Sel = select;
+        _list.MarkMatching(PaneList.MaskRegex(m), select);
         Invalidate();
     }
 
-    private void SelectSame(bool select, bool nameOnly)
-    {
-        if (Current is not { } c || !Selectable(c) || c.IsDir) return;
-        foreach (var e in _items)
-            if (Selectable(e) && !e.IsDir && (nameOnly ? string.Equals(e.Stem, c.Stem, StringComparison.OrdinalIgnoreCase) : string.Equals(e.Ext, c.Ext, StringComparison.OrdinalIgnoreCase)))
-                e.Sel = select;
-        Invalidate();
-    }
-
-    public void SelectAllItems(bool select) { foreach (var e in _items) if (Selectable(e)) e.Sel = select; Invalidate(); }
-    private void InvertAll() { foreach (var e in _items) if (Selectable(e)) e.Sel = !e.Sel; Invalidate(); }
-
-    private (long Size, int Files, int Dirs) Summary(bool selOnly)
-    {
-        long size = 0; int files = 0, dirs = 0;
-        foreach (var e in _items)
-        {
-            if (e.IsUp || e.IsDrive || (selOnly && !e.Sel)) continue;
-            if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += e.Size; }
-        }
-        return (size, files, dirs);
-    }
+    private void SelectSame(bool select, bool nameOnly) { _list.MarkSame(select, nameOnly); Invalidate(); }
+    public void SelectAllItems(bool select) { _list.MarkAll(select); Invalidate(); }
+    private void InvertAll() { _list.Invert(); Invalidate(); }
+    private (long Size, int Files, int Dirs) Summary(bool selOnly) => _list.Summary(selOnly);
 
     private CancellationTokenSource _counting = new();      // folder sizes of the place that is shown
     private HashSet<string> _sizing = new(StringComparer.OrdinalIgnoreCase);      // the folders being counted
@@ -660,22 +630,13 @@ internal sealed partial class PaneView : Control
     private void ShiftMove(int target, bool inclusive)
     {
         if (_items.Count == 0) return;
-        ForgetKept(); int a = _cursor; target = Math.Clamp(target, 0, _items.Count - 1);
-        bool mode = !_items[a].Sel;
-        int lo = Math.Min(a, target), hi = Math.Max(a, target);
-        for (int i = lo; i <= hi; i++)
-        {
-            if (!inclusive && i == target && target != a) continue;
-            if (Selectable(_items[i])) _items[i].Sel = mode;
-        }
-        MoveTo(target);
+        ForgetKept(); _list.ShiftMark(target, inclusive);
+        MoveTo(_cursor);
     }
 
     private void GoSelected(int dir, bool end)
     {
-        int n = _items.Count; if (n == 0) return;
-        if (end) { int i = dir > 0 ? _items.FindLastIndex(x => x.Sel) : _items.FindIndex(x => x.Sel); if (i >= 0) MoveTo(i); return; }
-        for (int i = _cursor + dir; i >= 0 && i < n; i += dir) if (_items[i].Sel) { MoveTo(i); return; }
+        if (_list.NextMarked(dir, end) is var i and >= 0) MoveTo(i);
     }
 
     private void EnsureVisible() { if (Tiles) Grid.Reveal(_cursor); else _view.Follow(); }

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Twin;
 
 // The items a panel shows: their order, the cursor and the marks. An item is known by where it is - its name, for a hit with its folder - never by
@@ -62,6 +64,73 @@ internal sealed class PaneList
     }
 
     public void Remark() { foreach (var e in Items) if (Selectable(e) && _unmarked.Contains(Key(e))) e.Sel = true; }
+
+    public void MarkAll(bool on) { foreach (var e in Items) if (Selectable(e)) e.Sel = on; }
+    public void Invert() { foreach (var e in Items) if (Selectable(e)) e.Sel = !e.Sel; }
+
+    // Files only: each is marked when it matches, unmarked otherwise (the folder comparison).
+    public void MarkFiles(Func<Entry, bool> which) { foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = which(e); }
+
+    // Files whose name matches a mask (MaskRegex): marked or unmarked; the others stay as they are.
+    public void MarkMatching(Regex rx, bool on) { foreach (var e in Items) if (Selectable(e) && !e.IsDir && rx.IsMatch(e.Name)) e.Sel = on; }
+
+    // Files with the same ending as the one under the cursor (or the same name without it).
+    public void MarkSame(bool on, bool nameOnly)
+    {
+        if (Current is not { } c || !Selectable(c) || c.IsDir) return;
+        foreach (var e in Items)
+            if (Selectable(e) && !e.IsDir && (nameOnly ? string.Equals(e.Stem, c.Stem, StringComparison.OrdinalIgnoreCase) : string.Equals(e.Ext, c.Ext, StringComparison.OrdinalIgnoreCase)))
+                e.Sel = on;
+    }
+
+    // Shift+arrows / Home / End / PgUp / PgDn: the items passed over are marked (or unmarked, when the cursor item is marked); the cursor goes to the target.
+    // inclusive = false: the target itself is not marked (one step at a time marks the item that is left).
+    public void ShiftMark(int target, bool inclusive)
+    {
+        if (Items.Count == 0) return;
+        int a = _cursor; target = Math.Clamp(target, 0, Items.Count - 1);
+        bool on = !Items[a].Sel;
+        for (int i = Math.Min(a, target); i <= Math.Max(a, target); i++)
+        {
+            if (!inclusive && i == target && target != a) continue;
+            if (Selectable(Items[i])) Items[i].Sel = on;
+        }
+        _cursor = target;
+    }
+
+    // The next marked item in that direction (end: the last / first one); -1 = none.
+    public int NextMarked(int dir, bool end)
+    {
+        if (end) return dir > 0 ? Items.FindLastIndex(x => x.Sel) : Items.FindIndex(x => x.Sel);
+        for (int i = _cursor + dir; i >= 0 && i < Items.Count; i += dir) if (Items[i].Sel) return i;
+        return -1;
+    }
+
+    // Size, files and folders of the list or of the marked items (a folder counts with its size when it is known).
+    public (long Size, int Files, int Dirs) Summary(bool markedOnly)
+    {
+        long size = 0; int files = 0, dirs = 0;
+        foreach (var e in Items)
+        {
+            if (e.IsUp || e.IsDrive || (markedOnly && !e.Sel)) continue;
+            if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += e.Size; }
+        }
+        return (size, files, dirs);
+    }
+
+    // Several masks: "*.jpg;*.png" (a space can be a part of a name).
+    public static Regex MaskRegex(string mask)
+    {
+        var parts = mask.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(m => m == "*.*" ? "*" : m).Select(m => "^" + Regex.Escape(m).Replace("\\*", ".*").Replace("\\?", ".") + "$");
+        return new Regex(string.Join("|", parts), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    }
+
+    // Comparing two folders: the files of this list that the other one lacks, or has older (2 s tolerance) or of another size.
+    public static Func<Entry, bool> DiffersFrom(IEnumerable<Entry> other)
+    {
+        var o = other.Where(e => !e.IsDir && !e.IsUp).DistinctBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(Key, StringComparer.OrdinalIgnoreCase);
+        return e => !o.TryGetValue(Key(e), out var x) || e.Time > x.Time.AddSeconds(2) || e.Size != x.Size;
+    }
 
     // ---- order ----
     public void Sort() => Keep(l => l.Sort(Best != null && SortKey == "name" ? Best : Compare));

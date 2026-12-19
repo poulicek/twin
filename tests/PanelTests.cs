@@ -392,7 +392,7 @@ public class DiskTests
 
     [TestMethod] public void A_mask_may_hold_a_space()
     {
-        var rx = PaneView.MaskRegex("my file*.txt; *.jpg,*.png"); Assert.IsTrue(rx.IsMatch("my file 1.txt")); Assert.IsFalse(rx.IsMatch("file9.txt")); Assert.IsTrue(rx.IsMatch("a.jpg")); Assert.IsTrue(rx.IsMatch("b c.PNG")); Assert.IsTrue(PaneView.MaskRegex("*.*").IsMatch("none"));
+        var rx = PaneList.MaskRegex("my file*.txt; *.jpg,*.png"); Assert.IsTrue(rx.IsMatch("my file 1.txt")); Assert.IsFalse(rx.IsMatch("file9.txt")); Assert.IsTrue(rx.IsMatch("a.jpg")); Assert.IsTrue(rx.IsMatch("b c.PNG")); Assert.IsTrue(PaneList.MaskRegex("*.*").IsMatch("none"));
     }
 
     [TestMethod] public void Programs_and_scripts_are_not_opened_for_editing() { foreach (var f in new[] { "a.exe", "a.PY", "a.ps1", "a.bat", "a.msi" }) Assert.IsTrue(Native.Runs(f), f); foreach (var f in new[] { "a.txt", "a.docx", "a.png", "a" }) Assert.IsFalse(Native.Runs(f), f); }

@@ -913,10 +913,8 @@ internal sealed class MainForm : ThemedForm
 
     private void CompareDirs()
     {
-        var a = _l.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
-        var b = _r.Items.Where(e => !e.IsDir && !e.IsUp).DistinctBy(PaneList.Key, StringComparer.OrdinalIgnoreCase).ToDictionary(PaneList.Key, StringComparer.OrdinalIgnoreCase);
-        bool Diff(Entry e, Dictionary<string, Entry> other) => !other.TryGetValue(PaneList.Key(e), out var o) || e.Time > o.Time.AddSeconds(2) || e.Size != o.Size;
-        _l.MarkWhere(e => Diff(e, b)); _r.MarkWhere(e => Diff(e, a));
+        var (l, r) = (PaneList.DiffersFrom(_r.Items), PaneList.DiffersFrom(_l.Items));
+        _l.MarkFiles(l); _r.MarkFiles(r);
         _active.ShowMessage("Marked files that are missing, newer or different in the other panel");
     }
 
