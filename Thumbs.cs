@@ -11,7 +11,12 @@ internal static class Thumbs
 {
     public const int Size = 192;
     public static bool Enabled = true;      // the user's switch (Ctrl+Q): off = nothing is asked for, nothing is shown
-    private static readonly Dictionary<string, Bitmap?> Cache = new();
+    // Kept in memory only (nothing is written to disk by Twin), the least recently shown go first when the pictures take more than Budget bytes.
+    // (What stays after a restart is Windows' own thumbnail cache, which the shell fills and manages for the thumbnails of local and synced files.)
+    private const long Budget = 96L << 20;
+    private static readonly Dictionary<string, (Bitmap? Bmp, LinkedListNode<string> At)> Cache = new();
+    private static readonly LinkedList<string> Order = new();      // most recently used first
+    private static long _bytes;
     private static readonly HashSet<string> Pending = new();
     private static readonly HashSet<string> Late = new();      // still pending when we stopped asking
     private static SynchronizationContext? _ui;
@@ -31,7 +36,7 @@ internal static class Thumbs
     {
         _ui ??= SynchronizationContext.Current;
         string key = KeyOf(path, stamp, length, size);
-        if (Cache.TryGetValue(key, out var b)) return b;
+        if (Cache.TryGetValue(key, out var hit)) { if (hit.At != Order.First) { Order.Remove(hit.At); Order.AddFirst(hit.At); } return hit.Bmp; }
         if (!Late.Contains(key) && Pending.Add(key))
         {
             Task.Run(async () =>
@@ -55,13 +60,24 @@ internal static class Thumbs
                     Pending.Remove(key);
                     if (dropped) return;
                     if (pending || failed) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
-                    if (Cache.Count > 160) { foreach (var o in Cache.Values) o?.Dispose(); Cache.Clear(); }
-                    Cache[key] = bmp; Loaded?.Invoke();
+                    Remember(key, bmp); Loaded?.Invoke();
                 }, null);
             });
         }
         return null;
     }
+
+    private static void Remember(string key, Bitmap? bmp)
+    {
+        if (Cache.TryGetValue(key, out var old)) { Order.Remove(old.At); _bytes -= Weight(old.Bmp); }
+        Cache[key] = (bmp, Order.AddFirst(key)); _bytes += Weight(bmp);
+        while (_bytes > Budget && Order.Count > 1 && Order.Last is { } last && last.Value != key)      // (a picture that is on the screen may be dropped and asked for again; never the one just made)
+        {
+            var (b, _) = Cache[last.Value]; Cache.Remove(last.Value); Order.RemoveLast(); _bytes -= Weight(b);
+            // (not disposed: it may be being drawn this very moment; the garbage collector takes it)
+        }
+    }
+    private static long Weight(Bitmap? b) => b == null ? 64 : (long)b.Width * b.Height * 4;
 
     // The shape of a local file's thumbnail (width, height; 0, 0 = none), a blocking call for a pool thread.
     public static (int, int) ShapeOf(string path)
