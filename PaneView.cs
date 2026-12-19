@@ -1635,13 +1635,21 @@ internal sealed partial class PaneView : Control
         {
             _previewKey = key; _previewReady = false; _previewTimer.Stop(); Thumbs.Moved();
             if (key.Length > 0) _previewTimer.Start();
+            if (key.Length > 0 && it!.Width == 0 && Media.Is(it) && PathOf(it) is var mp && !OnlinePath.Is(mp) && !MediaSize.Fill(it, mp))      // (its shape and orientation, to turn a thumbnail made unturned)
+            {
+                var (e, at) = (it, mp);
+                Task.Run(() => MediaSize.Read(e, at)).ContinueWith(_ => { try { BeginInvoke(() => Invalidate()); } catch { } });
+            }
         }
         if (!_previewReady || key.Length == 0) return;
-        var bmp = Thumbs.Get(PathOf(it!), it!.Time, it.Size);
+        if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(PathOf(it))) return;      // (the shape is being read: a moment)
+        var bmp = Thumbs.Get(PathOf(it), it.Time, it.Size);
         if (bmp == null) return;
+        int turn = OnlinePath.Is(PathOf(it)) ? 0 : MediaSize.Turn(it, bmp.Width, bmp.Height);      // (a thumbnail made from the unturned pixels: turned as the picture is shown)
+        int bw = turn == 0 ? bmp.Width : bmp.Height, bh = turn == 0 ? bmp.Height : bmp.Width;
         int box = Px(150), pad = Px(6);
-        double k = Math.Min(1.0, Math.Min((double)box / bmp.Width, (double)box / bmp.Height));
-        int w = Math.Max(1, (int)(bmp.Width * k)), h = Math.Max(1, (int)(bmp.Height * k));
+        double k = Math.Min(1.0, Math.Min((double)box / bw, (double)box / bh));
+        int w = Math.Max(1, (int)(bw * k)), h = Math.Max(1, (int)(bh * k));
         int cw = w + 2 * pad, ch = h + 2 * pad;
         int rowTop = RowsTop + (_cursor - _top) * _rowH;
         int x = Width - Px(18) - _gutter - cw;
@@ -1654,7 +1662,14 @@ internal sealed partial class PaneView : Control
         Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.05), card, Px(6));
         Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), card, Px(6));
         var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        g.DrawImage(bmp, new Rectangle(card.X + pad, card.Y + pad, w, h));
+        if (turn == 0) g.DrawImage(bmp, new Rectangle(card.X + pad, card.Y + pad, w, h));
+        else
+        {
+            var st = g.Save();
+            g.TranslateTransform(card.X + pad + w / 2f, card.Y + pad + h / 2f); g.RotateTransform(turn);
+            g.DrawImage(bmp, new RectangleF(-h / 2f, -w / 2f, h, w));      // (before the turn the picture is h wide and w high)
+            g.Restore(st);
+        }
         g.InterpolationMode = old;
     }
 
