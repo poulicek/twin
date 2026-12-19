@@ -212,7 +212,7 @@ internal sealed class FileCommands
             if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
             else if (zip is { } z)
             {
-                var names = items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList();
+                var names = items.Select(i => (z.EntryOf(i), i.IsDir)).ToList();
                 await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
             }
             else await Delete(paths, recycle: !permanent);
@@ -260,7 +260,7 @@ internal sealed class FileCommands
         {
             foreach (var zip in zips)
             {
-                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList());
+                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(ArchiveAddress.Root(zip).DisplayOf(e.Name), e.IsDir, e.Time)).ToList());
                 var to = here ? Path.GetDirectoryName(zip)! : ZipOps.FolderFor(zip);
                 if (!here) Directory.CreateDirectory(to);
                 var r = await Carry(items, to, false, src, "Extract");
