@@ -1208,14 +1208,7 @@ internal sealed partial class PaneView : Control
         _qs = "";
         if (e.Button == MouseButtons.Left)
         {
-            if ((ModifierKeys & Keys.Control) != 0) { Toggle(_items[idx]); _cursor = idx; }
-            else if ((ModifierKeys & Keys.Shift) != 0)
-            {
-                int a = Math.Min(_cursor, idx), b = Math.Max(_cursor, idx);
-                for (int i = a; i <= b; i++) if (Selectable(_items[i])) _items[i].Sel = true;
-                _cursor = idx;
-            }
-            else { _cursor = idx; if (e.Clicks == 1 && Selectable(_items[idx]) && !InZip) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; } }
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         EnsureVisible(); Invalidate();

@@ -98,6 +98,24 @@ internal sealed class PaneList
         _cursor = target;
     }
 
+    // A plain left click on item idx (list row or tile). Ctrl (or the tile's check badge) toggles its mark; Shift marks the range from the cursor
+    // to it; a plain single click on a selectable item is a drag candidate, except inside an archive (its items are not on the disk, nothing to drag out).
+    // The cursor always goes to the item.
+    public enum Clicked { Nothing, Marked, Drag }
+    public Clicked Click(int idx, bool ctrl, bool shift, bool badge, bool inArchive, int clicks)
+    {
+        if (idx < 0 || idx >= Items.Count) return Clicked.Nothing;
+        var it = Items[idx];
+        if (badge || ctrl) { if (Selectable(it)) it.Sel = !it.Sel; _cursor = idx; return Clicked.Marked; }
+        if (shift)
+        {
+            for (int i = Math.Min(_cursor, idx); i <= Math.Max(_cursor, idx); i++) if (Selectable(Items[i])) Items[i].Sel = true;
+            _cursor = idx; return Clicked.Marked;
+        }
+        _cursor = idx;
+        return clicks == 1 && Selectable(it) && !inArchive ? Clicked.Drag : Clicked.Nothing;
+    }
+
     // The next marked item in that direction (end: the last / first one); -1 = none.
     public int NextMarked(int dir, bool end)
     {
