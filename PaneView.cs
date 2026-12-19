@@ -220,9 +220,10 @@ internal sealed partial class PaneView : Control
         int by = (_barH - _btn) / 2, bx = Px(8);
         _rBack = new Rectangle(bx, by, _btn, _btn);
         _rFwd = new Rectangle(bx + _btn + Px(2), by, _btn, _btn);
-        _rView = new Rectangle(_rFwd.X + (int)Math.Round((_btn + Px(2)) * _fwdT), by, _btn, _btn);      // the view button follows the forward button, and slides in the same way
-        int ax = _rView.X + (int)Math.Round(_btn * _viewT) + Px(6);      // the address bar slides as these buttons appear / disappear
-        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), Width - Px(8) - ax), _btn);
+        int ax = _rFwd.X + (int)Math.Round(_btn * _fwdT) + Px(6);      // the address bar slides as the forward button appears / disappears
+        _rView = new Rectangle(Width - Px(8) - _btn, by, _btn, _btn);      // the view button, right of the address bar: it slides in the same way (the bar makes room)
+        int right = Width - Px(8) - (int)Math.Round((_btn + Px(6)) * _viewT);
+        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), right - ax), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
         for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
