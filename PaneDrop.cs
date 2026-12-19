@@ -154,7 +154,7 @@ internal sealed partial class PaneView
             if (dir != null && Pointless(dir, keys)) { dir = null; row = NoDrop; }
             if (dir != null && pane.InZip)
             {
-                if (_files.Length == 0 || (_allowed & Copy) == 0) { dir = null; row = NoDrop; }
+                if (_files.Length == 0 || !FileRoute.MayGo(new[] { LocationKind.Folder }, LocationKind.Zip).Ok || (_allowed & Copy) == 0) { dir = null; row = NoDrop; }      // (only files of the disk go into an archive)
                 Folder = dir; pane.SetDropRow(row);
                 return dir == null ? 0 : Copy;
             }

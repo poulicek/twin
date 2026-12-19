@@ -72,4 +72,56 @@ public class FileRouteTests
         Assert.AreEqual("Delete", FileRoute.Delete(LocationKind.Zip, false, "x").Button); StringAssert.Contains(FileRoute.Delete(LocationKind.Zip, false, "x").Question, "cannot be undone");
         Assert.AreEqual("Delete from Google Drive? The items go to its trash.", FileRoute.Delete(LocationKind.Online, false, "x", "Google Drive", "trash").Question);
     }
+
+    // ---- which kinds of place may go into which ----
+    private const string NoFolder = "Open a folder first", NoDirs = "A folder cannot be added inside an archive here", NoZipZip = "Copying between archives is not supported", NoMix = "Archives and online drives cannot be combined";
+
+    // from (F folder, Z archive, O online) x to x with sub-folders: "" = may, else why not. As ZIP: only the sub-folders (and This PC) can refuse.
+    [TestMethod]
+    [DataRow("Folder", "Folder", false, "")] [DataRow("Folder", "Folder", true, "")]
+    [DataRow("Folder", "Zip", false, "")] [DataRow("Folder", "Zip", true, NoDirs)]
+    [DataRow("Folder", "Online", false, "")] [DataRow("Folder", "Online", true, "")]
+    [DataRow("Zip", "Folder", false, "")] [DataRow("Zip", "Folder", true, "")]
+    [DataRow("Zip", "Zip", false, NoZipZip)] [DataRow("Zip", "Zip", true, NoDirs)]
+    [DataRow("Zip", "Online", false, NoMix)] [DataRow("Zip", "Online", true, NoMix)]
+    [DataRow("Online", "Folder", false, "")] [DataRow("Online", "Folder", true, "")]
+    [DataRow("Online", "Zip", false, NoMix)] [DataRow("Online", "Zip", true, NoDirs)]
+    [DataRow("Online", "Online", false, "")] [DataRow("Online", "Online", true, "")]
+    [DataRow("Folder", "ThisPc", false, NoFolder)] [DataRow("Zip", "ThisPc", true, NoFolder)] [DataRow("Online", "ThisPc", false, NoFolder)]
+    public void Which_places_take_items_of_which(string from, string to, bool subFolders, string why)
+    {
+        var v = FileRoute.MayGo(new[] { Enum.Parse<LocationKind>(from) }, Enum.Parse<LocationKind>(to), subFolders);
+        Assert.AreEqual(why.Length == 0, v.Ok); Assert.AreEqual(why, v.Why);
+    }
+
+    [TestMethod] public void As_ZIP_any_place_may_send_to_any_folder_place_but_sub_folders_need_one_that_has_them()
+    {
+        foreach (var from in new[] { LocationKind.Folder, LocationKind.Zip, LocationKind.Online })
+        {
+            foreach (var to in new[] { LocationKind.Folder, LocationKind.Zip, LocationKind.Online }) Assert.IsTrue(FileRoute.MayGo(new[] { from }, to, false, asZip: true).Ok, $"{from} -> {to}");
+            Assert.IsFalse(FileRoute.MayGo(new[] { from }, LocationKind.Zip, true, asZip: true).Ok); Assert.IsTrue(FileRoute.MayGo(new[] { from }, LocationKind.Online, true, asZip: true).Ok);
+            Assert.AreEqual(NoFolder, FileRoute.MayGo(new[] { from }, LocationKind.ThisPc, false, asZip: true).Why);
+        }
+    }
+
+    [TestMethod] public void Items_from_several_kinds_are_refused_when_any_of_them_is()
+    {
+        Assert.AreEqual(NoMix, FileRoute.MayGo(new[] { LocationKind.Folder, LocationKind.Online }, LocationKind.Zip).Why);
+        Assert.IsTrue(FileRoute.MayGo(new[] { LocationKind.Folder, LocationKind.Zip, LocationKind.Online }, LocationKind.Folder).Ok);
+        Assert.IsTrue(FileRoute.MayGo(Array.Empty<LocationKind>(), LocationKind.Zip).Ok);
+    }
+
+    [TestMethod] public void A_transfer_refuses_with_the_words_of_the_same_rule()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        try
+        {
+            var z = Path.Combine(dir, "a.zip"); using (var za = System.IO.Compression.ZipFile.Open(z, System.IO.Compression.ZipArchiveMode.Create)) za.CreateEntry("x");
+            var ex = Assert.ThrowsExactly<IOException>(() => Transfer.Plan(new[] { new OnlineItem(z + "\\x", false, default) }, z, false));
+            Assert.AreEqual(NoZipZip, ex.Message);
+            ex = Assert.ThrowsExactly<IOException>(() => Transfer.Plan(new[] { new OnlineItem(@"onedrive:\p.txt", false, default) }, z, false));
+            Assert.AreEqual(NoMix, ex.Message);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
