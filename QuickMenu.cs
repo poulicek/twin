@@ -1,0 +1,140 @@
+namespace Twin;
+
+// What a quick-menu row does. MainForm.ShowQuick maps each one to its action; the model only decides which rows exist.
+internal enum QuickAct
+{
+    Separator,
+    // a drive: Open, Open in File Explorer, Open in Terminal, Properties
+    DriveOpen, DriveExplorer, DriveTerminal, DriveProperties,
+    // items
+    Open, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
+    Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
+    KeepOnDevice, FreeUpSpace, Rename, Delete, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
+    // the place itself
+    OpenFolderInBrowser, New, Refresh, TerminalHere, PropertiesHere, SignOut,
+    Git, MoreOptions,
+}
+
+// One row: Text is the label with its shortcut ("Cut\tCtrl+X"); Git carries the entry of a Git row.
+internal sealed record QuickRow(QuickAct Act, string Text = "", bool Enabled = true, GitEntry? Git = null);
+
+// What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
+// panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
+// OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git);
+
+// Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
+// left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
+// (tests/QuickMenuTests.cs), so a new kind of place adds rows here instead of a branch in MainForm.
+internal static class QuickMenu
+{
+    public static List<QuickRow> For(QuickContext c)
+    {
+        var rows = new List<QuickRow>();
+        var at = c.At; var targets = at.Items; bool single = targets.Count == 1;
+        void Line() => rows.Add(new(QuickAct.Separator));
+        void Row(QuickAct a, string text, bool enabled = true) => rows.Add(new(a, text, enabled));
+        // an entry for a command: left out where the command never works, greyed when it cannot run now
+        void Add(QuickAct a, string text, Cmd cmd, bool also = true) { if (Commands.For(cmd, at) is { Can: not Can.Never } r) Row(a, Commands.Menu(text, cmd), r.Ok && also); }
+
+        if (c.Drive)      // a drive is not a file: nothing here may delete, move or pack it
+        {
+            Row(QuickAct.DriveOpen, "Open\tEnter");
+            Row(QuickAct.DriveExplorer, Commands.Menu("Open in File Explorer", Cmd.OpenWith));
+            Row(QuickAct.DriveTerminal, "Open in Terminal");
+            Line();
+            Row(QuickAct.DriveProperties, "Properties\tAlt+Enter");
+            Line();
+            Row(QuickAct.MoreOptions, "Show more options\tShift+F10");
+            return rows;
+        }
+
+        switch (at.At.Kind)
+        {
+            case LocationKind.Online:
+                if (targets.Count > 0)
+                {
+                    Row(QuickAct.Open, "Open\tEnter", single);
+                    Row(QuickAct.OpenInBrowser, "Open in browser", single);
+                    Add(QuickAct.Cut, "Cut", Cmd.Cut);
+                    Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
+                    Add(QuickAct.Rename, "Rename", Cmd.Rename);
+                    Add(QuickAct.Delete, "Delete", Cmd.Delete);
+                    Line();
+                    if (at.Other != null) Add(QuickAct.CopyToOther, "Copy to the other panel", Cmd.Copy);      // (with one panel there is no other)
+                    Add(QuickAct.MoveToOther, "Move to the other panel", Cmd.Move);
+                    Line();
+                }
+                Add(QuickAct.Paste, "Paste", Cmd.Paste);
+                Row(QuickAct.OpenFolderInBrowser, "Open this folder in browser");
+                Add(QuickAct.New, "New", Cmd.New);
+                Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
+                if (c.SignOut != null) { Line(); Row(QuickAct.SignOut, $"Sign out of {c.SignOut}…"); }
+                return rows;
+
+            case LocationKind.Zip:
+                if (targets.Count > 0)
+                {
+                    Row(QuickAct.Open, "Open\tEnter", single);
+                    Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
+                    Add(QuickAct.ExtractToOther, "Extract to the other panel", Cmd.Copy);
+                    Add(QuickAct.DeleteFromArchive, "Delete from archive", Cmd.Delete);
+                    Line();
+                }
+                Add(QuickAct.Paste, "Paste", Cmd.Paste);
+                Add(QuickAct.ExtractAll, "Extract all to a folder", Cmd.Extract);
+                Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
+                return rows;
+        }
+
+        void Git() { Line(); foreach (var g in c.Git) rows.Add(new(QuickAct.Git, g.Text, g.Enabled, g)); }
+        if (targets.Count > 0)
+        {
+            var first = targets[0];
+            if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single);
+            if (single)
+            {
+                if (first.IsDir) Add(QuickAct.OpenInExplorer, "Open in File Explorer", Cmd.OpenWith); else Add(QuickAct.OpenWith, "Open with…", Cmd.OpenWith);
+                if (first.IsDir) Row(QuickAct.OpenInTerminal, "Open in Terminal"); else Add(QuickAct.Reveal, "Show in File Explorer", Cmd.Reveal);
+            }
+            Line();
+            Add(QuickAct.Cut, "Cut", Cmd.Cut);
+            Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
+            Add(QuickAct.Paste, "Paste", Cmd.Paste);
+            Add(QuickAct.CopyPath, "Copy as path", Cmd.CopyPath);
+            Add(QuickAct.Share, "Share", Cmd.Share);
+            Line();
+            if (!targets.All(Commands.IsZip)) Add(QuickAct.Compress, "Compress to ZIP", Cmd.Compress);
+            else
+            {
+                Row(QuickAct.ExtractHere, "Extract here");
+                Add(QuickAct.ExtractToFolder, "Extract to folder", Cmd.Extract);
+            }
+            Git();
+            if (c.InCloud)
+            {
+                Line();
+                Row(QuickAct.KeepOnDevice, "Always keep on this device");
+                Row(QuickAct.FreeUpSpace, "Free up space");
+            }
+            Line();
+            Add(QuickAct.Rename, "Rename", Cmd.Rename);      // several marked items: one mask for all
+            Add(QuickAct.Delete, "Delete", Cmd.Delete);
+            Line();
+            Add(QuickAct.Properties, "Properties", Cmd.Properties, single);
+        }
+        else
+        {
+            Add(QuickAct.New, "New", Cmd.New);
+            Add(QuickAct.Paste, "Paste", Cmd.Paste);
+            Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
+            Add(QuickAct.TerminalHere, "Open in Terminal", Cmd.Terminal);
+            Git();
+            Line();
+            if (at.At.Path.Length > 0) Row(QuickAct.PropertiesHere, "Properties");
+        }
+        Line();
+        Row(QuickAct.MoreOptions, "Show more options\tShift+F10");
+        return rows;
+    }
+}
