@@ -65,6 +65,28 @@ internal sealed partial class PaneView : Control
         if (_fwdT == target && _viewT == view) _fwdTimer.Stop();
         Relayout(); Invalidate(new Rectangle(0, 0, Width, _barH));
     }
+    // The address bar slides when the place changes: the old path goes out and the new one comes in (deeper = to the left, up / elsewhere = to the right).
+    // Only the bar is repainted, by time (not by frames counted), so a slow machine skips frames instead of falling behind.
+    private double _slide = 1; private int _slideDir; private PaneLocation _slideFrom = PaneLocation.ThisPc;
+    private long _slideStart; private System.Windows.Forms.Timer? _slideTimer;
+    private const int SlideMs = 140;
+    private void SlideFrom(PaneLocation from, PaneLocation to)
+    {
+        if (!IsHandleCreated || !Visible || _search || (_edit.Visible && !_renaming) || PaneLocation.Same(from.Path, to.Path)) return;
+        _slideFrom = from; _slideDir = to.Crumbs().Count > from.Crumbs().Count ? 1 : -1;
+        _slide = 0; _slideStart = Environment.TickCount64;
+        if (_slideTimer == null)
+        {
+            _slideTimer = new() { Interval = 10 };
+            _slideTimer.Tick += (_, _) =>
+            {
+                _slide = Math.Min(1, (Environment.TickCount64 - _slideStart) / (double)SlideMs);
+                if (_slide >= 1) _slideTimer!.Stop();
+                Invalidate(_rAddr);
+            };
+        }
+        _slideTimer.Start();
+    }
     private readonly Dictionary<string, string> _lastFocus = new(StringComparer.OrdinalIgnoreCase);
     private Regex? _filter;
     private string _filterText = "";
@@ -349,7 +371,9 @@ internal sealed partial class PaneView : Control
         if (_tiles) Thumbs.Want(this, new());
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
+        var before = _loc;
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
+        SlideFrom(before, _loc);
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
@@ -1418,41 +1442,17 @@ internal sealed partial class PaneView : Control
         _crumbs.Clear();
         if (_search) { DrawSearchBar(g, p); return; }
         if (_edit.Visible && !_renaming) return;
-        var parts = _loc.Crumbs();
-        const TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        int sep = Px(16), pad = Px(7), ch = Px(22);
-        if (_hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
-        int left = box.X + Px(9);
-        // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
-        var ic = _path.Length == 0 || InOnline ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = _path.TrimEnd('\\').Length <= 2,
-            Name = _path, Stem = _path, Attr = FileAttributes.System }, _path);     // System: always load this folder's own icon
-        if (ic != null) g.DrawImage(ic, new Rectangle(left, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-        else if (_path.Length == 0 || InOnline) Gfx.Glyph(g, InOnline ? "\uE753" : "", _icons, new Rectangle(left, box.Y, _icon, box.Height), p.Dim);
-        left += _icon + Px(6);
-        int limit = _rCopy.X - Px(2);                   // the right end is reserved for the copy-path button
-        int avail = limit - left;
-        var widths = parts.Select(t => TextRenderer.MeasureText(g, t.Label, _font, Size.Empty, mf).Width + 2 * pad).ToList();
-        int start = 0;
-        int Total() { int t = 0; for (int i = start; i < parts.Count; i++) t += widths[i] + (i > start ? sep : 0); return t + (start > 0 ? Px(24) : 0); }
-        while (start < parts.Count - 1 && Total() > avail) start++;
-        int x = left, cy = box.Y + (box.Height - ch) / 2;
-        if (start > 0)
+        if (_slide < 1)      // the old path slides out while the new one slides in (direction: deeper = to the left)
         {
-            var r = new Rectangle(x, cy, Px(24), ch);
-            if (_crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
-            Gfx.Glyph(g, "", _icons, r, p.Dim);
-            _crumbs.Add((r, parts[start - 1].Path)); x += Px(24);
+            double t = _slide, e = 1 - (1 - t) * (1 - t) * (1 - t);      // ease out
+            int d = Px(36) * _slideDir;
+            var stc = g.Save();
+            g.SetClip(new Rectangle(box.X + Px(2), box.Y + Px(2), _rCopy.X - box.X - Px(2), box.Height - Px(4)), CombineMode.Intersect);
+            DrawCrumbRow(g, p, box, _slideFrom, false, (int)Math.Round(-d * e), 1 - e);
+            DrawCrumbRow(g, p, box, _loc, true, (int)Math.Round(d * (1 - e)), e);
+            g.Restore(stc);
         }
-        for (int i = start; i < parts.Count; i++)
-        {
-            if (i > start) { Gfx.Glyph(g, "", _iconsSmall, new Rectangle(x, cy, sep, ch), p.Dim); x += sep; }
-            int w = Math.Min(widths[i], Math.Max(Px(24), limit - x));
-            var r = new Rectangle(x, cy, w, ch);
-            if (_crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
-            TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), i == parts.Count - 1 ? p.Text : p.Dim, Gfx.Cell);
-            _crumbs.Add((r, parts[i].Path));
-            x += w;
-        }
+        else DrawCrumbRow(g, p, box, _loc, true, 0, 1);
 
         // right end of the address bar: the copy-path button while the mouse is over the bar, else a house for the home folder or a filled star for a favourite
         if (_path.Length > 0 && _hoverAddr)
@@ -1463,6 +1463,48 @@ internal sealed partial class PaneView : Control
         else if (_path.Length > 0 && IsHomePath?.Invoke(_path) == true) Gfx.Glyph(g, "\uE80F", _icons, _rCopy, p.AccentText);      // the home folder: a house
         else if (_path.Length > 0 && IsFavorite?.Invoke(_path) == true) Gfx.Glyph(g, "", _icons, _rCopy, p.AccentText);
     }
+    // The path of the address bar, moved `dx` pixels and faded by `k` (1 = full) towards the field colour; `live` = this is the current path (hover, click targets).
+    private void DrawCrumbRow(Graphics g, Palette p, Rectangle box, PaneLocation loc, bool live, int dx, double k)
+    {
+        string path = loc.Path; bool online = loc.Kind == LocationKind.Online;
+        Color text = Theme.Blend(p.Field, p.Text, k), dim = Theme.Blend(p.Field, p.Dim, k);
+        var parts = loc.Crumbs();
+        const TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int sep = Px(16), pad = Px(7), ch = Px(22);
+        if (live && _hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
+        int left = box.X + Px(9) + dx;
+        // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
+        var ic = path.Length == 0 || online ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
+            Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
+        if (ic != null) g.DrawImage(ic, new Rectangle(left, box.Y + (box.Height - _icon) / 2, _icon, _icon));
+        else if (path.Length == 0 || online) Gfx.Glyph(g, online ? "\uE753" : "", _icons, new Rectangle(left, box.Y, _icon, box.Height), dim);
+        left += _icon + Px(6);
+        int limit = _rCopy.X - Px(2) + dx;                   // the right end is reserved for the copy-path button
+        int avail = limit - left;
+        var widths = parts.Select(t => TextRenderer.MeasureText(g, t.Label, _font, Size.Empty, mf).Width + 2 * pad).ToList();
+        int start = 0;
+        int Total() { int t = 0; for (int i = start; i < parts.Count; i++) t += widths[i] + (i > start ? sep : 0); return t + (start > 0 ? Px(24) : 0); }
+        while (start < parts.Count - 1 && Total() > avail) start++;
+        int x = left, cy = box.Y + (box.Height - ch) / 2;
+        if (start > 0)
+        {
+            var r = new Rectangle(x, cy, Px(24), ch);
+            if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
+            Gfx.Glyph(g, "", _icons, r, p.Dim);
+            if (live) _crumbs.Add((r, parts[start - 1].Path)); x += Px(24);
+        }
+        for (int i = start; i < parts.Count; i++)
+        {
+            if (i > start) { Gfx.Glyph(g, "", _iconsSmall, new Rectangle(x, cy, sep, ch), p.Dim); x += sep; }
+            int w = Math.Min(widths[i], Math.Max(Px(24), limit - x));
+            var r = new Rectangle(x, cy, w, ch);
+            if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
+            TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), i == parts.Count - 1 ? text : dim, Gfx.Cell);
+            if (live) _crumbs.Add((r, parts[i].Path));
+            x += w;
+        }
+    }
+
     private void DrawHeader(Graphics g, Palette p)
     {
         if (Tiles) { DrawTileHeader(g, p); return; }
