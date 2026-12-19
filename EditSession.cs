@@ -396,12 +396,9 @@ internal sealed class EditSession
         var text = _text.Trim();
         if (OnlinePath.IsLink(text)) return new OpenLink(text.Trim('"'));
         if (_addr!.Resolve(text) is { } r) return new GoTo(r.Dir, r.Focus);
-        if (LooksLikePath(text) || !_addr.CanSearch) return new Refused("Path not found: " + text);
+        if (AddressText.IsPath(text) || !_addr.CanSearch) return new Refused("Path not found: " + text);
         return new Search(text);
     }
-
-    private static bool LooksLikePath(string t) =>
-        t.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || t.StartsWith("~") || t.StartsWith("%") || t.StartsWith(".");
 
     // ---- both ----
 

@@ -72,7 +72,7 @@ internal sealed partial class PaneView
     }
 
     // Path-looking text (a pasted path, ~, %ENV%, a link) is an address, not a name to search - unless the options say it is a pattern or a text.
-    private bool IsPathText(string q) => !_query.Content && !_query.Exact && (OnlinePath.IsLink(q) || q.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || q == "~" || q.StartsWith("~\\") || q.StartsWith("~/") || q.StartsWith("%") && q.IndexOf('%', 1) > 0 || q == ".." || q == ".");      // (a leading dot alone is a search: ".pdf")
+    private bool IsPathText(string q) => !_query.Content && !_query.Exact && AddressText.IsPath(q);
 
     // Enter in the box: an address goes there. True when it was handled.
     private bool GoFromBox()

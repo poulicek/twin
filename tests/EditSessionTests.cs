@@ -284,7 +284,12 @@ public class EditSessionAddressTests
 
     [TestMethod] public void Text_that_looks_like_a_path_is_never_searched()
     {
-        foreach (var t in new[] { @"D:\nope", "a/b", "~x", "%NOPE%", ".\\x" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual("Path not found: " + t, ((EditSession.Refused)s.Commit()).Message, t); }
+        foreach (var t in new[] { @"D:\nope", "a/b", "~\\x", "%NOPE%", ".\\x" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual("Path not found: " + t, ((EditSession.Refused)s.Commit()).Message, t); }
+    }
+
+    [TestMethod] public void A_leading_dot_or_tilde_alone_is_searched_as_in_the_folder_box()
+    {
+        foreach (var t in new[] { ".pdf", "~x", "50%" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual(t, ((EditSession.Search)s.Commit()).Text, t); }
     }
 
     [TestMethod] public void A_OneDrive_link_is_opened_as_typed_without_quotes()
