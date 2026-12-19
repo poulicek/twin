@@ -106,6 +106,21 @@ public class GoogleDriveTests
         Answers((u, _) => u.Contains("'root' in parents") ? Ok("", HttpStatusCode.Unauthorized) : null); Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null));
     }
 
+    // The same rule as OneDrive's, and Drive's own "too many requests" that comes as a 403: asked again later. Another 403 is an answer.
+    [TestMethod] public void Busy_servers_are_asked_again_later()
+    {
+        var wait = OnlineTransport.Wait; var waits = new List<TimeSpan>(); OnlineTransport.Wait = waits.Add;
+        try
+        {
+            int n = 0; Answers((u, _) => !u.Contains("'root' in parents") || ++n > 3 ? null : n == 1 ? Ok("", HttpStatusCode.ServiceUnavailable) : n == 2 ? Ok("", HttpStatusCode.InternalServerError)
+                : Ok("{\"error\":{\"code\":403,\"message\":\"User rate limit exceeded.\",\"errors\":[{\"reason\":\"userRateLimitExceeded\"}]}}", HttpStatusCode.Forbidden));
+            GoogleDrive.Read(@"gdrive:\", null); Assert.HasCount(3, waits);
+            n = 0; waits.Clear(); Answers((u, _) => u.Contains("'root' in parents") && ++n > 0 ? Ok("{\"error\":{\"code\":403,\"message\":\"The user does not have sufficient permissions for this file.\"}}", HttpStatusCode.Forbidden) : null);
+            StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null)).Message, "sufficient permissions"); Assert.AreEqual(1, n); Assert.IsEmpty(waits);
+        }
+        finally { OnlineTransport.Wait = wait; }
+    }
+
     [TestMethod] public void Deleting_moves_to_the_trash()
     {
         Answers((u, _) => Tree(u));

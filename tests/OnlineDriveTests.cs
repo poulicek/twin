@@ -79,6 +79,15 @@ public class OnlineDriveTests
         OnlineDrive.Read(@"onedrive:\", null); CollectionAssert.AreEqual(new[] { 7.0, 4.0 }, _waits.Select(w => w.TotalSeconds).ToArray());
     }
 
+    // The same rule as Google Drive's: 429, 500, 502, 503, 504 are asked again; a refusal (403) is an answer.
+    [TestMethod] public void Server_errors_are_asked_again_and_a_refusal_is_not()
+    {
+        int n = 0; Answers((u, _) => !u.Contains("/children") || ++n > 2 ? null : Ok("", n == 1 ? HttpStatusCode.InternalServerError : HttpStatusCode.BadGateway));
+        OnlineDrive.Read(@"onedrive:\", null); Assert.HasCount(2, _waits);
+        n = 0; _waits.Clear(); Answers((u, _) => u.Contains("/children") && ++n > 0 ? Ok("{\"error\":{\"code\":\"accessDenied\",\"message\":\"rateLimitExceeded\"}}", HttpStatusCode.Forbidden) : null);
+        StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Read(@"onedrive:\", null)).Message, "denied"); Assert.AreEqual(1, n); Assert.IsEmpty(_waits);
+    }
+
     [TestMethod] public void A_refused_token_is_renewed_once()
     {
         Answers((u, r) => u.Contains("/children") && r.Headers.Authorization!.Parameter == "old" ? Ok("", HttpStatusCode.Unauthorized) : null); OnlineDrive.Read(@"onedrive:\", null); Assert.IsTrue(_log[^1].Contains("[new]"));
