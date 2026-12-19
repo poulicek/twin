@@ -68,7 +68,7 @@ internal sealed class Transfer
     // it throws (the first problem) or, when the user stopped it, OperationCanceledException.
     public static void Pack(IReadOnlyList<OnlineItem> items, string stage, string zip, ICloud? cloud = null, IWorkProgress? progress = null)
     {
-        static bool OnDisk(OnlineItem i) => PaneLocation.Of(i.Path).Kind == LocationKind.Folder;
+        static bool OnDisk(OnlineItem i) => KindOf(i) == LocationKind.Folder;      // (the place the item is in: an archive file on the disk is a file of a folder)
         var files = items.Where(OnDisk).Select(i => i.Path).ToList();
         if (items.Where(i => !OnDisk(i)).ToList() is { Count: > 0 } other)
         {
