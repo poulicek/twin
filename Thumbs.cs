@@ -63,6 +63,12 @@ internal static class Thumbs
         return null;
     }
 
+    // The shape of a local file's thumbnail (width, height; 0, 0 = none), a blocking call for a pool thread.
+    public static (int, int) ShapeOf(string path)
+    {
+        try { using var b = Load(path, 64, out _); return b == null ? (0, 0) : (b.Width, b.Height); } catch { return (0, 0); }
+    }
+
     // The cursor is on another file: what was late may be asked for again.
     public static void Moved() => Late.Clear();
 

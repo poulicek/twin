@@ -36,10 +36,29 @@ internal sealed partial class PaneView
 
     private string TileTip() => _tiles ? "Back to the list (Backspace)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)";
 
-    public void ToggleTiles()
+    // The tiles come only when the shapes of the pictures are known (a moment at most: what is not known by then is laid out again when it is),
+    // otherwise the gallery would be drawn with squares and jump a moment later.
+    public async void ToggleTiles()
     {
         if (_tiles) { LeaveTiles(); return; }
-        if (!CanTiles) return;
+        if (!CanTiles || _entering) return;
+        if (SizesToRead() is { } need)
+        {
+            _entering = true; int gen = _dirGen; bool results = InResults; var was = _items;
+            using (Busy("Reading the sizes of the pictures…"))
+                await Task.WhenAny(ReadSizes(need), Task.Delay(1500));
+            _entering = false;
+            if (gen != _dirGen || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile)
+            SizesToRead();      // (what arrived meanwhile and is known already)
+        }
+        EnterTiles();
+    }
+
+    private bool _entering;      // the sizes are being read before the tiles are shown
+
+    private void EnterTiles()
+    {
+        if (_tiles || !CanTiles) return;
         ForgetKept(); CancelEdit(false); _qs = "";
         _savedAll = InResults ? null : new List<Entry>(_items);      // (results are read again when the list comes back)
         foreach (var e in _items) if (!Media.Is(e)) e.Sel = false;
@@ -75,6 +94,7 @@ internal sealed partial class PaneView
         if (!_tiles) return WithUp(path, items);
         _savedAll = WithUp(path, new List<Entry>(items));
         items.RemoveAll(e => !Media.Is(e));
+        foreach (var e in items) MediaSize.Fill(e, PathOf(e));      // (known shapes at once: the tiles do not jump)
         return items;
     }
 
@@ -89,18 +109,28 @@ internal sealed partial class PaneView
     // The sizes of the pictures and videos that are not known yet are read in the background (a few at a time); the tiles are laid out again as they arrive.
     private void AskSizes()
     {
-        if (_dimBusy) return;
+        if (!_dimBusy && SizesToRead() is { } need) _ = ReadSizes(need);
+    }
+
+    // The pictures and videos of the list whose shape is not known: what is known already (also from an earlier listing) is filled in on the way.
+    private List<(Entry E, string Path)>? SizesToRead()
+    {
         List<(Entry E, string Path)>? need = null;
         foreach (var e in _items) if (e.Width == 0 && Media.Is(e) && PathOf(e) is var p && !MediaSize.Fill(e, p)) (need ??= new()).Add((e, p));
-        if (need == null || !IsHandleCreated) return;
+        return need;
+    }
+
+    private Task ReadSizes(List<(Entry E, string Path)> need)
+    {
+        if (!IsHandleCreated) return Task.CompletedTask;
         _dimBusy = true;
-        Task.Run(() =>
+        return Task.Run(() =>
         {
             int n = 0;
-            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = 3 }, t =>
+            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = 4 }, t =>
             {
                 MediaSize.Read(t.E, t.Path);
-                if (Interlocked.Increment(ref n) % 30 == 0) try { BeginInvoke(() => Invalidate()); } catch { }
+                if (Interlocked.Increment(ref n) % 30 == 0) try { BeginInvoke(() => { if (Tiles) Invalidate(); }); } catch { }
             });
             try { BeginInvoke(() => { _dimBusy = false; Invalidate(); }); } catch { }
         });
@@ -226,9 +256,9 @@ internal sealed partial class PaneView
     // ---- the gallery ----
     private void DrawTiles(Graphics g, Palette p, Rectangle clip)
     {
+        AskSizes();      // (first: what is known already shapes this picture)
         var grid = Grid; var area = _tileArea = new Rectangle(0, RowsTop, Width, RowsHeight);
         var (first, last) = grid.Visible();
-        AskSizes();
         var wanted = new HashSet<string>();
         for (int i = first; i <= last; i++)
             if (_items[i] is var e && Thumbs.Allowed(PathOf(e), e.Attr, always: true)) { var tb = grid.RectOf(i); wanted.Add(Thumbs.KeyOf(PathOf(e), e.Time, e.Size, Thumbs.Bucket(Math.Max(tb.Width, tb.Height)))); }

@@ -25,6 +25,7 @@ internal static class MediaSize
     {
         if (Fill(e, path)) return;
         var s = OnlinePath.Is(path) || !Thumbs.Allowed(path, e.Attr, always: true) ? (0, 0) : Ask(path);
+        if (s.Item1 <= 0 && !OnlinePath.Is(path) && Thumbs.Allowed(path, e.Attr, always: true)) s = Thumbs.ShapeOf(path);      // (a kind without the property: the shape of a small thumbnail)
         Known[KeyOf(path, e)] = s;
         (e.Width, e.Height) = s.Item1 > 0 ? s : (-1, -1);
     }
