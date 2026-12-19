@@ -101,6 +101,50 @@ internal static class NamePatterns
         return HasVars(typed) ? typed : null;
     }
 
+    // What renaming (EditSession) and F5 / F6 (TransferSession) share of the typing: the variables an open "[" offers, walking a list round, putting a variable in,
+    // the remembered names as rows and what is worth remembering of what was typed.
+
+    // The caret sits in an open "[...": where it begins (-1 = none) and the variables of `all` that start with what is typed of it.
+    public static (int Token, List<RenameMask.Var> Vars) OpenVars(string text, int caret, IEnumerable<RenameMask.Var> all)
+    {
+        caret = Math.Clamp(caret, 0, text.Length);
+        int lb = caret > 0 ? text.LastIndexOf('[', caret - 1) : -1;
+        if (lb < 0 || text.AsSpan(lb, caret - lb).Contains(']')) return (-1, new());
+        string typed = text.Substring(lb, caret - lb);
+        return (lb, all.Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList());
+    }
+
+    // The next (Down) or previous (Up) of `n` entries, round; from nothing selected Down gives the first and Up the last.
+    public static int Cycle(int sel, int n, bool down) => down ? (sel + 1) % n : (sel <= 0 ? n - 1 : sel - 1);
+
+    // The text with the variable put where the open "[..." began; the caret goes after it.
+    public static (string Text, int Caret) InsertVar(string text, int caret, int token, string tok)
+    {
+        caret = Math.Clamp(caret, 0, text.Length);
+        return (text[..token] + tok + text[caret..], token + tok.Length);
+    }
+
+    // One row of remembered names: what is shown and the remembered texts it stands for (the same one for folders and files is one row).
+    public sealed record Row(string Show, List<(string Text, bool Folder)> From);
+
+    // Folders first, then files. forRename: as they read for renaming (the item keeps its extension); else the folders as they are.
+    public static List<Row> Rows(IEnumerable<string> folders, IEnumerable<string> files, bool forRename)
+    {
+        var l = new List<Row>();
+        void Add(string show, string text, bool folder)
+        {
+            if (l.FirstOrDefault(x => x.Show.Equals(show, StringComparison.OrdinalIgnoreCase)) is { } same) same.From.Add((text, folder));
+            else l.Add(new(show, new() { (text, folder) }));
+        }
+        foreach (var t in folders) Add(forRename ? ForRename(t) : t, t, true);
+        if (forRename) foreach (var t in files) Add(ForRename(t), t, false);
+        return l;
+    }
+
+    // What was typed for a name that keeps its item's extension, as a pattern to remember (null = nothing): without the extension, never "[Name]" alone.
+    public static string? Worth(string typed, string? picked) =>
+        Of(typed, picked) is { } p && Strip(p) is { Length: > 0 } s && !IsName(s) ? s : null;
+
     // "[Name]" alone (with or without the ending) changes nothing: not worth remembering as a suggestion. Give it the stripped pattern.
     public static bool IsName(string pattern) => Strip(pattern).Trim() is var s && (s.Equals(Name, StringComparison.OrdinalIgnoreCase) || s.Equals("[N]", StringComparison.OrdinalIgnoreCase));
 
