@@ -374,7 +374,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        if (_tiles) Thumbs.Want(this, new());
+        if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         var before = _loc;
@@ -1622,31 +1622,28 @@ internal sealed partial class PaneView : Control
     private void InitPreview()
     {
         _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
-        Thumbs.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles)) Invalidate(); };
+        Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles)) Invalidate(); };
     }
 
     private void DrawPreview(Graphics g, Palette p)
     {
         _previewRect = Rectangle.Empty;
-        string key = "";
+        string key = "", path = "";
         var it = Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
-        if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var path && Thumbs.Allowed(path, it.Attr)) key = path + "|" + it.Time.Ticks;
+        if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var ip && Thumbnails.Shared.Can(it, ip, Use.Card)) { path = ip; key = path + "|" + it.Time.Ticks; }
         if (key != _previewKey)
         {
-            _previewKey = key; _previewReady = false; _previewTimer.Stop(); Thumbs.Moved();
-            if (key.Length > 0) _previewTimer.Start();
-            if (key.Length > 0 && it!.Width == 0 && Media.Is(it) && PathOf(it) is var mp && !OnlinePath.Is(mp) && !MediaSize.Fill(it, mp))      // (its shape and orientation, to turn a thumbnail made unturned)
+            _previewKey = key; _previewReady = false; _previewTimer.Stop();
+            if (key.Length > 0)
             {
-                var (e, at) = (it, mp);
-                Task.Run(() => MediaSize.Read(e, at)).ContinueWith(_ => { try { BeginInvoke(() => Invalidate()); } catch { } });
+                _previewTimer.Start(); Thumbnails.Shared.Urgent(it!, path);      // (what was not had is asked for again now that the cursor came to it)
+                if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(path)) _ = Thumbnails.Shared.ReadShapes(new[] { (it, path) });      // (its shape and orientation, to turn a thumbnail made unturned)
             }
         }
         if (!_previewReady || key.Length == 0) return;
-        if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(PathOf(it))) return;      // (the shape is being read: a moment)
-        var bmp = Thumbs.Get(PathOf(it), it.Time, it.Size);
-        if (bmp == null) return;
-        int turn = OnlinePath.Is(PathOf(it)) ? 0 : MediaSize.Turn(it, bmp.Width, bmp.Height);      // (a thumbnail made from the unturned pixels: turned as the picture is shown)
-        int bw = turn == 0 ? bmp.Width : bmp.Height, bh = turn == 0 ? bmp.Height : bmp.Width;
+        if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(path)) return;      // (the shape is being read: a moment)
+        if (Thumbnails.Shared.For(it, path, 0, Use.Card) is not { } pic) return;
+        var bmp = pic.Bmp; int turn = pic.Turn, bw = pic.Width, bh = pic.Height;
         int box = Px(150), pad = Px(6);
         double k = Math.Min(1.0, Math.Min((double)box / bw, (double)box / bh));
         int w = Math.Max(1, (int)(bw * k)), h = Math.Max(1, (int)(bh * k));

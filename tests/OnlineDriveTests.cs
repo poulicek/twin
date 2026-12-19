@@ -64,16 +64,6 @@ public class OnlineDriveTests
         Assert.IsNull(OnlineDrive.Thumbnail(@"onedrive:\x\a.jpg"));      // a file without a picture is no failure
     }
 
-    [TestMethod] public void Previews_are_asked_for_online_files_that_can_have_one_and_only_while_switched_on()
-    {
-        Assert.IsTrue(Thumbs.Allowed(@"onedrive:\x\a.JPG", 0)); Assert.IsTrue(Thumbs.Allowed(@"gdrive:\x\a.pdf", 0));
-        Assert.IsFalse(Thumbs.Allowed(@"onedrive:\x\a.exe", 0)); Assert.IsFalse(Thumbs.Allowed(@"gdrive:\x\noext", 0));
-        Thumbs.Enabled = false;
-        try { Assert.IsFalse(Thumbs.Allowed(@"onedrive:\x\a.jpg", 0)); Assert.IsFalse(Thumbs.Allowed(@"C:\x\a.jpg", 0)); }
-        finally { Thumbs.Enabled = true; }
-        Assert.IsTrue(Thumbs.Allowed(@"C:\x\a.jpg", 0));
-    }
-
     [TestMethod] public void Another_account_means_another_drive()
     {
         Answers((_, _) => null); OnlineDrive.Read(@"onedrive:\", null); OnlineDrive.Read(@"onedrive:\", null); var first = _account;

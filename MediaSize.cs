@@ -1,58 +1,14 @@
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// How large a picture or video is (width x height in pixels), read without loading it: the online services say it in their listings (`Entry.Width`),
-// for a local file Windows' property system reads it from the header of the file (what Explorer's Details pane shows). A file of a cloud service that is not
-// on this disk (Offline attribute) is never asked: reading it would download it. The answers are kept for a file as it is (path, time, length).
-// Windows says the size as the picture is shown (a photo taken upright is taller than wide, whatever its EXIF orientation), and the orientation besides:
-// a thumbnail that comes unturned is turned when drawn (PaneView.DrawTile), the shape of the tile stays.
+// How large a local picture or video is (width x height in pixels) and its EXIF orientation, read from the header of the file by Windows' property system
+// (what Explorer's Details pane shows), without loading it. Windows says the size as the picture is shown (a photo taken upright is taller than wide,
+// whatever its EXIF orientation). Used only by ShellThumbnail: Thumbnails decides which files may be asked (never a file that is not on the disk) and keeps the answers.
 internal static class MediaSize
 {
-    private static readonly ConcurrentDictionary<string, (int W, int H, int O)> Known = new();
-
-    private static string KeyOf(string path, Entry e) => path + "|" + e.Time.Ticks + "|" + e.Size;
-
-    // Fills in what is known without asking anybody; true when the entry has its size.
-    public static bool Fill(Entry e, string path)
-    {
-        if (e.Width > 0 && e.Height > 0) return true;
-        if (Known.TryGetValue(KeyOf(path, e), out var s)) { (e.Width, e.Height, e.Orient) = s.W > 0 ? (s.W, s.H, (byte)s.O) : (-1, -1, (byte)0); return s.W > 0; }
-        return false;
-    }
-
-    // Reads it (a blocking call for a pool thread); a file that has none gets Width -1 and is not asked again.
-    public static void Read(Entry e, string path)
-    {
-        if (Fill(e, path)) return;
-        var s = OnlinePath.Is(path) || !Thumbs.Allowed(path, e.Attr, always: true) ? (0, 0, 0) : Ask(path);
-        if (s.Item1 <= 0 && !OnlinePath.Is(path) && Thumbs.Allowed(path, e.Attr, always: true) && Thumbs.ShapeOf(path) is var (tw, th)) s = (tw, th, 0);      // (a kind without the property: the shape of a small thumbnail)
-        Known[KeyOf(path, e)] = s;
-        (e.Width, e.Height, e.Orient) = s.Item1 > 0 ? (s.Item1, s.Item2, (byte)s.Item3) : (-1, -1, (byte)0);
-    }
-
-    // The entry is set from what a thumbnail shows (a kind the property system knows nothing about).
-    public static void FromPicture(Entry e, string path, int w, int h)
-    {
-        if (w <= 0 || h <= 0) return;
-        (e.Width, e.Height, e.Orient) = (w, h, 0); Known[KeyOf(path, e)] = (w, h, 0);
-    }
-
-    public static double Ratio(Entry e) => e.Width > 0 && e.Height > 0 ? (double)e.Width / e.Height : 4.0 / 3;
-
-    // Turned how far clockwise to be seen as it should, in degrees, for a thumbnail that does not have the shape of the tile (portrait / landscape).
-    // The EXIF orientation says it when it is known (8: a quarter to the left); without it the usual quarter to the right.
-    public static int Turn(Entry e, int bmpW, int bmpH)
-    {
-        if (e.Width <= 0 || e.Height <= 0 || bmpW <= 0 || bmpH <= 0) return 0;
-        bool tall = e.Height > e.Width * 1.08, wide = e.Width > e.Height * 1.08;
-        bool bTall = bmpH > bmpW * 1.08, bWide = bmpW > bmpH * 1.08;
-        if (!(tall && bWide || wide && bTall)) return 0;
-        return e.Orient is 7 or 8 ? 270 : 90;
-    }
-
-    private static (int, int, int) Ask(string path)
+    // A blocking call for a pool thread; 0, 0 = the file does not say.
+    public static (int W, int H, int Orient) Read(string path)
     {
         var id = typeof(IPropertyStore).GUID;
         if (SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 0, ref id, out var store) != 0 || store == null) return (0, 0, 0);

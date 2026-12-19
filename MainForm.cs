@@ -213,7 +213,7 @@ internal sealed class MainForm : ThemedForm
 
         Controls.Add(_l); Controls.Add(_r); Controls.Add(_split); Controls.Add(_bar);
         _barWanted = _s.ShowKeyBar || args.Contains("--keybar");
-        Thumbs.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
+        Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
         _maxPane = _s.SinglePane; ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
         _active = _s.ActivePane == 1 ? _r : _l;
@@ -726,7 +726,7 @@ internal sealed class MainForm : ThemedForm
             case Cmd.TogglePanels: TogglePanes(); break;
             case Cmd.Maximize: WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
             case Cmd.Minimize: WindowState = FormWindowState.Minimized; break;
-            case Cmd.Previews: bool prev = Thumbs.Enabled = !Thumbs.Enabled; _s.Change(s => s.ShowPreviews = prev); _bar.SetPreviews(prev); _l.Invalidate(); _r.Invalidate(); break;
+            case Cmd.Previews: bool prev = Thumbnails.Shared.Enabled = !Thumbnails.Shared.Enabled; _s.Change(s => s.ShowPreviews = prev); _bar.SetPreviews(prev); _l.Invalidate(); _r.Invalidate(); break;
             case Cmd.KeyBar: bool bar = _barWanted = !_barWanted; _s.Change(s => s.ShowKeyBar = bar); PerformLayout(); break;
             case Cmd.Theme:
                 Theme.SetMode(Theme.Mode == "auto" ? "dark" : Theme.Mode == "dark" ? "light" : "auto");

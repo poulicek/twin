@@ -32,7 +32,7 @@ internal sealed partial class PaneView
         _canTiles = now; SyncFwd();
     }
 
-    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => MediaSize.Ratio(_items[i])); return _grid; } }
+    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i])); return _grid; } }
 
     private string TileTip() => _tiles ? "Back to the list (Backspace)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)";
 
@@ -44,11 +44,11 @@ internal sealed partial class PaneView
         if (!CanTiles || _entering) return;
         if (SizesToRead() is { } need)
         {
-            _entering = true; int gen = _dirGen; bool results = InResults; var was = _items;
+            _entering = true; string at = _path; bool results = InResults;
             using (Busy("Reading the sizes of the pictures…"))
-                await Task.WhenAny(ReadSizes(need), Task.Delay(1500));
+                await Task.WhenAny(Thumbnails.Shared.ReadShapes(need), Task.Delay(1500));
             _entering = false;
-            if (gen != _dirGen || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile)
+            if (!PaneLocation.Same(at, _path) || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile; a refresh of the same folder is no reason to give up)
             SizesToRead();      // (what arrived meanwhile and is known already)
         }
         EnterTiles();
@@ -72,7 +72,7 @@ internal sealed partial class PaneView
     public void LeaveTiles()
     {
         if (!_tiles) return;
-        CancelEdit(false); _tiles = false; _tileHover = -1; Thumbs.Want(this, new());
+        CancelEdit(false); _tiles = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
         if (InResults) { _savedAll = null; StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
         var now = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in _items) now.TryAdd(PaneList.Key(e), e);
         var all = new List<Entry>();
@@ -94,7 +94,7 @@ internal sealed partial class PaneView
         if (!_tiles) return WithUp(path, items);
         _savedAll = WithUp(path, new List<Entry>(items));
         items.RemoveAll(e => !Media.Is(e));
-        foreach (var e in items) MediaSize.Fill(e, PathOf(e));      // (known shapes at once: the tiles do not jump)
+        foreach (var e in items) Thumbnails.Shared.Shape(e, PathOf(e));      // (known shapes at once: the tiles do not jump)
         return items;
     }
 
@@ -107,33 +107,20 @@ internal sealed partial class PaneView
 
     // ---- keys ----
     // The sizes of the pictures and videos that are not known yet are read in the background (a few at a time); the tiles are laid out again as they arrive.
-    private void AskSizes()
+    private async void AskSizes()
     {
-        if (!_dimBusy && SizesToRead() is { } need) _ = ReadSizes(need);
+        if (_dimBusy || SizesToRead() is not { } need) return;
+        _dimBusy = true;
+        try { await Thumbnails.Shared.ReadShapes(need); }      // (Loaded is raised on the way: the tiles are drawn again)
+        finally { _dimBusy = false; }
     }
 
     // The pictures and videos of the list whose shape is not known: what is known already (also from an earlier listing) is filled in on the way.
     private List<(Entry E, string Path)>? SizesToRead()
     {
         List<(Entry E, string Path)>? need = null;
-        foreach (var e in _items) if (e.Width == 0 && Media.Is(e) && PathOf(e) is var p && !MediaSize.Fill(e, p)) (need ??= new()).Add((e, p));
+        foreach (var e in _items) if (e.Width == 0 && Media.Is(e) && PathOf(e) is var p && !Thumbnails.Shared.Shape(e, p)) (need ??= new()).Add((e, p));
         return need;
-    }
-
-    private Task ReadSizes(List<(Entry E, string Path)> need)
-    {
-        if (!IsHandleCreated) return Task.CompletedTask;
-        _dimBusy = true;
-        return Task.Run(() =>
-        {
-            int n = 0;
-            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = 4 }, t =>
-            {
-                MediaSize.Read(t.E, t.Path);
-                if (Interlocked.Increment(ref n) % 30 == 0) try { BeginInvoke(() => { if (Tiles) Invalidate(); }); } catch { }
-            });
-            try { BeginInvoke(() => { _dimBusy = false; Invalidate(); }); } catch { }
-        });
     }
 
     private bool TileKey(Keys k, bool shift)
@@ -255,10 +242,9 @@ internal sealed partial class PaneView
         AskSizes();      // (first: what is known already shapes this picture)
         var grid = Grid; var area = _tileArea = new Rectangle(0, RowsTop, Width, RowsHeight);
         var (first, last) = grid.Visible();
-        var wanted = new HashSet<string>();
-        for (int i = first; i <= last; i++)
-            if (_items[i] is var e && Thumbs.Allowed(PathOf(e), e.Attr, always: true)) { var tb = grid.RectOf(i); wanted.Add(Thumbs.KeyOf(PathOf(e), e.Time, e.Size, Thumbs.Bucket(Math.Max(tb.Width, tb.Height)))); }
-        Thumbs.Want(this, wanted);      // (before asking: what is not on the screen when its turn comes is not loaded)
+        var shown = new List<(Entry, string, int)>();
+        for (int i = first; i <= last; i++) { var tb = grid.RectOf(i); shown.Add((_items[i], PathOf(_items[i]), Math.Max(tb.Width, tb.Height))); }
+        Thumbnails.Shared.OnScreen(this, shown);      // (before asking: what is not on the screen when its turn comes is not loaded)
         bool on = Active && !InBox;
         var oldSm = g.SmoothingMode; var oldIp = g.InterpolationMode;
         g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
@@ -267,9 +253,7 @@ internal sealed partial class PaneView
             var r = TileRect(grid, i);
             if (!r.IntersectsWith(area) || !r.IntersectsWith(clip)) continue;
             var it = _items[i]; string path = PathOf(it);
-            Bitmap? bmp = Thumbs.Allowed(path, it.Attr, always: true) ? Thumbs.Get(path, it.Time, it.Size, Thumbs.Bucket(Math.Max(r.Width, r.Height)), tile: true) : null;
-            if (bmp != null && (it.Width <= 0 || OnlinePath.Is(path) && MediaSize.Turn(it, bmp.Width, bmp.Height) != 0)) { MediaSize.FromPicture(it, path, bmp.Width, bmp.Height); BeginInvoke(() => Invalidate()); }      // (no size from the listing or the file, or an online service whose size and picture disagree: the shape of its picture, which the service turned itself)
-            DrawTile(g, p, r, it, bmp, i == _cursor, i == _tileHover, on);
+            DrawTile(g, p, r, it, Thumbnails.Shared.For(it, path, Math.Max(r.Width, r.Height), Use.Tile), i == _cursor, i == _tileHover, on);
         }
         g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
         if (_band) DrawBand(g, p);
@@ -278,15 +262,14 @@ internal sealed partial class PaneView
         if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures or videos", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
-    private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Bitmap? bmp, bool cursor, bool hover, bool on)
+    private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Picture? pic, bool cursor, bool hover, bool on)
     {
         int rad = Px(10);
         using var path = Gfx.Round(r, rad);
         using (var b = new SolidBrush(Theme.Blend(p.Field, p.Text, 0.03))) g.FillPath(b, path);
-        if (bmp != null)
+        if (pic != null)
         {
-            int turn = MediaSize.Turn(it, bmp.Width, bmp.Height);      // (a thumbnail Windows made without the EXIF orientation: turned like the picture is shown)
-            float bw = turn == 0 ? bmp.Width : bmp.Height, bh = turn == 0 ? bmp.Height : bmp.Width;
+            var bmp = pic.Bmp; int turn = pic.Turn; float bw = pic.Width, bh = pic.Height;
             float k = Math.Max(r.Width / bw, r.Height / bh);      // the picture fills the tile, the middle of it
             using var tb = new TextureBrush(bmp, WrapMode.Clamp);
             tb.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f); tb.RotateTransform(turn); tb.ScaleTransform(k, k); tb.TranslateTransform(-bmp.Width / 2f, -bmp.Height / 2f);
@@ -323,7 +306,7 @@ internal sealed partial class PaneView
         }
 
         // a video: a small play mark in the corner
-        if (bmp != null && Media.IsVideo(it))
+        if (pic != null && Media.IsVideo(it))
         {
             var pm = new Rectangle(r.Right - Px(8) - Px(24), r.Bottom - Px(8) - Px(24), Px(24), Px(24));
             using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(b, pm);
@@ -331,7 +314,7 @@ internal sealed partial class PaneView
         }
 
         // the name, on a small dark pill (a tile without a picture shows it in the middle already)
-        if (bmp != null && (hover || cursor && on))
+        if (pic != null && (hover || cursor && on))
         {
             const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
             int tw = TextRenderer.MeasureText(g, it.Name, _small, Size.Empty, f).Width, ph = Px(24), pw = Math.Min(r.Width - Px(16), tw + Px(20));

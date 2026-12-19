@@ -40,6 +40,10 @@ _Avoid_: repo root, project folder
 One use of the panel's inline editor, from the key that opens it (F2, F7, the address key) until Enter or Esc. It decides what is suggested and what Enter comes to; the panel only shows it.
 _Avoid_: editor (that is the text box), edit mode
 
+**Thumbnail**:
+The small picture of one file, as it is shown (turned upright), from Windows or from the online service. With it comes its **shape** (width to height), which is known before the picture is. The preview card and the tiles view both get them from `Thumbnails`.
+_Avoid_: preview (that is the card beside the cursor row), image
+
 **Tiles view**:
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on, and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
