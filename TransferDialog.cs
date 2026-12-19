@@ -2,28 +2,20 @@ namespace Twin;
 
 // F5 / F6: where the items go. The other panel's folder is fixed (shown above the field); what is typed below it is a path: folders to add
 // below it, then the name (TransferName). The remembered names are offered as in renaming and creating: folders for the parts before the
-// last "\", names (with the item's own extension) for the last one; Up / Down walk them, Tab takes the highlighted variable.
+// last "\", names (with the item's own extension) for the last one; Up / Down walk them, Tab takes the highlighted variable. The dialog only draws and
+// forwards what the user does; the text, the suggestions and what OK comes to are the TransferSession's.
 internal sealed class TransferDialog : ThemedForm
 {
-    private sealed record Row(string Show, List<(string Text, bool Folder)> From);
-
     private readonly Label _label = new() { AutoSize = false, UseMnemonic = false };
     private readonly Label _root = new() { AutoSize = false, UseMnemonic = false };
     private readonly FieldBox _box = new();
     private readonly RoundButton _ok = new() { Primary = true, DialogResult = DialogResult.OK }, _cancel = new() { DialogResult = DialogResult.Cancel };
     private readonly RoundButton _zip = new();      // a choice made before confirming: the items go into one new archive and the field names it
-    private readonly string _zipBase, _question;
-    private bool _asZip;
-    private string _nameText = "", _zipText = "";
+    private readonly TransferSession _s;
+    private bool _writing;      // the box is being written from the session: its change events are not the user's
     private readonly RenamePopup _pop = new();
-    private readonly List<Entry> _items;
-    private readonly string _rootPath, _rootShown;
-    private readonly Func<(List<string> Folders, List<string> Files)>? _patterns;
+    private readonly string _rootShown;
     private readonly Action<string, bool>? _used, _forgotten;
-    private List<RenameMask.Var> _vars = new();
-    private List<Row> _rows = new();
-    private int _tok = -1, _selVar = -1, _selRow = -1;
-    private string _rowText = "", _picked = "";
     private TransferName.Result? _result;
     private readonly int _wDesign = 600;
 
@@ -31,18 +23,20 @@ internal sealed class TransferDialog : ThemedForm
     {
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-        _items = items; _rootPath = rootPath; _patterns = patterns; _used = used; _forgotten = forgotten;
-        _label.Text = _question = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
-        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zipBase = zipBase; _zip.Click += (_, _) => SetZip(!_asZip);
+        _used = used; _forgotten = forgotten;
+        var (folders, files) = patterns?.Invoke() ?? (new List<string>(), new List<string>());
+        _s = new(new(items, rootPath, question, zipBase, folders, files));
+        _label.Text = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
+        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zip.Click += (_, _) => SetZip(!_s.AsZip);
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _ok, _cancel });
         AcceptButton = _ok; CancelButton = _cancel;
-        _box.Text = TransferName.Default(items);
-        _box.Input.TextChanged += (_, _) => Refresh2();
-        _box.Input.KeyUp += (_, _) => Refresh2();
-        _box.Input.MouseUp += (_, _) => Refresh2();
-        _pop.Picked += i => Pick(i);
-        _pop.Forget += Forget;
-        FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept(_asZip)) e.Cancel = true; };
+        _box.Text = _s.Text;
+        _box.Input.TextChanged += (_, _) => Typed();
+        _box.Input.KeyUp += (_, _) => Typed();
+        _box.Input.MouseUp += (_, _) => Typed();
+        _pop.Picked += i => { _s.PickRow(i); Show(); _box.Input.Focus(); };
+        _pop.Forget += i => { _s.Forget(i); Passed(); Show(); _box.Input.Focus(); };
+        FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept()) e.Cancel = true; };
         FormClosed += (_, _) => { _pop.Hide(); };
         ApplyLayout();
     }
@@ -95,98 +89,46 @@ internal sealed class TransferDialog : ThemedForm
     {
         base.OnShown(e);
         _box.Input.Focus();
-        var (st, len) = TransferName.Selection(_items); _box.Input.Select(st, len);
-        _pop.Show(this); Refresh2();
+        _pop.Show(this); Show();
     }
 
-    // ---- suggestions -------------------------------------------------------------------------------------------------
-    private List<Row> Rows(bool last)
+    // ---- the session and the box ------------------------------------------------------------------------------------------
+    // The user typed or moved the caret.
+    private void Typed()
     {
-        var l = new List<Row>();
-        if (_patterns?.Invoke() is not var (folders, files)) return l;
-        void Add(string show, string text, bool folder)
-        {
-            if (l.FirstOrDefault(x => x.Show.Equals(show, StringComparison.OrdinalIgnoreCase)) is { } same) same.From.Add((text, folder));
-            else l.Add(new(show, new() { (text, folder) }));
-        }
-        if (last) { foreach (var t in folders) Add(NamePatterns.ForRename(t), t, true); foreach (var t in files) Add(NamePatterns.ForRename(t), t, false); }      // the same as when renaming
-        else foreach (var t in folders) Add(t, t, true);
-        return l;
+        if (_writing || !IsHandleCreated) return;
+        _s.Typed(_box.Input.Text, _box.Input.SelectionStart, _box.Input.SelectionLength);
+        Draw();
     }
 
-    private void Refresh2()
+    // The session changed the text or the selection (a key, a pick, the ZIP choice): the box shows it.
+    private void Show()
+    {
+        var v = _s.View; var t = _box.Input;
+        _writing = true;
+        try { if (t.Text != v.Text) _box.Text = v.Text; t.Select(v.SelStart, v.SelLen); }
+        finally { _writing = false; }
+        Draw();
+    }
+
+    // The remembered names the user forgot go on to the settings.
+    private void Passed() { foreach (var (text, folder) in _s.TakeForgotten()) _forgotten?.Invoke(text, folder); }
+
+    private void Draw()
     {
         if (!IsHandleCreated || _pop.IsDisposed) return;
-        if (_asZip) { _pop.Hide(); return; }      // the field names the archive: nothing to suggest
-        string text = _box.Input.Text; int caret = Math.Clamp(_box.Input.SelectionStart, 0, text.Length);
-        if (_selRow >= 0 && text != _rowText) _selRow = -1;      // typed over
-        var vars = new List<RenameMask.Var>(); _tok = -1;
-        int lb = caret > 0 ? text.LastIndexOf('[', caret - 1) : -1;
-        if (lb >= 0 && !text.AsSpan(lb, caret - lb).Contains(']'))
-        {
-            _tok = lb; string typed = text.Substring(lb, caret - lb);
-            vars = RenameMask.Vars.Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-        if (!vars.SequenceEqual(_vars)) _selVar = -1;
-        _vars = vars; if (_selVar >= vars.Count) _selVar = -1;
-        _rows = vars.Count > 0 ? new() : Rows(TransferName.Segment(text, caret).Last);
-        if (_selRow >= _rows.Count) _selRow = -1;
-        var (_, problem) = TransferName.Resolve(text, _items, _rootPath);
-        string hint = problem ?? "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
-        _pop.SetState(vars, _selVar, new(), 0, hint, _rows.Select(r => r.Show).ToList(), _selRow);
+        var v = _s.View;
+        if (!v.Suggest) { _pop.Hide(); return; }      // the field names the archive: nothing to suggest
+        _pop.SetState(v.Vars.ToList(), v.VarSel, new(), 0, v.Hint, v.Rows.ToList(), v.RowSel);
         // the popup is as wide as the room left of the buttons (they are on the right): its lines are shortened, it never covers them
         _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_ok.Left, _cancel.Left) - _box.Left - Px(10));
         if (!_pop.Visible) _pop.Show(this);
     }
 
-    // The choice before confirming: the field then names the archive (nothing is renamed), else it names the items.
     private void SetZip(bool on)
     {
-        if (on == _asZip) return;
-        string text = _box.Input.Text;
-        _asZip = on; _zip.On = on;
-        if (on)
-        {
-            _nameText = text; _label.Text = "Name of the ZIP archive:";
-            _box.Text = _zipText.Length > 0 ? _zipText : TransferName.ZipDefault(_items, _zipBase) + ".zip";
-            string t = _box.Input.Text; _box.Input.Select(0, t.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? t.Length - 4 : t.Length);
-        }
-        else
-        {
-            _zipText = text; _label.Text = _question; _box.Text = _nameText;
-            if (_nameText == TransferName.Default(_items)) { var (st, len) = TransferName.Selection(_items); _box.Input.Select(st, len); }
-        }
-        ApplyLayout(); _zip.Invalidate(); _box.Input.Focus(); Refresh2();
-    }
-
-    private void ApplyVar(int i)
-    {
-        if (i < 0 || i >= _vars.Count || _tok < 0) return;
-        var t = _box.Input; string text = t.Text; int caret = Math.Clamp(t.SelectionStart, 0, text.Length);
-        string tok = _vars[i].Token; int at = _tok;
-        t.Text = text[..at] + tok + text[caret..]; t.SelectionStart = at + tok.Length; t.SelectionLength = 0;
-        _selVar = -1; Refresh2();
-    }
-
-    // A remembered name replaces the part the caret is in; its [Name] is selected to be typed over.
-    private void Pick(int i)
-    {
-        if (i < 0 || i >= _rows.Count) return;
-        var t = _box.Input; string text = t.Text;
-        var (s, e, last) = TransferName.Segment(text, t.SelectionStart);
-        var row = _rows[i]; var full = text[..s] + row.Show + text[e..];
-        _selRow = i; _rowText = full; if (last) _picked = row.Show;
-        t.Text = full;
-        var (st, len) = NamePatterns.Selection(row.Show, false); t.Select(s + st, len);
-        Refresh2(); t.Focus();
-    }
-
-    private void Forget(int i)
-    {
-        if (i < 0 || i >= _rows.Count) return;
-        var row = _rows[i]; _rows.RemoveAt(i); _selRow = -1;
-        foreach (var (text, folder) in row.From) _forgotten?.Invoke(text, folder);
-        Refresh2(); _box.Input.Focus();
+        _s.SetZip(on); _zip.On = _s.AsZip; _label.Text = _s.View.Label;
+        ApplyLayout(); _zip.Invalidate(); _box.Input.Focus(); Show();
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -194,36 +136,28 @@ internal sealed class TransferDialog : ThemedForm
         if (_box.Input.Focused)
         {
             var k = keyData & Keys.KeyCode; bool shift = (keyData & Keys.Shift) != 0, plain = (keyData & (Keys.Control | Keys.Alt)) == 0;
-            if (plain && k == Keys.Tab) { if (_vars.Count > 0) ApplyVar(_selVar >= 0 ? _selVar : 0); return true; }      // not on to the buttons
-            if (plain && k == Keys.Enter && _vars.Count > 0 && _selVar >= 0) { ApplyVar(_selVar); return true; }
-            if (plain && k is Keys.Up or Keys.Down)
+            EditSession.EditKey? key = !plain ? null : k switch
             {
-                bool down = k == Keys.Down;
-                if (_vars.Count > 0) { int n = _vars.Count; _selVar = down ? (_selVar + 1) % n : (_selVar <= 0 ? n - 1 : _selVar - 1); Refresh2(); return true; }
-                if (_rows.Count > 0) { int n = _rows.Count; Pick(down ? (_selRow + 1) % n : (_selRow <= 0 ? n - 1 : _selRow - 1)); return true; }
+                Keys.Tab => EditSession.EditKey.Tab, Keys.Enter => EditSession.EditKey.Enter, Keys.Up => EditSession.EditKey.Up, Keys.Down => EditSession.EditKey.Down,
+                Keys.Delete when shift => EditSession.EditKey.Forget, _ => null
+            };
+            if (key is { } ek)
+            {
+                bool used = _s.Key(ek);
+                if (used) { Passed(); Show(); }
+                if (used || ek == EditSession.EditKey.Tab) return true;      // Tab: not on to the buttons
             }
-            if (plain && shift && k == Keys.Delete && _selRow >= 0) { Forget(_selRow); return true; }
         }
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    // OK: what is typed must lead to names; the patterns used are remembered (folders for the parts, names for the last one).
-    private bool Accept(bool zip)
+    // OK: what is typed must lead to names; the names with variables are remembered.
+    private bool Accept()
     {
-        string text = _box.Input.Text;
-        if (zip)      // the text names the archive; what was typed for the names of the items is not remembered
-        {
-            var (path, _) = TransferName.ResolveZip(text, _items, _rootPath, _zipBase);
-            if (path == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
-            _result = new TransferName.Result(new(), new()) { Zip = path };
-            return true;
-        }
-        var (res, problem) = TransferName.Resolve(text, _items, _rootPath);
-        if (res == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
-        _result = res;
-        var parts = text.Split('\\', '/');
-        foreach (var d in parts[..^1]) if (NamePatterns.Of(d, null) is { } p) _used?.Invoke(p, true);
-        if (NamePatterns.Of(parts[^1], _picked.Length > 0 ? _picked : null) is { } n && NamePatterns.Strip(n) is { Length: > 0 } s && !NamePatterns.IsName(s)) _used?.Invoke(s, false);
+        var o = _s.Commit();
+        if (o.Result == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
+        _result = o.Result;
+        foreach (var (pattern, folder) in o.Remember) _used?.Invoke(pattern, folder);
         return true;
     }
 

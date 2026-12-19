@@ -74,8 +74,7 @@ internal sealed class EditSession
     private int _sugSel = -1, _sugTok = -1;
     private readonly Queue<(string Pattern, bool Folder)> _forgotten = new();
     // renaming: the remembered names as they read for renaming (the item keeps its extension), and which one was picked
-    private sealed record Pat(string Show, List<(string Text, bool Folder)> From);
-    private List<Pat> _rpats = new();
+    private List<NamePatterns.Row> _rpats = new();
     private int _patSel = -1;
     private string _patText = "", _patPick = "";      // what applying the picked one put in the editor; the picked one
 
@@ -159,13 +158,13 @@ internal sealed class EditSession
         if (Mode != Kind.NewItem && _sugg.Count == 0 && _rpats.Count > 0)      // the remembered names are shown
         {
             int n = _rpats.Count;
-            if (key is EditKey.Up or EditKey.Down) { ApplyPat(key == EditKey.Down ? (_patSel + 1) % n : (_patSel <= 0 ? n - 1 : _patSel - 1)); return true; }
+            if (key is EditKey.Up or EditKey.Down) { ApplyPat(NamePatterns.Cycle(_patSel, n, key == EditKey.Down)); return true; }
             if (key == EditKey.Forget && _patSel >= 0) { ForgetPat(_patSel); return true; }
         }
         if (_sugg.Count > 0 && key is EditKey.Up or EditKey.Down)
         {
             int n = _sugg.Count;
-            _sugSel = key == EditKey.Down ? (_sugSel + 1) % n : (_sugSel <= 0 ? n - 1 : _sugSel - 1);
+            _sugSel = NamePatterns.Cycle(_sugSel, n, key == EditKey.Down);
             return true;
         }
         if (_sugg.Count > 0 && key == EditKey.Enter && _sugSel >= 0) { ApplySugg(_sugSel); return true; }
@@ -305,17 +304,7 @@ internal sealed class EditSession
     private static bool Bad(string name) => name.Length == 0 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0;
 
     // The remembered names as they read for renaming: the item keeps its extension ("[Name] [D].[E]"); the same one for folders and files is one row.
-    private List<Pat> RnPatterns()
-    {
-        var l = new List<Pat>();
-        foreach (var (text, folder) in _rc!.FolderPatterns.Select(t => (t, true)).Concat(_rc.FilePatterns.Select(t => (t, false))))
-        {
-            var show = NamePatterns.ForRename(text);
-            if (l.FirstOrDefault(x => x.Show.Equals(show, StringComparison.OrdinalIgnoreCase)) is { } same) same.From.Add((text, folder));
-            else l.Add(new(show, new() { (text, folder) }));
-        }
-        return l;
-    }
+    private List<NamePatterns.Row> RnPatterns() => NamePatterns.Rows(_rc!.FolderPatterns, _rc.FilePatterns, true);
 
     // Up / Down walk the remembered names (when no "[" list is open); the name is put in the editor with its [Name] selected.
     private void ApplyPat(int i)
@@ -344,7 +333,7 @@ internal sealed class EditSession
 
     // What was typed for renaming, as a pattern to remember (null = nothing); without the extension, which is the item's own.
     private (string Pattern, bool Folder)? Remembered(string typed, bool folder) =>
-        NamePatterns.Of(typed, _patPick.Length > 0 ? _patPick : null) is { } p && NamePatterns.Strip(p) is { Length: > 0 } s && !NamePatterns.IsName(s) ? (s, folder) : null;
+        NamePatterns.Worth(typed, _patPick.Length > 0 ? _patPick : null) is { } s ? (s, folder) : null;
 
     private Outcome CommitOne()
     {
@@ -405,10 +394,8 @@ internal sealed class EditSession
     private void ApplySugg(int i)
     {
         if (i < 0 || i >= _sugg.Count || _sugTok < 0) return;
-        int caret = Math.Clamp(_selStart, 0, _text.Length);
-        string tok = _sugg[i].Token; int at = _sugTok;
-        _text = _text[..at] + tok + _text[caret..];
-        _selStart = at + tok.Length; _selLen = 0;
+        (_text, _selStart) = NamePatterns.InsertVar(_text, _selStart, _sugTok, _sugg[i].Token);
+        _selLen = 0;
         if (Mode == Kind.NewItem) Retype();
         _sugSel = -1;
         Recompute();
@@ -419,16 +406,8 @@ internal sealed class EditSession
     {
         if (Mode == Kind.Address) return;      // no variables in an address
         if (_patSel >= 0 && _text != _patText) _patSel = -1;      // typed over
-        int caret = Math.Clamp(_selStart, 0, _text.Length);
-        var sugg = new List<RenameMask.Var>();
-        _sugTok = -1;
-        int lb = caret > 0 ? _text.LastIndexOf('[', caret - 1) : -1;
-        if (lb >= 0 && !_text.AsSpan(lb, caret - lb).Contains(']'))
-        {
-            _sugTok = lb;
-            string typed = _text.Substring(lb, caret - lb);
-            sugg = (Mode == Kind.NewItem ? RenameMask.NewVars : RenameMask.Vars).Where(v => v.Token.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
+        var (tok, sugg) = NamePatterns.OpenVars(_text, _selStart, Mode == Kind.NewItem ? RenameMask.NewVars : RenameMask.Vars);
+        _sugTok = tok;
         if (!sugg.SequenceEqual(_sugg)) _sugSel = -1;
         _sugg = sugg;
         if (_sugSel >= sugg.Count) _sugSel = -1;

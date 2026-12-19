@@ -34,22 +34,16 @@ internal static class TransferName
     }
 
     // `root` is the fixed folder (its name is [F] while there is no folder of its own below it). Problem = what is wrong, Result is then null.
-    public static (Result? Result, string? Problem) Resolve(string text, IReadOnlyList<Entry> items, string root)
+    public static (Result? Result, string? Problem) Resolve(string text, IReadOnlyList<Entry> items, string root, DateTime? now = null)
     {
         var parts = text.Split(Seps);
         var mask = parts[^1];
         var dirs = new List<string>(); var names = new List<string>();
         for (int i = 0; i < items.Count; i++)
         {
-            var dir = new List<string>(); string where = root;
-            foreach (var raw in parts[..^1])
-            {
-                var d = RenameMask.Expand(raw, items[i], where, i).Trim();
-                if (d.Length == 0) continue;
-                if (Bad(d) is { } p) return (null, p);
-                dir.Add(d); where = System.IO.Path.Combine(where, d);
-            }
-            var n = mask.Trim().Length == 0 ? items[i].Name : RenameMask.Expand(mask, items[i], where, i).Trim();
+            var (dir, where, problem) = Folders(parts[..^1], items[i], root, i, now);
+            if (problem != null) return (null, problem);
+            var n = mask.Trim().Length == 0 ? items[i].Name : RenameMask.Expand(mask, items[i], where, i, now).Trim();
             if (n.Length == 0) return (null, "Empty name");
             if (Bad(n) is { } q) return (null, q);
             dirs.Add(string.Join("\\", dir)); names.Add(n);
@@ -69,25 +63,33 @@ internal static class TransferName
 
     // "Copy as ZIP": the text is the archive's path below the fixed folder (folders, then the name; ".zip" is added when missing; the item's own
     // ending is dropped, since the field starts with the item's name). Worked out with the first item as the reference. Path = "dirs\name.zip".
-    public static (string? Path, string? Problem) ResolveZip(string text, IReadOnlyList<Entry> items, string root, string zipBase)
+    public static (string? Path, string? Problem) ResolveZip(string text, IReadOnlyList<Entry> items, string root, string zipBase, DateTime? now = null)
     {
         if (items.Count == 0) return (null, "Nothing to pack");
         var parts = text == Default(items) ? new[] { ZipDefault(items, zipBase) } : text.Split(Seps);
-        var dir = new List<string>(); string where = root;
-        foreach (var raw in parts[..^1])
-        {
-            var d = RenameMask.Expand(raw, items[0], where, 0).Trim();
-            if (d.Length == 0) continue;
-            if (Bad(d) is { } p) return (null, p);
-            dir.Add(d); where = System.IO.Path.Combine(where, d);
-        }
+        var (dir, where, problem) = Folders(parts[..^1], items[0], root, 0, now);
+        if (problem != null) return (null, problem);
         var mask = parts[^1];
-        var n = mask.Trim().Length == 0 ? ZipDefault(items, zipBase) : RenameMask.Expand(mask, items[0], where, 0).Trim();
+        var n = mask.Trim().Length == 0 ? ZipDefault(items, zipBase) : RenameMask.Expand(mask, items[0], where, 0, now).Trim();
         if (items.Count == 1 && !items[0].IsDir && items[0].Ext.Length > 0 && n.EndsWith("." + items[0].Ext, StringComparison.OrdinalIgnoreCase)) n = n[..^(items[0].Ext.Length + 1)];
         if (n.Length == 0) return (null, "Empty name");
         if (!n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) n += ".zip";
         if (Bad(n) is { } q) return (null, q);
         return (string.Join("\\", dir.Append(n)), null);
+    }
+
+    // The folder parts worked out for one item: the ones that are left (empty ones drop out), the folder they lead to, or what is wrong.
+    private static (List<string> Dir, string Where, string? Problem) Folders(string[] parts, Entry item, string root, int index, DateTime? now)
+    {
+        var dir = new List<string>(); string where = root;
+        foreach (var raw in parts)
+        {
+            var d = RenameMask.Expand(raw, item, where, index, now).Trim();
+            if (d.Length == 0) continue;
+            if (Bad(d) is { } p) return (dir, where, p);
+            dir.Add(d); where = System.IO.Path.Combine(where, d);
+        }
+        return (dir, where, null);
     }
 
     private static string? Bad(string part) =>
