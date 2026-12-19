@@ -14,9 +14,9 @@ internal sealed class PaneLocation
 
     public string Path { get; }
     public LocationKind Kind { get; }
-    public (string Zip, string Inner)? Archive { get; }      // the archive file and the folder inside it ('/' separators)
+    public ArchiveAddress? Archive { get; }      // the archive file and the folder inside it ('/' separators)
 
-    private PaneLocation(string path, LocationKind kind, (string, string)? archive) { Path = path; Kind = kind; Archive = archive; }
+    private PaneLocation(string path, LocationKind kind, ArchiveAddress? archive) { Path = path; Kind = kind; Archive = archive; }
 
     public static PaneLocation Of(string path) => Make(path.StartsWith(@"\\?\") ? Native.Exact(path) : path);      // (leaving a folder with an odd name: back to normal paths)
     private static PaneLocation Make(string path) =>

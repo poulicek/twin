@@ -110,7 +110,7 @@ internal sealed partial class PaneView : Control
     public bool InCloud => _inCloud;
     // inside a .zip archive: (archive file, folder inside it with '/' separators)
     public PaneLocation Where => _loc;
-    public (string Zip, string Inner)? ZipInfo => _loc.Archive;
+    public ArchiveAddress? ZipInfo => _loc.Archive;
     public bool InZip => _loc.Kind == LocationKind.Zip;
     public bool InOnline => _loc.Kind == LocationKind.Online;                // a folder of the online OneDrive (onedrive:\...)
 
@@ -477,13 +477,12 @@ internal sealed partial class PaneView : Control
         if (e.IsDir) { Navigate(full, ".."); return; }
         if (InOnline) { OpenCopy("Downloading " + e.Name + "…", () => OnlineServices.Of(full).CopyToOpen(full, e.Time)); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
-        if (ZipInfo is { } zi) { var inner = ZipEntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
+        if (ZipInfo is { } zi) { var inner = zi.EntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
         try { Native.Open(full, _path); }
         catch (Exception ex) { ShowMessage(ex); }
     }
 
     // The name inside the archive of an item shown here (a search hit lies in a folder below the one searched).
-    public string ZipEntryOf(Entry e) => string.Join('/', new[] { ZipInfo!.Value.Inner, e.Folder?.Replace('\\', '/') ?? "", e.Name }.Where(p => p.Length > 0));
 
     // Enter on a file online or in an archive: a temporary copy opens with its program (read-only: changes do not go back)
     private async void OpenCopy(string text, Func<string> copy)

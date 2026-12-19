@@ -6,8 +6,11 @@ namespace Twin;
 // archive file is the "drive", inner folders use '\' on screen and '/' inside the archive).
 internal static class ZipPath
 {
+    // Looks at the disk (an archive is a ".zip" file that exists); tests replace it to count the probes.
+    internal static Func<string, bool> Exists = File.Exists;
+
     // "C:\a\b.zip\x\y" -> ("C:\a\b.zip", "x/y"); null when no part of the path is an existing .zip file.
-    public static (string Zip, string Inner)? Split(string path)
+    public static ArchiveAddress? Split(string path)
     {
         if (path.Length < 5) return null;
         int i = 0;
@@ -17,12 +20,15 @@ internal static class ZipPath
             if (end == path.Length || path[end] == '\\')
             {
                 var z = path[..end];
-                try { if (File.Exists(z)) return (z, path[end..].Trim('\\').Replace('\\', '/')); } catch { }
+                try { if (Exists(z)) return new(z, ArchiveAddress.ToEntry(path[end..])); } catch { }
             }
             i = end;
         }
         return null;
     }
+
+    // The address of an item that lies INSIDE an archive; null for the archive file itself (an item of its folder) and for anything else.
+    public static ArchiveAddress? Inside(string itemPath) => Split(itemPath) is { IsRoot: false } a ? a : null;
 }
 
 // Names are the same when they differ only in upper / lower case, as on the disk. An archive may still hold such pairs ("a.txt" and "A.txt"):

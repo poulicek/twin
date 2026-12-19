@@ -68,7 +68,7 @@ internal sealed class Transfer
     // it throws (the first problem) or, when the user stopped it, OperationCanceledException.
     public static void Pack(IReadOnlyList<OnlineItem> items, string stage, string zip, ICloud? cloud = null, IWorkProgress? progress = null)
     {
-        static bool OnDisk(OnlineItem i) => KindOf(i) == LocationKind.Folder;      // (the place the item is in: an archive file on the disk is a file of a folder)
+        static bool OnDisk(OnlineItem i) => !OnlinePath.Is(i.Path) && ZipPath.Inside(i.Path) == null;      // (the place the item is in: an archive file on the disk is a file of a folder)
         var files = items.Where(OnDisk).Select(i => i.Path).ToList();
         if (items.Where(i => !OnDisk(i)).ToList() is { Count: > 0 } other)
         {
@@ -111,7 +111,10 @@ internal sealed class Transfer
     private static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
     // The kind of place an item is in (an archive itself is a file in a folder).
-    private static LocationKind KindOf(OnlineItem item) => PaneLocation.Of(PaneLocation.ParentOf(item.Path) ?? "").Kind is var k && k == LocationKind.ThisPc ? LocationKind.Folder : k;
+    // (The disk is asked once per item: the answer is kept.)
+    private readonly Dictionary<string, ArchiveAddress?> _inside = new(StringComparer.Ordinal);      // (an archive may hold names that differ only in case)
+    private ArchiveAddress? Inside(OnlineItem item) => OnlinePath.Is(item.Path) ? null : _inside.TryGetValue(item.Path, out var a) ? a : _inside[item.Path] = ZipPath.Inside(item.Path);
+    private LocationKind KindOf(OnlineItem item) => OnlinePath.Is(item.Path) ? LocationKind.Online : Inside(item) != null ? LocationKind.Zip : LocationKind.Folder;
 
     private List<Entry> List(string dir) => OnlinePath.Is(dir) ? _cloud.List(dir) : PaneLocation.Of(dir).List(true, null).Items;
 
@@ -154,7 +157,7 @@ internal sealed class Transfer
         if (_to.Archive is { } into) Pack(into, steps, progress);
         else
         {
-            foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => ZipPath.Split(n.Item.Path)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList(), progress);
+            foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => Inside(n.Item)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList(), progress);
             Online(steps.Where(n => n.State == State.Waiting).ToList(), say, progress);
         }
         var r = new Result { Cancelled = progress?.Cancelled == true, Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)) };
@@ -167,16 +170,16 @@ internal sealed class Transfer
         return r;
     }
 
-    private static void Pack((string Zip, string Inner) into, List<Node> steps, IWorkProgress? progress)
+    private static void Pack(ArchiveAddress into, List<Node> steps, IWorkProgress? progress)
     {
         if (steps.Count == 0) return;
-        ZipOps.Add(into.Zip, steps.Select(n => (n.Item.Path, Join(n.Dir, n.Name)[(into.Zip.Length + 1)..].Replace('\\', '/'), n.Clash)).ToList(), progress);
+        ZipOps.Add(into.Zip, steps.Select(n => (n.Item.Path, into.EntryBelow(Join(n.Dir, n.Name)), n.Clash)).ToList(), progress);
         foreach (var n in steps) n.State = State.Arrived;
     }
 
-    private static void Unpack(string zip, List<Node> steps, IWorkProgress? progress)
+    private void Unpack(string zip, List<Node> steps, IWorkProgress? progress)
     {
-        var answers = ZipOps.Extract(zip, steps.Select(n => (ZipPath.Split(n.Item.Path)!.Value.Inner, n.Item.IsDir, n.Dir, n.Name)).ToList(), progress);
+        var answers = ZipOps.Extract(zip, steps.Select(n => (Inside(n.Item)!.Value.Inner, n.Item.IsDir, n.Dir, n.Name)).ToList(), progress);
         for (int i = 0; i < steps.Count; i++) if (answers[i] is { } problem) steps[i].Fail(problem); else steps[i].State = State.Arrived;
     }
 
@@ -216,7 +219,7 @@ internal sealed class Transfer
                 catch (Exception ex) { r.Kept.Add(path); r.Failed.Add((n.Name, "copied, but the original is still there: " + ex.Message)); }
             else if (KindOf(n.Item) == LocationKind.Zip)
             {
-                var (zip, inner) = ZipPath.Split(path)!.Value;
+                var (zip, inner) = Inside(n.Item)!.Value;
                 if (!fromZip.TryGetValue(zip, out var l)) fromZip[zip] = l = new();
                 l.Add((inner, n.Item.IsDir));
             }
@@ -228,7 +231,7 @@ internal sealed class Transfer
             {
                 var still = ZipOps.Still(zip, entries);      // stopped on the way: some are out already
                 if (still.Count == 0) continue;
-                r.Kept.AddRange(still.Select(e => zip + "\\" + e.Name.Replace('/', '\\')));
+                r.Kept.AddRange(still.Select(e => ArchiveAddress.Root(zip).DisplayOf(e.Name)));
                 r.Failed.Add((Path.GetFileName(zip), $"extracted, but {still.Count} still in the archive: " + ex.Message));
             }
     }

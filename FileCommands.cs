@@ -225,7 +225,7 @@ internal sealed class FileCommands
     private Func<Task> TakeAway(PaneView src, List<Entry> items, List<string> paths, bool permanent)
     {
         bool online = src.InOnline; var zip = src.ZipInfo;
-        var names = zip != null ? items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList() : null;
+        var names = zip is { } za ? items.Select(i => (za.EntryOf(i), i.IsDir)).ToList() : null;
         return async () =>
         {
             if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
@@ -308,7 +308,7 @@ internal sealed class FileCommands
         {
             foreach (var zip in zips)
             {
-                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(zip + "\\" + e.Name, e.IsDir, e.Time)).ToList());
+                var items = await Task.Run(() => PaneLocation.Of(zip).List(true, null).Items.Select(e => new OnlineItem(ArchiveAddress.Root(zip).DisplayOf(e.Name), e.IsDir, e.Time)).ToList());
                 var to = here ? Path.GetDirectoryName(zip)! : ZipOps.FolderFor(zip);
                 if (!here) Directory.CreateDirectory(to);
                 var r = await Carry(items, to, false, src, "Extract");

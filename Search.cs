@@ -106,7 +106,7 @@ internal sealed class Search
     {
         if (ZipPath.Split(Query.Root) is { } z)      // (an archive that is gone does not answer: nothing is dropped)
         {
-            var inner = hits.ToDictionary(x => x, x => string.Join('/', new[] { z.Inner, x.Folder?.Replace('\\', '/') ?? "", x.Name }.Where(p => p.Length > 0)));
+            var inner = hits.ToDictionary(x => x, x => z.EntryOf(x));
             var left = ZipOps.Still(z.Zip, hits.Select(x => (inner[x], x.IsDir)).ToList());
             return hits.Where(x => !left.Contains((inner[x], x.IsDir))).ToHashSet();
         }
