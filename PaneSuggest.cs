@@ -9,6 +9,7 @@ internal sealed partial class PaneView
     private RenamePopup? _sugPop;
     private List<SearchSuggestions.Row> _sugRows = new();
     private int _sugSel = -1;
+    private bool _sugOff;      // a row was picked: nothing more is offered until the box gets the focus again
 
     public Func<IReadOnlyList<string>>? RecentSearches;
     public event Action<string>? SearchRemembered;
@@ -23,7 +24,7 @@ internal sealed partial class PaneView
 
     private void UpdateSuggest()
     {
-        if (!SuggestWanted()) { HideSuggest(); return; }
+        if (_sugOff || !SuggestWanted()) { HideSuggest(); return; }
         _sugRows = SearchSuggestions.For(RecentSearches?.Invoke() ?? Array.Empty<string>(), !OnlinePath.Is(_query.Root));
         if (_sugRows.Count == 0) { HideSuggest(); return; }
         if (_sugPop == null)
@@ -31,15 +32,17 @@ internal sealed partial class PaneView
             _sugPop = new RenamePopup();
             _sugPop.Picked += PickSuggest;
             _sugPop.Forget += ForgetSuggest;
+            if (FindForm() is { } form) { form.Deactivate += (_, _) => HideSuggest(); form.LocationChanged += (_, _) => HideSuggest(); }
         }
         _sugSel = Math.Min(_sugSel, _sugRows.Count - 1);
+        _sugPop.Glyphs = _sugRows.Select(r => r.Recent ? "\uE81C" : "\uEB9F").ToList();
         _sugPop.Fixed = _sugRows.Count(r => !r.Recent);
         _sugPop.SetState(new(), -1, new(), 0, _sugRows.Any(r => r.Recent) ? "Shift+Del forgets a search" : "", _sugRows.Select(r => r.Label).ToList(), _sugSel);
         _sugPop.PlaceAt(RectangleToScreen(_rAddr), _rAddr.Width);
         if (!_sugPop.Visible) _sugPop.Show(FindForm());
     }
 
-    private void HideSuggest() { _sugSel = -1; if (_sugPop is { Visible: true }) _sugPop.Hide(); }
+    private void HideSuggest() { _sugSel = -1; _sugPop?.Hide(); }
 
     // Arrows pick a row, Enter takes it, Shift+Del forgets a recent search. True when the key was used.
     private bool SuggestKey(KeyEventArgs e)
@@ -62,10 +65,11 @@ internal sealed partial class PaneView
     {
         if (i < 0 || i >= _sugRows.Count) return;
         var q = _sugRows[i].Query;
-        HideSuggest();
+        _sugOff = true; HideSuggest();
         _sbox.Text = q; _sbox.SelectionStart = q.Length;
         _sDebounce.Stop(); RunSearch(q); RememberSearch(q);
-        Focus();
+        Focus(); HideSuggest();
+        BeginInvoke(HideSuggest);      // (whatever the focus change brings, the list stays away)
     }
 
     private void ForgetSuggest(int i)

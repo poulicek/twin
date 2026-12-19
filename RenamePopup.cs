@@ -10,11 +10,12 @@ internal sealed class RenamePopup : Form
     private List<Prev> _prev = new();
     private int _sel = -1, _more;
     private string _hint = "";
-    private Font _f = null!, _small = null!;
+    private Font _f = null!, _small = null!, _ico = null!;
     public event Action<int>? Picked;
     public event Action<int>? Forget;      // the × of a remembered name
     private List<string> _pats = new();      // remembered names, when no variable list is open
     private int _patSel = -1, _hover = -1;
+    public List<string>? Glyphs;      // an icon (Segoe Fluent glyph) before each remembered row, "" = none
     public int Fixed;      // the first rows are not remembered names: no × (the address bar's preset)
 
     public RenamePopup()
@@ -42,10 +43,11 @@ internal sealed class RenamePopup : Form
     {
         _sugg = sugg; _sel = sel; _prev = prev; _more = more; _hint = hint; _pats = pats ?? new(); _patSel = patSel; if (_hover >= Rows) _hover = -1;
         float s = DeviceDpi / 96f;
-        _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
+        _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s); _ico ??= Ui.IconFont(15f * s);
         Invalidate();
     }
 
+    private bool HasGlyphs => Glyphs != null && Glyphs.Any(g => g.Length > 0);
     private int Rows => _pats.Count > 0 ? _pats.Count : _sugg.Count;
 
     private int ContentHeight()
@@ -63,7 +65,7 @@ internal sealed class RenamePopup : Form
         float s = DeviceDpi / 96f;
         _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
         int w = minWidth;
-        foreach (var t in _pats) w = Math.Max(w, Px(60) + TextRenderer.MeasureText(t, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
+        foreach (var t in _pats) w = Math.Max(w, Px(60) + (HasGlyphs ? Px(26) : 0) + TextRenderer.MeasureText(t, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
         foreach (var v in _sugg) w = Math.Max(w, Px(150) + TextRenderer.MeasureText(v.Desc, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
         int oldW = OldColumnWidth();
         foreach (var p in _prev) w = Math.Max(w, Px(70) + oldW + TextRenderer.MeasureText(p.New, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
@@ -116,7 +118,13 @@ internal sealed class RenamePopup : Form
                 Gfx.FillRound(g, p.CursorOn, row, Px(5));
                 Gfx.StrokeRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.5), row, Px(5), 1f);
             }
-            TextRenderer.DrawText(g, _pats[i], _f, new Rectangle(row.X + Px(10), y, row.Width - Px(50), SugH), p.Text, nf);
+            int tx = Px(10);
+            if (HasGlyphs)
+            {
+                if (i < Glyphs!.Count && Glyphs[i].Length > 0) Gfx.Glyph(g, Glyphs[i], _ico, new Rectangle(row.X + Px(6), y, Px(22), SugH), p.AccentText);
+                tx += Px(26);
+            }
+            TextRenderer.DrawText(g, _pats[i], _f, new Rectangle(row.X + tx, y, row.Width - tx - Px(40), SugH), p.Text, nf);
             if (i >= Fixed && (i == _hover || i == _patSel))
             {
                 var x = CrossAt(i); bool on = i == _hover && OnCross(PointToClient(MousePosition));
