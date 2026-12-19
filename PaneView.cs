@@ -875,7 +875,7 @@ internal sealed partial class PaneView : Control
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
             () => _items.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
-            n => !online && System.IO.Path.Exists(System.IO.Path.Combine(folder, n)),
+            n => !online && new DiskPlace().Taken(folder, n),
             choices, folderPatterns ?? Array.Empty<string>(), filePatterns ?? Array.Empty<string>()));
         BeginNew(ses.Text);
         StartSession(ses);
@@ -977,15 +977,14 @@ internal sealed partial class PaneView : Control
         try
         {
             if (InOnline) { _ = CreateOnline(text, nc is { IsFolder: false, Make: not null } ? nc : null); return; }
-            var full = System.IO.Path.Combine(_path, text);
-            if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); _list.Focus(text); EnsureVisible(); return; }
-            if (nc is not { IsFolder: false }) Directory.CreateDirectory(full);
-            else
+            bool file = nc is { IsFolder: false };
+            if (PlaceOperations.Make(Place(), _path, text, !file, file ? nc!.Pack ?? nc.Make : null) is { } refused)
             {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
-                if (nc.Pack is { } pack) { pack(full); return; }
-                nc.Make?.Invoke(full);
+                ShowMessage(refused.Message);
+                if (refused.Taken) { _list.Focus(text); EnsureVisible(); }
+                return;
             }
+            if (file && nc!.Pack != null) return;      // the archive is made in the background and announces itself
             Arrived(System.IO.Path.Combine(_path, text.Split('\\', '/')[0]));
         }
         catch (Exception ex) { ShowMessage(ex); }
@@ -1037,21 +1036,14 @@ internal sealed partial class PaneView : Control
     // file = a file type from the New list: made empty (or from its template) in a temporary folder and uploaded; null = a folder
     private async Task CreateOnline(string name, NewChoice? file = null)
     {
-        if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
-        if (_items.Any(x => !x.IsUp && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { ShowMessage("Already exists: " + name); return; }
-        var dir = _path;
+        var dir = _path; var place = Place();
+        if (PlaceOperations.Vet(place, dir, name) is { } refused) { ShowMessage(refused.Message); return; }
         var made = _made.Add(dir, name, file == null);
         if (!InResults) { _list.Renew(_items.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
         using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…");
         try
         {
-            await Task.Run(() =>
-            {
-                if (file == null) { OnlineServices.Of(dir).CreateFolder(dir, name); return; }
-                var tmp = TempCopies.Default.NewFolder("new");
-                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineServices.Of(dir).CreateFile(dir, name, File.ReadAllBytes(f)); }
-                finally { try { Directory.Delete(tmp, true); } catch { } }
-            });
+            await Task.Run(() => { if (file == null) place.MakeFolder(dir, name); else place.MakeFile(dir, name, file.Make!, false); });
             _made.Finished(made);
             if (InResults || !PaneLocation.Same(dir, _path)) ShowMessage($"Created {name} in {dir}"); else _nav.Refresh();
         }
@@ -1063,11 +1055,14 @@ internal sealed partial class PaneView : Control
         }
     }
 
+    // The operations on the items of this panel's place; online, a name is taken when the list shown has it.
+    private IPlace Place() => InOnline ? new OnlinePlace(n => _items.Any(x => !x.IsUp && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase))) : new DiskPlace();
+
     private async Task RenameOnline(Entry e, string name)
     {
         using var busy = Busy("Renaming…");
-        var src = PathOf(e);
-        try { await Task.Run(() => OnlineServices.Of(src).Rename(src, name)); Renamed(new() { (e, name) }); }
+        var src = PathOf(e); var place = Place();
+        try { await Task.Run(() => PlaceOperations.Rename(place, src, e.IsDir, name)); Renamed(new() { (e, name) }); }
         catch (Exception ex) { ShowMessage(ex); }
     }
 

@@ -5,7 +5,7 @@ namespace Twin;
 // An online drive service (OneDrive, Google Drive): everything the rest of Twin needs from one, so that nothing outside the adapters asks which it is.
 // A path finds its service in `OnlineServices.For`; what delete means, how names look and how accounts are told apart is the adapter's own business.
 // Two adapters satisfy it (OnlineDrive for OneDrive, GoogleDrive for Google Drive); a new service is a third one, plus its kind of place in PaneLocation.
-internal interface IOnlineService
+internal interface IOnlineService : IOnlineWrites
 {
     // ---- the service and its accounts (the menus are made from these) -------------------------------------------------
     string Name { get; }
@@ -31,10 +31,7 @@ internal interface IOnlineService
     List<Entry> Read(string path, Regex? filter);
     IEnumerable<Entry> Search(string root, string text);       // the service's own search; which hits count is Search.cs's decision
     string WebUrl(string path);
-    void CreateFolder(string parent, string name);
-    void CreateFile(string parent, string name, byte[] contents);      // refused when the name is taken
     string EnsureFolders(string parent, IEnumerable<string> names);
-    void Rename(string path, string newName);
     void Delete(string path);                                  // to the recycle bin / trash of the service
     string Duplicate(OnlineItem item);                         // a copy next to the original; returns the new name
     byte[]? Thumbnail(string path, int size);                  // the service's own small picture of a file (image bytes, about `size` pixels or more); null = it has none
