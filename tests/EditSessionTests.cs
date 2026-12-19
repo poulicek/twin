@@ -123,6 +123,7 @@ public class EditSessionNewItemTests
         var m = Made(s); Assert.AreEqual("Meeting 2026-03-05", m.Name); Assert.AreEqual(("[Name] [D]", true), m.Remember);
         Type(s, "Meeting [C]"); Assert.AreEqual(("Meeting [C]", true), Made(s).Remember);      // changed: what was typed
         Type(s, "Meeting"); Assert.IsNull(Made(s).Remember);
+        Type(s, "[Name]"); Assert.IsNull(Made(s).Remember);      // (the name alone is no pattern)
     }
 
     [TestMethod] public void A_file_pattern_keeps_the_ending_of_its_type()

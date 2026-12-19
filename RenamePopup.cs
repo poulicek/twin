@@ -15,6 +15,7 @@ internal sealed class RenamePopup : Form
     public event Action<int>? Forget;      // the × of a remembered name
     private List<string> _pats = new();      // remembered names, when no variable list is open
     private int _patSel = -1, _hover = -1;
+    private bool _compact;      // narrower than usual: the old names of the preview keep a third of the width
     public List<string>? Glyphs;      // an icon (Segoe Fluent glyph) before each remembered row, "" = none
     public int Fixed;      // the first rows are not remembered names: no × (the address bar's preset)
 
@@ -60,7 +61,8 @@ internal sealed class RenamePopup : Form
         return h;
     }
 
-    public void PlaceAt(Rectangle editScreen, int minWidth)
+    // maxWidth: the room there is (the lines are shortened with "…"; the old names then get less, the new ones more)
+    public void PlaceAt(Rectangle editScreen, int minWidth, int maxWidth = int.MaxValue)
     {
         float s = DeviceDpi / 96f;
         _f ??= Ui.Font(13f * s); _small ??= Ui.Font(12f * s);
@@ -70,7 +72,8 @@ internal sealed class RenamePopup : Form
         int oldW = OldColumnWidth();
         foreach (var p in _prev) w = Math.Max(w, Px(70) + oldW + TextRenderer.MeasureText(p.New, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
         var wa = Screen.FromRectangle(editScreen).WorkingArea;
-        w = Math.Min(w, wa.Width - Px(20));
+        w = Math.Min(w, Math.Max(Math.Min(maxWidth, wa.Width - Px(20)), Px(120)));
+        _compact = w < Px(380);
         int h = ContentHeight();
         int x = Math.Min(editScreen.X, wa.Right - w - Px(4));
         int y = editScreen.Bottom + Px(4);
@@ -149,7 +152,7 @@ internal sealed class RenamePopup : Form
             y += Px(8);
         }
         var bad = Color.FromArgb(0xE5, 0x6B, 0x6B);
-        int colW = Math.Min(OldColumnWidth(), Width / 2 - Px(20));
+        int colW = Math.Min(OldColumnWidth(), _compact ? Width / 3 - Px(14) : Width / 2 - Px(20));
         foreach (var pr in _prev)
         {
             TextRenderer.DrawText(g, pr.Old, _f, new Rectangle(Px(14), y, colW, PrevH), p.Dim, nf);

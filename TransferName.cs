@@ -63,7 +63,7 @@ internal static class TransferName
     // The archive's name when the field was left as it started: that of the one item, else that of the folder the items are in.
     public static string ZipDefault(IReadOnlyList<Entry> items, string zipBase)
     {
-        string n = items.Count == 1 ? (items[0].IsDir ? items[0].Name : items[0].Stem) : zipBase;
+        string n = items.Count == 1 ? (items[0].IsDir ? items[0].Name : items[0].Stem) : zipBase.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? zipBase[..^4] : zipBase;      // (items of an archive: not "pack.zip.zip")
         return string.IsNullOrWhiteSpace(n) ? "Archive" : n;
     }
 

@@ -23,15 +23,15 @@ internal sealed class TransferDialog : ThemedForm
     private int _tok = -1, _selVar = -1, _selRow = -1;
     private string _rowText = "", _picked = "";
     private TransferName.Result? _result;
-    private readonly int _wDesign = 520;
+    private readonly int _wDesign = 600;
 
-    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, bool canZip, string zipBase)
+    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase)
     {
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _items = items; _rootPath = rootPath; _patterns = patterns; _used = used; _forgotten = forgotten;
         _label.Text = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
-        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = verb + " as ZIP"; _zip.Visible = canZip; _zipBase = zipBase;
+        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = verb + " as ZIP"; _zipBase = zipBase;
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _ok, _cancel });
         AcceptButton = _ok; CancelButton = _cancel;
         _box.Text = TransferName.Default(items);
@@ -134,8 +134,8 @@ internal sealed class TransferDialog : ThemedForm
             more = _items.Count - shown;
         }
         _pop.SetState(vars, _selVar, prev, more, hint, _rows.Select(r => r.Show).ToList(), _selRow);
-        // the popup opens under the buttons (or above the whole dialog), never over them: it is placed by the dialog from the question to the buttons
-        _pop.PlaceAt(RectangleToScreen(Rectangle.FromLTRB(_box.Left, _label.Top, _box.Right, Math.Max(_box.Bottom, _ok.Bottom))), Px(380));
+        // the popup is as wide as the room left of the buttons (they are on the right): its lines are shortened, it never covers them
+        _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_zip.Left, Math.Min(_ok.Left, _cancel.Left)) - _box.Left - Px(10));
         if (!_pop.Visible) _pop.Show(this);
     }
 
@@ -203,16 +203,16 @@ internal sealed class TransferDialog : ThemedForm
         _result = res;
         var parts = text.Split('\\', '/');
         foreach (var d in parts[..^1]) if (NamePatterns.Of(d, null) is { } p) _used?.Invoke(p, true);
-        if (NamePatterns.Of(parts[^1], _picked.Length > 0 ? _picked : null) is { } n && NamePatterns.Strip(n) is { Length: > 0 } s) _used?.Invoke(s, false);
+        if (NamePatterns.Of(parts[^1], _picked.Length > 0 ? _picked : null) is { } n && NamePatterns.Strip(n) is { Length: > 0 } s && !NamePatterns.IsName(s)) _used?.Invoke(s, false);
         return true;
     }
 
     // null = cancelled
-    // canZip: the "... as ZIP" button is offered; zipBase: the name of the folder the items are in (the archive's name for several items)
+    // zipBase: the name of the folder the items are in (the archive's name for several items)
     public static TransferName.Result? Ask(IWin32Window owner, string verb, string question, List<Entry> items, string rootPath, string rootShown,
-        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, bool canZip = false, string zipBase = "")
+        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase = "")
     {
-        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, canZip, zipBase);
+        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, zipBase);
         return d.ShowDialog(owner) is DialogResult.OK or DialogResult.Yes ? d._result : null;
     }
 }

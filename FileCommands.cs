@@ -153,8 +153,8 @@ internal sealed class FileCommands
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
         if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
-                canZip: !online && !zip, zipBase: Path.GetFileName(src.Path.TrimEnd('\\'))) is not { } where) return;
-        if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, from.Select(i => i.Path).ToList(), root, zipRel, move); return; }
+                zipBase: Path.GetFileName(src.Path.TrimEnd('\\'))) is not { } where) return;
+        if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move); return; }
         try
         {
             if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
@@ -182,26 +182,56 @@ internal sealed class FileCommands
         Refresh();
     }
 
-    // F5 / F6 "as ZIP": the items become one new archive in the other panel's folder (an archive of that name there is never overwritten: "name (2).zip").
-    // A move recycles the originals only once the archive is whole; a stopped or failed pack leaves them and no archive.
-    private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<string> paths, string root, string rel, bool move)
+    // F5 / F6 "as ZIP", from any place to any place: the items become one archive named `rel` below the other panel's folder. Items that are not on the disk are
+    // copied to a temporary folder first (Transfer.Pack); on a disk an archive of that name is never overwritten ("name (2).zip"), elsewhere the archive is carried
+    // like any file (clashes are asked). A move takes the originals away (like F8) only once the archive has arrived; a stopped or failed pack leaves them.
+    private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, string root, string rel, bool move)
     {
-        var made = await Pack(src, paths, p =>
+        string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…", dir = Path.GetDirectoryName(rel) ?? "", name = Path.GetFileName(rel);
+        bool toDisk = PaneLocation.Of(root).Kind == LocationKind.Folder;
+        var takeAway = move ? TakeAway(src, items, from.Select(i => i.Path).ToList(), permanent: false) : null;      // fixed now: the panels may show something else later
+        string? stage = null, temp = null, made = null; bool arrived = false;
+        using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;
+        try
         {
-            var target = Path.Combine(root, rel); var dir = Path.GetDirectoryName(target)!;
-            Directory.CreateDirectory(dir);
-            target = Path.Combine(dir, Transfer.FreeName(Path.GetFileName(target), false, n => Path.Exists(Path.Combine(dir, n)), first: true));
-            ZipOps.CreateAt(target, paths, p);
-            return target;
-        }, move ? "Moving…" : "Copying…");
-        if (made != null && move)
-        {
-            try { await Delete(paths, recycle: true); }
-            catch (Exception ex) { Failed(work, src, ex); }
+            if (dir.Length > 0 && dst.InZip) throw new IOException("A folder cannot be added inside an archive here");
+            stage = TempCopies.Default.NewFolder("transfer");
+            string target, into;
+            if (toDisk)
+            {
+                into = Path.Combine(root, dir); Directory.CreateDirectory(into);
+                target = Path.Combine(into, Transfer.FreeName(name, false, n => Path.Exists(Path.Combine(into, n)), first: true));
+            }
+            else { into = root; target = Path.Combine(temp = TempCopies.Default.NewFolder("transfer"), name); }
+            await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(from[0].Path) ?? "", into, from.Count, p => { Transfer.Pack(from, stage, target, null, p); return true; });
+            if (toDisk) { made = target; arrived = true; }
+            else
+            {
+                var to = dir.Length == 0 ? root : dst.InOnline ? OnlinePath.Join(root, dir) : Path.Combine(root, dir);
+                if (dir.Length > 0) await Task.Run(() => OnlineServices.Of(root).EnsureFolders(root, dir.Split('\\')));
+                var r = await Carry(new() { new OnlineItem(target, false, DateTime.Now) }, to, false, src, verb, null, "", _ => name);
+                arrived = r is { Done: > 0 } && r.Failed.Count == 0;      // (the user said no, or it did not arrive: the originals stay)
+            }
+            if (arrived && takeAway != null) await takeAway();
         }
-        if (made != null) src.ClearSelection();
+        catch (Exception ex) { Failed(work, src, ex); }
+        finally { await Task.Run(() => { foreach (var d in new[] { stage, temp }) try { if (d != null) Directory.Delete(d, true); } catch { } }); }
+        if (arrived) src.ClearSelection();
         Refresh();
         if (made != null && PaneLocation.Same(Path.GetDirectoryName(made) ?? "", dst.Path)) dst.Arrived(made);
+    }
+
+    // What taking these items away from where they are means (F8, and a move as ZIP): the Recycle Bin, the trash of the service, the archive. Decided now, done when called.
+    private Func<Task> TakeAway(PaneView src, List<Entry> items, List<string> paths, bool permanent)
+    {
+        bool online = src.InOnline; var zip = src.ZipInfo;
+        var names = zip != null ? items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList() : null;
+        return async () =>
+        {
+            if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
+            else if (zip is { } z) await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names!.Count, p => { ZipOps.Delete(z.Zip, names!, p); return true; });
+            else await Delete(paths, recycle: !permanent);
+        };
     }
 
     private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
@@ -228,18 +258,12 @@ internal sealed class FileCommands
         if (items.Count == 0) return;
         var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
             : FileRoute.Delete(src.InZip ? LocationKind.Zip : LocationKind.Folder, permanent, Count(items));
-        var paths = items.Select(src.PathOf).ToList(); var zip = src.ZipInfo; bool online = src.InOnline;      // fixed before the question
+        var paths = items.Select(src.PathOf).ToList(); bool online = src.InOnline; var takeAway = TakeAway(src, items, paths, permanent);      // fixed before the question
         if (!DarkDialog.Confirm(_owner, "Delete", head + "\n\n" + Names(items), button, true)) return;
         using var busy = online ? src.Busy("Deleting…") : null;
         try
         {
-            if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
-            else if (zip is { } z)
-            {
-                var names = items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList();
-                await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names.Count, p => { ZipOps.Delete(z.Zip, names, p); return true; });
-            }
-            else await Delete(paths, recycle: !permanent);
+            await takeAway();
         }
         catch (Exception ex) { Failed(work, src, ex); }
         Refresh();

@@ -17,8 +17,8 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   panel; the dialog shows the other panel's folder (fixed) and a field below it: type folders to add (`Photos\[D]`) and
   the name of the copy (`[Name] [C:2].[E]`, the name is selected first), with the same remembered names and variables as
   renaming (with one panel `F5` duplicates the item and opens its name for editing). *Copy as ZIP* / *Move as ZIP* in
-  the dialog packs the items into one new archive of the typed name (between local folders; a move recycles the originals
-  once the archive is whole).
+  the dialog packs the items into one new archive of the typed name, from any place (also OneDrive, Google Drive, other archives)
+  to any place; a move takes the originals away once the archive has arrived.
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
 - One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).

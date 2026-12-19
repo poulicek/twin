@@ -101,6 +101,9 @@ internal static class NamePatterns
         return HasVars(typed) ? typed : null;
     }
 
+    // "[Name]" alone (with or without the ending) changes nothing: not worth remembering as a suggestion. Give it the stripped pattern.
+    public static bool IsName(string pattern) => Strip(pattern).Trim() is var s && (s.Equals(Name, StringComparison.OrdinalIgnoreCase) || s.Equals("[N]", StringComparison.OrdinalIgnoreCase));
+
     // The ending of a pattern (".txt", ".[E]") is the type of what it names, not part of the pattern for renaming: the item keeps its own.
     private static readonly System.Text.RegularExpressions.Regex EndingRx = new(@"\.(?:\[E(?::[^\]]*)?\]|(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]{1,5})$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public static string Strip(string pattern) => EndingRx.Replace(pattern, "");

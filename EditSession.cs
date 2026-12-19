@@ -214,7 +214,7 @@ internal sealed class EditSession
     {
         string raw = _text.Trim();
         var (nc, name) = ResolveNew(raw, true);
-        string? pattern = raw != _auto ? NamePatterns.Of(_text, _pat) : null;      // as typed, spaces too
+        string? pattern = raw != _auto && NamePatterns.Of(_text, _pat) is { } typed && !NamePatterns.IsName(typed) ? typed : null;      // as typed, spaces too
         if (pattern != null && !nc.IsFolder) pattern = NamePatterns.ForFile(pattern, nc, _all);
         if (raw.Length == 0) return new Nothing();
         if (NewName.Problem(raw, name) is { } problem) return new Refused(problem);
@@ -344,7 +344,7 @@ internal sealed class EditSession
 
     // What was typed for renaming, as a pattern to remember (null = nothing); without the extension, which is the item's own.
     private (string Pattern, bool Folder)? Remembered(string typed, bool folder) =>
-        NamePatterns.Of(typed, _patPick.Length > 0 ? _patPick : null) is { } p && NamePatterns.Strip(p) is { Length: > 0 } s ? (s, folder) : null;
+        NamePatterns.Of(typed, _patPick.Length > 0 ? _patPick : null) is { } p && NamePatterns.Strip(p) is { Length: > 0 } s && !NamePatterns.IsName(s) ? (s, folder) : null;
 
     private Outcome CommitOne()
     {

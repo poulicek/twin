@@ -63,6 +63,23 @@ internal sealed class Transfer
 
     public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names);
 
+    // "Copy as ZIP" from any place: what is not a plain item of a folder on the disk (OneDrive, Google Drive, an archive) is first copied into `stage`, a
+    // temporary folder the caller owns, then everything becomes one archive at `zip` (never overwriting). Nothing is made when anything did not arrive:
+    // it throws (the first problem) or, when the user stopped it, OperationCanceledException.
+    public static void Pack(IReadOnlyList<OnlineItem> items, string stage, string zip, ICloud? cloud = null, IWorkProgress? progress = null)
+    {
+        static bool OnDisk(OnlineItem i) => PaneLocation.Of(i.Path).Kind == LocationKind.Folder;
+        var files = items.Where(OnDisk).Select(i => i.Path).ToList();
+        if (items.Where(i => !OnDisk(i)).ToList() is { Count: > 0 } other)
+        {
+            var r = Plan(other, stage, false, cloud).Run(true, null, progress);
+            if (r.Cancelled) throw new OperationCanceledException();
+            if (r.Failed.Count > 0) throw new IOException($"{r.Failed[0].Name}: {r.Failed[0].Problem}");
+            files.AddRange(r.Targets);
+        }
+        ZipOps.CreateAt(zip, files, progress);
+    }
+
     public bool Empty => _top.Count == 0;
 
     // Files that exist there already, relative to the destination.
