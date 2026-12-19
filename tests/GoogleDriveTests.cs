@@ -137,6 +137,21 @@ public class GoogleDriveTests
         Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/f1?addParents=root&removeParents=d1") && x.Contains("{\"name\":\"b.txt\"}")));
     }
 
+    // The user said yes to replacing b.txt: the old one goes to the trash only once the copy is there, so a failed copy leaves it where it was.
+    [TestMethod] public void A_replaced_file_is_trashed_only_after_the_copy_arrived()
+    {
+        bool fail = true;
+        Answers((u, r) => u.Contains("'root' in parents") ? Ok(Page(F("d1", "Docs", Folder), F("o1", "b.txt"))) : u.Contains("/files/f1/copy") ? (fail ? Ok("{\"error\":{\"message\":\"no\"}}", HttpStatusCode.BadRequest) : Ok("{\"id\":\"n1\"}")) : Tree(u));
+        var item = new OnlineItem(@"gdrive:\Docs\a.txt", false, default);
+        Assert.ThrowsExactly<OnlineException>(() => OnlineServices.Cloud.Copy(item, @"gdrive:\", "b.txt", false));
+        Assert.IsFalse(_log.Any(x => x.Contains("\"trashed\":true")));
+        fail = false; _log.Clear(); OnlineServices.Cloud.Copy(item, @"gdrive:\", "b.txt", false);
+        int copy = _log.FindIndex(x => x.Contains("/files/f1/copy") && x.Contains("\"name\":\"b.txt\"")), trash = _log.FindIndex(x => x.Contains("/files/o1?") && x.Contains("\"trashed\":true"));
+        Assert.IsTrue(copy >= 0 && trash > copy);
+        _log.Clear(); OnlineServices.Cloud.Copy(new OnlineItem(@"gdrive:\b.txt", false, default), @"gdrive:\", "b.txt", true);      // onto itself: nothing is trashed
+        Assert.IsFalse(_log.Any(x => x.Contains("\"trashed\":true")));
+    }
+
     [TestMethod] public void A_copy_of_a_folder_copies_what_is_in_it()
     {
         Answers((u, r) => Tree(u) ?? (r.Method == HttpMethod.Post && u.Contains("/files?fields=id") ? Ok("{\"id\":\"n1\"}") : null));

@@ -434,7 +434,8 @@ internal static class GoogleDrive
     {
         var src = Resolve(it.Path); if (move || IsList(src)) Writable(src);
         var dest = Writable(Resolve(destDir)); var who = Who(destDir);
-        if (TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } old) Trash(old, who);      // the user was asked about it
+        // the user was asked about replacing it; Drive lets two items have one name, so it goes to the trash only once the copy is there (never the item itself)
+        var old = TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } o && o.Id != src.Id ? o : null;
         var drive = DriveName(name, src);
         if (move)
         {
@@ -444,6 +445,7 @@ internal static class GoogleDrive
         }
         else CopyNode(src, dest.Target, drive, who);
         Forget();
+        if (old != null) Trash(old, who);
     }
 
     private static void CopyNode(Node src, string parent, string name, string? who)
