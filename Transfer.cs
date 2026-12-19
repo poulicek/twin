@@ -19,7 +19,7 @@ internal sealed class Transfer
     {
         public bool Cancelled;                                  // the user stopped it: what did not arrive is in Left
         public int Done, Skipped;                               // chosen items of which something arrived; files left out because they exist
-        public List<string> Originals = new();                  // local items to put into the Recycle Bin (a move)
+        public List<string> Originals = new();                  // local items to put into the Recycle Bin (a move), when Run was given no ILocal to do it
         public List<string> Gone = new();                       // OneDrive items that are not there any more
         public List<(string Name, string Problem)> Failed = new();
         public List<OnlineItem> Left = new();             // what did not arrive
@@ -147,7 +147,7 @@ internal sealed class Transfer
 
     // ---- carrying out ------------------------------------------------------------------------------------------------
     // overwrite = the answer for all Clashes. Throws only when nothing was changed (an archive takes everything or nothing; also when stopped).
-    public Result Run(bool overwrite, Action<string>? say = null, IWorkProgress? progress = null)
+    public Result Run(bool overwrite, Action<string>? say = null, IWorkProgress? progress = null, Originals.ILocal? local = null)
     {
         var steps = _top.SelectMany(n => n.Steps).Where(n => n.State == State.Waiting).ToList();
         if (!overwrite) { foreach (var n in steps.Where(n => n.Clash)) n.State = State.Skipped; steps.RemoveAll(n => n.Clash); }
@@ -163,7 +163,7 @@ internal sealed class Transfer
             if (n.Complete || n.Steps.Any(s => s.State == State.Arrived)) { r.Done++; r.Targets.Add(Join(n.Dir, n.Name)); }
             foreach (var s in n.Steps.Where(s => s.State != State.Arrived)) { r.Left.Add(s.Item); if (s.State == State.Failed) r.Failed.Add((OnlinePath.Leaf(s.Item.Path), s.Problem)); }
         }
-        if (_move) { RemoveOriginals(r, progress); r.Cancelled = progress?.Cancelled == true; }
+        if (_move) { RemoveOriginals(r, local, progress); r.Cancelled = progress?.Cancelled == true; }
         return r;
     }
 
@@ -201,35 +201,13 @@ internal sealed class Transfer
         }
     }
 
-    private void RemoveOriginals(Result r, IWorkProgress? progress)
+    // What a move takes away is Originals' business (one answer for every kind of place); here only which items arrived and what is already done.
+    private void RemoveOriginals(Result r, Originals.ILocal? local, IWorkProgress? progress)
     {
-        var fromZip = new Dictionary<string, List<(string, bool)>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in _top.SelectMany(n => n.Arrived))
-        {
-            var path = n.Item.Path;
-            if (OnlinePath.Is(path))
-                try
-                {
-                    if (_to.Kind != LocationKind.Online || n.Children != null) _cloud.Delete(path);      // a step within OneDrive moved the item itself
-                    r.Gone.Add(path);
-                }
-                catch (Exception ex) { r.Kept.Add(path); r.Failed.Add((n.Name, "copied, but the original is still there: " + ex.Message)); }
-            else if (KindOf(n.Item) == LocationKind.Zip)
-            {
-                var (zip, inner) = ZipPath.Split(path)!.Value;
-                if (!fromZip.TryGetValue(zip, out var l)) fromZip[zip] = l = new();
-                l.Add((inner, n.Item.IsDir));
-            }
-            else r.Originals.Add(path);
-        }
-        foreach (var (zip, entries) in fromZip)
-            try { ZipOps.Delete(zip, entries, progress); }
-            catch (Exception ex)
-            {
-                var still = ZipOps.Still(zip, entries);      // stopped on the way: some are out already
-                if (still.Count == 0) continue;
-                r.Kept.AddRange(still.Select(e => zip + "\\" + e.Name.Replace('/', '\\')));
-                r.Failed.Add((Path.GetFileName(zip), $"extracted, but {still.Count} still in the archive: " + ex.Message));
-            }
+        var items = _top.SelectMany(n => n.Arrived).Select(n => new Originals.Item(n.Item.Path, n.Item.IsDir, n.Name,
+            MovedAlready: OnlinePath.Is(n.Item.Path) && _to.Kind == LocationKind.Online && n.Children == null,      // a step within OneDrive moved the item itself
+            Entry: KindOf(n.Item) == LocationKind.Zip && !OnlinePath.Is(n.Item.Path) ? ZipPath.Split(n.Item.Path) : null)).ToList();
+        var o = Originals.Remove(items, _cloud, local, progress);
+        r.Gone.AddRange(o.Gone); r.Kept.AddRange(o.Kept); r.Failed.AddRange(o.Failed); r.Originals.AddRange(o.Pending);
     }
 }

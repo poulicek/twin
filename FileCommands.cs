@@ -12,10 +12,9 @@ internal sealed class FileCommands
 
     public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh, RunningWork work) { _work = work; _owner = owner; _active = active; _other = other; _refresh = refresh; }
 
-    private readonly List<string> _gone = new();
     public Func<(List<string> Folders, List<string> Files)>? Patterns;      // the remembered names (as for new items and renaming)
     public Action<string, bool>? PatternUsed, PatternForgotten;
-    private void Refresh() { var gone = _gone.ToArray(); _gone.Clear(); _refresh(gone); }
+    private void Refresh(IEnumerable<string>? gone = null) => _refresh(gone?.ToArray() ?? Array.Empty<string>());      // gone: the online items that were taken away (search results there cannot look)
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
     private static string Names(List<Entry> items)
@@ -29,7 +28,15 @@ internal sealed class FileCommands
     // The shell's copy / move / delete (with its own dialogs). False = cancelled, or not everything was done.
     private async Task<bool> Shell(int func, IReadOnlyCollection<string> from, string? to) { var h = _owner.Handle; using var free = func == Native.FO_MOVE ? FolderWatch.LetGo(from) : null; return await Task.Run(() => Native.FileOp(h, func, from, to)); }
 
-    private async Task<bool> Delete(IReadOnlyList<string> all, bool recycle) { var paths = Outermost(all); var h = _owner.Handle; using var free = FolderWatch.LetGo(paths); return await Task.Run(() => Native.FileOp(h, Native.FO_DELETE, paths, null, recycle, noConfirm: true)); }
+    // The disk side of taking originals away (Originals): the Recycle Bin or, for good, with the folders let go of; Windows' own refusal of a name is a reason, not a crash.
+    private sealed class LocalOriginals : Originals.ILocal
+    {
+        private readonly IntPtr _owner; private readonly bool _recycle;
+        public LocalOriginals(Form owner, bool recycle) { _owner = owner.Handle; _recycle = recycle; }      // (the handle is read on the UI thread)
+        public string? Unusable(string path) => _recycle && Native.Unusable(path) ? Native.WhyUnusable(path) : null;      // (for good, FileOp deletes such names itself)
+        public bool Exists(string path) => Path.Exists(path);
+        public bool Recycle(IReadOnlyList<string> paths) { var outer = Outermost(paths); using var free = FolderWatch.LetGo(outer); return Native.FileOp(_owner, Native.FO_DELETE, outer, null, _recycle, noConfirm: true); }
+    }
 
     // It did not work: the panel says so, and closing the window when finished does not hide it.
     private static void Failed(RunningWork.Token work, PaneView pane, Exception ex) { if (ex is not OperationCanceledException) work.Failed(ex.Message); pane.ShowMessage(ex); }
@@ -94,18 +101,10 @@ internal sealed class FileCommands
         else if (question != null && !DarkDialog.Confirm(_owner, title, question + "\n\n" + names, title)) overwrite = null;
         if (overwrite is not { } yes) return null;
         Action<string> say = t => _owner.BeginInvoke(() => pane.ShowMessage(t));
-        Transfer.Result r;
-        try { r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p)); }
+        Transfer.Result r; var local = new LocalOriginals(_owner, recycle: true);
+        try { r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p, local)); }
         catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
         if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
-        _gone.AddRange(r.Gone);
-        var odd = r.Originals.Where(Native.Unusable).ToList(); r.Originals.RemoveAll(Native.Unusable); r.Kept.AddRange(odd);
-        foreach (var p in odd) r.Failed.Add((OnlinePath.Leaf(p), "copied, but the original is still there: " + Native.WhyUnusable(p)));
-        r.Originals.RemoveAll(p => !Path.Exists(p));
-        if (r.Originals.Count > 0 && !await Delete(r.Originals, recycle: true) && await Task.Run(() => r.Originals.Where(Path.Exists).ToList()) is { Count: > 0 } kept)
-        {
-            r.Kept.AddRange(kept); r.Failed.Add(("Originals", $"copied, but {kept.Count} of them could not be removed"));
-        }
         _owner.BeginInvoke(() => pane.ShowMessage(r.Summary(move)));      // after the progress texts
         if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, $"{r.Failed.Count} item(s) had a problem:\n\n" + string.Join("\n", r.Failed.Take(8).Select(x => $"   {x.Name}: {x.Problem}")) + (r.Failed.Count > 8 ? $"\n… and {r.Failed.Count - 8} more" : ""));
         return r;
@@ -155,6 +154,7 @@ internal sealed class FileCommands
         if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
                 zipBase: Path.GetFileName(src.Path.TrimEnd('\\'))) is not { } where) return;
         if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move); return; }
+        var gone = new List<string>();
         try
         {
             if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
@@ -171,7 +171,8 @@ internal sealed class FileCommands
                 if (online || zip)
                 {
                     var byPath = paths.Zip(names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
-                    if (await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]) == null) break;      // (said no or cancelled: what was carried before is still shown and unmarked)
+                    var r = await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]);
+                    if (r != null) gone.AddRange(r.Gone); else break;      // (said no or cancelled: what was carried before is still shown and unmarked)
                 }
                 else if (plain) { if (!await ShellCopy(paths, to, move)) break; }
                 else if (!await ShellCopyAs(paths, names, to, move)) break;
@@ -179,7 +180,7 @@ internal sealed class FileCommands
         }
         catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();
-        Refresh();
+        Refresh(gone);
     }
 
     // F5 / F6 "as ZIP", from any place to any place: the items become one archive named `rel` below the other panel's folder. Items that are not on the disk are
@@ -190,7 +191,7 @@ internal sealed class FileCommands
         string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…", dir = Path.GetDirectoryName(rel) ?? "", name = Path.GetFileName(rel);
         bool toDisk = PaneLocation.Of(root).Kind == LocationKind.Folder;
         var takeAway = move ? TakeAway(src, items, from.Select(i => i.Path).ToList(), permanent: false) : null;      // fixed now: the panels may show something else later
-        string? stage = null, temp = null, made = null; bool arrived = false;
+        string? stage = null, temp = null, made = null; bool arrived = false; var gone = new List<string>();
         using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;
         try
         {
@@ -210,28 +211,33 @@ internal sealed class FileCommands
                 var to = dir.Length == 0 ? root : dst.InOnline ? OnlinePath.Join(root, dir) : Path.Combine(root, dir);
                 if (dir.Length > 0) await Task.Run(() => OnlineServices.Of(root).EnsureFolders(root, dir.Split('\\')));
                 var r = await Carry(new() { new OnlineItem(target, false, DateTime.Now) }, to, false, src, verb, null, "", _ => name);
+                if (r != null) gone.AddRange(r.Gone);
                 arrived = r is { Done: > 0 } && r.Failed.Count == 0;      // (the user said no, or it did not arrive: the originals stay)
             }
-            if (arrived && takeAway != null) await takeAway();
+            if (arrived && takeAway != null) { var o = await takeAway(); gone.AddRange(o.Gone); StillThere(work, src, o); }
         }
         catch (Exception ex) { Failed(work, src, ex); }
         finally { await Task.Run(() => { foreach (var d in new[] { stage, temp }) try { if (d != null) Directory.Delete(d, true); } catch { } }); }
         if (arrived) src.ClearSelection();
-        Refresh();
+        Refresh(gone);
         if (made != null && PaneLocation.Same(Path.GetDirectoryName(made) ?? "", dst.Path)) dst.Arrived(made);
     }
 
-    // What taking these items away from where they are means (F8, and a move as ZIP): the Recycle Bin, the trash of the service, the archive. Decided now, done when called.
-    private Func<Task> TakeAway(PaneView src, List<Entry> items, List<string> paths, bool permanent)
+    // What taking these items away from where they are means (F8, and a move as ZIP): the Recycle Bin, the trash of the service, the archive; Originals decides, a
+    // failure is a reason in its result, never an exception. Decided now, done when called.
+    private Func<Task<Originals.Result>> TakeAway(PaneView src, List<Entry> items, List<string> paths, bool permanent)
     {
-        bool online = src.InOnline; var zip = src.ZipInfo;
-        var names = zip != null ? items.Select(i => (src.ZipEntryOf(i), i.IsDir)).ToList() : null;
-        return async () =>
-        {
-            if (online) foreach (var p in paths) { await Task.Run(() => OnlineServices.Of(p).Delete(p)); _gone.Add(p); }
-            else if (zip is { } z) await WithProgress(ProgressWindow.Doing.Deleting, z.Zip, "", names!.Count, p => { ZipOps.Delete(z.Zip, names!, p); return true; });
-            else await Delete(paths, recycle: !permanent);
-        };
+        var zip = src.ZipInfo; var local = new LocalOriginals(_owner, recycle: !permanent);
+        var what = items.Select((e, i) => new Originals.Item(paths[i], e.IsDir, e.Name, Entry: zip is { } z ? (z.Zip, src.ZipEntryOf(e)) : null)).ToList();
+        if (zip is { } zz) return () => WithProgress(ProgressWindow.Doing.Deleting, zz.Zip, "", what.Count, p => Originals.Remove(what, OnlineServices.Cloud, local, p, deleting: true));
+        return () => Task.Run(() => Originals.Remove(what, OnlineServices.Cloud, local, null, deleting: true));
+    }
+
+    // The outcome of taking away, said when something stayed (the panel shows it, closing the window does not hide it).
+    private static void StillThere(RunningWork.Token work, PaneView pane, Originals.Result r)
+    {
+        if (r.Failed.Count == 0) return;
+        Failed(work, pane, new IOException(r.Failed[0].Name + ": " + r.Failed[0].Problem + (r.Failed.Count > 1 ? $" (and {r.Failed.Count - 1} more)" : "")));
     }
 
     private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
@@ -261,12 +267,10 @@ internal sealed class FileCommands
         var paths = items.Select(src.PathOf).ToList(); bool online = src.InOnline; var takeAway = TakeAway(src, items, paths, permanent);      // fixed before the question
         if (!DarkDialog.Confirm(_owner, "Delete", head + "\n\n" + Names(items), button, true)) return;
         using var busy = online ? src.Busy("Deleting…") : null;
-        try
-        {
-            await takeAway();
-        }
+        var gone = new List<string>();
+        try { var r = await takeAway(); gone.AddRange(r.Gone); StillThere(work, src, r); }
         catch (Exception ex) { Failed(work, src, ex); }
-        Refresh();
+        Refresh(gone);
     }
 
     // ---- ZIP archives --------------------------------------------------------------------------------------------------
@@ -398,7 +402,7 @@ internal sealed class FileCommands
     private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineItem> items, bool move)
     {
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…"); using var work = _work.Start(move ? "moving" : "copying");
-        Transfer.Result? r = null;
+        Transfer.Result? r = null; var gone = new List<string>();
         try
         {
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
@@ -406,9 +410,10 @@ internal sealed class FileCommands
             rest.AddRange(same.Where(s => !OnlinePath.Is(s.Path))); same.RemoveAll(s => !OnlinePath.Is(s.Path));      // (only an online service copies next to the original here)
             if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
             r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
+            if (r != null) gone.AddRange(r.Gone);
         }
         catch (Exception ex) { Failed(work, pane, ex); }
-        Refresh();
+        Refresh(gone);
         return r;
     }
 }
