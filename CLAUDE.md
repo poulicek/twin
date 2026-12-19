@@ -92,6 +92,7 @@ These notes say what is true now and why. When something changes, change its lin
 - **OneDrive badges** come from file attributes; "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive, where everything has the cloud.
 - **Entering a folder** puts the cursor on "..", going up on the folder just left, Back / Forward on the remembered item.
 - **Copies next to the original** are named "name - Copy.ext"; a single one goes straight into renaming.
+- **Address bar wipe** (`PaneView.SlideFrom`, `DrawCrumbRow`): when the place changes only the crumbs after the common ones animate, in place: added ones are uncovered from the left, removed ones covered from the right, both (sideways) one after the other; a soft edge, 230 ms, only the bar is repainted. `TextRenderer` obeys a clip only with `TextFormatFlags.PreserveGraphicsClipping`.
 - **Busy bar** (`PaneView.Busy`): painted once per screen refresh (`DwmFlush` on its own thread); a WinForms timer stuttered.
 - **Ctrl card**: appears after 450 ms of Ctrl alone; arrows pick, letting go of Ctrl runs it. Ctrl+Esc cannot cancel it (Windows takes it).
 

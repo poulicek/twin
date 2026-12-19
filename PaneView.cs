@@ -65,24 +65,27 @@ internal sealed partial class PaneView : Control
         if (_fwdT == target && _viewT == view) _fwdTimer.Stop();
         Relayout(); Invalidate(new Rectangle(0, 0, Width, _barH));
     }
-    // The address bar animates when the place changes, a Wipe from the left on the part that changed (an added part is uncovered, a removed one is covered).
+    // The address bar animates when the place changes, a Wipe with a soft edge on the part that changed only: an added part is uncovered from the left,
+    // a removed one is covered from the right; when both, first the old part goes, then the new one comes. The crumb where they meet changes its colour meanwhile.
     // Only the bar is repainted, by time (not by frames counted), so a slow machine skips frames instead of falling behind.
-    private double _slide = 1; private int _slideCommon; private PaneLocation _slideFrom = PaneLocation.ThisPc;
-    private long _slideStart; private System.Windows.Forms.Timer? _slideTimer;
-    private const int SlideMs = 140;
+    private double _slide = 1; private int _slideCommon, _slideOld, _slideNew; private PaneLocation _slideFrom = PaneLocation.ThisPc;
+    private long _slideStart; private int _slideMs; private System.Windows.Forms.Timer? _slideTimer;
+    private const int SlideMs = 230;
     private void SlideFrom(PaneLocation from, PaneLocation to)
     {
         if (!IsHandleCreated || !Visible || _search || (_edit.Visible && !_renaming) || PaneLocation.Same(from.Path, to.Path)) return;
         _slideFrom = from;
         var a = from.Crumbs(); var b = to.Crumbs(); _slideCommon = 0;
         while (_slideCommon < a.Count && _slideCommon < b.Count && PaneLocation.Same(a[_slideCommon].Path, b[_slideCommon].Path)) _slideCommon++;
+        _slideOld = a.Count; _slideNew = b.Count;
+        _slideMs = a.Count > _slideCommon && b.Count > _slideCommon ? SlideMs * 3 / 2 : SlideMs;
         _slide = 0; _slideStart = Environment.TickCount64;
         if (_slideTimer == null)
         {
             _slideTimer = new() { Interval = 10 };
             _slideTimer.Tick += (_, _) =>
             {
-                _slide = Math.Min(1, (Environment.TickCount64 - _slideStart) / (double)SlideMs);
+                _slide = Math.Min(1, (Environment.TickCount64 - _slideStart) / (double)_slideMs);
                 if (_slide >= 1) _slideTimer!.Stop();
                 Invalidate(_rAddr);
             };
@@ -1444,13 +1447,15 @@ internal sealed partial class PaneView : Control
         _crumbs.Clear();
         if (_search) { DrawSearchBar(g, p); return; }
         if (_edit.Visible && !_renaming) return;
-        if (_slide < 1)      // only the part that changed animates, inside the place it occupies: an added part is wiped in from the left (PowerPoint's Wipe), a removed one is wiped out from the left
+        if (_slide < 1)      // only the part that changed animates, in place (see SlideFrom)
         {
-            double t = _slide, e = 1 - (1 - t) * (1 - t) * (1 - t);      // ease out
+            static double Ease(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;      // ease in and out
+            bool both = _slideOld > _slideCommon && _slideNew > _slideCommon;
+            double eOut = Ease(both ? Math.Min(1, _slide * 2) : _slide), eIn = Ease(both ? Math.Max(0, _slide * 2 - 1) : _slide);
             var stc = g.Save();
             g.SetClip(new Rectangle(box.X + Px(2), box.Y + Px(2), _rCopy.X - box.X - Px(2), box.Height - Px(4)), CombineMode.Intersect);
-            DrawCrumbRow(g, p, box, _slideFrom, false, _slideCommon, 2, e);
-            DrawCrumbRow(g, p, box, _loc, true, _slideCommon, 1, e);
+            DrawCrumbRow(g, p, box, _slideFrom, false, _slideCommon, 2, eOut);
+            DrawCrumbRow(g, p, box, _loc, true, _slideCommon, 1, eIn);
             g.Restore(stc);
         }
         else DrawCrumbRow(g, p, box, _loc, true, 0, 0, 1);
@@ -1465,7 +1470,7 @@ internal sealed partial class PaneView : Control
         else if (_path.Length > 0 && IsFavorite?.Invoke(_path) == true) Gfx.Glyph(g, "", _icons, _rCopy, p.AccentText);
     }
     // The path of the address bar. `common` crumbs are the same before and after a change; mode 0 = at rest, 1 = the new path (its part after the common crumbs
-    // wipes in from the left), 2 = the old path (only that part: it is wiped out from the left); e = 0..1 how far. `live` = hover, click targets.
+    // is uncovered from the left), 2 = the old path (only that part: it is covered from the right); e = 0..1 how far. `live` = hover, click targets.
     private void DrawCrumbRow(Graphics g, Palette p, Rectangle box, PaneLocation loc, bool live, int common, int mode, double e)
     {
         string path = loc.Path; bool online = loc.Kind == LocationKind.Online;
@@ -1495,21 +1500,29 @@ internal sealed partial class PaneView : Control
         bool all = mode != 0 && common <= 0;
         int x0 = !(mode != 0) ? 0 : all ? box.X + Px(2) : first >= parts.Count ? x : first > start ? rs[first].X - sep : rs[first].X;
         int tailW = Math.Max(0, x - x0);
-        int wipe = (int)Math.Round(tailW * e);      // Wipe from the left, in place: the new part is uncovered from its left edge, the old one is covered from its left edge
-        int clipX = mode == 2 ? x0 + wipe : x0, clipW = mode == 1 ? wipe : mode == 2 ? tailW - wipe : tailW;
-        double k = 1;
-        Color text = Theme.Blend(p.Field, p.Text, k), dim = Theme.Blend(p.Field, p.Dim, k);
-        Color staticDim = p.Dim, staticText = p.Text;
+        // Only the uncovered slice of the part that changes is drawn: a clip, which TextRenderer obeys only with PreserveGraphicsClipping.
+        int soft = Px(18);      // the soft edge of the wipe; it travels past the end so the last letters are uncovered gently too
+        int wipe = (int)Math.Round((tailW + soft) * e);
+        int shownW = Math.Min(mode == 1 ? wipe : mode == 2 ? tailW + soft - wipe : 0, _rCopy.X - x0);      // new part: uncovered from the left; old part: covered from the right
+        int by = box.Y + Px(2), bh = box.Height - Px(4);
+        bool wiping = mode != 0 && shownW > 0 && tailW > 0;
+        if (mode == 2 && !wiping) return;      // nothing of the old part is left to show
+        var shown = new Rectangle(x0, by, Math.Max(0, shownW), bh);
+        const TextFormatFlags keepClip = TextFormatFlags.PreserveGraphicsClipping;
+        const TextFormatFlags glyphF = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
         if (live && _hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
         // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
-        if (mode != 2 || all)
+        if (all ? wiping : mode != 2)
         {
-            int ix = iconX;
+            var sti = g.Save();
+            if (all) g.SetClip(shown, CombineMode.Intersect);
+            if (mode == 1 && !all && e <= 0) { path = _slideFrom.Path; online = _slideFrom.Kind == LocationKind.Online; }      // the icon changes when the new part starts to come
             var ic = path.Length == 0 || online ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
-            if (ic != null) g.DrawImage(ic, new Rectangle(ix, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-            else if (path.Length == 0 || online) Gfx.Glyph(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(ix, box.Y, _icon, box.Height), all ? dim : staticDim);
+            if (ic != null) g.DrawImage(ic, new Rectangle(iconX, box.Y + (box.Height - _icon) / 2, _icon, _icon));
+            else if (path.Length == 0 || online) TextRenderer.DrawText(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
+            g.Restore(sti);
         }
         if (start > 0 && mode != 2)
         {
@@ -1520,17 +1533,28 @@ internal sealed partial class PaneView : Control
         for (int i = start; i < parts.Count; i++)
         {
             bool moves = mode != 0 && i >= first;
+            if (moves && !wiping) continue;      // not uncovered yet
             if (mode == 2 && !moves) continue;
-            int dx = 0;
-            Color c = i == parts.Count - 1 ? (moves ? text : staticText) : (moves ? dim : staticDim);
+            Color c = i == parts.Count - 1 ? p.Text : p.Dim;
+            if (mode == 1 && i == first - 1 && _slideOld == first != (_slideNew == first))      // the crumb where old and new meet: it becomes / stops being the last one
+                c = _slideNew == first ? Theme.Blend(p.Dim, p.Text, e) : Theme.Blend(p.Text, p.Dim, e);
             var st = g.Save();
-            if (moves) g.SetClip(new Rectangle(clipX, box.Y + Px(2), Math.Max(0, Math.Min(clipW, _rCopy.X - clipX)), box.Height - Px(4)), CombineMode.Intersect);
-            if (i > start) Gfx.Glyph(g, "\uE76C", _iconsSmall, new Rectangle(rs[i].X - sep + dx, cy, sep, ch), moves ? dim : staticDim);
-            var r = new Rectangle(rs[i].X + dx, cy, rs[i].Width, ch);
-            if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
-            TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), c, Gfx.Cell);
+            if (moves) g.SetClip(shown, CombineMode.Intersect);
+            if (i > start) TextRenderer.DrawText(g, "\uE76C", _iconsSmall, new Rectangle(rs[i].X - sep, cy, sep, ch), p.Dim, glyphF | keepClip);
+            var r = rs[i];
+            if (live && !moves && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
+            TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), c, Gfx.Cell | keepClip);
             g.Restore(st);
             if (live) _crumbs.Add((r, parts[i].Path));
+        }
+        if (wiping && shownW < tailW + soft)      // the soft edge: the field colour fades in over the last `soft` pixels of what is uncovered
+        {
+            var st = g.Save();
+            g.SetClip(shown, CombineMode.Intersect);
+            var fr = new Rectangle(x0 + shownW - soft, by, soft, bh);
+            using (var lb = new LinearGradientBrush(new Rectangle(fr.X - 1, fr.Y, fr.Width + 2, fr.Height), Color.FromArgb(0, p.Field), p.Field, LinearGradientMode.Horizontal))
+                g.FillRectangle(lb, fr);
+            g.Restore(st);
         }
     }
 
