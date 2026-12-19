@@ -214,7 +214,7 @@ internal static class GoogleDrive
         if (n.IsDir || IsList(n)) return null;
         var j = Get(Api + "files/" + Esc(n.Target) + "?fields=thumbnailLink&supportsAllDrives=true", who);
         if (j.ValueKind != JsonValueKind.Object || Str(j, "thumbnailLink") is not { Length: > 0 } link) return null;
-        using var r = Send(HttpMethod.Get, System.Text.RegularExpressions.Regex.Replace(link, "=s\\d+$", "=s" + Math.Max(size, 400)), who, auth: false);
+        using var r = Web.Send(HttpMethod.Get, System.Text.RegularExpressions.Regex.Replace(link, "=s\\d+$", "=s" + Math.Max(size, 400)), who, auth: false);
         return r.IsSuccessStatusCode ? OnlineTransport.Bytes(r) : null;
     }
 

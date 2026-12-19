@@ -214,7 +214,7 @@ internal static class OnlineDrive
         try { j = Get(Url(path, size <= 192 ? "/thumbnails/0/medium" : "/thumbnails/0/large")); }      // (176 and 800 pixels)
         catch (OnlineException ex) when (ex.Data["status"] is 404) { return null; }
         if (j.ValueKind != JsonValueKind.Object || !j.TryGetProperty("url", out var u) || u.GetString() is not { Length: > 0 } url) return null;
-        using var r = Send(HttpMethod.Get, url);
+        using var r = Web.Send(HttpMethod.Get, url, null, auth: false);      // (a pre-authorised address: without the token)
         Check(r);
         return OnlineTransport.Bytes(r);
     }
