@@ -1509,12 +1509,12 @@ internal sealed partial class PaneView : Control
             var ic = path.Length == 0 || online ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
             if (ic != null) g.DrawImage(ic, new Rectangle(ix, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-            else if (path.Length == 0 || online) Gfx.Glyph(g, online ? "\uE753" : "", _icons, new Rectangle(ix, box.Y, _icon, box.Height), all ? dim : staticDim);
+            else if (path.Length == 0 || online) Gfx.Glyph(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(ix, box.Y, _icon, box.Height), all ? dim : staticDim);
         }
         if (start > 0 && mode != 2)
         {
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, cut, Px(4));
-            Gfx.Glyph(g, "", _icons, cut, p.Dim);
+            Gfx.Glyph(g, "\uE712", _icons, cut, p.Dim);
             if (live) _crumbs.Add((cut, parts[start - 1].Path));
         }
         for (int i = start; i < parts.Count; i++)
@@ -1525,7 +1525,7 @@ internal sealed partial class PaneView : Control
             Color c = i == parts.Count - 1 ? (moves ? text : staticText) : (moves ? dim : staticDim);
             var st = g.Save();
             if (moves) g.SetClip(new Rectangle(x0, box.Y + Px(2), Math.Min(tailW, _rCopy.X - x0), box.Height - Px(4)), CombineMode.Intersect);
-            if (i > start) Gfx.Glyph(g, "", _iconsSmall, new Rectangle(rs[i].X - sep + dx, cy, sep, ch), moves ? dim : staticDim);
+            if (i > start) Gfx.Glyph(g, "\uE76C", _iconsSmall, new Rectangle(rs[i].X - sep + dx, cy, sep, ch), moves ? dim : staticDim);
             var r = new Rectangle(rs[i].X + dx, cy, rs[i].Width, ch);
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
             TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), c, Gfx.Cell);
