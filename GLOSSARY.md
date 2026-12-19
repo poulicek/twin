@@ -41,5 +41,5 @@ One use of the panel's inline editor, from the key that opens it (F2, F7, the ad
 _Avoid_: editor (that is the text box), edit mode
 
 **Tiles view**:
-A panel shown as a gallery of the pictures of its folder, switched by the grid button next to the address bar. The folders and other files are left out while it is on, and any other place shows the list again.
+A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button next to the forward button (it is there only while there is something to show). The folders and other files are left out while it is on, and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)

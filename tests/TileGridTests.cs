@@ -4,20 +4,48 @@ namespace Twin.Tests;
 [TestClass]
 public class TileGridTests
 {
-    private static TileGrid Grid(int width = 1000, int height = 500, int wish = 200, int count = 25, int gap = 10, int pad = 20)
+    private static readonly double[] Shapes = { 1.5, 1.0, 0.75, 1.78, 1.33, 0.66, 2.0, 1.5, 1.0, 1.78, 0.8, 1.33 };
+
+    private static TileGrid Grid(int width = 1000, int height = 500, int wish = 150, int count = 25, int gap = 6, int pad = 20, Func<int, double>? ratio = null)
     {
-        var g = new TileGrid(); g.Set(width, height, wish, count, gap, pad); return g;
+        var g = new TileGrid(); g.Set(width, height, wish, gap, pad, count, ratio ?? (i => Shapes[i % Shapes.Length])); return g;
     }
 
-    [TestMethod] public void Tiles_are_as_many_as_fit_and_fill_the_row()
+    private static List<int> RowStarts(TileGrid g) { var l = new List<int>(); for (int i = 0; i < g.Count; i++) if (i == 0 || g.RectOf(i).Y != g.RectOf(i - 1).Y) l.Add(i); return l; }
+
+    [TestMethod] public void Rows_keep_the_shape_of_their_pictures_and_end_flush()
     {
-        var g = Grid();
-        Assert.AreEqual(4, g.Cols);                                     // (1000 - 40 + 10) / 210
-        Assert.AreEqual((1000 - 40 - 3 * 10) / 4, g.Tile);             // all of one width, so the row ends flush
-        var first = g.RectOf(0); var last = g.RectOf(3);
-        Assert.IsTrue(first.X is 20 or 21); Assert.IsTrue(last.Right is 979 or 980);      // (what does not divide is shared by the two ends)
-        Assert.AreEqual(7, g.Rows); Assert.AreEqual(2 * 20 + 7 * g.Tile + 6 * 10, g.Content);
-        Assert.AreEqual(1, Grid(width: 100).Cols);                      // never none
+        var g = Grid(); var starts = RowStarts(g);
+        Assert.IsTrue(starts.Count > 2);
+        for (int s = 0; s < starts.Count - 1; s++)      // every row but the last: from the left margin to the right one, one height
+        {
+            int first = starts[s], last = starts[s + 1] - 1;
+            Assert.AreEqual(20, g.RectOf(first).X); Assert.AreEqual(980, g.RectOf(last).Right, "row " + s);
+            for (int i = first; i <= last; i++)
+            {
+                Assert.AreEqual(g.RectOf(first).Height, g.RectOf(i).Height);
+                Assert.AreEqual(Shapes[i % Shapes.Length], (double)g.RectOf(i).Width / g.RectOf(i).Height, 0.05, "tile " + i);      // (the shape of the picture)
+                if (i > first) Assert.AreEqual(6, g.RectOf(i).X - g.RectOf(i - 1).Right);
+            }
+            Assert.IsTrue(Math.Abs(g.RectOf(first).Height - 150) < 150 * 0.45, "near the wanted height");
+        }
+    }
+
+    [TestMethod] public void The_last_row_that_is_far_from_full_keeps_the_wanted_height_and_ends_early()
+    {
+        var g = Grid(count: 1, ratio: _ => 1.0);
+        Assert.AreEqual(150, g.RectOf(0).Height); Assert.AreEqual(150, g.RectOf(0).Width);       // one square is not stretched over the row
+        var h = Grid(count: 8, ratio: _ => 1.0);      // 6 squares of 150 + gaps fill 970; the last two do not
+        var last = h.RectOf(7); Assert.AreEqual(150, last.Height); Assert.IsTrue(last.Right < 500);
+        Assert.AreEqual(150, Grid(count: 1, ratio: _ => 9.0).RectOf(0).Height);      // (a very wide one: cropped to the limit, not made huge)
+    }
+
+    [TestMethod] public void Extreme_shapes_are_cropped_to_a_limit()
+    {
+        var g = Grid(count: 6, ratio: i => i == 2 ? 9.0 : i == 3 ? 0.1 : 1.0);
+        Assert.IsTrue((double)g.RectOf(2).Width / g.RectOf(2).Height <= TileGrid.MaxRatio + 0.05);
+        Assert.IsTrue((double)g.RectOf(3).Width / g.RectOf(3).Height >= TileGrid.MinRatio - 0.05);
+        Assert.IsTrue(Grid(count: 3, ratio: _ => double.NaN).RectOf(1).Width > 0);      // no size known: a square, never a failure
     }
 
     [TestMethod] public void A_point_finds_its_tile_and_the_gaps_find_none()
@@ -25,19 +53,22 @@ public class TileGridTests
         var g = Grid();
         for (int i = 0; i < 25; i++) { var r = g.RectOf(i); Assert.AreEqual(i, g.At(r.X + r.Width / 2, r.Y + r.Height / 2), i.ToString()); Assert.AreEqual(i, g.At(r.X, r.Y)); Assert.AreEqual(i, g.At(r.Right - 1, r.Bottom - 1)); }
         var a = g.RectOf(0);
-        Assert.AreEqual(-1, g.At(a.Right + 3, a.Y + 5)); Assert.AreEqual(-1, g.At(a.X + 5, a.Bottom + 3)); Assert.AreEqual(-1, g.At(5, 5)); Assert.AreEqual(-1, g.At(995, 100));
-        Assert.AreEqual(-1, g.At(g.RectOf(1).X, g.RectOf(24).Y));      // the empty places after the last tile
+        Assert.AreEqual(-1, g.At(a.Right + 2, a.Y + 5)); Assert.AreEqual(-1, g.At(a.X + 5, a.Bottom + 2)); Assert.AreEqual(-1, g.At(5, 5)); Assert.AreEqual(-1, g.At(995, 100));
         g.Scroll = 100; var b = g.RectOf(8); Assert.AreEqual(8, g.At(b.X + 1, b.Y + 1));
     }
 
-    [TestMethod] public void The_cursor_moves_over_rows_and_stays_in_the_list()
+    [TestMethod] public void The_cursor_moves_to_the_tile_that_is_nearest_above_or_below()
     {
-        var g = Grid(count: 10);      // 4 columns: 4 + 4 + 2
-        Assert.AreEqual(0, g.Before(0)); Assert.AreEqual(9, g.After(9)); Assert.AreEqual(1, g.Before(2)); Assert.AreEqual(5, g.After(4));
-        Assert.AreEqual(1, g.Up(5)); Assert.AreEqual(1, g.Up(1)); Assert.AreEqual(5, g.Down(1));
-        Assert.AreEqual(9, g.Down(7));     // below it there is no tile: the last one
-        Assert.AreEqual(9, g.Down(9));
-        Assert.AreEqual(0, g.Page(1, -1)); Assert.AreEqual(9, g.Page(8, 1));
+        var g = Grid(count: 14); var starts = RowStarts(g); Assert.IsTrue(starts.Count >= 3);
+        Assert.AreEqual(0, g.Before(0)); Assert.AreEqual(13, g.After(13)); Assert.AreEqual(1, g.Before(2)); Assert.AreEqual(5, g.After(4));
+        Assert.AreEqual(0, g.Up(0)); Assert.AreEqual(13, g.Down(13));      // no row there: it stays
+        int c = starts[1];
+        int up = g.Up(c), down = g.Down(c);
+        Assert.AreEqual(g.RowOf(c) - 1, g.RowOf(up)); Assert.AreEqual(g.RowOf(c) + 1, g.RowOf(down));
+        int mid = g.RectOf(c).X + g.RectOf(c).Width / 2;
+        for (int i = starts[0]; i < starts[1]; i++) Assert.IsTrue(Math.Abs(g.RectOf(up).X + g.RectOf(up).Width / 2 - mid) <= Math.Abs(g.RectOf(i).X + g.RectOf(i).Width / 2 - mid));
+        Assert.AreEqual(0, g.Page(1, -1)); Assert.AreEqual(g.RowOf(13), g.RowOf(g.Page(13, 1)));
+        Assert.IsTrue(g.RowOf(g.Page(0, 1)) > 0);
     }
 
     [TestMethod] public void Scrolling_keeps_a_tile_in_sight_and_stays_inside_the_content()
@@ -48,25 +79,38 @@ public class TileGridTests
         g.Reveal(9); Assert.IsTrue(g.RectOf(9).Top >= 0 && g.RectOf(9).Bottom <= g.Height);
         int s = g.Scroll; g.Reveal(9); Assert.AreEqual(s, g.Scroll);    // already in sight: nothing moves
         g.ScrollBy(-100000); Assert.AreEqual(0, g.Scroll); g.ScrollBy(100000); Assert.AreEqual(g.MaxScroll, g.Scroll);
-        g.Set(1000, 500, 200, 3, 10, 20); Assert.AreEqual(0, g.Scroll);  // fewer tiles: nothing to scroll
+        g.Set(1000, 500, 150, 6, 20, 3, i => 1.5); Assert.AreEqual(0, g.Scroll);  // fewer tiles: nothing to scroll
     }
 
     [TestMethod] public void A_rubber_band_touches_the_tiles_it_crosses_and_the_scrollbar_follows_the_content()
     {
         var g = Grid();
-        var a = g.RectOf(1, false); var b = g.RectOf(6, false);        // second tile of the first row ... third of the second
-        CollectionAssert.AreEquivalent(new[] { 1, 2, 5, 6 }, g.Touching(Rectangle.FromLTRB(a.X + 5, a.Y + 5, b.X + 5, b.Y + 5)).ToArray());
+        var a = g.RectOf(1, false); var b = g.RectOf(g.After(RowStarts(g)[1]), false);      // the second tile of the first row ... the second of the second
+        var hit = g.Touching(Rectangle.FromLTRB(Math.Min(a.X, b.X) + 5, a.Y + 5, Math.Max(a.X, b.X) + 5, b.Y + 5)).ToArray();
+        CollectionAssert.Contains(hit, 1); CollectionAssert.Contains(hit, g.After(RowStarts(g)[1])); CollectionAssert.DoesNotContain(hit, g.After(RowStarts(g)[2]));
         Assert.AreEqual((0, 0), Grid(count: 3).Thumb(500, 28));
         var (y0, h) = g.Thumb(500, 28); Assert.AreEqual(0, y0); Assert.IsTrue(h > 28 && h < 500);
         g.Scroll = g.MaxScroll; Assert.AreEqual(500 - h, g.Thumb(500, 28).Y);
         g.Scroll = 0; g.Drag(0, 500 - h, 500, 28); Assert.AreEqual(g.MaxScroll, g.Scroll);
-        var (first, last) = g.Visible(); Assert.IsTrue(first == 0 || first % g.Cols == 0); Assert.IsTrue(last >= first);
+        g.Scroll = 0; var (first, last) = g.Visible(); Assert.AreEqual(0, first); Assert.IsTrue(last >= first && last < 25);
+        g.Scroll = g.MaxScroll; Assert.AreEqual(24, g.Visible().Last);
     }
 
-    [TestMethod] public void Pictures_are_files_of_an_image_kind()
+    [TestMethod] public void The_layout_follows_the_sizes_when_they_become_known()
+    {
+        double r = 1.0; var g = new TileGrid();
+        g.Set(1000, 500, 150, 6, 20, 12, _ => r); int before = g.Content;
+        r = 2.0; g.Set(1000, 500, 150, 6, 20, 12, _ => r);      // wider pictures: other rows
+        Assert.AreNotEqual(before, g.Content);
+    }
+
+    [TestMethod] public void Media_are_pictures_and_videos_and_are_counted_in_words()
     {
         Entry E(string name, bool dir = false) { var e = new Entry { IsDir = dir }; e.Rename(name); return e; }
-        Assert.IsTrue(Pictures.Is(E("a.JPG"))); Assert.IsTrue(Pictures.Is(E("b.webp"))); Assert.IsFalse(Pictures.Is(E("c.txt"))); Assert.IsFalse(Pictures.Is(E("d.png", dir: true)));
-        Assert.IsFalse(Pictures.Is(new Entry { IsUp = true, Name = "..", Ext = "" })); Assert.IsFalse(Pictures.Is(E("noext")));
+        Assert.IsTrue(Media.Is(E("a.JPG"))); Assert.IsTrue(Media.Is(E("b.webp"))); Assert.IsTrue(Media.Is(E("c.MP4"))); Assert.IsTrue(Media.IsVideo(E("c.mkv")));
+        Assert.IsFalse(Media.Is(E("c.txt"))); Assert.IsFalse(Media.Is(E("d.png", dir: true))); Assert.IsFalse(Media.IsVideo(E("a.jpg")));
+        Assert.IsFalse(Media.Is(new Entry { IsUp = true, Name = "..", Ext = "" })); Assert.IsFalse(Media.Is(E("noext")));
+        Assert.AreEqual("1 picture", Media.Count(new[] { E("a.jpg") })); Assert.AreEqual("2 videos", Media.Count(new[] { E("a.mp4"), E("b.mov") }));
+        Assert.AreEqual("3 items", Media.Count(new[] { E("a.jpg"), E("b.mov"), E("c.png") }));
     }
 }

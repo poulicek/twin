@@ -251,7 +251,7 @@ internal static class OnlineDrive
     public static List<Entry> Read(string path, Regex? filter)
     {
         var list = new List<Entry>();
-        Address? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem";
+        Address? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,folder,file,package,remoteItem,image,video";
         while (url != null)
         {
             var j = Get(url.Value);
@@ -340,6 +340,8 @@ internal static class OnlineDrive
         e.Rename(v.GetProperty("name").GetString() ?? "");
         if (v.TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) e.Time = dt.ToLocalTime();
         if (!dir) e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
+        foreach (var kind in new[] { "image", "video" })      // (the size of a picture or video, said by the listing itself)
+            if (v.TryGetProperty(kind, out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("width", out var mw) && m.TryGetProperty("height", out var mh) && mw.TryGetInt32(out var w) && mh.TryGetInt32(out var h) && w > 0 && h > 0) { e.Width = w; e.Height = h; break; }
         return e;
     }
 

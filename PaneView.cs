@@ -18,6 +18,7 @@ internal sealed class Entry
     public FileAttributes Attr;
     public bool Sel;
     public bool IsNew;      // placeholder row while a new folder is being named
+    public int Width, Height;      // pixels of a picture or video (0 = not known yet, -1 = it has none); see MediaSize
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
 
     public void Rename(string name)      // sets Name, Stem and Ext (IsDir must be known: a folder has no extension)
@@ -49,18 +50,19 @@ internal sealed partial class PaneView : Control
     private bool _inCloud;
     private IDisposable? _loadBusy;      // indicator of the listing in progress
     private long _free = -1;
-    private double _fwdT;                                              // 0..1: how far the forward button has slid in
+    private double _fwdT, _viewT;                                      // 0..1: how far the forward button and the view button (tiles) have slid in
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
     {
-        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; return; }
+        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; _viewT = _canTiles ? 1 : 0; return; }
         if (!_fwdTimer.Enabled) _fwdTimer.Start();
     }
     private void FwdTick()
     {
-        double target = _nav.Forward.Count > 0 ? 1 : 0;
+        double target = _nav.Forward.Count > 0 ? 1 : 0, view = _canTiles ? 1 : 0;
         _fwdT = target > _fwdT ? Math.Min(target, _fwdT + 0.16) : Math.Max(target, _fwdT - 0.16);
-        if (_fwdT == target) _fwdTimer.Stop();
+        _viewT = view > _viewT ? Math.Min(view, _viewT + 0.16) : Math.Max(view, _viewT - 0.16);
+        if (_fwdT == target && _viewT == view) _fwdTimer.Stop();
         Relayout(); Invalidate(new Rectangle(0, 0, Width, _barH));
     }
     private readonly Dictionary<string, string> _lastFocus = new(StringComparer.OrdinalIgnoreCase);
@@ -218,9 +220,9 @@ internal sealed partial class PaneView : Control
         int by = (_barH - _btn) / 2, bx = Px(8);
         _rBack = new Rectangle(bx, by, _btn, _btn);
         _rFwd = new Rectangle(bx + _btn + Px(2), by, _btn, _btn);
-        int ax = _rFwd.X + (int)Math.Round(_btn * _fwdT) + Px(6);      // the address bar slides as the forward button appears / disappears
-        _rView = new Rectangle(Width - Px(8) - _btn, by, _btn, _btn);
-        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), _rView.X - Px(6) - ax), _btn);
+        _rView = new Rectangle(_rFwd.X + (int)Math.Round((_btn + Px(2)) * _fwdT), by, _btn, _btn);      // the view button follows the forward button, and slides in the same way
+        int ax = _rView.X + (int)Math.Round(_btn * _viewT) + Px(6);      // the address bar slides as these buttons appear / disappear
+        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), Width - Px(8) - ax), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
         for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
@@ -317,6 +319,7 @@ internal sealed partial class PaneView : Control
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
             if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
+            UpdateCanTiles();
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -343,7 +346,7 @@ internal sealed partial class PaneView : Control
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
         if (_tiles) Thumbs.Want(this, new());
-        _tiles = false; _savedAll = null;      // (another place: the list again)
+        _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         _inCloud = path.Length > 0 && Places.IsCloud(path);
@@ -351,7 +354,7 @@ internal sealed partial class PaneView : Control
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
-        Relayout(); SyncFwd();
+        UpdateCanTiles(); Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
     }
@@ -645,7 +648,7 @@ internal sealed partial class PaneView : Control
     }
 
     private void EnsureVisible() { if (Tiles) Grid.Reveal(_cursor); else _view.Follow(); }
-    private void Scroll(int rows) { if (Tiles) Grid.ScrollBy(rows * (Grid.Tile + Grid.Gap)); else _view.Scroll(rows); Invalidate(); }
+    private void Scroll(int rows) { if (Tiles) Grid.ScrollBy(rows * (Grid.Wish + Grid.Gap)); else _view.Scroll(rows); Invalidate(); }
 
     // ---- keyboard -----------------------------------------------------------------------------------------------
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -1144,7 +1147,7 @@ internal sealed partial class PaneView : Control
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
     }
 
-    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : _rView.Contains(p) ? 3 : -1;
+    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
@@ -1202,7 +1205,7 @@ internal sealed partial class PaneView : Control
         if (e.Button == MouseButtons.Left && OnBar(e.Location))
         {
             if (tr.Contains(e.Location) || (e.X >= tr.X - Px(4) && e.Y >= tr.Top && e.Y <= tr.Bottom)) { _dragThumb = true; _dragY = e.Y; _dragTop = Tiles ? Grid.Scroll : _top; Capture = true; }
-            else { int page = Tiles ? Math.Max(1, RowsHeight / (Grid.Tile + Grid.Gap)) : VisRows; Scroll(e.Y < tr.Top ? -page : page); }
+            else { int page = Tiles ? Math.Max(1, RowsHeight / (Grid.Wish + Grid.Gap)) : VisRows; Scroll(e.Y < tr.Top ? -page : page); }
             return;
         }
         if (Tiles) { TileDown(e); return; }
@@ -1393,8 +1396,12 @@ internal sealed partial class PaneView : Control
         DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
         if (_fwdT > 0.02) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
-        if (Tiles) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), _rView, Px(5));
-        DrawNav(g, p, _rView, _tiles ? "\uE8FD" : "\uE80A", CanTiles, 3);      // the switch: a grid (to tiles) or a list (back)
+        if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
+        if (_viewT > 0.02)      // the switch: a grid (to tiles) or a list (back); it slides in like the forward button when the place has pictures or videos
+        {
+            if (Tiles) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
+            DrawNav(g, p, _rView, _tiles ? "\uE8FD" : "\uE80A", true, 3, _viewT * _viewT);
+        }
         var box = _rAddr;
         Gfx.FillRound(g, p.Field, box, Px(6));
         Gfx.StrokeRound(g, p.Stroke, box, Px(6));
@@ -1682,7 +1689,7 @@ internal sealed partial class PaneView : Control
             var sel = Summary(true);
             var all = Summary(false);
             if (sel.Files + sel.Dirs > 0) { text = $"{sel.Files + sel.Dirs} of {all.Files + all.Dirs} selected · {Native.FormatSize(sel.Size)}"; col = p.SelText; }
-            else if (Tiles) text = $"{all.Files} pictures · {Native.FormatSize(all.Size)}";
+            else if (Tiles) text = $"{Media.Count(_items)} · {Native.FormatSize(all.Size)}";
             else text = _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
         }
         string right = _free >= 0 ? Native.FormatSize(_free) + " free" : "";

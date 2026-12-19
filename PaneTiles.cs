@@ -2,38 +2,49 @@ using System.Drawing.Drawing2D;
 
 namespace Twin;
 
-// The tiles view of a panel: only the pictures of the folder, as a gallery of thumbnails. The list holds just the pictures while it is on (so marks, sorting,
-// F5 / F6 / F8 and dragging work as they always do) and the folders are not shown, so nothing can be entered. Another place resets it (`Show`).
-// The layout is TileGrid's; the thumbnails are Thumbs' (loaded in the background, a few at a time, only what is on the screen).
+// The tiles view of a panel: only the pictures and videos of the folder (or of the search results), as a gallery of thumbnails. The list holds just those while it
+// is on (so marks, sorting, F5 / F6 / F8 and dragging work as they always do) and the folders are not shown, so nothing can be entered. Another place resets it
+// (`Show`). The layout is TileGrid's (rows of tiles that keep the shape of their picture; the sizes come from MediaSize), the thumbnails are Thumbs' (loaded in the
+// background, a few at a time, only what is on the screen).
 internal sealed partial class PaneView
 {
-    public static int TileWish = 130;                  // the width of a tile in pixels at 96 dpi (Ctrl + wheel), the same for every panel
+    public static int TileWish = 150;                  // the height of a row of tiles in pixels at 96 dpi (Ctrl + wheel), the same for every panel
     private bool _tiles;
     private List<Entry>? _savedAll;                    // the whole listing, as it was before the folders and other files were left out
     private readonly TileGrid _grid = new();
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
+    private bool _canTiles; private int _canCount = -1;      // is there something to show as tiles here (the view button is shown while there is)
+    private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
-    public bool Tiles => _tiles && !InResults && !InZip;
+    public bool Tiles => _tiles && !InZip;
 
-    // Can the panel show tiles here: a folder (also online) with at least one picture in it. Once on, it can always be left.
-    public bool CanTiles => _tiles || !InResults && _loc.Kind is LocationKind.Folder or LocationKind.Online && _items.Any(Pictures.Is);
+    // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
+    // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
+    public bool CanTiles => _canTiles;
+    public void UpdateCanTiles()
+    {
+        _canCount = _items.Count;
+        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
+        if (now == _canTiles) return;
+        _canTiles = now; SyncFwd();
+    }
 
-    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), _items.Count, Px(8), Px(12)); return _grid; } }
+    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => MediaSize.Ratio(_items[i])); return _grid; } }
 
-    private string TileTip() => _tiles ? "Back to the list (Backspace)" : CanTiles ? "Tiles: only the pictures (Ctrl + wheel changes their size)" : "Tiles: there are no pictures in this folder";
+    private string TileTip() => _tiles ? "Back to the list (Backspace)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)";
 
     public void ToggleTiles()
     {
         if (_tiles) { LeaveTiles(); return; }
-        if (!CanTiles) { ShowMessage("There are no pictures in this folder"); return; }
+        if (!CanTiles) return;
         ForgetKept(); CancelEdit(false); _qs = "";
-        _savedAll = new List<Entry>(_items);
-        foreach (var e in _items) if (!Pictures.Is(e)) e.Sel = false;
-        _list.Keep(l => l.RemoveAll(e => !Pictures.Is(e)));
-        if (Current is { } c && !Pictures.Is(c)) _cursor = 0;
+        _savedAll = InResults ? null : new List<Entry>(_items);      // (results are read again when the list comes back)
+        foreach (var e in _items) if (!Media.Is(e)) e.Sel = false;
+        _list.Keep(l => l.RemoveAll(e => !Media.Is(e)));
+        if (Current is { } c && !Media.Is(c)) _cursor = 0;
         _tiles = true; _tileHover = -1;
         Relayout(); Grid.Center(_cursor); Invalidate();
     }
@@ -43,11 +54,12 @@ internal sealed partial class PaneView
     {
         if (!_tiles) return;
         CancelEdit(false); _tiles = false; _tileHover = -1; Thumbs.Want(this, new());
+        if (InResults) { _savedAll = null; StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
         var now = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in _items) now.TryAdd(PaneList.Key(e), e);
         var all = new List<Entry>();
         foreach (var e in _savedAll ?? new())
         {
-            if (!Pictures.Is(e)) all.Add(e);
+            if (!Media.Is(e)) all.Add(e);
             else if (now.Remove(PaneList.Key(e), out var kept)) all.Add(kept);
         }
         all.AddRange(now.Values);      // (pictures that came while the tiles were shown)
@@ -62,7 +74,7 @@ internal sealed partial class PaneView
     {
         if (!_tiles) return WithUp(path, items);
         _savedAll = WithUp(path, new List<Entry>(items));
-        items.RemoveAll(e => !Pictures.Is(e));
+        items.RemoveAll(e => !Media.Is(e));
         return items;
     }
 
@@ -74,6 +86,26 @@ internal sealed partial class PaneView
     }
 
     // ---- keys ----
+    // The sizes of the pictures and videos that are not known yet are read in the background (a few at a time); the tiles are laid out again as they arrive.
+    private void AskSizes()
+    {
+        if (_dimBusy) return;
+        List<(Entry E, string Path)>? need = null;
+        foreach (var e in _items) if (e.Width == 0 && Media.Is(e) && PathOf(e) is var p && !MediaSize.Fill(e, p)) (need ??= new()).Add((e, p));
+        if (need == null || !IsHandleCreated) return;
+        _dimBusy = true;
+        Task.Run(() =>
+        {
+            int n = 0;
+            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = 3 }, t =>
+            {
+                MediaSize.Read(t.E, t.Path);
+                if (Interlocked.Increment(ref n) % 30 == 0) try { BeginInvoke(() => Invalidate()); } catch { }
+            });
+            try { BeginInvoke(() => { _dimBusy = false; Invalidate(); }); } catch { }
+        });
+    }
+
     private bool TileKey(Keys k, bool shift)
     {
         var g = Grid; int to;
@@ -96,6 +128,7 @@ internal sealed partial class PaneView
     private int TileAt(Point pt) => pt.Y < RowsTop || pt.Y >= RowsTop + RowsHeight ? -1 : Grid.At(pt.X, pt.Y - RowsTop);
 
     private Rectangle TileRect(int i) { var r = Grid.RectOf(i); r.Y += RowsTop; return r; }
+    private Rectangle TileRect(TileGrid g, int i) { var r = g.RectOf(i); r.Y += RowsTop; return r; }
 
     private Rectangle BadgeOf(Rectangle tile) => new(tile.X + Px(8), tile.Y + Px(8), Px(22), Px(22));
 
@@ -139,7 +172,7 @@ internal sealed partial class PaneView
     private void TileWheel(MouseEventArgs e)
     {
         if ((ModifierKeys & Keys.Control) != 0) { ZoomTiles(e.Delta > 0 ? 1 : -1); return; }
-        var g = Grid; g.ScrollBy(-(int)Math.Round(e.Delta / 120.0 * (g.Tile + g.Gap) * 0.5));
+        var g = Grid; g.ScrollBy(-(int)Math.Round(e.Delta / 120.0 * (g.Wish + g.Gap) * 0.5));
         Invalidate();
     }
 
@@ -170,7 +203,7 @@ internal sealed partial class PaneView
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         var chips = TileChips();
-        string count = _items.Count == 1 ? "1 picture" : _items.Count + " pictures";
+        string count = Media.Count(_items);
         TextRenderer.DrawText(g, count, _small, new Rectangle(Px(14), y, Math.Max(0, chips[0].R.X - Px(60)), _hdrH), p.HeaderText, Gfx.Cell);
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int sw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
@@ -195,27 +228,28 @@ internal sealed partial class PaneView
     {
         var grid = Grid; var area = _tileArea = new Rectangle(0, RowsTop, Width, RowsHeight);
         var (first, last) = grid.Visible();
-        int size = Thumbs.Bucket(grid.Tile);
+        AskSizes();
         var wanted = new HashSet<string>();
         for (int i = first; i <= last; i++)
-            if (_items[i] is var e && Thumbs.Allowed(PathOf(e), e.Attr, always: true)) wanted.Add(Thumbs.KeyOf(PathOf(e), e.Time, e.Size, size));
+            if (_items[i] is var e && Thumbs.Allowed(PathOf(e), e.Attr, always: true)) { var tb = grid.RectOf(i); wanted.Add(Thumbs.KeyOf(PathOf(e), e.Time, e.Size, Thumbs.Bucket(Math.Max(tb.Width, tb.Height)))); }
         Thumbs.Want(this, wanted);      // (before asking: what is not on the screen when its turn comes is not loaded)
         bool on = Active && !InBox;
         var oldSm = g.SmoothingMode; var oldIp = g.InterpolationMode;
         g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
         for (int i = first; i <= last; i++)
         {
-            var r = TileRect(i);
+            var r = TileRect(grid, i);
             if (!r.IntersectsWith(area) || !r.IntersectsWith(clip)) continue;
             var it = _items[i]; string path = PathOf(it);
-            Bitmap? bmp = Thumbs.Allowed(path, it.Attr, always: true) ? Thumbs.Get(path, it.Time, it.Size, size, tile: true) : null;
+            Bitmap? bmp = Thumbs.Allowed(path, it.Attr, always: true) ? Thumbs.Get(path, it.Time, it.Size, Thumbs.Bucket(Math.Max(r.Width, r.Height)), tile: true) : null;
+            if (bmp != null && it.Width <= 0) { MediaSize.FromPicture(it, path, bmp.Width, bmp.Height); BeginInvoke(() => Invalidate()); }      // (no size from the listing or the file: the shape of its thumbnail)
             DrawTile(g, p, r, it, bmp, i == _cursor, i == _tileHover, on);
         }
         g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
-        if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures or videos", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
     private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Bitmap? bmp, bool cursor, bool hover, bool on)
@@ -233,7 +267,7 @@ internal sealed partial class PaneView
         else
         {
             var glyph = new Rectangle(r.X, r.Y + r.Height / 2 - Px(34), r.Width, Px(40)); var label = new Rectangle(r.X + Px(10), r.Y + r.Height / 2 + Px(8), r.Width - Px(20), Px(20));
-            if (_tileArea.Contains(glyph)) Gfx.Glyph(g, "\uE91B", _iconsBig, glyph, p.Dim);
+            if (_tileArea.Contains(glyph)) Gfx.Glyph(g, Media.IsVideo(it) ? "\uE714" : "\uE91B", _iconsBig, glyph, p.Dim);
             if (_tileArea.Contains(label)) TextRenderer.DrawText(g, it.Name, _small, label, p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
         }
         if (it.Sel) using (var b = new SolidBrush(Color.FromArgb(48, p.Accent))) g.FillPath(b, path);
@@ -258,6 +292,14 @@ internal sealed partial class PaneView
             using (var b = new SolidBrush(Color.FromArgb(110, 0, 0, 0))) g.FillEllipse(b, bd);
             using var pen = new Pen(Color.FromArgb(225, 255, 255, 255), Math.Max(1.5f, Px(1.5f)));
             g.DrawEllipse(pen, bd.X + .75f, bd.Y + .75f, bd.Width - 1.5f, bd.Height - 1.5f);
+        }
+
+        // a video: a small play mark in the corner
+        if (bmp != null && Media.IsVideo(it))
+        {
+            var pm = new Rectangle(r.Right - Px(8) - Px(24), r.Bottom - Px(8) - Px(24), Px(24), Px(24));
+            using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(b, pm);
+            if (_tileArea.Contains(pm)) Gfx.Glyph(g, "\uE768", _icons, new Rectangle(pm.X + Px(1), pm.Y, pm.Width, pm.Height), Color.White);
         }
 
         // the name, on a small dark pill (a tile without a picture shows it in the middle already)

@@ -47,6 +47,14 @@ public class OnlineDriveTests
         var l = OnlineDrive.Read(@"onedrive:\x", null); Assert.AreEqual("a,b.txt", string.Join(",", l.Select(e => e.Name))); Assert.IsTrue(l[0].IsDir); Assert.AreEqual(5, l[1].Size);
     }
 
+    [TestMethod] public void The_size_of_a_picture_or_video_comes_with_the_listing()
+    {
+        Answers((u, _) => u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a.jpg\",\"size\":5,\"image\":{\"width\":4000,\"height\":3000}},{\"name\":\"v.mp4\",\"size\":9,\"video\":{\"width\":1920,\"height\":1080}},{\"name\":\"t.txt\",\"size\":1}]}") : null);
+        var l = OnlineDrive.Read(@"onedrive:\x", null);
+        Assert.AreEqual((4000, 3000), (l[0].Width, l[0].Height)); Assert.AreEqual((1920, 1080), (l[1].Width, l[1].Height)); Assert.AreEqual(0, l[2].Width);      // (none said: 0 = not known)
+        StringAssert.Contains(_log.First(x => x.Contains("/children")), "image,video");
+    }
+
     [TestMethod] public void A_thumbnail_is_fetched_from_the_address_Graph_names_without_the_token()
     {
         Answers((u, _) => u.Contains("/thumbnails/0/medium") ? Ok("{\"url\":\"https://thumbs.example/t.jpg\"}") : u.Contains("thumbs.example") ? Ok("PIC") : null);

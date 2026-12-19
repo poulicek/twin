@@ -55,6 +55,14 @@ public class GoogleDriveTests
         Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineServices.MigrateOld(@"gdrive:\OneDrive\x"));      // (the first folder of the old OneDrive layout is no business of Drive)
     }
 
+    [TestMethod] public void The_size_of_a_picture_or_video_comes_with_the_listing()
+    {
+        Answers((u, _) => u.Contains("'d1' in parents") ? Ok("{\"files\":[{\"id\":\"f1\",\"name\":\"a.jpg\",\"mimeType\":\"image/jpeg\",\"size\":\"5\",\"imageMediaMetadata\":{\"width\":4000,\"height\":3000,\"rotation\":1}},{\"id\":\"f2\",\"name\":\"v.mp4\",\"mimeType\":\"video/mp4\",\"size\":\"9\",\"videoMediaMetadata\":{\"width\":1920,\"height\":1080}},{\"id\":\"f3\",\"name\":\"t.txt\",\"mimeType\":\"text/plain\",\"size\":\"1\"}]}") : Tree(u));
+        var l = GoogleDrive.Read(@"gdrive:\Docs", null);
+        Assert.AreEqual((3000, 4000), (l[0].Width, l[0].Height));      // (turned a quarter)
+        Assert.AreEqual((1920, 1080), (l[1].Width, l[1].Height)); Assert.AreEqual(0, l[2].Width);
+    }
+
     [TestMethod] public void A_thumbnail_comes_from_the_address_Drive_names_in_a_larger_size_without_the_token()
     {
         Answers((u, _) => u.Contains("files/f1?fields=thumbnailLink") ? Ok("{\"thumbnailLink\":\"https://lh3.example/pic=s220\"}") : u.Contains("lh3.example/pic=s400") ? Ok("PIC") : Tree(u));
