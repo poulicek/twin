@@ -1444,7 +1444,7 @@ internal sealed partial class PaneView : Control
         _crumbs.Clear();
         if (_search) { DrawSearchBar(g, p); return; }
         if (_edit.Visible && !_renaming) return;
-        if (_slide < 1)      // only the part that changed moves: an added part slides out from under the last common crumb, a removed one slides back under it
+        if (_slide < 1)      // only the part that changed animates, in place: an added part is wiped in from its left edge, a removed one is wiped out again
         {
             double t = _slide, e = 1 - (1 - t) * (1 - t) * (1 - t);      // ease out
             var stc = g.Save();
@@ -1465,7 +1465,7 @@ internal sealed partial class PaneView : Control
         else if (_path.Length > 0 && IsFavorite?.Invoke(_path) == true) Gfx.Glyph(g, "", _icons, _rCopy, p.AccentText);
     }
     // The path of the address bar. `common` crumbs are the same before and after a change; mode 0 = at rest, 1 = the new path (its part after the common crumbs
-    // slides out from under the last common one), 2 = the old path (only that part: it slides back under it and fades); e = 0..1 how far. `live` = hover, click targets.
+    // wipes in from its left edge), 2 = the old path (only that part: it is wiped out again); both fade; e = 0..1 how far. `live` = hover, click targets.
     private void DrawCrumbRow(Graphics g, Palette p, Rectangle box, PaneLocation loc, bool live, int common, int mode, double e)
     {
         string path = loc.Path; bool online = loc.Kind == LocationKind.Online;
@@ -1495,7 +1495,7 @@ internal sealed partial class PaneView : Control
         bool all = mode != 0 && common <= 0;
         int x0 = !(mode != 0) ? 0 : all ? box.X + Px(2) : first >= parts.Count ? x : first > start ? rs[first].X - sep : rs[first].X;
         int tailW = Math.Max(0, x - x0);
-        int shift = mode == 1 ? (int)Math.Round(-tailW * (1 - e)) : mode == 2 ? (int)Math.Round(-tailW * e) : 0;
+        int shown = mode == 1 ? (int)Math.Round(tailW * e) : mode == 2 ? (int)Math.Round(tailW * (1 - e)) : tailW;      // how much of the changed part is visible: it is wiped in / out from its left edge, in place
         double k = mode == 1 ? e : mode == 2 ? 1 - e : 1;
         Color text = Theme.Blend(p.Field, p.Text, k), dim = Theme.Blend(p.Field, p.Dim, k);
         Color staticDim = p.Dim, staticText = p.Text;
@@ -1504,7 +1504,7 @@ internal sealed partial class PaneView : Control
         // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
         if (mode != 2 || all)
         {
-            int ix = iconX + (all ? shift : 0);
+            int ix = iconX;
             var ic = path.Length == 0 || online ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
             if (ic != null) g.DrawImage(ic, new Rectangle(ix, box.Y + (box.Height - _icon) / 2, _icon, _icon));
@@ -1520,10 +1520,10 @@ internal sealed partial class PaneView : Control
         {
             bool moves = mode != 0 && i >= first;
             if (mode == 2 && !moves) continue;
-            int dx = moves ? shift : 0;
+            int dx = 0;
             Color c = i == parts.Count - 1 ? (moves ? text : staticText) : (moves ? dim : staticDim);
             var st = g.Save();
-            if (moves && !all) g.SetClip(new Rectangle(x0, box.Y + Px(2), _rCopy.X - x0, box.Height - Px(4)), CombineMode.Intersect);
+            if (moves) g.SetClip(new Rectangle(x0, box.Y + Px(2), Math.Min(shown, _rCopy.X - x0), box.Height - Px(4)), CombineMode.Intersect);
             if (i > start) Gfx.Glyph(g, "", _iconsSmall, new Rectangle(rs[i].X - sep + dx, cy, sep, ch), moves ? dim : staticDim);
             var r = new Rectangle(rs[i].X + dx, cy, rs[i].Width, ch);
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
