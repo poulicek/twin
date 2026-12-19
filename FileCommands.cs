@@ -17,14 +17,6 @@ internal sealed class FileCommands
     private void Refresh(IEnumerable<string>? gone = null) => _refresh(gone?.ToArray() ?? Array.Empty<string>());      // gone: the online items that were taken away (search results there cannot look)
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
-    private static string Names(List<Entry> items)
-    {
-        var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));
-        return items.Count > 6 ? names + $"\n… and {items.Count - 6} more" : names;
-    }
-
-    private static string Count(List<Entry> items) => items.Count == 1 ? "this item" : items.Count + " items";
-
     // The shell's copy / move / delete (with its own dialogs). False = cancelled, or not everything was done.
     private async Task<bool> Shell(int func, IReadOnlyCollection<string> from, string? to) { var h = _owner.Handle; using var free = func == Native.FO_MOVE ? FolderWatch.LetGo(from) : null; return await Task.Run(() => Native.FileOp(h, func, from, to)); }
 
@@ -35,7 +27,7 @@ internal sealed class FileCommands
         public LocalOriginals(Form owner, bool recycle) { _owner = owner.Handle; _recycle = recycle; }      // (the handle is read on the UI thread)
         public string? Unusable(string path) => _recycle && Native.Unusable(path) ? Native.WhyUnusable(path) : null;      // (for good, FileOp deletes such names itself)
         public bool Exists(string path) => Path.Exists(path);
-        public bool Recycle(IReadOnlyList<string> paths) { var outer = Outermost(paths); using var free = FolderWatch.LetGo(outer); return Native.FileOp(_owner, Native.FO_DELETE, outer, null, _recycle, noConfirm: true); }
+        public bool Recycle(IReadOnlyList<string> paths) { var outer = CopyPlan.Outermost(paths); using var free = FolderWatch.LetGo(outer); return Native.FileOp(_owner, Native.FO_DELETE, outer, null, _recycle, noConfirm: true); }
     }
 
     // It did not work: the panel says so, and closing the window when finished does not hide it.
@@ -44,43 +36,29 @@ internal sealed class FileCommands
     // Work on an archive or with OneDrive, with the progress window of Windows (Cancel stops it with an OperationCanceledException).
     private Task<T> WithProgress<T>(ProgressWindow.Doing doing, string from, string to, int items, Func<IWorkProgress, T> work) => ProgressWindow.Run(_owner.Handle, doing, from, to, items, work);
 
-    // Search results can hold a folder and things inside it: those go with the folder.
-    internal static List<string> Outermost(IReadOnlyList<string> paths)
-    {
-        var all = paths.Select(p => p.TrimEnd('\\')).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return paths.Where(p => { for (var d = Path.GetDirectoryName(p.TrimEnd('\\')); d != null; d = Path.GetDirectoryName(d)) if (all.Contains(d)) return false; return true; }).ToList();
-    }
-
     // Folder to folder. Search results can share a name: the second one arrives as "name (2).ext".
     private async Task<bool> ShellCopy(List<string> from, string to, bool move)
     {
-        if (move) from = Outermost(from);
+        if (move) from = CopyPlan.Outermost(from);
         if (!await Task.Run(() => Directory.Exists(to))) throw new DirectoryNotFoundException("The folder is no longer there: " + to);      // Windows would make a file of that name
         int func = move ? Native.FO_MOVE : Native.FO_COPY;
         var gone = await Task.Run(() => from.Where(p => !Path.Exists(p)).ToList()); from = from.Except(gone).ToList();      // the others go on, then it is said
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var first = new List<string>(); var again = new List<string>();
-        foreach (var p in from) (names.Add(OnlinePath.Leaf(p)) ? first : again).Add(p);
+        var (first, again) = await Task.Run(() => CopyPlan.ShellBatches(from, Directory.Exists, n => Path.Exists(Path.Combine(to, n))));
         if (first.Count > 0 && !await Shell(func, first, to)) return false;
-        foreach (var p in again)
-        {
-            var name = Transfer.FreeName(OnlinePath.Leaf(p), Directory.Exists(p), n => names.Contains(n) || Path.Exists(Path.Combine(to, n))); names.Add(name);
-            if (!await Shell(func, new[] { p }, Path.Combine(to, name))) return false;
-        }
+        foreach (var (p, name) in again) if (!await Shell(func, new[] { p }, Path.Combine(to, name))) return false;
         return gone.Count > 0 ? throw Native.Missing(gone) : true;
     }
 
     // Folder to folder, with names of their own (the ones that keep theirs go together). An existing folder is not merged into under another name.
     private async Task<bool> ShellCopyAs(List<string> from, List<string> names, string to, bool move)
     {
-        var keep = new List<string>(); var other = new List<(string From, string Name)>();
-        for (int i = 0; i < from.Count; i++) { if (names[i] == OnlinePath.Leaf(from[i])) keep.Add(from[i]); else other.Add((from[i], names[i])); }
-        if (move) { var outer = Outermost(from).ToHashSet(StringComparer.OrdinalIgnoreCase); keep = keep.Where(outer.Contains).ToList(); other = other.Where(o => outer.Contains(o.From)).ToList(); }
+        var (keep, other) = CopyPlan.ShellNames(from, names, move);
         if (keep.Count > 0 && !await ShellCopy(keep, to, move)) return false;
         int func = move ? Native.FO_MOVE : Native.FO_COPY;
         foreach (var (p, name) in other)
         {
             var target = Path.Combine(to, name);
-            if (await Task.Run(() => Directory.Exists(target)) || Directory.Exists(p) && await Task.Run(() => Path.Exists(target))) throw new IOException("Already exists: " + name);
+            if (await Task.Run(() => CopyPlan.NameTaken(Directory.Exists(target), Path.Exists(target), Directory.Exists(p)))) throw new IOException("Already exists: " + name);
             if (!await Shell(func, new[] { p }, target)) return false;
         }
         return true;
@@ -95,8 +73,7 @@ internal sealed class FileCommands
         var clash = plan.Clashes; bool? overwrite = true;
         if (clash.Count > 0)
         {
-            var list = string.Join("\n", clash.Take(6).Select(c => "   " + c)) + (clash.Count > 6 ? $"\n… and {clash.Count - 6} more" : "");
-            overwrite = DarkDialog.Ask(_owner, title, (question == null ? "" : question + "\n\n") + (clash.Count == 1 ? "This file already exists there:" : $"{clash.Count} files already exist there:") + "\n\n" + list, "Overwrite", "Skip these", true);
+            overwrite = DarkDialog.Ask(_owner, title, CopyPlan.ClashQuestion(clash, question), "Overwrite", "Skip these", true);
         }
         else if (question != null && !DarkDialog.Confirm(_owner, title, question + "\n\n" + names, title)) overwrite = null;
         if (overwrite is not { } yes) return null;
@@ -106,7 +83,7 @@ internal sealed class FileCommands
         catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
         if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
         _owner.BeginInvoke(() => pane.ShowMessage(r.Summary(move)));      // after the progress texts
-        if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, $"{r.Failed.Count} item(s) had a problem:\n\n" + string.Join("\n", r.Failed.Take(8).Select(x => $"   {x.Name}: {x.Problem}")) + (r.Failed.Count > 8 ? $"\n… and {r.Failed.Count - 8} more" : ""));
+        if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, CopyPlan.Problems(r.Failed));
         return r;
     }
 
@@ -147,7 +124,7 @@ internal sealed class FileCommands
         if (_other() is not { } dst) { if (!move) DuplicateSelected(only); return; }
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        string verb = move ? "Move" : "Copy", root = dst.Path, question = $"{verb} {Count(items)} to the other panel:";
+        string verb = move ? "Move" : "Copy", root = dst.Path, question = CopyPlan.Question(move, items);
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
@@ -160,23 +137,21 @@ internal sealed class FileCommands
             if (FileRoute.MayGo(from.Select(Transfer.KindOf), PaneLocation.Of(root).Kind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
             using var busy1 = online || zip ? src.Busy(move ? "Moving…" : "Copying…") : null; using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
             // the folders can differ from item to item ([D] is each one's date): one transfer for each folder
-            foreach (var group in Enumerable.Range(0, items.Count).GroupBy(i => where.Dirs[i], StringComparer.OrdinalIgnoreCase).ToList())
+            foreach (var g in CopyPlan.Groups(from.Select(f => f.Path).ToList(), items.Select(i => i.Name).ToList(), where.Dirs, where.Names, root, dst.InOnline, online || zip))
             {
-                var at = group.ToList(); string dir = group.Key;
-                string to = dir.Length == 0 ? root : dst.InOnline ? OnlinePath.Join(root, dir) : System.IO.Path.Combine(root, dir);
-                var paths = at.Select(i => from[i].Path).ToList(); var names = at.Select(i => where.Names[i]).ToList();
-                bool plain = dir.Length == 0 && at.All(i => where.Names[i] == items[i].Name);
-                if (dir.Length > 0)
-                    if (dst.InOnline) await Task.Run(() => OnlineServices.Of(root).EnsureFolders(root, dir.Split('\\'))); else await Task.Run(() => Directory.CreateDirectory(to));
-                if (online || zip)
+                await MakeFolder(g.Make);
+                switch (g.Engine)
                 {
-                    var byPath = paths.Zip(names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
-                    var r = await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]);
-                    if (r != null) gone.AddRange(r.Gone); else break;      // (said no or cancelled: what was carried before is still shown and unmarked)
+                    case CopyPlan.Engine.Carry:
+                        var byPath = g.Paths.Zip(g.Names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
+                        var r = await Carry(g.At.Select(i => from[i]).ToList(), g.To, move, src, verb, null, "", g.Plain ? null : i => byPath[i.Path]);
+                        if (r != null) gone.AddRange(r.Gone); else goto done;      // (said no or cancelled: what was carried before is still shown and unmarked)
+                        break;
+                    case CopyPlan.Engine.Shell: if (!await ShellCopy(g.Paths, g.To, move)) goto done; break;
+                    default: if (!await ShellCopyAs(g.Paths, g.Names, g.To, move)) goto done; break;
                 }
-                else if (plain) { if (!await ShellCopy(paths, to, move)) break; }
-                else if (!await ShellCopyAs(paths, names, to, move)) break;
             }
+            done:;
         }
         catch (Exception ex) { Failed(work, src, ex); }
         src.ClearSelection();
@@ -188,8 +163,8 @@ internal sealed class FileCommands
     // like any file (clashes are asked). A move takes the originals away (like F8) only once the archive has arrived; a stopped or failed pack leaves them.
     private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, string root, string rel, bool move)
     {
-        string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…", dir = Path.GetDirectoryName(rel) ?? "", name = Path.GetFileName(rel);
-        bool toDisk = PaneLocation.Of(root).Kind == LocationKind.Folder;
+        string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…";
+        bool toDisk = PaneLocation.Of(root).Kind == LocationKind.Folder; var plan = CopyPlan.AsZip(root, rel, toDisk, dst.InOnline); string dir = plan.Dir, name = plan.Name;
         var takeAway = move ? TakeAway(src, items, from.Select(i => i.Path).ToList(), permanent: false) : null;      // fixed now: the panels may show something else later
         string? stage = null, temp = null, made = null; bool arrived = false; var gone = new List<string>();
         using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;
@@ -200,17 +175,16 @@ internal sealed class FileCommands
             string target, into;
             if (toDisk)
             {
-                into = Path.Combine(root, dir); Directory.CreateDirectory(into);
+                into = plan.Into; await MakeFolder(plan.Make);
                 target = Path.Combine(into, Transfer.FreeName(name, false, n => Path.Exists(Path.Combine(into, n)), first: true));
             }
-            else { into = root; target = Path.Combine(temp = TempCopies.Default.NewFolder("transfer"), name); }
+            else { into = plan.Into; target = Path.Combine(temp = TempCopies.Default.NewFolder("transfer"), name); }
             await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(from[0].Path) ?? "", into, from.Count, p => { Transfer.Pack(from, stage, target, null, p); return true; });
             if (toDisk) { made = target; arrived = true; }
             else
             {
-                var to = dir.Length == 0 ? root : dst.InOnline ? OnlinePath.Join(root, dir) : Path.Combine(root, dir);
-                if (dir.Length > 0) await Task.Run(() => OnlineServices.Of(root).EnsureFolders(root, dir.Split('\\')));
-                var r = await Carry(new() { new OnlineItem(target, false, DateTime.Now) }, to, false, src, verb, null, "", _ => name);
+                await MakeFolder(plan.Make);
+                var r = await Carry(new() { new OnlineItem(target, false, DateTime.Now) }, plan.Into, false, src, verb, null, "", _ => name);
                 if (r != null) gone.AddRange(r.Gone);
                 arrived = r is { Done: > 0 } && r.Failed.Count == 0;      // (the user said no, or it did not arrive: the originals stay)
             }
@@ -240,6 +214,10 @@ internal sealed class FileCommands
         Failed(work, pane, new IOException(r.Failed[0].Name + ": " + r.Failed[0].Problem + (r.Failed.Count > 1 ? $" (and {r.Failed.Count - 1} more)" : "")));
     }
 
+    // The folders an item's new name asks for, made before it arrives.
+    private static Task MakeFolder(CopyPlan.Folder? f) => f == null ? Task.CompletedTask
+        : f.Online ? Task.Run(() => OnlineServices.Of(f.Root).EnsureFolders(f.Root, f.Parts)) : Task.Run(() => Directory.CreateDirectory(f.Path));
+
     private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
 
     // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
@@ -262,10 +240,10 @@ internal sealed class FileCommands
         var src = _active();
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
-            : FileRoute.Delete(src.InZip ? LocationKind.Zip : LocationKind.Folder, permanent, Count(items));
+        var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, CopyPlan.Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
+            : FileRoute.Delete(src.InZip ? LocationKind.Zip : LocationKind.Folder, permanent, CopyPlan.Count(items));
         var paths = items.Select(src.PathOf).ToList(); bool online = src.InOnline; var takeAway = TakeAway(src, items, paths, permanent);      // fixed before the question
-        if (!DarkDialog.Confirm(_owner, "Delete", head + "\n\n" + Names(items), button, true)) return;
+        if (!DarkDialog.Confirm(_owner, "Delete", head + "\n\n" + CopyPlan.Names(items), button, true)) return;
         using var busy = online ? src.Busy("Deleting…") : null;
         var gone = new List<string>();
         try { var r = await takeAway(); gone.AddRange(r.Gone); StillThere(work, src, r); }
@@ -351,7 +329,7 @@ internal sealed class FileCommands
             catch (Exception ex) { Failed(work, src, ex); return; }
         }
         else Clip.SetFiles(items.Select(src.PathOf), cut);
-        src.ShowMessage($"{(cut ? "Cut" : "Copied")} {items.Count} item(s)" + (src.InOnline ? " from " + OnlinePath.TitleOf(src.Path) : ""));
+        src.ShowMessage(CopyPlan.OnClipboard(cut, items.Count, src.InOnline ? OnlinePath.TitleOf(src.Path) : null));
     }
 
     // Salamander: Ctrl+V with a path on the clipboard goes there
@@ -368,12 +346,12 @@ internal sealed class FileCommands
         if (dir.Length == 0) return;
         using var work = _work.Start("pasting");
         if (Clip.Get() is not { } clip) return;
-        if (pane.InOnline || pane.InZip || clip.Online != null)
+        if (CopyPlan.PasteCarried(pane.InOnline, pane.InZip, clip.Online != null))
         {
             if (await PasteItems(pane, dir, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;
             // what did not arrive stays cut
             if (!Clip.Holds(clip)) return;
-            if (r.Left.Count == 0) Clip.Clear(); else if (clip.Online != null) Clip.SetOnline(r.Left, true); else Clip.SetFiles(r.Left.Select(i => i.Path), true);
+            if (CopyPlan.StillCutAfterTransfer(r).Count == 0) Clip.Clear(); else if (clip.Online != null) Clip.SetOnline(r.Left, true); else Clip.SetFiles(CopyPlan.StillCutAfterTransfer(r), true);
             return;
         }
         var made = new List<string>(); bool onlyCopies = false, all = false;
@@ -388,7 +366,7 @@ internal sealed class FileCommands
         catch (Exception ex) { Failed(work, pane, ex); }
         if (clip.Cut && Clip.Holds(clip))
         {
-            var left = all ? new() : clip.Paths.Where(Path.Exists).ToList();
+            var left = CopyPlan.StillCutAfterShell(all, clip.Paths, Path.Exists);
             if (left.Count == 0) Clip.Clear(); else Clip.SetFiles(left, true);
         }
         Refresh();
@@ -406,9 +384,8 @@ internal sealed class FileCommands
         try
         {
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
-            var (same, rest) = FileRoute.Split(items, i => i.Path, to, move);
-            rest.AddRange(same.Where(s => !OnlinePath.Is(s.Path))); same.RemoveAll(s => !OnlinePath.Is(s.Path));      // (only an online service copies next to the original here)
-            if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
+            var (same, rest) = CopyPlan.NextToOriginal(items, to, move);
+            if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage(CopyPlan.Copied(same.Count)); }
             r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
             if (r != null) gone.AddRange(r.Gone);
         }

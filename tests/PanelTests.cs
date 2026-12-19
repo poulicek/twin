@@ -381,7 +381,7 @@ public class DiskTests
     }
 
     [TestMethod] public void What_is_inside_a_chosen_folder_goes_with_it() =>
-        CollectionAssert.AreEqual(new[] { @"C:\a", @"C:\ab\x", @"D:\a\b" }, FileCommands.Outermost(new[] { @"C:\a", @"C:\a\b\c", @"C:\ab\x", @"c:\A\z\", @"D:\a\b" }));
+        CollectionAssert.AreEqual(new[] { @"C:\a", @"C:\ab\x", @"D:\a\b" }, CopyPlan.Outermost(new[] { @"C:\a", @"C:\a\b\c", @"C:\ab\x", @"c:\A\z\", @"D:\a\b" }));
 
     [TestMethod] public void Leaving_a_folder_with_an_odd_name_leads_back_to_normal_paths()
     {
