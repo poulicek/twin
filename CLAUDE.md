@@ -107,7 +107,7 @@ These notes say what is true now and why. When something changes, change its lin
 - Right-click = Twin's short menu (`ShowQuick`), Shift+right-click / Shift+F10 = the Explorer menu (`ShellMenu.cs`; the owner forwards the menu messages from `WndProc`).
 - **Share**: items in a synced OneDrive folder use OneDrive's own menu command, others the WinRT share sheet. `IDataTransferManagerInterop` derives from IUnknown and is called through raw vtable slots.
 - **Edit** runs the shell verb "edit", else a normal open, or "Open with" for programs and scripts (`Native.Runs`).
-- **Dragging out**: the shell makes the data object (`ShellDrag.cs`); never build a FileDrop list by hand. **Dropping in** is handed to the shell's drop target of the folder under the mouse, so its rules apply; Twin itself refuses moving into the same folder or a folder into itself, and adds files to an open archive (the folder shown, or the folder row under the mouse: `PaneView.DropFolder`; `..` above the archive's top and file rows count as the folder shown).
+- **Dragging out**: the shell makes the data object (`ShellDrag.cs`); never build a FileDrop list by hand. **Dropping in** is handed to the shell's drop target of the folder under the mouse, so its rules apply; Twin itself refuses moving into the same folder or a folder into itself, and adds files to an archive (an open one: the folder shown, or the folder row under the mouse; in a folder: a `.zip` row, never the archive onto itself: `PaneView.DropFolder`, `DropTarget.IntoZip`; `..` above the archive's top and file rows count as the folder shown).
 - `Properties` uses `SHObjectProperties`; ShellExecuteEx fails for the profile folder.
 
 ### OneDrive

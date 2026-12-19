@@ -29,7 +29,7 @@ internal sealed partial class PaneView
         if (i >= 0 && i < _items.Count)
         {
             var it = _items[i];
-            string? dir = it.IsUp ? (InResults ? null : _loc.Parent) : it.IsDir || it.IsDrive ? PathOf(it) : null;
+            string? dir = it.IsUp ? (InResults ? null : _loc.Parent) : it.IsDir || it.IsDrive || (!InZip && !InOnline && Commands.IsZip(it)) ? PathOf(it) : null;      // (an archive file is a place files can be dropped on)
             if (InZip && it.IsUp && dir != null && PaneLocation.Of(dir).Kind != LocationKind.Zip) dir = null;      // (above the archive's top is a folder of the disk: only the folder shown takes files)
             if (!string.IsNullOrEmpty(dir)) { row = i; return dir; }
         }
@@ -118,7 +118,7 @@ internal sealed partial class PaneView
         {
             uint allowed = effect; effect = 0;
             var target = _target; var files = _files; var online = _online; var onlineDir = _own ? Folder : null;
-            bool here = Folder != null; var zipDir = here && pane.InZip ? Folder : null;
+            bool here = Folder != null; var zipDir = here && IntoZip(Folder!) ? Folder : null;
             try
             {
                 if (onlineDir != null)
@@ -153,9 +153,9 @@ internal sealed partial class PaneView
                 return oe;
             }
             if (dir != null && Pointless(dir, keys)) { dir = null; row = NoDrop; }
-            if (dir != null && pane.InZip)
+            if (dir != null && IntoZip(dir))
             {
-                if (_files.Length == 0 || !FileRoute.MayGo(new[] { LocationKind.Folder }, LocationKind.Zip).Ok || (_allowed & Copy) == 0) { dir = null; row = NoDrop; }      // (only files of the disk go into an archive)
+                if (_files.Length == 0 || _files.Any(f => f.Equals(dir, StringComparison.OrdinalIgnoreCase)) || !FileRoute.MayGo(new[] { LocationKind.Folder }, LocationKind.Zip).Ok || (_allowed & Copy) == 0) { dir = null; row = NoDrop; }      // (only files of the disk go into an archive)
                 Folder = dir; pane.SetDropRow(row);
                 return dir == null ? 0 : Copy;
             }
@@ -172,6 +172,9 @@ internal sealed partial class PaneView
             pane.SetDropRow(effect == 0 ? NoDrop : row);
             return effect;
         }
+
+        // The folder (or archive file) is inside an archive or is one: Twin adds the files to it itself.
+        private bool IntoZip(string dir) => pane.InZip || (dir.Contains(".zip", StringComparison.OrdinalIgnoreCase) && ZipPath.Split(dir) != null);
 
         // Into a OneDrive folder: local files are uploaded (copy, Shift = move), items from a OneDrive panel move (Ctrl = copy). From OneDrive to a
         // local folder: copy, Shift = move.
