@@ -18,7 +18,8 @@ internal sealed class TransferSession
         string ZipBase,                                 // the name of the folder the items are in (the archive's name for several items)
         IReadOnlyList<string> FolderPatterns,           // remembered names with variables
         IReadOnlyList<string> FilePatterns,
-        Func<DateTime>? Now = null);
+        Func<DateTime>? Now = null,
+        string? ZipOnly = null);                        // why a plain copy cannot go there: the items can only be packed into an archive (the dialog starts as one and stays one)
 
     // What the dialog shows: the text and its selection, the label above, whether anything is suggested (not for the archive's name), the variables of an open "[",
     // the remembered names (shown while no variable list is open) and the line below (what is wrong, else the hint).
@@ -46,6 +47,7 @@ internal sealed class TransferSession
         _text = TransferName.Default(c.Items);
         (_selStart, _selLen) = TransferName.Selection(c.Items);
         Recompute();
+        if (c.ZipOnly != null) SetZip(true);
     }
 
     public string Text => _text;
@@ -54,7 +56,7 @@ internal sealed class TransferSession
     {
         get
         {
-            if (AsZip) return new(_text, _selStart, _selLen, ZipQuestion, false, Array.Empty<RenameMask.Var>(), -1, Array.Empty<string>(), -1, "");
+            if (AsZip) return new(_text, _selStart, _selLen, _c.ZipOnly is { } why ? why + ". Pack the items into a ZIP archive instead:" : ZipQuestion, false, Array.Empty<RenameMask.Var>(), -1, Array.Empty<string>(), -1, "");
             var (_, problem) = TransferName.Resolve(_text, _c.Items, _c.Root, Now);
             return new(_text, _selStart, _selLen, _c.Question, true, _vars, _varSel, _rows.Select(r => r.Show).ToList(), _rowSel, problem ?? Hint);
         }
@@ -118,7 +120,7 @@ internal sealed class TransferSession
     // The choice before confirming: the field then names the archive (nothing is renamed), else it names the items. Each mode keeps its own text.
     public void SetZip(bool on)
     {
-        if (on == AsZip) return;
+        if (on == AsZip || (!on && _c.ZipOnly != null)) return;
         (_text, _otherText) = (_otherText, _text);
         AsZip = on; _vars = new(); _rows = new(); _tok = _varSel = _rowSel = -1;
         if (on)

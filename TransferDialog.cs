@@ -19,14 +19,15 @@ internal sealed class TransferDialog : ThemedForm
     private TransferName.Result? _result;
     private readonly int _wDesign = 600;
 
-    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase)
+    private TransferDialog(string verb, string question, List<Entry> items, string rootPath, string rootShown, Func<(List<string>, List<string>)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase, string? zipOnly)
     {
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _used = used; _forgotten = forgotten;
         var (folders, files) = patterns?.Invoke() ?? (new List<string>(), new List<string>());
-        _s = new(new(items, rootPath, question, zipBase, folders, files));
-        _label.Text = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
+        _s = new(new(items, rootPath, question, zipBase, folders, files, ZipOnly: zipOnly));
+        _label.Text = _s.View.Label; _zip.On = _s.AsZip; _zip.Enabled = zipOnly == null;      // (a plain copy cannot go there: the box is checked and stays so)
+         _rootShown = rootShown.TrimEnd('\\') + "\\";
         _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zip.Click += (_, _) => SetZip(!_s.AsZip);
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _ok, _cancel });
         AcceptButton = _ok; CancelButton = _cancel;
@@ -163,10 +164,11 @@ internal sealed class TransferDialog : ThemedForm
 
     // null = cancelled
     // zipBase: the name of the folder the items are in (the archive's name for several items)
+    // zipOnly: why a plain copy cannot go there (null = it can): the dialog then starts as an archive and stays one
     public static TransferName.Result? Ask(IWin32Window owner, string verb, string question, List<Entry> items, string rootPath, string rootShown,
-        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase = "")
+        Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase = "", string? zipOnly = null)
     {
-        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, zipBase);
+        using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, zipBase, zipOnly);
         return d.ShowDialog(owner) == DialogResult.OK ? d._result : null;
     }
 }

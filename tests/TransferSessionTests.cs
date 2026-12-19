@@ -173,4 +173,19 @@ public class TransferSessionTests
         Type(s, @"Out\[C] [Name]"); o = s.Commit(); Assert.AreEqual(@"Out\1 a.zip", o.Result!.Zip); Assert.AreEqual(0, o.Remember.Count);
         Type(s, "a?b"); o = s.Commit(); Assert.IsNull(o.Result); Assert.AreEqual("Invalid characters in name", o.Problem);
     }
+
+    // A pair of places that cannot take a plain copy (archive to archive, archive <-> OneDrive): the dialog starts as an archive and stays one.
+    [TestMethod] public void When_only_a_ZIP_is_possible_the_session_starts_as_one_and_stays_one()
+    {
+        var s = new TransferSession(new(new[] { F("a.txt") }, @"C:\Work", "Copy a.txt to:", "Trips", Array.Empty<string>(), Array.Empty<string>(), () => Day, ZipOnly: "Copying between archives is not supported"));
+        Assert.IsTrue(s.AsZip); Assert.IsFalse(s.View.Suggest); Assert.AreEqual("a.zip", s.Text);
+        Assert.AreEqual("Copying between archives is not supported. Pack the items into a ZIP archive instead:", s.View.Label);
+        s.SetZip(false); Assert.IsTrue(s.AsZip); Assert.AreEqual("a.zip", s.Text);      // (there is no other choice)
+        Assert.AreEqual("a.zip", s.Commit().Result!.Zip);
+    }
+
+    [TestMethod] public void Without_a_reason_the_ZIP_is_a_choice()
+    {
+        var s = Start(); Assert.IsFalse(s.AsZip); s.SetZip(true); s.SetZip(false); Assert.IsFalse(s.AsZip);
+    }
 }

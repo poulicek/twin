@@ -128,8 +128,11 @@ internal sealed class FileCommands
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
+        // a pair of places that takes no plain copy (archive to archive, archive <-> OneDrive) is said before the dialog, which then only offers the archive
+        var kinds = from.Select(Transfer.KindOfItem).ToList(); var toKind = PaneLocation.Of(root).Kind;
+        string? zipOnly = FileRoute.MayGo(kinds, toKind) is { Ok: false } plain && FileRoute.MayGo(kinds, toKind, asZip: true).Ok ? plain.Why : null;
         if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
-                zipBase: Path.GetFileName(src.Path.TrimEnd('\\'))) is not { } where) return;
+                zipBase: Path.GetFileName(src.Path.TrimEnd('\\')), zipOnly: zipOnly) is not { } where) return;
         if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move); return; }
         var gone = new List<string>();
         try

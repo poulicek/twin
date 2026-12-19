@@ -111,8 +111,8 @@ internal sealed class RoundButton : Control, IButtonControl
     {
         float s = DeviceDpi / 96f; int side = (int)Math.Round(16 * s), rad = (int)Math.Round(4 * s);
         var r = new Rectangle(0, (Height - side) / 2, side, side);
-        if (_on) Gfx.FillRound(g, p.Accent, r, rad);
-        else { Gfx.FillRound(g, p.Field, r, rad); Gfx.StrokeRound(g, _hover ? p.Accent : p.Stroke, r, rad); }
+        if (_on) Gfx.FillRound(g, Enabled ? p.Accent : Theme.Blend(p.Accent, Parent?.BackColor ?? p.Dialog, .5), r, rad);      // (disabled: dimmed, it stays as it is)
+        else { Gfx.FillRound(g, p.Field, r, rad); Gfx.StrokeRound(g, _hover && Enabled ? p.Accent : p.Stroke, r, rad); }
         if (_on)
         {
             var old = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
@@ -121,7 +121,7 @@ internal sealed class RoundButton : Control, IButtonControl
             g.SmoothingMode = old;
         }
         var t = new Rectangle(side + (int)Math.Round(8 * s), 0, Width - side - (int)Math.Round(8 * s), Height);
-        TextRenderer.DrawText(g, Text, Font, t, p.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, Text, Font, t, Enabled ? p.Text : p.Dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         if (Focused && ShowFocusCues) Gfx.StrokeRound(g, p.AccentText, new Rectangle(0, 0, Width, Height), rad, 1.5f);
     }
 
