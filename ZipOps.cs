@@ -96,6 +96,24 @@ internal static class ZipOps
         try { using var za = OpenRead(zip); return za.Entries.Any(e => N(e).StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
     }
 
+    // What is at this path in the archive: 'd' a folder (also one the names only imply), 'f' a file, '-' nothing (also when it cannot be read).
+    public static char Kind(string zip, string inner)
+    {
+        if (inner.Length == 0) return 'd';
+        try
+        {
+            using var za = OpenRead(zip); bool file = false;
+            foreach (var e in za.Entries)
+            {
+                var n = N(e);
+                if (n.StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)) return 'd';
+                if (string.Equals(n, inner, StringComparison.OrdinalIgnoreCase)) file = true;
+            }
+            return file ? 'f' : '-';
+        }
+        catch { return '-'; }
+    }
+
     // Which of these are in the archive (all of them when it cannot be read).
     public static List<(string Name, bool IsDir)> Still(string zip, List<(string Name, bool IsDir)> items)
     {

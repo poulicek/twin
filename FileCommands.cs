@@ -306,7 +306,7 @@ internal sealed class FileCommands
     public bool PastePath()
     {
         var pane = _active();
-        if (Clip.HasItems || pane.InZip || pane.Path.Length == 0 || Clip.TextLine() is not { } text || Places.Resolve(text, pane.Path) is not { } r) return false;
+        if (Clip.HasItems || pane.Path.Length == 0 || Clip.TextLine() is not { } text || Places.Resolve(text, pane.Path) is not { } r) return false;
         pane.Navigate(r.Dir, r.Focus); return true;
     }
 
