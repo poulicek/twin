@@ -95,6 +95,8 @@ internal sealed class RoundButton : Control, IButtonControl
 {
     public bool Primary { get; set; }
     public bool Danger { get; set; }
+    public bool On { get => _on; set { _on = value; Invalidate(); } }      // a choice that stays set (a toggle: the owner flips it on Click)
+    private bool _on;
     public DialogResult DialogResult { get; set; }
     private bool _hover, _down, _default;
 
@@ -129,11 +131,11 @@ internal sealed class RoundButton : Control, IButtonControl
         Color back, fore;
         if (Danger) { back = Theme.Blend(p.Danger, Color.Black, _down ? .2 : 0); if (_hover && !_down) back = Theme.Blend(p.Danger, Color.White, .12); fore = Color.White; }
         else if (Primary || _default) { back = _down ? Theme.Blend(p.Accent, Color.Black, .25) : _hover ? Theme.Blend(p.Accent, Color.White, .12) : p.Accent; fore = Color.White; }
-        else { back = _down ? Theme.Blend(p.Hover, p.Back, .5) : _hover ? p.Hover : p.Field; fore = p.Text; }
+        else { back = _down ? Theme.Blend(p.Hover, p.Back, .5) : _hover ? p.Hover : p.Field; fore = p.Text; if (_on) back = Theme.Blend(p.Accent, back, .3); }
         int rad = (int)Math.Round(5 * DeviceDpi / 96f);
         var r = new Rectangle(0, 0, Width, Height);
         Gfx.FillRound(g, back, r, rad);
-        if (!(Primary || _default || Danger)) Gfx.StrokeRound(g, p.Stroke, r, rad);
+        if (!(Primary || _default || Danger)) Gfx.StrokeRound(g, _on ? p.Accent : p.Stroke, r, rad);
         // focus ring only after keyboard navigation, so the default (accent) button is not mistaken for a focused one
         if (Focused && ShowFocusCues)
         {

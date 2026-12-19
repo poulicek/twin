@@ -11,8 +11,10 @@ internal sealed class TransferDialog : ThemedForm
     private readonly Label _root = new() { AutoSize = false, UseMnemonic = false };
     private readonly FieldBox _box = new();
     private readonly RoundButton _ok = new() { Primary = true, DialogResult = DialogResult.OK }, _cancel = new() { DialogResult = DialogResult.Cancel };
-    private readonly RoundButton _zip = new() { DialogResult = DialogResult.Yes };      // "... as ZIP": Yes = the items go into one new archive
-    private readonly string _zipBase;
+    private readonly RoundButton _zip = new();      // a choice made before confirming: the items go into one new archive and the field names it
+    private readonly string _zipBase, _question;
+    private bool _asZip;
+    private string _nameText = "", _zipText = "";
     private readonly RenamePopup _pop = new();
     private readonly List<Entry> _items;
     private readonly string _rootPath, _rootShown;
@@ -30,8 +32,8 @@ internal sealed class TransferDialog : ThemedForm
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _items = items; _rootPath = rootPath; _patterns = patterns; _used = used; _forgotten = forgotten;
-        _label.Text = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
-        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = verb + " as ZIP"; _zipBase = zipBase;
+        _label.Text = _question = question; _rootShown = rootShown.TrimEnd('\\') + "\\";
+        _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zipBase = zipBase; _zip.Click += (_, _) => SetZip(!_asZip);
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _ok, _cancel });
         AcceptButton = _ok; CancelButton = _cancel;
         _box.Text = TransferName.Default(items);
@@ -40,7 +42,7 @@ internal sealed class TransferDialog : ThemedForm
         _box.Input.MouseUp += (_, _) => Refresh2();
         _pop.Picked += i => Pick(i);
         _pop.Forget += Forget;
-        FormClosing += (_, e) => { if (DialogResult is DialogResult.OK or DialogResult.Yes && !Accept(DialogResult == DialogResult.Yes)) e.Cancel = true; };
+        FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept(_asZip)) e.Cancel = true; };
         FormClosed += (_, _) => { _pop.Hide(); };
         ApplyLayout();
     }
@@ -67,14 +69,19 @@ internal sealed class TransferDialog : ThemedForm
         if (_ok == null) return;
         int w = Px(_wDesign), pad = Px(20), tw = w - 2 * pad;
         _label.Font = Font; _label.ForeColor = Theme.P.Text; _label.BackColor = BackColor;
-        var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(tw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-        _label.SetBounds(pad, pad, tw, sz.Height + Px(4));
+        int bh = Px(28), gap = Px(8);
+        _zip.Font = Font; _zip.Text = _asZip ? "✓ As ZIP archive" : "As ZIP archive";
+        int zw = Math.Max(Px(84), TextRenderer.MeasureText("✓ As ZIP archive", Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
+        _zip.SetBounds(w - pad - zw, pad, zw, bh);      // the choice sits on the question's row: nothing opens over it
+        int lw = tw - zw - gap;
+        var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(lw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        _label.SetBounds(pad, pad + Math.Max(0, (bh - (sz.Height + Px(4))) / 2), lw, sz.Height + Px(4));
         _root.Font = Font; _root.ForeColor = Theme.P.Dim; _root.BackColor = BackColor; _root.Text = Short(_rootShown, tw);
-        _root.SetBounds(pad, _label.Bottom + Px(6), tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
+        _root.SetBounds(pad, Math.Max(_label.Bottom, _zip.Bottom) + Px(6), tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
         _box.Font = Font;
         _box.SetBounds(pad, _root.Bottom + Px(4), tw, _box.FitHeight);
-        int y = _box.Bottom + Px(18), bh = Px(28), gap = Px(8), right = w - pad;
-        foreach (var b in new[] { _cancel, _ok, _zip })
+        int y = _box.Bottom + Px(18), right = w - pad;
+        foreach (var b in new[] { _cancel, _ok })
         {
             if (!b.Visible) continue;
             int bw = Math.Max(Px(84), TextRenderer.MeasureText(b.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
@@ -112,6 +119,7 @@ internal sealed class TransferDialog : ThemedForm
     private void Refresh2()
     {
         if (!IsHandleCreated || _pop.IsDisposed) return;
+        if (_asZip) { _pop.Hide(); return; }      // the field names the archive: nothing to suggest
         string text = _box.Input.Text; int caret = Math.Clamp(_box.Input.SelectionStart, 0, text.Length);
         if (_selRow >= 0 && text != _rowText) _selRow = -1;      // typed over
         var vars = new List<RenameMask.Var>(); _tok = -1;
@@ -125,18 +133,32 @@ internal sealed class TransferDialog : ThemedForm
         _vars = vars; if (_selVar >= vars.Count) _selVar = -1;
         _rows = vars.Count > 0 ? new() : Rows(TransferName.Segment(text, caret).Last);
         if (_selRow >= _rows.Count) _selRow = -1;
-        var (res, problem) = TransferName.Resolve(text, _items, _rootPath);
-        var prev = new List<RenamePopup.Prev>(); int more = 0; string hint = problem ?? "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
-        if (res != null)
-        {
-            int shown = Math.Min(6, _items.Count);
-            for (int i = 0; i < shown; i++) prev.Add(new(_items[i].Name, res.Path(i), false));
-            more = _items.Count - shown;
-        }
-        _pop.SetState(vars, _selVar, prev, more, hint, _rows.Select(r => r.Show).ToList(), _selRow);
+        var (_, problem) = TransferName.Resolve(text, _items, _rootPath);
+        string hint = problem ?? "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
+        _pop.SetState(vars, _selVar, new(), 0, hint, _rows.Select(r => r.Show).ToList(), _selRow);
         // the popup is as wide as the room left of the buttons (they are on the right): its lines are shortened, it never covers them
-        _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_zip.Left, Math.Min(_ok.Left, _cancel.Left)) - _box.Left - Px(10));
+        _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_ok.Left, _cancel.Left) - _box.Left - Px(10));
         if (!_pop.Visible) _pop.Show(this);
+    }
+
+    // The choice before confirming: the field then names the archive (nothing is renamed), else it names the items.
+    private void SetZip(bool on)
+    {
+        if (on == _asZip) return;
+        string text = _box.Input.Text;
+        _asZip = on; _zip.On = on;
+        if (on)
+        {
+            _nameText = text; _label.Text = "Name of the ZIP archive:";
+            _box.Text = _zipText.Length > 0 ? _zipText : TransferName.ZipDefault(_items, _zipBase) + ".zip";
+            string t = _box.Input.Text; _box.Input.Select(0, t.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) ? t.Length - 4 : t.Length);
+        }
+        else
+        {
+            _zipText = text; _label.Text = _question; _box.Text = _nameText;
+            if (_nameText == TransferName.Default(_items)) { var (st, len) = TransferName.Selection(_items); _box.Input.Select(st, len); }
+        }
+        ApplyLayout(); _zip.Invalidate(); _box.Input.Focus(); Refresh2();
     }
 
     private void ApplyVar(int i)
@@ -213,6 +235,6 @@ internal sealed class TransferDialog : ThemedForm
         Func<(List<string> Folders, List<string> Files)>? patterns, Action<string, bool>? used, Action<string, bool>? forgotten, string zipBase = "")
     {
         using var d = new TransferDialog(verb, question, items, rootPath, rootShown, patterns, used, forgotten, zipBase);
-        return d.ShowDialog(owner) is DialogResult.OK or DialogResult.Yes ? d._result : null;
+        return d.ShowDialog(owner) == DialogResult.OK ? d._result : null;
     }
 }
