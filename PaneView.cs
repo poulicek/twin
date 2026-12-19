@@ -377,7 +377,7 @@ internal sealed partial class PaneView : Control
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
-        if (_dirCloud.Count > 4000) foreach (var k in _dirCloud.Where(d => d.Value.Gen < _dirGen - 1).Select(d => d.Key).ToList()) _dirCloud.Remove(k);      // (what was seen of older places: kept for a quick return, but not without end)
+        _dirCloudCache?.Trim(_dirGen, 4000);
         var before = _loc;
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         SlideFrom(before, _loc);
@@ -567,47 +567,13 @@ internal sealed partial class PaneView : Control
     }
 
     // ---- cloud (OneDrive / Files On-Demand) ------------------------------------------------------------------------
-    private const int RecallOnOpen = 0x40000, Pinned = 0x80000, RecallOnData = 0x400000;
-
-    // Folders carry no usable "online only" flag (the reparse flag is hidden from us): scan the first level in the background. Any file that must be downloaded = online,
-    // otherwise on this device. The result is cached per listing (stale values stay on screen until the rescan is done).
-    private readonly Dictionary<string, (Cloud C, int Gen)> _dirCloud = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _dirCloudBusy = new(StringComparer.OrdinalIgnoreCase);
+    // Folders carry no usable "online only" flag (the reparse flag is hidden from us): the first level is scanned in the background (CloudBadge.cs), the answer cached per listing.
+    private DirCloudCache? _dirCloudCache;
     private int _dirGen;
 
-    private Cloud DirCloud(Entry e)
-    {
-        var full = PathOf(e);
-        bool have = _dirCloud.TryGetValue(full, out var v);
-        if ((!have || v.Gen != _dirGen) && _dirCloudBusy.Add(full))
-        {
-            int gen = _dirGen;
-            Task.Run(() =>
-            {
-                Cloud c = Cloud.Local;
-                try
-                {
-                    var opt = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = 0, ReturnSpecialDirectories = false };
-                    foreach (var a in new FileSystemEnumerable<int>(full, (ref FileSystemEntry fe) => (int)fe.Attributes, opt))
-                        if ((a & 0x10) == 0 && (a & (RecallOnData | RecallOnOpen)) != 0) { c = Cloud.Online; break; }
-                }
-                catch { }
-                BeginInvoke(() => { _dirCloudBusy.Remove(full); if (_dirCloud.TryGetValue(full, out var o) && o.C == c) _dirCloud[full] = (c, gen); else { _dirCloud[full] = (c, gen); Invalidate(); } });
-            });
-        }
-        return have ? v.C : Cloud.None;
-    }
+    private DirCloudCache DirClouds => _dirCloudCache ??= new(new DiskDirScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
 
-    public Cloud CloudOf(Entry e)
-    {
-        if (e.IsUp || e.IsDrive) return Cloud.None;
-        if (InOnline) return Cloud.Online;      // nothing of it is on this device
-        int a = (int)e.Attr;
-        if ((a & (RecallOnData | RecallOnOpen)) != 0) return Cloud.Online;
-        if ((a & Pinned) != 0) return Cloud.Pinned;
-        if (!_inCloud) return Cloud.None;
-        return e.IsDir ? DirCloud(e) : Cloud.Local;
-    }
+    public Cloud CloudOf(Entry e) => CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen));
 
     public static string CloudText(Cloud c) => c switch
     {
@@ -1208,14 +1174,7 @@ internal sealed partial class PaneView : Control
         _qs = "";
         if (e.Button == MouseButtons.Left)
         {
-            if ((ModifierKeys & Keys.Control) != 0) { Toggle(_items[idx]); _cursor = idx; }
-            else if ((ModifierKeys & Keys.Shift) != 0)
-            {
-                int a = Math.Min(_cursor, idx), b = Math.Max(_cursor, idx);
-                for (int i = a; i <= b; i++) if (Selectable(_items[i])) _items[i].Sel = true;
-                _cursor = idx;
-            }
-            else { _cursor = idx; if (e.Clicks == 1 && Selectable(_items[idx]) && !InZip) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; } }
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         EnsureVisible(); Invalidate();

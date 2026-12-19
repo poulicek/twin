@@ -151,17 +151,9 @@ internal sealed partial class PaneView
         ContextOnItem = idx >= 0;
         if (idx < 0) { if (e.Button == MouseButtons.Left) BeginBand(e); return; }
         _qs = "";
-        var it = _items[idx];
         if (e.Button == MouseButtons.Left)
         {
-            if (OnBadge(e.Location) || (ModifierKeys & Keys.Control) != 0) { Toggle(it); _cursor = idx; }
-            else if ((ModifierKeys & Keys.Shift) != 0)
-            {
-                int a = Math.Min(_cursor, idx), b = Math.Max(_cursor, idx);
-                for (int i = a; i <= b; i++) if (Selectable(_items[i])) _items[i].Sel = true;
-                _cursor = idx;
-            }
-            else { _cursor = idx; if (e.Clicks == 1 && Selectable(it)) { _dragItem = PathOf(it); _dragFrom = e.Location; } }
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, OnBadge(e.Location), InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         Invalidate();
