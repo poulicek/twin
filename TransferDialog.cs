@@ -70,16 +70,14 @@ internal sealed class TransferDialog : ThemedForm
         int w = Px(_wDesign), pad = Px(20), tw = w - 2 * pad;
         _label.Font = Font; _label.ForeColor = Theme.P.Text; _label.BackColor = BackColor;
         int bh = Px(28), gap = Px(8);
-        _zip.Font = Font; _zip.Box = true;
-        int zw = Px(16 + 8) + TextRenderer.MeasureText(_zip.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4);
-        _zip.SetBounds(w - pad - zw, pad, zw, bh);      // the choice sits on the question's row: nothing opens over it
-        int lw = tw - zw - gap;
-        var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(lw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-        _label.SetBounds(pad, pad + Math.Max(0, (bh - (sz.Height + Px(4))) / 2), lw, sz.Height + Px(4));
+        var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(tw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        _label.SetBounds(pad, pad, tw, sz.Height + Px(4));
         _root.Font = Font; _root.ForeColor = Theme.P.Dim; _root.BackColor = BackColor; _root.Text = Short(_rootShown, tw);
-        _root.SetBounds(pad, Math.Max(_label.Bottom, _zip.Bottom) + Px(6), tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
-        _box.Font = Font;
-        _box.SetBounds(pad, _root.Bottom + Px(4), tw, _box.FitHeight);
+        _root.SetBounds(pad, _label.Bottom + Px(6), tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
+        _box.Font = Font; _zip.Font = Font; _zip.Box = true;
+        int zw = Px(16 + 8) + TextRenderer.MeasureText(_zip.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4);
+        _box.SetBounds(pad, _root.Bottom + Px(4), tw - zw - Px(16), _box.FitHeight);
+        _zip.SetBounds(w - pad - zw, _box.Top + (_box.Height - bh) / 2, zw, bh);      // next to the field it changes; the suggestions open below the field, left of the buttons: nothing covers it
         int y = _box.Bottom + Px(18), right = w - pad;
         foreach (var b in new[] { _cancel, _ok })
         {
@@ -134,8 +132,7 @@ internal sealed class TransferDialog : ThemedForm
         _rows = vars.Count > 0 ? new() : Rows(TransferName.Segment(text, caret).Last);
         if (_selRow >= _rows.Count) _selRow = -1;
         var (_, problem) = TransferName.Resolve(text, _items, _rootPath);
-        string hint = problem ?? "";
-        if (vars.Count == 0 && _rows.Count == 0 && hint.Length == 0) { _pop.Hide(); return; }      // nothing to say
+        string hint = problem ?? "Type [ for variables:  [Name]   [E] extension   [C] counter   [D] date";
         _pop.SetState(vars, _selVar, new(), 0, hint, _rows.Select(r => r.Show).ToList(), _selRow);
         // the popup is as wide as the room left of the buttons (they are on the right): its lines are shortened, it never covers them
         _pop.PlaceAt(_box.RectangleToScreen(_box.ClientRectangle), Px(380), Math.Min(_ok.Left, _cancel.Left) - _box.Left - Px(10));
