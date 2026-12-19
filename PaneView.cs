@@ -377,6 +377,7 @@ internal sealed partial class PaneView : Control
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
+        if (_dirCloud.Count > 4000) foreach (var k in _dirCloud.Where(d => d.Value.Gen < _dirGen - 1).Select(d => d.Key).ToList()) _dirCloud.Remove(k);      // (what was seen of older places: kept for a quick return, but not without end)
         var before = _loc;
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         SlideFrom(before, _loc);
@@ -1441,31 +1442,19 @@ internal sealed partial class PaneView : Control
         int sep = Px(16), pad = Px(7), ch = Px(22);
         int left = box.X + Px(9), iconX = left;
         left += _icon + Px(6);
-        int limit = _rCopy.X - Px(2), avail = limit - left;
+        int limit = _rCopy.X - Px(2);
         var widths = parts.Select(t => TextRenderer.MeasureText(g, t.Label, _font, Size.Empty, mf).Width + 2 * pad).ToList();
-        int start = 0;
-        int Total() { int t = 0; for (int i = start; i < parts.Count; i++) t += widths[i] + (i > start ? sep : 0); return t + (start > 0 ? Px(24) : 0); }
-        while (start < parts.Count - 1 && Total() > avail) start++;
-        int x = left, cy = box.Y + (box.Height - ch) / 2;
-        var cut = new Rectangle(0, 0, 0, 0);       // the "..." button
-        if (start > 0) { cut = new Rectangle(x, cy, Px(24), ch); x += Px(24); }
+        var row = CrumbLayout.Fit(widths, left, limit, sep, Px(24), Px(24));      // (the layout and the wipe are numbers: CrumbLayout)
+        int start = row.Start, cy = box.Y + (box.Height - ch) / 2;
+        var cut = start > 0 ? new Rectangle(row.CutX, cy, Px(24), ch) : Rectangle.Empty;       // the "..." button
         var rs = new Rectangle[parts.Count];
-        for (int i = start; i < parts.Count; i++)
-        {
-            if (i > start) x += sep;
-            int w = Math.Min(widths[i], Math.Max(Px(24), limit - x));
-            rs[i] = new Rectangle(x, cy, w, ch);
-            x += w;
-        }
+        for (int i = start; i < parts.Count; i++) rs[i] = new Rectangle(row.X[i], cy, row.W[i], ch);
         // what moves: everything from crumb `first` on (with the icon when nothing is common)
         int first = Math.Max(common, start);
         bool all = mode != 0 && common <= 0;
-        int x0 = !(mode != 0) ? 0 : all ? box.X + Px(2) : first >= parts.Count ? x : first > start ? rs[first].X - sep : rs[first].X;
-        int tailW = Math.Max(0, x - x0);
         // Only the uncovered slice of the part that changes is drawn: a clip, which TextRenderer obeys only with PreserveGraphicsClipping.
         int soft = Px(18);      // the soft edge of the wipe; it travels past the end so the last letters are uncovered gently too
-        int wipe = (int)Math.Round((tailW + soft) * e);
-        int shownW = Math.Min(mode == 1 ? wipe : mode == 2 ? tailW + soft - wipe : 0, _rCopy.X - x0);      // new part: uncovered from the left; old part: covered from the right
+        var (x0, tailW, shownW) = CrumbLayout.Wipe(row, parts.Count, common, mode, e, box.X + Px(2), sep, soft, _rCopy.X);      // new part: uncovered from the left; old part: covered from the right
         int by = box.Y + Px(2), bh = box.Height - Px(4);
         bool wiping = mode != 0 && shownW > 0 && tailW > 0;
         if (mode == 2 && !wiping) return;      // nothing of the old part is left to show

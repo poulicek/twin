@@ -61,8 +61,7 @@ internal sealed partial class PaneView
         if (_tiles || !CanTiles) return;
         ForgetKept(); CancelEdit(false); _qs = "";
         _savedAll = InResults ? null : new List<Entry>(_items);      // (results are read again when the list comes back)
-        foreach (var e in _items) if (!Media.Is(e)) e.Sel = false;
-        _list.Keep(l => l.RemoveAll(e => !Media.Is(e)));
+        _list.Keep(MediaView.Enter);
         if (Current is { } c && !Media.Is(c)) _cursor = 0;
         _tiles = true; _tileHover = -1;
         Relayout(); Grid.Center(_cursor); Invalidate();
@@ -74,14 +73,7 @@ internal sealed partial class PaneView
         if (!_tiles) return;
         CancelEdit(false); _tiles = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
         if (InResults) { _savedAll = null; StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
-        var now = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in _items) now.TryAdd(PaneList.Key(e), e);
-        var all = new List<Entry>();
-        foreach (var e in _savedAll ?? new())
-        {
-            if (!Media.Is(e)) all.Add(e);
-            else if (now.Remove(PaneList.Key(e), out var kept)) all.Add(kept);
-        }
-        all.AddRange(now.Values);      // (pictures that came while the tiles were shown)
+        var all = MediaView.Leave(_savedAll ?? new(), _items);
         _savedAll = null;
         _list.Renew(all);
         _view.Keep(); Relayout(); Invalidate();
