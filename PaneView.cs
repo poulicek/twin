@@ -1434,6 +1434,9 @@ internal sealed partial class PaneView : Control
     }
     // The path of the address bar. `common` crumbs are the same before and after a change; mode 0 = at rest, 1 = the new path (its part after the common crumbs
     // is uncovered from the left), 2 = the old path (only that part: it is covered from the right); e = 0..1 how far. `live` = hover, click targets.
+    // Inside an archive there is no folder on the disk to ask: the archive file's own icon (the one its row shows).
+    private static Bitmap? ZipIcon(string zipFile) { var e = new Entry(); e.Rename(System.IO.Path.GetFileName(zipFile)); return ShellIcons.Get(e, zipFile); }
+
     private void DrawCrumbRow(Graphics g, Palette p, Rectangle box, PaneLocation loc, bool live, int common, int mode, double e)
     {
         string path = loc.Path; bool online = loc.Kind == LocationKind.Online;
@@ -1469,7 +1472,8 @@ internal sealed partial class PaneView : Control
             var sti = g.Save();
             if (all) g.SetClip(shown, CombineMode.Intersect);
             if (mode == 1 && !all && e <= 0) { path = _slideFrom.Path; online = _slideFrom.Kind == LocationKind.Online; }      // the icon changes when the new part starts to come
-            var ic = path.Length == 0 || online ? null : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
+            var ic = path.Length == 0 || online ? null : ZipPath.Split(path) is { } inZip ? ZipIcon(inZip.Zip)
+                : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
             if (ic != null) g.DrawImage(ic, new Rectangle(iconX, box.Y + (box.Height - _icon) / 2, _icon, _icon));
             else if (path.Length == 0 || online) TextRenderer.DrawText(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
