@@ -1,5 +1,7 @@
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 
 namespace Twin;
 
@@ -52,6 +54,7 @@ internal static class Thumbs
                     {
                         if (tile && !IsWanted(key)) { dropped = true; break; }
                         bmp = Load(path, size, out pending);
+                        if (pending && i >= 2 && OnDisk(path)) { bmp = Direct(path, size); pending = bmp == null; }      // (see Direct)
                     }
                     catch { pending = false; failed = OnlinePath.Is(path); }      // (a connection that failed is tried again when the cursor comes back)
                     finally { Gate.Release(); }
@@ -127,23 +130,67 @@ internal static class Thumbs
             int hr = f.GetImage(new SIZE { cx = size, cy = size }, 0x8 /* thumbnail only */, out h);
             pending = hr == unchecked((int)0x8004B205);      // WTS_E_EXTRACTIONPENDING
             if (hr != 0 || h == IntPtr.Zero) return null;
-            if (GetObject(h, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
-            var res = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppPArgb);
-            var data = res.LockBits(new Rectangle(0, 0, res.Width, res.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-            try
-            {
-                for (int y = 0; y < bm.bmHeight; y++)
-                {
-                    var row = new byte[bm.bmWidth * 4];
-                    Marshal.Copy(bm.bmBits + y * bm.bmWidthBytes, row, 0, row.Length);
-                    Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
-                }
-            }
-            finally { res.UnlockBits(data); }
-            return res;
+            return FromHandle(h, false);
         }
         finally { if (h != IntPtr.Zero) DeleteObject(h); Marshal.FinalReleaseComObject(f); }
     }
+
+    // A 32-bit DIB section as a bitmap (opaque: its alpha bytes mean nothing and are set).
+    private static Bitmap? FromHandle(IntPtr h, bool opaque)
+    {
+        if (GetObject(h, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
+        var res = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppPArgb);
+        var data = res.LockBits(new Rectangle(0, 0, res.Width, res.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            var row = new byte[bm.bmWidth * 4];
+            for (int y = 0; y < bm.bmHeight; y++)
+            {
+                Marshal.Copy(bm.bmBits + y * bm.bmWidthBytes, row, 0, row.Length);
+                if (opaque) for (int x = 3; x < row.Length; x += 4) row[x] = 255;
+                Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
+            }
+        }
+        finally { res.UnlockBits(data); }
+        return res;
+    }
+
+    // Is the whole file on this disk (not a placeholder of a cloud service: reading it would download it)?
+    private static bool OnDisk(string path)
+    {
+        if (OnlinePath.Is(path)) return false;
+        try { return (File.GetAttributes(path) & (FileAttributes.Offline | (FileAttributes)0x440000)) == 0; } catch { return false; }
+    }
+
+    // The thumbnail made by the handler Windows has for the kind of file, from the file itself. In a synced OneDrive folder the shell hands every request
+    // to OneDrive, which for a file that has arrived on the disk may answer "pending" for good (measured: minutes, until the file was opened elsewhere);
+    // the handler of the kind (the same one Explorer uses for a plain folder) gives it at once. Only for files that are wholly on this disk.
+    private static Bitmap? Direct(string path, int size)
+    {
+        var clsid = new StringBuilder(64); int len = clsid.Capacity;
+        if (AssocQueryString(0, 16 /* ASSOCSTR_SHELLEXTENSION */, Path.GetExtension(path), "{e357fccd-a995-4576-b01f-234630154e96}", clsid, ref len) != 0 || !Guid.TryParse(clsid.ToString(), out var id)) return null;
+        object? o = null; IStream? s = null;
+        try
+        {
+            if (Type.GetTypeFromCLSID(id) is not { } t || (o = Activator.CreateInstance(t)) is not IThumbnailProvider tp) return null;
+            if (o is IInitializeWithStream ws) { if (SHCreateStreamOnFileEx(path, 0x40 /* read, share all */, 0, false, IntPtr.Zero, out s) != 0 || ws.Initialize(s, 0) != 0) return null; }
+            else if (o is IInitializeWithFile wf) { if (wf.Initialize(path, 0) != 0) return null; }
+            else return null;
+            if (tp.GetThumbnail(size, out var h, out int alpha) != 0 || h == IntPtr.Zero) return null;
+            try { return FromHandle(h, alpha != 2 /* WTSAT_ARGB */); } finally { DeleteObject(h); }
+        }
+        catch { return null; }
+        finally { if (o != null) Marshal.FinalReleaseComObject(o); if (s != null) Marshal.FinalReleaseComObject(s); }
+    }
+
+    [ComImport, Guid("e357fccd-a995-4576-b01f-234630154e96"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IThumbnailProvider { [PreserveSig] int GetThumbnail(int cx, out IntPtr hbmp, out int alpha); }
+    [ComImport, Guid("b824b49d-22ac-4161-ac8a-9916e8fa3f7f"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IInitializeWithStream { [PreserveSig] int Initialize(IStream s, int mode); }
+    [ComImport, Guid("b7d14566-0509-4cce-a71f-0a554233bd9b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IInitializeWithFile { [PreserveSig] int Initialize([MarshalAs(UnmanagedType.LPWStr)] string path, int mode); }
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] private static extern int AssocQueryString(int flags, int str, string assoc, string extra, StringBuilder outp, ref int len);
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] private static extern int SHCreateStreamOnFileEx(string file, int mode, int attr, bool create, IntPtr tmpl, out IStream s);
 
     // The picture of the online service itself (a request: pool thread). Only for an account that is signed in: asking never opens a sign-in.
     private static Bitmap? Online(string path, int size)
