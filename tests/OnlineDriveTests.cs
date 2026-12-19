@@ -41,6 +41,24 @@ public class OnlineDriveTests
         Assert.HasCount(1, OnlineTransport.Config!.OnlineMounts);
     }
 
+    // Two windows: a link that another window has kept (a saved place is in it) holds its name; another folder of that name gets a name of its own.
+    [TestMethod] public void A_link_kept_by_another_window_keeps_its_name()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-oset").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "settings.json"); var a = Settings.Load(file); var b = Settings.Load(file);
+            Answers((u, _) => u.Contains("/shares/") ? Ok("{\"id\":\"" + (u.Contains(B64("https://1drv.ms/f/one")) ? "I1" : "I2") + "\",\"name\":\"Trip\",\"folder\":{},\"parentReference\":{\"driveId\":\"Other\"}}") : null);
+            OnlineTransport.Config = a; var one = OnlineDrive.OpenLinkAsPlace("https://1drv.ms/f/one", null); new SavedPlaces(a).Add(one + @"\x", null);
+            OnlineTransport.Config = b; var two = OnlineDrive.OpenLinkAsPlace("https://1drv.ms/f/two", null); new SavedPlaces(b).Add(two + @"\y", null);
+            Assert.AreEqual(@"onedrive:\?Trip", one); Assert.AreEqual(@"onedrive:\?Trip (2)", two);
+            var now = Settings.Load(file); Assert.AreEqual("I1", now.OnlineMounts.Single(m => m.Name == "Trip").ItemId); Assert.AreEqual("I2", now.OnlineMounts.Single(m => m.Name == "Trip (2)").ItemId);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static string B64(string s) => "u!" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     [TestMethod] public void A_folder_is_read_page_by_page()
     {
         Answers((u, _) => u.Contains("page2") ? Ok("{\"value\":[{\"name\":\"b.txt\",\"size\":5}]}") : u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a\",\"folder\":{}}],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/page2\"}") : null);

@@ -79,6 +79,7 @@ internal static class OnlineDrive
     public static string OpenLinkAsPlace(string link, string? first)
     {
         var m = MountFromLink(link, first);
+        Config?.Refresh();      // a link another window has kept holds its name
         var known = Config?.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
         if (known == null) { m.Name = UniqueMountName(OnlineTransport.CleanName(m.Name)); AddMount(m); known = m; }
         return OnlinePath.RootOf(known.Name);

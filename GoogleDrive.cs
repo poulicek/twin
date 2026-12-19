@@ -280,6 +280,7 @@ internal static class GoogleDrive
         if (Str(j, "mimeType") != FolderMime) throw new OnlineException("That link points to a file; open a link to a folder");
         if (!cfg.GoogleLinks.Any(l => l.Id == id && Of(l, who)))
         {
+            cfg.Refresh();      // another window may have opened a link meanwhile: its name is taken
             var wanted = OnlineTransport.CleanName(Str(j, "name")); var name = wanted; int i = 2;
             while (cfg.GoogleLinks.Any(l => Of(l, who) && l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"{wanted} ({i++})";
             cfg.Change(s => { if (!s.GoogleLinks.Any(l => l.Id == id && Of(l, who))) s.GoogleLinks.Add(new GoogleLink { Name = name, Id = id, Account = who }); });

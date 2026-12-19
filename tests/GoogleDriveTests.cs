@@ -268,6 +268,24 @@ public class GoogleDriveTests
         Assert.IsFalse(_log.Any(x => x.StartsWith("PATCH ")));
     }
 
+    // Two windows: a folder opened from a link in one is known in the other at once, a forgotten one is forgotten there too, and a second link of the same name gets a name of its own.
+    [TestMethod] public void A_folder_opened_from_a_link_in_another_window_is_known_here()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gset").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "settings.json"); var a = Settings.Load(file); var b = Settings.Load(file);
+            Answers((u, _) => u.Contains("/files/LINKLINKLINK1?") ? Ok(F("LINKLINKLINK1", "Trip", Folder)) : u.Contains("/files/LINKLINKLINK2?") ? Ok(F("LINKLINKLINK2", "Trip", Folder)) : null);
+            OnlineTransport.Config = a; var one = GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK1");
+            b.Refresh(); Assert.AreEqual("LINKLINKLINK1", b.GoogleLinks.Single().Id);
+            OnlineTransport.Config = b; var two = GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK2");
+            Assert.AreEqual(@"gdrive:\Opened by link\Trip", one); Assert.AreEqual(@"gdrive:\Opened by link\Trip (2)", two);
+            a.Refresh(); CollectionAssert.AreEqual(new[] { "LINKLINKLINK1", "LINKLINKLINK2" }, a.GoogleLinks.Select(l => l.Id).ToArray());
+            OnlineServices.Of(one).Delete(one); a.Refresh(); Assert.AreEqual("LINKLINKLINK2", a.GoogleLinks.Single().Id); Assert.AreEqual("LINKLINKLINK2", Settings.Load(file).GoogleLinks.Single().Id);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestMethod] public void The_token_goes_only_to_Google()
     {
         Answers((_, _) => null);
