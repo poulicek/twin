@@ -26,10 +26,11 @@ internal sealed partial class PaneView
     {
         row = NoDrop;
         int i = RowAt(pt.Y);
-        if (i >= 0 && i < _items.Count && !InZip)
+        if (i >= 0 && i < _items.Count)
         {
             var it = _items[i];
             string? dir = it.IsUp ? (InResults ? null : _loc.Parent) : it.IsDir || it.IsDrive ? PathOf(it) : null;
+            if (InZip && it.IsUp && dir != null && PaneLocation.Of(dir).Kind != LocationKind.Zip) dir = null;      // (above the archive's top is a folder of the disk: only the folder shown takes files)
             if (!string.IsNullOrEmpty(dir)) { row = i; return dir; }
         }
         if (_path.Length == 0 || InResults) return null;      // This PC and search results are not a place of their own
