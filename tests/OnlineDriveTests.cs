@@ -41,6 +41,24 @@ public class OnlineDriveTests
         Assert.HasCount(1, OnlineTransport.Config!.OnlineMounts);
     }
 
+    // Two windows: a link that another window has kept (a saved place is in it) holds its name; another folder of that name gets a name of its own.
+    [TestMethod] public void A_link_kept_by_another_window_keeps_its_name()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-oset").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "settings.json"); var a = Settings.Load(file); var b = Settings.Load(file);
+            Answers((u, _) => u.Contains("/shares/") ? Ok("{\"id\":\"" + (u.Contains(B64("https://1drv.ms/f/one")) ? "I1" : "I2") + "\",\"name\":\"Trip\",\"folder\":{},\"parentReference\":{\"driveId\":\"Other\"}}") : null);
+            OnlineTransport.Config = a; var one = OnlineDrive.OpenLinkAsPlace("https://1drv.ms/f/one", null); new SavedPlaces(a).Add(one + @"\x", null);
+            OnlineTransport.Config = b; var two = OnlineDrive.OpenLinkAsPlace("https://1drv.ms/f/two", null); new SavedPlaces(b).Add(two + @"\y", null);
+            Assert.AreEqual(@"onedrive:\?Trip", one); Assert.AreEqual(@"onedrive:\?Trip (2)", two);
+            var now = Settings.Load(file); Assert.AreEqual("I1", now.OnlineMounts.Single(m => m.Name == "Trip").ItemId); Assert.AreEqual("I2", now.OnlineMounts.Single(m => m.Name == "Trip (2)").ItemId);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static string B64(string s) => "u!" + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(s)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     [TestMethod] public void A_folder_is_read_page_by_page()
     {
         Answers((u, _) => u.Contains("page2") ? Ok("{\"value\":[{\"name\":\"b.txt\",\"size\":5}]}") : u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a\",\"folder\":{}}],\"@odata.nextLink\":\"https://graph.microsoft.com/v1.0/page2\"}") : null);
@@ -76,6 +94,15 @@ public class OnlineDriveTests
     {
         int n = 0; Answers((u, _) => { if (!u.Contains("/children") || ++n > 2) return null; var r = Ok("", HttpStatusCode.TooManyRequests); if (n == 1) r.Headers.Add("Retry-After", "7"); return r; });
         OnlineDrive.Read(@"onedrive:\", null); CollectionAssert.AreEqual(new[] { 7.0, 4.0 }, _waits.Select(w => w.TotalSeconds).ToArray());
+    }
+
+    // The same rule as Google Drive's: 429, 500, 502, 503, 504 are asked again; a refusal (403) is an answer.
+    [TestMethod] public void Server_errors_are_asked_again_and_a_refusal_is_not()
+    {
+        int n = 0; Answers((u, _) => !u.Contains("/children") || ++n > 2 ? null : Ok("", n == 1 ? HttpStatusCode.InternalServerError : HttpStatusCode.BadGateway));
+        OnlineDrive.Read(@"onedrive:\", null); Assert.HasCount(2, _waits);
+        n = 0; _waits.Clear(); Answers((u, _) => u.Contains("/children") && ++n > 0 ? Ok("{\"error\":{\"code\":\"accessDenied\",\"message\":\"rateLimitExceeded\"}}", HttpStatusCode.Forbidden) : null);
+        StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.Read(@"onedrive:\", null)).Message, "denied"); Assert.AreEqual(1, n); Assert.IsEmpty(_waits);
     }
 
     [TestMethod] public void A_refused_token_is_renewed_once()

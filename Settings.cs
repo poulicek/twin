@@ -123,6 +123,8 @@ internal sealed class Settings
         Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
         FolderPatterns = now.FolderPatterns.ToList(); FilePatterns = now.FilePatterns.ToList(); RecentSearches = now.RecentSearches.ToList();
         OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
+        // Drive links are kept and forgotten only through `Change`, so the file has all of them: its list counts (a merge would bring back one that another window forgot)
+        GoogleLinks = now.GoogleLinks.DistinctBy(l => ((l.Account ?? "").ToLowerInvariant(), l.Id)).ToList();
     }
 
     private static List<OnlineMount> Join(List<OnlineMount> a, List<OnlineMount> b) => a.Concat(b).DistinctBy(m => m.Name.ToLowerInvariant()).ToList();

@@ -123,6 +123,21 @@ public class GoogleDriveTests
         Answers((u, _) => u.Contains("'root' in parents") ? Ok("", HttpStatusCode.Unauthorized) : null); Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null));
     }
 
+    // The same rule as OneDrive's, and Drive's own "too many requests" that comes as a 403: asked again later. Another 403 is an answer.
+    [TestMethod] public void Busy_servers_are_asked_again_later()
+    {
+        var wait = OnlineTransport.Wait; var waits = new List<TimeSpan>(); OnlineTransport.Wait = waits.Add;
+        try
+        {
+            int n = 0; Answers((u, _) => !u.Contains("'root' in parents") || ++n > 3 ? null : n == 1 ? Ok("", HttpStatusCode.ServiceUnavailable) : n == 2 ? Ok("", HttpStatusCode.InternalServerError)
+                : Ok("{\"error\":{\"code\":403,\"message\":\"User rate limit exceeded.\",\"errors\":[{\"reason\":\"userRateLimitExceeded\"}]}}", HttpStatusCode.Forbidden));
+            GoogleDrive.Read(@"gdrive:\", null); Assert.HasCount(3, waits);
+            n = 0; waits.Clear(); Answers((u, _) => u.Contains("'root' in parents") && ++n > 0 ? Ok("{\"error\":{\"code\":403,\"message\":\"The user does not have sufficient permissions for this file.\"}}", HttpStatusCode.Forbidden) : null);
+            StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => GoogleDrive.Read(@"gdrive:\", null)).Message, "sufficient permissions"); Assert.AreEqual(1, n); Assert.IsEmpty(waits);
+        }
+        finally { OnlineTransport.Wait = wait; }
+    }
+
     [TestMethod] public void Deleting_moves_to_the_trash()
     {
         Answers((u, _) => Tree(u));
@@ -152,6 +167,21 @@ public class GoogleDriveTests
         Answers((u, _) => Tree(u));
         OnlineServices.Cloud.Copy(new OnlineItem(@"gdrive:\Docs\a.txt", false, default), @"gdrive:\", "b.txt", move: true);
         Assert.IsTrue(_log.Any(x => x.StartsWith("PATCH ") && x.Contains("/files/f1?addParents=root&removeParents=d1") && x.Contains("{\"name\":\"b.txt\"}")));
+    }
+
+    // The user said yes to replacing b.txt: the old one goes to the trash only once the copy is there, so a failed copy leaves it where it was.
+    [TestMethod] public void A_replaced_file_is_trashed_only_after_the_copy_arrived()
+    {
+        bool fail = true;
+        Answers((u, r) => u.Contains("'root' in parents") ? Ok(Page(F("d1", "Docs", Folder), F("o1", "b.txt"))) : u.Contains("/files/f1/copy") ? (fail ? Ok("{\"error\":{\"message\":\"no\"}}", HttpStatusCode.BadRequest) : Ok("{\"id\":\"n1\"}")) : Tree(u));
+        var item = new OnlineItem(@"gdrive:\Docs\a.txt", false, default);
+        Assert.ThrowsExactly<OnlineException>(() => OnlineServices.Cloud.Copy(item, @"gdrive:\", "b.txt", false));
+        Assert.IsFalse(_log.Any(x => x.Contains("\"trashed\":true")));
+        fail = false; _log.Clear(); OnlineServices.Cloud.Copy(item, @"gdrive:\", "b.txt", false);
+        int copy = _log.FindIndex(x => x.Contains("/files/f1/copy") && x.Contains("\"name\":\"b.txt\"")), trash = _log.FindIndex(x => x.Contains("/files/o1?") && x.Contains("\"trashed\":true"));
+        Assert.IsTrue(copy >= 0 && trash > copy);
+        _log.Clear(); OnlineServices.Cloud.Copy(new OnlineItem(@"gdrive:\b.txt", false, default), @"gdrive:\", "b.txt", true);      // onto itself: nothing is trashed
+        Assert.IsFalse(_log.Any(x => x.Contains("\"trashed\":true")));
     }
 
     [TestMethod] public void A_copy_of_a_folder_copies_what_is_in_it()
@@ -285,12 +315,46 @@ public class GoogleDriveTests
         Assert.IsFalse(_log.Any(x => x.StartsWith("PATCH ")));
     }
 
+    // Two windows: a folder opened from a link in one is known in the other at once, a forgotten one is forgotten there too, and a second link of the same name gets a name of its own.
+    [TestMethod] public void A_folder_opened_from_a_link_in_another_window_is_known_here()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gset").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "settings.json"); var a = Settings.Load(file); var b = Settings.Load(file);
+            Answers((u, _) => u.Contains("/files/LINKLINKLINK1?") ? Ok(F("LINKLINKLINK1", "Trip", Folder)) : u.Contains("/files/LINKLINKLINK2?") ? Ok(F("LINKLINKLINK2", "Trip", Folder)) : null);
+            OnlineTransport.Config = a; var one = GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK1");
+            b.Refresh(); Assert.AreEqual("LINKLINKLINK1", b.GoogleLinks.Single().Id);
+            OnlineTransport.Config = b; var two = GoogleDrive.MountFromLink("https://drive.google.com/drive/folders/LINKLINKLINK2");
+            Assert.AreEqual(@"gdrive:\Opened by link\Trip", one); Assert.AreEqual(@"gdrive:\Opened by link\Trip (2)", two);
+            a.Refresh(); CollectionAssert.AreEqual(new[] { "LINKLINKLINK1", "LINKLINKLINK2" }, a.GoogleLinks.Select(l => l.Id).ToArray());
+            OnlineServices.Of(one).Delete(one); a.Refresh(); Assert.AreEqual("LINKLINKLINK2", a.GoogleLinks.Single().Id); Assert.AreEqual("LINKLINKLINK2", Settings.Load(file).GoogleLinks.Single().Id);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestMethod] public void The_token_goes_only_to_Google()
     {
         Answers((_, _) => null);
         Assert.IsFalse(_log.Any());
         GoogleDrive.Read(@"gdrive:\", null);
         Assert.IsTrue(_log.All(x => x.Contains("https://www.googleapis.com/")));
+    }
+
+    // Two windows: this one renews the token of the first account while the other one signs in to a second account. The late answer must not bring the
+    // first one back, and no sign-in page is opened: the other window's account is renewed instead.
+    [TestMethod] public void A_renewed_token_of_the_former_account_is_thrown_away()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gauth").FullName; var http = GoogleAuth.Http; var browser = GoogleAuth.OpenBrowser; var asked = new List<string>(); bool opened = false;
+        void Store(string token, string account) { File.WriteAllBytes(dir + "\\google.dat", System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(token + "\n" + account), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); File.SetLastWriteTimeUtc(dir + "\\google.dat", DateTime.UtcNow.AddMinutes(asked.Count - 10)); }
+        OnlineAuth.StoreDir = dir; OnlineTransport.Config = new Settings { GoogleClientId = "id", GoogleClientSecret = "secret" };
+        try
+        {
+            Store("rA", "A"); GoogleAuth.OpenBrowser = _ => { opened = true; throw new InvalidOperationException("no browser here"); };
+            GoogleAuth.Http = new HttpClient(new Fake((_, body) => { bool first = body.Contains("rA"); asked.Add(first ? "A" : "B"); if (first) Store("rB", "B"); return Ok("{\"access_token\":\"" + (first ? "aA" : "aB") + "\",\"expires_in\":3600}"); }));
+            Assert.AreEqual("aB", GoogleAuth.GetToken()); Assert.AreEqual("B", GoogleAuth.Id()); CollectionAssert.AreEqual(new[] { "A", "B" }, asked); Assert.IsFalse(opened);
+        }
+        finally { GoogleAuth.SignOut(); OnlineAuth.StoreDir = AllTests.NoSignIn; GoogleAuth.Http = http; GoogleAuth.OpenBrowser = browser; Directory.Delete(dir, true); }
     }
 
     // Two accounts from the first page of the sign-in to the files: the browser, Google's sign-in service and Drive are played here.
