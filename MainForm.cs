@@ -1036,120 +1036,63 @@ internal sealed class MainForm : ThemedForm
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
         var (path, results) = (pane.Path, pane.InResults);
         m.StillValid = () => { if (pane.Path == path && pane.InResults == results) return true; pane.ShowMessage("The panel shows something else now"); return false; };
-        if (onItem && cur!.IsDrive)      // a drive is not a file: nothing here may delete, move or pack it
-        {
-            var drive = pane.PathOf(cur);
-            m.Add("Open\tEnter", () => pane.Open(cur));
-            m.Add(Commands.Menu("Open in File Explorer", Cmd.OpenWith), () => OpenInExplorer(drive));
-            m.Add("Open in Terminal", () => Native.Terminal(drive));
-            m.AddSeparator();
-            m.Add("Properties\tAlt+Enter", () => Native.Properties(Handle, drive));
-            m.AddSeparator();
-            m.Add("Show more options\tShift+F10", () => ShowShell(pane, screen, ContextKind.Full));
-            m.Show(Handle, screen);
-            return;
-        }
-        // an entry for a command: left out where the command never works, greyed when it cannot run now (Commands.For)
+        // which rows there are is QuickMenu's rule; here they are only drawn and run
+        bool drive = onItem && cur!.IsDrive;
         var at = At(pane, targets, clip: true);
-        void Add(string text, Cmd c, Action run, bool also = true) { if (Commands.For(c, at) is { Can: not Can.Never } a) m.Add(Commands.Menu(text, c), run, a.Ok && also); }
-
-        if (pane.InOnline)
+        var account = !drive && pane.InOnline ? OnlineServices.SignedAccount(pane.Path) : null;
+        var git = drive || pane.InOnline || pane.InZip ? new List<GitEntry>() : GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git));
+        foreach (var row in rows)
         {
-            if (targets.Count > 0)
-            {
-                m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
-                m.Add("Open in browser", () => OpenInBrowser(pane.PathOf(targets[0])), single);
-                Add("Cut", Cmd.Cut, () => _files.Copy(true, targets));
-                Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
-                Add("Rename", Cmd.Rename, () => pane.BeginRename(targets.Count > 1));
-                Add("Delete", Cmd.Delete, () => _files.DeleteItems(false, targets));
-                m.AddSeparator();
-                if (!_maxPane) Add("Copy to the other panel", Cmd.Copy, () => _files.CopyMove(false, targets));
-                Add("Move to the other panel", Cmd.Move, () => _files.CopyMove(true, targets));
-                m.AddSeparator();
-            }
-            Add("Paste", Cmd.Paste, _files.Paste);
-            m.Add("Open this folder in browser", () => OpenInBrowser(pane.Path));
-            Add("New", Cmd.New, MakeDir);
-            Add("Refresh", Cmd.Refresh, pane.Reload);
-            if (OnlineServices.SignedAccount(pane.Path) is { } account) { m.AddSeparator(); m.Add($"Sign out of {account.Label}…", () => SignOut(account)); }
-            m.Show(Handle, screen);
-            return;
+            if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
+            var run = QuickAction(row, pane, screen, targets, cur, account);
+            m.Add(row.Text, run, row.Enabled);
         }
-        if (pane.InZip)
-        {
-            if (targets.Count > 0)
-            {
-                m.Add("Open\tEnter", () => pane.Open(targets[0]), single);
-                Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
-                Add("Extract to the other panel", Cmd.Copy, () => _files.CopyMove(false, targets));
-                Add("Delete from archive", Cmd.Delete, () => _files.DeleteItems(false, targets));
-                m.AddSeparator();
-            }
-            Add("Paste", Cmd.Paste, _files.Paste);
-            Add("Extract all to a folder", Cmd.Extract, () => _files.Extract(false));
-            Add("Refresh", Cmd.Refresh, pane.Reload);
-            m.Show(Handle, screen);
-            return;
-        }
-        if (targets.Count > 0)
-        {
-            var first = targets[0]; var full = pane.PathOf(first);
-            if (!single || !first.IsDir) m.Add("Open\tEnter", () => pane.Open(first), single);
-            if (single)
-            {
-                if (first.IsDir) Add("Open in File Explorer", Cmd.OpenWith, () => OpenInExplorer(full)); else Add("Open with…", Cmd.OpenWith, () => Native.OpenWith(Handle, full));
-                if (first.IsDir) m.Add("Open in Terminal", () => Native.Terminal(full)); else Add("Show in File Explorer", Cmd.Reveal, RevealInExplorer);
-            }
-            m.AddSeparator();
-            Add("Cut", Cmd.Cut, () => _files.Copy(true, targets));
-            Add("Copy", Cmd.ClipCopy, () => _files.Copy(false, targets));
-            Add("Paste", Cmd.Paste, _files.Paste);
-            Add("Copy as path", Cmd.CopyPath, () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); });
-            Add("Share", Cmd.Share, () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); });
-            m.AddSeparator();
-            if (!targets.All(Commands.IsZip)) Add("Compress to ZIP", Cmd.Compress, () => _files.Compress(targets));
-            else
-            {
-                m.Add("Extract here", () => _files.Extract(true, targets));
-                Add("Extract to folder", Cmd.Extract, () => _files.Extract(false, targets));
-            }
-            AddGit(m, pane, targets, false);
-            if (pane.InCloud)
-            {
-                m.AddSeparator();
-                var paths = targets.Select(pane.PathOf).ToList();
-                m.Add("Always keep on this device", () => { Native.CloudPin(paths, true); pane.ShowMessage("Downloading…"); });
-                m.Add("Free up space", () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); });
-            }
-            m.AddSeparator();
-            Add("Rename", Cmd.Rename, () => pane.BeginRename(targets.Count > 1));      // several marked items: one mask for all
-            Add("Delete", Cmd.Delete, () => _files.DeleteItems(false, targets));
-            m.AddSeparator();
-            Add("Properties", Cmd.Properties, () => Native.Properties(Handle, full), single);
-        }
-        else
-        {
-            Add("New", Cmd.New, MakeDir);
-            Add("Paste", Cmd.Paste, _files.Paste);
-            Add("Refresh", Cmd.Refresh, pane.Reload);
-            Add("Open in Terminal", Cmd.Terminal, () => Native.Terminal(pane.Path));
-            AddGit(m, pane, targets, onUp);
-            m.AddSeparator();
-            if (pane.Path.Length > 0) m.Add("Properties", () => Native.Properties(Handle, pane.Path));
-        }
-        m.AddSeparator();
-        m.Add("Show more options\tShift+F10", () => ShowShell(pane, screen, ContextKind.Full));
         m.Show(Handle, screen);
     }
 
-    // ---- git: what is offered, and what is asked, is decided in GitOffer ------------------------------------------
-    private void AddGit(NativeMenu m, PaneView pane, IReadOnlyList<Entry> targets, bool onUp)
+    private Action QuickAction(QuickRow row, PaneView pane, Point screen, List<Entry> targets, Entry? cur, OnlineAccount? account)
     {
-        var entries = GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
-        m.AddSeparator();
-        foreach (var e in entries)
-            m.Add(e.Text, () => { if (e.Verb == GitVerb.Pull) GitPull(pane, e.Scope); else if (e.Verb == GitVerb.Push) GitPush(pane, e.Scope); else GitRestore(pane, e.Scope); }, e.Enabled);
+        var first = targets.Count > 0 ? targets[0] : null;
+        string Full() => pane.PathOf(first!);
+        switch (row.Act)
+        {
+            case QuickAct.DriveOpen: return () => pane.Open(cur);
+            case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
+            case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }
+            case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
+            case QuickAct.Open: return () => pane.Open(first);
+            case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
+            case QuickAct.OpenWith: { var f = Full(); return () => Native.OpenWith(Handle, f); }
+            case QuickAct.OpenInExplorer: { var f = Full(); return () => OpenInExplorer(f); }
+            case QuickAct.OpenInTerminal: { var f = Full(); return () => Native.Terminal(f); }
+            case QuickAct.Reveal: return RevealInExplorer;
+            case QuickAct.Cut: return () => _files.Copy(true, targets);
+            case QuickAct.Copy: return () => _files.Copy(false, targets);
+            case QuickAct.Paste: return _files.Paste;
+            case QuickAct.CopyPath: return () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); };
+            case QuickAct.Share: return () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); };
+            case QuickAct.Compress: return () => _files.Compress(targets);
+            case QuickAct.ExtractHere: return () => _files.Extract(true, targets);
+            case QuickAct.ExtractToFolder: return () => _files.Extract(false, targets);
+            case QuickAct.ExtractToOther: case QuickAct.CopyToOther: return () => _files.CopyMove(false, targets);
+            case QuickAct.MoveToOther: return () => _files.CopyMove(true, targets);
+            case QuickAct.ExtractAll: return () => _files.Extract(false);
+            case QuickAct.KeepOnDevice: { var paths = targets.Select(pane.PathOf).ToList(); return () => { Native.CloudPin(paths, true); pane.ShowMessage("Downloading…"); }; }
+            case QuickAct.FreeUpSpace: { var paths = targets.Select(pane.PathOf).ToList(); return () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); }; }
+            case QuickAct.Rename: return () => pane.BeginRename(targets.Count > 1);
+            case QuickAct.Delete: case QuickAct.DeleteFromArchive: return () => _files.DeleteItems(false, targets);
+            case QuickAct.Properties: { var f = Full(); return () => Native.Properties(Handle, f); }
+            case QuickAct.OpenFolderInBrowser: return () => OpenInBrowser(pane.Path);
+            case QuickAct.New: return MakeDir;
+            case QuickAct.Refresh: return pane.Reload;
+            case QuickAct.TerminalHere: return () => Native.Terminal(pane.Path);
+            case QuickAct.PropertiesHere: return () => Native.Properties(Handle, pane.Path);
+            case QuickAct.SignOut: return () => SignOut(account!);
+            case QuickAct.Git: { var e = row.Git!; return () => { if (e.Verb == GitVerb.Pull) GitPull(pane, e.Scope); else if (e.Verb == GitVerb.Push) GitPush(pane, e.Scope); else GitRestore(pane, e.Scope); }; }
+            case QuickAct.MoreOptions: return () => ShowShell(pane, screen, ContextKind.Full);
+            default: throw new InvalidOperationException(row.Act.ToString());
+        }
     }
 
     private async void GitRestore(PaneView pane, GitScope scope)
