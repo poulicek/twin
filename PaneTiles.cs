@@ -214,42 +214,38 @@ internal sealed partial class PaneView
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
     }
 
-    // ---- header: how many, and the sorting ----
-    private List<(string Title, string Key, Rectangle R)> TileChips()
+    // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
+    private static readonly (string Text, string Id, string Key)[] Sorts = { ("Name", "Name", "name"), ("Type", "Ext", "ext"), ("Date", "Date", "date"), ("Size", "Size", "size") };
+
+    // the segments (Id is the name of the list's column it stands for: the same click and hover code serves both)
+    private List<(string Text, string Id, string Key, Rectangle R)> TileChips()
     {
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        var list = new List<(string, string, Rectangle)>();
-        int x = Width - Px(12), y = _barH + Px(4), h = _hdrH - Px(8);
-        foreach (var (t, k) in new[] { ("Size", "size"), ("Date", "date"), ("Name", "name") })
-        {
-            int w = TextRenderer.MeasureText(t, _small, Size.Empty, f).Width + Px(24) + (SortKey == k ? Px(14) : 0);
-            x -= w; list.Insert(0, (t, k, new Rectangle(x, y, w, h))); x -= Px(2);
-        }
-        return list;
+        int seg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, f).Width) + Px(13) + Px(18);      // one width for all: nothing moves when the order changes
+        int h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
+        return Sorts.Select((t, i) => (t.Text, t.Id, t.Key, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
     private void DrawTileHeader(Graphics g, Palette p)
     {
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         var chips = TileChips();
-        string count = Media.Count(_items);
-        TextRenderer.DrawText(g, count, _small, new Rectangle(Px(14), y, Math.Max(0, chips[0].R.X - Px(60)), _hdrH), p.HeaderText, Gfx.Cell);
-        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        int sw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
-        if (chips[0].R.X - sw - Px(14) > Px(120)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(chips[0].R.X - sw - Px(8), y, sw, _hdrH), p.Dim, Gfx.Cell);
-        foreach (var (t, k, r) in chips)
+        var frame = Rectangle.FromLTRB(chips[0].R.Left - Px(2), chips[0].R.Top - Px(2), chips[^1].R.Right + Px(2), chips[0].R.Bottom + Px(2));
+        int lw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
+        if (frame.Left - Px(10) - lw >= Px(12)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(frame.Left - Px(10) - lw, y, lw, _hdrH), p.Dim, Gfx.Cell);
+        Gfx.FillRound(g, p.Field, frame, Px(5));
+        Gfx.StrokeRound(g, p.Stroke, frame, Px(5));
+        foreach (var (t, id, k, r) in chips)
         {
             bool on = SortKey == k;
-            if (on) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.20), r, r.Height / 2);
-            else if (t == _hoverHdr) Gfx.FillRound(g, Color.FromArgb(p.Hover.A * 60 / 100, p.Hover), r, r.Height / 2);
-            var tr = new Rectangle(r.X + Px(12), r.Y, r.Width - Px(24) - (on ? Px(14) : 0), r.Height);
-            TextRenderer.DrawText(g, t, _small, tr, on ? p.AccentText : p.HeaderText, Gfx.Cell);
-            if (on)
-            {
-                int tw = Math.Min(tr.Width, TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width);
-                Gfx.Glyph(g, SortDesc ? "" : "", _iconsSmall, new Rectangle(tr.X + tw + Px(2), r.Y, Px(12), r.Height), p.AccentText);
-            }
+            if (on) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
+            else if (id == _hoverHdr) Gfx.FillRound(g, p.Hover, r, Px(4));
+            int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on ? Px(3) + Px(10) : 0;
+            int sx = r.X + (r.Width - tw - aw) / 2;      // the name and its arrow, together in the middle
+            TextRenderer.DrawText(g, t, _small, new Rectangle(sx, r.Y, tw + Px(1), r.Height), on ? p.AccentText : p.HeaderText, Gfx.Cell);
+            if (on) Gfx.Glyph(g, SortDesc ? "\uE70D" : "\uE70E", _iconsSmall, new Rectangle(sx + tw + Px(3), r.Y, Px(10), r.Height), p.AccentText);
         }
     }
 

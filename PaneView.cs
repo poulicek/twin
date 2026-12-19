@@ -1122,7 +1122,7 @@ internal sealed partial class PaneView : Control
     private string HeaderAt(Point pt)
     {
         if (pt.Y < _barH || pt.Y >= RowsTop) return "";
-        if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Title ?? "";
+        if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Id ?? "";
         if (pt.X < _xNameEnd) return pt.X >= Px(26) ? "Name" : "";
         if (ShowExt && pt.X < _xExt + _wExt) return "Ext";
         if (ShowStatus && pt.X >= _xStatus && pt.X < _xStatus + _wStatus) return "Status";
