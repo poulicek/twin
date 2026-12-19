@@ -13,9 +13,9 @@ internal sealed class HelpDialog : ThemedForm
             {
                 (Commands.Key(Cmd.SwitchPanel), "Switch panel"), ("Enter", "Open"), ("Backspace · Ctrl+PgUp", "Up one folder"), ("Ctrl+PgDn", "Enter the folder"),
                 ("Ctrl+\\", "Root of the drive"), ("Alt+← · Alt+→", "History back / forward"), (Commands.Key(Cmd.History), "Recent folders"),
-                ("Ctrl+.", "Same folder as the other panel"), ("Ctrl+;", "Home folder"), (Commands.Key(Cmd.OpenInOther), "Open this folder in the other panel"),
+                (Commands.JumpKey(Jump.OtherFolder), "Same folder as the other panel"), (Commands.JumpKey(Jump.Home), "Home folder"), (Commands.Key(Cmd.OpenInOther), "Open this folder in the other panel"),
                 (Commands.AllKeys(Cmd.ChangeDir), "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ($"{Commands.Key(Cmd.PlacesLeft)} · {Commands.Key(Cmd.PlacesRight)} · {Commands.Key(Cmd.Places)}", "Places menu"),
-                ("Ctrl+1 … 9", "Preset folders (Ctrl+Alt+Shift+n sets one)"), ("Ctrl+Shift+1 … 9", "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
+                (Commands.JumpKey(Jump.HotGo), "Preset folders (Ctrl+Alt+Shift+n sets one)"), (Commands.JumpKey(Jump.Favorite), "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
             }),
         },
         new[]
@@ -41,7 +41,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("Ctrl+F3 … F6", "Sort by name · ext · date · size"), (Commands.Key(Cmd.Search), "Search here by name or content (This PC: all drives; a;b = a or b)"), (Commands.Key(Cmd.Refresh), "Refresh"), ($"{Commands.Key(Cmd.Compress)} · {Commands.Key(Cmd.Extract)}", "Compress to ZIP · extract ZIP"), (Commands.Key(Cmd.Filter), "Filter"),
                 (Commands.Key(Cmd.Compare), "Compare folders"), (Commands.Key(Cmd.TogglePanels), "One / two panels"), (Commands.Key(Cmd.SwapPanels), "Swap panels"), (Commands.Key(Cmd.Hidden), "Hidden files"),
                 (Commands.Key(Cmd.KeyBar), "Show / hide the key bar"), (Commands.Key(Cmd.Previews), "Thumbnail previews on / off"), ("Grid button", "Tiles: only pictures and videos, as a gallery (Ctrl + wheel: size · Backspace: back)"), ("Hold Ctrl", "Shortcut card: arrows pick, release Ctrl runs it"),
-                (Commands.Key(Cmd.DirSizes), "Folder sizes"), ("Ctrl+T", "Link target"), (Commands.Key(Cmd.DriveInfo), "Drive info"), ("Num /", "Terminal here"),
+                (Commands.Key(Cmd.DirSizes), "Folder sizes"), ("Ctrl+T", "Link target"), (Commands.Key(Cmd.DriveInfo), "Drive info"), (Commands.JumpKey(Jump.Terminal), "Terminal here"),
                 (Commands.Key(Cmd.OpenInExplorer), "Open in File Explorer"), (Commands.Key(Cmd.Theme), "Theme: as Windows · dark · light"), (Commands.Key(Cmd.Update), "Check for updates"), ("Right-click", "Quick menu"),
                 ("Shift+right-click · Shift+F10", "Full Explorer menu"),
             }),

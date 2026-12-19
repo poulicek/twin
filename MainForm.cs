@@ -476,8 +476,8 @@ internal sealed class MainForm : ThemedForm
         HintOverlay.Row Row(string key, string text, Cmd c) => new(key, text, () => Do(c), Commands.For(c, here).Can == Can.Never);      // dim = does not work in this place
         var go = new List<HintOverlay.Row>
         {
-            new(".", "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
-            new(";", "Home", () => _active.Navigate(_saved.Home)),
+            new(Commands.JumpKey(Jump.OtherFolder)[^1..], "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
+            new(Commands.JumpKey(Jump.Home)[^1..], "Home", () => _active.Navigate(_saved.Home)),
             new("\\", "Root of the drive", _active.GoRoot),
             new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),
             Row(L(Cmd.Search), "Search here", Cmd.Search),
@@ -644,28 +644,20 @@ internal sealed class MainForm : ThemedForm
 
         if (k >= Keys.D0 && k <= Keys.D9)
             if (shift && !ctrl && !alt && Types(k, false) || ctrl && alt && !shift && GetAsyncKeyState((int)Keys.RMenu) < 0 && Types(k, true)) return false;      // it is typed text
-        // with one panel the commands that involve the other panel do nothing
-        if (_maxPane && (k >= Keys.D0 && k <= Keys.D9 && alt && (ctrl || shift)
-            || ctrl && !shift && !alt && Is(k, '.'))) return true;
-        // hot paths: Ctrl+n / Shift+n go, Ctrl+Alt+n in the other panel, Ctrl+Alt+Shift+n defines; Ctrl+Shift+n = favourite n
-        if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
-        {
-            int n = k - Keys.D0;
-            if (ctrl && shift && alt) { if (_active.Path.Length > 0) { _saved.SetHot(n, _active.Path); _active.ShowMessage($"Hot path {n} = {_active.Path}"); } return true; }
-            if (ctrl && shift) { GoFavorite(n); return true; }
-            if (shift && !ctrl && (alt || _active.QuickActive)) return false;
-            if (ctrl && alt || shift && alt) { if (_saved.Hot(n) is { } po) Other.Navigate(po); return true; }
-            if (_saved.Hot(n) is { } p) { _active.Navigate(p); return true; }
-            return true;
-        }
-        // punctuation keys are matched by the character they type on the current keyboard layout (Czech: ; is not Oem1)
-        if (ctrl && !shift && !alt)
-        {
-            if (Is(k, '.')) { if (Other.Path != _active.Path) _active.Navigate(Other.Path); return true; }
-            if (Is(k, ';')) { _active.Navigate(_saved.Home); return true; }
-            if (Is(k, '/')) { Do(Cmd.Terminal); return true; }
-        }
-        if (k == Keys.Divide && !shift && !alt && (ctrl || !_active.QuickActive)) { Do(Cmd.Terminal); return true; }
+        // digits and punctuation (by the character they type): hot paths, favourites, the other panel's folder, home, terminal (Commands.JumpOf)
+        var (jump, n) = Commands.JumpOf(keyData, c => Is(k, c), _active.QuickActive);
+        if (jump != Jump.None && !(_maxPane && Commands.NeedsOther(jump)))      // (with one panel those that involve the other panel do nothing)
+            switch (jump)
+            {
+                case Jump.HotSet: if (_active.Path.Length > 0) { _saved.SetHot(n, _active.Path); _active.ShowMessage($"Hot path {n} = {_active.Path}"); } break;
+                case Jump.Favorite: GoFavorite(n); break;
+                case Jump.HotOther: if (_saved.Hot(n) is { } po) Other.Navigate(po); break;
+                case Jump.HotGo: if (_saved.Hot(n) is { } p) _active.Navigate(p); break;
+                case Jump.OtherFolder: if (Other.Path != _active.Path) _active.Navigate(Other.Path); break;
+                case Jump.Home: _active.Navigate(_saved.Home); break;
+                case Jump.Terminal: Do(Cmd.Terminal); break;
+            }
+        if (jump != Jump.None) return true;
 
         if (Commands.Find(keyData) is not { } c) return false;
         Do(c);

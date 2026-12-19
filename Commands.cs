@@ -11,6 +11,9 @@ internal enum Cmd
     Properties, CopyPath, CopyName, Terminal,
 }
 
+// The keys that go to a folder by a digit or by the character a key types on the current layout (Czech: ; is not Oem1); not in the table above.
+internal enum Jump { None, HotGo, HotOther, HotSet, Favorite, OtherFolder, Home, Terminal }
+
 // Where a command cannot run. Drives = the list of drives is shown; NoFolder = This PC also while it shows results (there is no folder to work in).
 [Flags] internal enum Not { None = 0, Zip = 1, Online = 2, Results = 4, Drives = 8, NoFolder = 16 | Drives }
 
@@ -95,6 +98,41 @@ internal static class Commands
     private static readonly Dictionary<Cmd, Def> ByCmd = All.ToDictionary(d => d.Cmd);
 
     public static Cmd? Find(Keys keyData) => ByKey.TryGetValue(keyData, out var c) ? c : null;
+
+    // Digits and punctuation: Ctrl+n / Shift+n hot path n, Ctrl+Alt+n hot path n in the other panel, Ctrl+Alt+Shift+n sets it, Ctrl+Shift+n favourite n;
+    // Ctrl+. the other panel's folder, Ctrl+; home, Ctrl+/ and Num / terminal. types(c): the key types c on this layout. quick: a quick search is being typed
+    // (Shift+n and Num / are then text). Digits typed as text (Shift / AltGr) are sorted out before (MainForm.Types).
+    public static (Jump What, int N) JumpOf(Keys keyData, Func<char, bool> types, bool quick)
+    {
+        var k = keyData & Keys.KeyCode;
+        bool ctrl = (keyData & C) != 0, shift = (keyData & S) != 0, alt = (keyData & A) != 0;
+        if (k >= Keys.D0 && k <= Keys.D9 && (ctrl || shift))
+        {
+            int n = k - Keys.D0;
+            if (ctrl && shift && alt) return (Jump.HotSet, n);
+            if (ctrl && shift) return (Jump.Favorite, n);
+            if (shift && (alt || quick)) return (Jump.None, n);
+            return (ctrl && alt ? Jump.HotOther : Jump.HotGo, n);
+        }
+        if (ctrl && !shift && !alt)
+        {
+            if (types('.')) return (Jump.OtherFolder, 0);
+            if (types(';')) return (Jump.Home, 0);
+            if (types('/')) return (Jump.Terminal, 0);
+        }
+        if (k == Keys.Divide && !shift && !alt && (ctrl || !quick)) return (Jump.Terminal, 0);
+        return (Jump.None, 0);
+    }
+
+    // With one panel these do nothing (setting a hot path needs no other panel).
+    public static bool NeedsOther(Jump j) => j is Jump.HotOther or Jump.OtherFolder;
+
+    // The keys of a jump as Help and the Ctrl card show them.
+    public static string JumpKey(Jump j) => j switch
+    {
+        Jump.HotGo => "Ctrl+1 … 9", Jump.HotOther => "Ctrl+Alt+1 … 9", Jump.HotSet => "Ctrl+Alt+Shift+1 … 9", Jump.Favorite => "Ctrl+Shift+1 … 9",
+        Jump.OtherFolder => "Ctrl+.", Jump.Home => "Ctrl+;", Jump.Terminal => "Ctrl+/ · Num /", _ => "",
+    };
 
     // Can this command run here, and why not? Asked by every way to start one. The place comes first: what never works there is never only greyed.
     public static Answer For(Cmd c, Situation s)

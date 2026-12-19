@@ -70,7 +70,7 @@ These notes say what is true now and why. When something changes, change its lin
 `Commands.cs` is the list of command keys; F1 and the README show them. The rest:
 
 - In the list (`PaneView.HandleKey`): moving, Insert / Space (on a folder also its size) and the Num keys mark, Ctrl+F3 / F4 / F5 / F6 sort by name / ext / date / size (again = reverse). Esc clears the marks first, then closes the search.
-- In `MainForm.Run`: Ctrl+1..9 hot paths (Ctrl+Alt+Shift+n sets one), Ctrl+Shift+1..9 favorites, Ctrl+. = the other panel's folder, Ctrl+; = home, Ctrl+/ or Num / = terminal. Punctuation is matched by the character the key types on the current layout (`Is`), and digits typed with Shift or AltGr stay text (`Types`).
+- `Commands.JumpOf` (pure, `tests/JumpKeysTests.cs`), carried out in `MainForm.Run`; Help and the Ctrl card show `Commands.JumpKey`: Ctrl+1..9 hot paths (Ctrl+Alt+Shift+n sets one), Ctrl+Shift+1..9 favorites, Ctrl+. = the other panel's folder, Ctrl+; = home, Ctrl+/ or Num / = terminal. Punctuation is matched by the character the key types on the current layout (`Is`), and digits typed with Shift or AltGr stay text (`Types`).
 - With one panel, commands that need the other one only say so (`TwoPanels` in `Commands.cs`).
 
 ## Behaviour that is easy to break
