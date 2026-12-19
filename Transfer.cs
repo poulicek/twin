@@ -46,30 +46,32 @@ internal sealed class Transfer
         public void Fail(string problem) { State = State.Failed; Problem = problem; }
     }
 
-    private readonly string _dest; private readonly bool _move; private readonly ICloud _cloud; private readonly PaneLocation _to;
+    private readonly string _dest; private readonly bool _move; private readonly ICloud _cloud; private readonly PaneLocation _to; private readonly ItemPlaces _places;
     private readonly List<Node> _top;
     private readonly Func<OnlineItem, string>? _names;      // the name an item gets there (copying under another name); null = its own
     private string NameOf(OnlineItem i) => _names?.Invoke(i) ?? OnlinePath.Leaf(i.Path);
 
-    private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names)
+    private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names, ItemPlaces places)
     {
-        _dest = dest; _move = move; _cloud = cloud; _to = PaneLocation.Of(dest); _names = names;
-        if (FileRoute.MayGo(items.Select(KindOf), _to.Kind) is { Ok: false } no) throw new IOException(no.Why);      // (the caller asks it before it asks the user for a name)
-        _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
+        _dest = dest; _move = move; _cloud = cloud; _places = places; _to = places.Place(dest); _names = names;
+        if (FileRoute.MayGo(places.KindsOf(items), _to.Kind) is { Ok: false } no) throw new IOException(no.Why);      // (the caller asks it before it asks the user for a name)
+        _top = Group(items.Where(i => !(FileRoute.AlreadyIn(i.Path, dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
-    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names);
+    // places: what the caller already knows of the items and the destination (one per operation); none = a new one.
+    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null, ItemPlaces? places = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names, places ?? new());
 
     // "Copy as ZIP" from any place: what is not a plain item of a folder on the disk (OneDrive, Google Drive, an archive) is first copied into `stage`, a
     // temporary folder the caller owns, then everything becomes one archive at `zip` (never overwriting). Nothing is made when anything did not arrive:
     // it throws (the first problem) or, when the user stopped it, OperationCanceledException.
-    public static void Pack(IReadOnlyList<OnlineItem> items, string stage, string zip, ICloud? cloud = null, IWorkProgress? progress = null)
+    public static void Pack(IReadOnlyList<OnlineItem> items, string stage, string zip, ICloud? cloud = null, IWorkProgress? progress = null, ItemPlaces? places = null)
     {
-        static bool OnDisk(OnlineItem i) => !OnlinePath.Is(i.Path) && ZipPath.Inside(i.Path) == null;      // (the place the item is in: an archive file on the disk is a file of a folder)
+        places ??= new();
+        bool OnDisk(OnlineItem i) => places.KindOf(i) == LocationKind.Folder;      // (the place the item is in: an archive file on the disk is a file of a folder)
         var files = items.Where(OnDisk).Select(i => i.Path).ToList();
         if (items.Where(i => !OnDisk(i)).ToList() is { Count: > 0 } other)
         {
-            var r = Plan(other, stage, false, cloud).Run(true, null, progress);
+            var r = Plan(other, stage, false, cloud, null, places).Run(true, null, progress);
             if (r.Cancelled) throw new OperationCanceledException();
             if (r.Failed.Count > 0) throw new IOException($"{r.Failed[0].Name}: {r.Failed[0].Problem}");
             files.AddRange(r.Targets);
@@ -107,13 +109,9 @@ internal sealed class Transfer
     // ---- planning ----------------------------------------------------------------------------------------------------
     private static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
-    // The kind of place an item is in (an archive itself is a file in a folder).
-    // (The disk is asked once per item: the answer is kept.)
-    private readonly Dictionary<string, ArchiveAddress?> _inside = new(StringComparer.Ordinal);      // (an archive may hold names that differ only in case)
-    private ArchiveAddress? Inside(OnlineItem item) => OnlinePath.Is(item.Path) ? null : _inside.TryGetValue(item.Path, out var a) ? a : _inside[item.Path] = ZipPath.Inside(item.Path);
-    private LocationKind KindOf(OnlineItem item) => OnlinePath.Is(item.Path) ? LocationKind.Online : Inside(item) != null ? LocationKind.Zip : LocationKind.Folder;
-    // For the callers that have no Transfer yet (the rules of which places may go where): the same answer, asked once.
-    internal static LocationKind KindOfItem(OnlineItem item) => OnlinePath.Is(item.Path) ? LocationKind.Online : ZipPath.Inside(item.Path) != null ? LocationKind.Zip : LocationKind.Folder;
+    // The kind of place an item is in (an archive itself is a file in a folder): ItemPlaces, asked once per item.
+    private ArchiveAddress? Inside(OnlineItem item) => _places.Inside(item.Path);
+    private LocationKind KindOf(OnlineItem item) => _places.KindOf(item);
 
     private List<Entry> List(string dir) => OnlinePath.Is(dir) ? _cloud.List(dir) : PaneLocation.Of(dir).List(true, null).Items;
 
