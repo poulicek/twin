@@ -145,7 +145,7 @@ internal static class GoogleAuth
             string? rt;
             lock (s.Gate) { if (s.Fresh(forceRefresh)) return s.Access!; rt = s.Refresh; }
             if (queued) throw new OnlineException(s.LastFailure ?? "Sign-in cancelled", offline: true);      // the sign-in this request queued behind ended without a token
-            if (rt != null && Refresh(s, id, secret, rt)) lock (s.Gate) { if (s.Access != null) return s.Access; }
+            for (int i = 0; i < 3 && rt != null && Refresh(s, id, secret, rt); i++) lock (s.Gate) { if (s.Access != null) return s.Access; rt = s.Refresh; }      // none: another window has signed in meanwhile
             if (quiet) throw new OnlineException("Not signed in to Google Drive", offline: true);
             Interactive(s, id, secret);
             lock (s.Gate) return s.Access!;

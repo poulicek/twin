@@ -294,6 +294,22 @@ public class GoogleDriveTests
         Assert.IsTrue(_log.All(x => x.Contains("https://www.googleapis.com/")));
     }
 
+    // Two windows: this one renews the token of the first account while the other one signs in to a second account. The late answer must not bring the
+    // first one back, and no sign-in page is opened: the other window's account is renewed instead.
+    [TestMethod] public void A_renewed_token_of_the_former_account_is_thrown_away()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-gauth").FullName; var http = GoogleAuth.Http; var browser = GoogleAuth.OpenBrowser; var asked = new List<string>(); bool opened = false;
+        void Store(string token, string account) { File.WriteAllBytes(dir + "\\google.dat", System.Security.Cryptography.ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(token + "\n" + account), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); File.SetLastWriteTimeUtc(dir + "\\google.dat", DateTime.UtcNow.AddMinutes(asked.Count - 10)); }
+        OnlineAuth.StoreDir = dir; OnlineTransport.Config = new Settings { GoogleClientId = "id", GoogleClientSecret = "secret" };
+        try
+        {
+            Store("rA", "A"); GoogleAuth.OpenBrowser = _ => { opened = true; throw new InvalidOperationException("no browser here"); };
+            GoogleAuth.Http = new HttpClient(new Fake((_, body) => { bool first = body.Contains("rA"); asked.Add(first ? "A" : "B"); if (first) Store("rB", "B"); return Ok("{\"access_token\":\"" + (first ? "aA" : "aB") + "\",\"expires_in\":3600}"); }));
+            Assert.AreEqual("aB", GoogleAuth.GetToken()); Assert.AreEqual("B", GoogleAuth.Id()); CollectionAssert.AreEqual(new[] { "A", "B" }, asked); Assert.IsFalse(opened);
+        }
+        finally { GoogleAuth.SignOut(); OnlineAuth.StoreDir = AllTests.NoSignIn; GoogleAuth.Http = http; GoogleAuth.OpenBrowser = browser; Directory.Delete(dir, true); }
+    }
+
     // Two accounts from the first page of the sign-in to the files: the browser, Google's sign-in service and Drive are played here.
     [TestMethod] public void Several_accounts_each_with_its_own_sign_in()
     {
