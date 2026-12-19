@@ -169,7 +169,7 @@ internal sealed class FileCommands
                 if (online || zip)
                 {
                     var byPath = paths.Zip(names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
-                    if (await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]) == null) return;
+                    if (await Carry(at.Select(i => from[i]).ToList(), to, move, src, verb, null, "", plain ? null : i => byPath[i.Path]) == null) break;      // (said no or cancelled: what was carried before is still shown and unmarked)
                 }
                 else if (plain) { if (!await ShellCopy(paths, to, move)) break; }
                 else if (!await ShellCopyAs(paths, names, to, move)) break;
@@ -202,10 +202,8 @@ internal sealed class FileCommands
         var src = _active();
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
-        var (head, button) = src.InOnline ? ($"Delete from {OnlineServices.Of(src.Path).Name}? The items go to its {OnlineServices.Of(src.Path).DeleteGoesTo}.", "Delete")
-            : src.InZip ? ("Delete from the archive? This cannot be undone.", "Delete")
-            : permanent ? ($"Permanently delete {Count(items)}? This cannot be undone.", "Delete")
-            : ($"Move {Count(items)} to the Recycle Bin?", "Recycle");
+        var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
+            : FileRoute.Delete(src.InZip ? LocationKind.Zip : LocationKind.Folder, permanent, Count(items));
         var paths = items.Select(src.PathOf).ToList(); var zip = src.ZipInfo; bool online = src.InOnline;      // fixed before the question
         if (!DarkDialog.Confirm(_owner, "Delete", head + "\n\n" + Names(items), button, true)) return;
         using var busy = online ? src.Busy("Deleting…") : null;
@@ -330,10 +328,10 @@ internal sealed class FileCommands
         try
         {
             // copying into the folder the item is already in makes a copy ("name - Copy.ext") instead of asking to overwrite; moving there does nothing
-            var here = clip.Paths.ToLookup(f => PaneLocation.Same(Path.GetDirectoryName(f.TrimEnd('\\')) ?? "", dir));
-            var from = here[false].ToList(); onlyCopies = from.Count == 0;
+            var (here, from) = FileRoute.Split(clip.Paths, f => f, dir, move: false);      // (cut and pasted into its own folder: nothing happens to it)
+            onlyCopies = from.Count == 0;
             all = from.Count == 0 || await ShellCopy(from, dir, clip.Cut);
-            if (!clip.Cut) made = await Duplicate(here[true]);
+            if (!clip.Cut) made = await Duplicate(here);
         }
         catch (Exception ex) { Failed(work, pane, ex); }
         if (clip.Cut && Clip.Holds(clip))
@@ -356,8 +354,8 @@ internal sealed class FileCommands
         try
         {
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
-            var here = items.ToLookup(i => !move && OnlinePath.Is(i.Path) && PaneLocation.Same(OnlinePath.Parent(i.Path), to));
-            var rest = here[false].ToList(); var same = here[true].ToList();
+            var (same, rest) = FileRoute.Split(items, i => i.Path, to, move);
+            rest.AddRange(same.Where(s => !OnlinePath.Is(s.Path))); same.RemoveAll(s => !OnlinePath.Is(s.Path));      // (only an online service copies next to the original here)
             if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage($"{same.Count} item(s) copied"); }
             r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
         }

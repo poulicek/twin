@@ -174,30 +174,11 @@ internal sealed partial class PaneView
 
         // Into a OneDrive folder: local files are uploaded (copy, Shift = move), items from a OneDrive panel move (Ctrl = copy). From OneDrive to a
         // local folder: copy, Shift = move.
-        private uint OnlineEffect(string dir, uint keys)
-        {
-            if (_files.Length == 0 && _online.Count == 0) return 0;
-            static string Trim(string s) => s.TrimEnd('\\');
-            bool ctrl = (keys & Ctrl) != 0;
-            if (_online.Count > 0)
-            {
-                foreach (var (p, isDir) in _online)
-                    if (isDir && (string.Equals(Trim(p), Trim(dir), StringComparison.OrdinalIgnoreCase) || Trim(dir).StartsWith(Trim(p) + "\\", StringComparison.OrdinalIgnoreCase))) return 0;      // a folder into itself
-                if (!ctrl && _online.All(o => string.Equals(Trim(OnlinePath.Parent(o.Path)), Trim(dir), StringComparison.OrdinalIgnoreCase))) return 0;      // moving to where it is
-            }
-            uint want = ctrl ? Copy : (keys & 4) != 0 ? Move : _online.Count > 0 && OnlinePath.Is(dir) && _online.All(o => OnlineServices.AccountOf(o.Path) == OnlineServices.AccountOf(dir)) ? Move : Copy;      // to another account: a copy, like to another drive
-            return (_allowed & want) != 0 ? want : (_allowed & Copy) != 0 ? Copy : 0;
-        }
+        private uint OnlineEffect(string dir, uint keys) =>
+            (uint)FileRoute.OnlineDrop(_online, _files.Length > 0, dir, (keys & Ctrl) != 0, (keys & 4) != 0, (DragDropEffects)_allowed);
 
-        // Moving items to the folder they are already in, or a folder into itself. With Ctrl / Alt / the right button the same folder is fine
-        // (a copy, a shortcut, the menu).
-        private bool Pointless(string dir, uint keys)
-        {
-            static string Trim(string s) => s.TrimEnd('\\');
-            bool Same(string? a) => a != null && string.Equals(Trim(a), Trim(dir), StringComparison.OrdinalIgnoreCase);
-            if (_files.Any(Same)) return true;
-            return (keys & (Ctrl | Alt | RightButton)) == 0 && _files.Length > 0 && _files.All(f => Same(System.IO.Path.GetDirectoryName(Trim(f))));
-        }
+        // (the rules: FileRoute.OnlineDrop / PointlessDrop)
+        private bool Pointless(string dir, uint keys) => FileRoute.PointlessDrop(_files, dir, (keys & (Ctrl | Alt | RightButton)) != 0);
 
         // Near the top / bottom edge the list scrolls (OLE keeps calling DragOver while the mouse rests).
         private void AutoScroll(int y)
