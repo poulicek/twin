@@ -66,9 +66,9 @@ internal sealed class FileCommands
 
     // Everything else: to or from an archive or OneDrive. `question` is asked in any case, otherwise only when files would be overwritten.
     // null = the user said no. Throws when nothing could be done.
-    private async Task<Transfer.Result?> Carry(List<OnlineItem> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "", Func<OnlineItem, string>? name = null)
+    private async Task<Transfer.Result?> Carry(List<OnlineItem> items, string to, bool move, PaneView pane, string title, string? question = null, string names = "", Func<OnlineItem, string>? name = null, ItemPlaces? places = null)
     {
-        var plan = await Task.Run(() => Transfer.Plan(items, to, move, null, name));
+        var plan = await Task.Run(() => Transfer.Plan(items, to, move, null, name, places));
         if (plan.Empty) { pane.ShowMessage("Already there"); return new(); }
         var clash = plan.Clashes; bool? overwrite = true;
         if (clash.Count > 0)
@@ -129,15 +129,15 @@ internal sealed class FileCommands
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
         // a pair of places that takes no plain copy (archive to archive, archive <-> OneDrive) is said before the dialog, which then only offers the archive
-        var kinds = from.Select(Transfer.KindOfItem).ToList(); var toKind = PaneLocation.Of(root).Kind;
+        var places = new ItemPlaces(); var kinds = places.KindsOf(from); var toKind = places.Place(root).Kind;      // (asked once: the rules, the dialog and the transfer below share the answers)
         string? zipOnly = FileRoute.MayGo(kinds, toKind) is { Ok: false } plain && FileRoute.MayGo(kinds, toKind, asZip: true).Ok ? plain.Why : null;
         if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
                 zipBase: Path.GetFileName(src.Path.TrimEnd('\\')), zipOnly: zipOnly) is not { } where) return;
-        if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move); return; }
+        if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move, places); return; }
         var gone = new List<string>();
         try
         {
-            if (FileRoute.MayGo(from.Select(Transfer.KindOfItem), PaneLocation.Of(root).Kind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
+            if (FileRoute.MayGo(kinds, toKind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
             using var busy1 = online || zip ? src.Busy(move ? "Moving…" : "Copying…") : null; using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
             // the folders can differ from item to item ([D] is each one's date): one transfer for each folder
             foreach (var g in CopyPlan.Groups(from.Select(f => f.Path).ToList(), items.Select(i => i.Name).ToList(), where.Dirs, where.Names, root, dst.InOnline, online || zip))
@@ -147,7 +147,7 @@ internal sealed class FileCommands
                 {
                     case CopyPlan.Engine.Carry:
                         var byPath = g.Paths.Zip(g.Names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
-                        var r = await Carry(g.At.Select(i => from[i]).ToList(), g.To, move, src, verb, null, "", g.Plain ? null : i => byPath[i.Path]);
+                        var r = await Carry(g.At.Select(i => from[i]).ToList(), g.To, move, src, verb, null, "", g.Plain ? null : i => byPath[i.Path], places);
                         if (r != null) gone.AddRange(r.Gone); else goto done;      // (said no or cancelled: what was carried before is still shown and unmarked)
                         break;
                     case CopyPlan.Engine.Shell: if (!await ShellCopy(g.Paths, g.To, move)) goto done; break;
@@ -164,16 +164,16 @@ internal sealed class FileCommands
     // F5 / F6 "as ZIP", from any place to any place: the items become one archive named `rel` below the other panel's folder. Items that are not on the disk are
     // copied to a temporary folder first (Transfer.Pack); on a disk an archive of that name is never overwritten ("name (2).zip"), elsewhere the archive is carried
     // like any file (clashes are asked). A move takes the originals away (like F8) only once the archive has arrived; a stopped or failed pack leaves them.
-    private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, string root, string rel, bool move)
+    private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, string root, string rel, bool move, ItemPlaces places)
     {
         string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…";
-        bool toDisk = PaneLocation.Of(root).Kind == LocationKind.Folder; var plan = CopyPlan.AsZip(root, rel, toDisk, dst.InOnline); string dir = plan.Dir, name = plan.Name;
+        var toKind = places.Place(root).Kind; bool toDisk = toKind == LocationKind.Folder; var plan = CopyPlan.AsZip(root, rel, toDisk, dst.InOnline); string dir = plan.Dir, name = plan.Name;
         var takeAway = move ? TakeAway(src, items, from.Select(i => i.Path).ToList(), permanent: false) : null;      // fixed now: the panels may show something else later
         string? stage = null, temp = null, made = null; bool arrived = false; var gone = new List<string>();
         using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;
         try
         {
-            if (FileRoute.MayGo(from.Select(Transfer.KindOfItem), PaneLocation.Of(root).Kind, dir.Length > 0, asZip: true) is { Ok: false } no) throw new IOException(no.Why);
+            if (FileRoute.MayGo(places.KindsOf(from), toKind, dir.Length > 0, asZip: true) is { Ok: false } no) throw new IOException(no.Why);
             stage = TempCopies.Default.NewFolder("transfer");
             string target, into;
             if (toDisk)
@@ -182,7 +182,7 @@ internal sealed class FileCommands
                 target = Path.Combine(into, Transfer.FreeName(name, false, n => Path.Exists(Path.Combine(into, n)), first: true));
             }
             else { into = plan.Into; target = Path.Combine(temp = TempCopies.Default.NewFolder("transfer"), name); }
-            await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(from[0].Path) ?? "", into, from.Count, p => { Transfer.Pack(from, stage, target, null, p); return true; });
+            await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(from[0].Path) ?? "", into, from.Count, p => { Transfer.Pack(from, stage, target, null, p, places); return true; });
             if (toDisk) { made = target; arrived = true; }
             else
             {
@@ -228,7 +228,7 @@ internal sealed class FileCommands
     {
         using var work = _work.Start("copying");
         var pane = _active(); var items = only ?? pane.Targets();
-        if (pane.InOnline) { await PasteItems(pane, pane.Path, Items(pane, items), false); return; }      // (pasting where they are: copies)
+        if (pane.InOnline) { await PasteItems(pane, pane.Path, Items(pane, items), false, new()); return; }      // (pasting where they are: copies)
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList()); }
         catch (Exception ex) { Failed(work, pane, ex); }
@@ -351,7 +351,9 @@ internal sealed class FileCommands
         if (Clip.Get() is not { } clip) return;
         if (CopyPlan.PasteCarried(pane.InOnline, pane.InZip, clip.Online != null))
         {
-            if (await PasteItems(pane, dir, clip.Items, clip.Cut) is not { } r || !clip.Cut) return;
+            var places = new ItemPlaces();
+            if (FileRoute.MayGo(places.KindsOf(clip.Items), places.Place(dir).Kind) is { Ok: false } no) { Failed(work, pane, new IOException(no.Why)); return; }      // (said before anything is planned; the clipboard stays as it is)
+            if (await PasteItems(pane, dir, clip.Items, clip.Cut, places) is not { } r || !clip.Cut) return;
             // what did not arrive stays cut
             if (!Clip.Holds(clip)) return;
             if (CopyPlan.StillCutAfterTransfer(r).Count == 0) Clip.Clear(); else if (clip.Online != null) Clip.SetOnline(r.Left, true); else Clip.SetFiles(CopyPlan.StillCutAfterTransfer(r), true);
@@ -377,10 +379,10 @@ internal sealed class FileCommands
     }
 
     // Items dropped on a OneDrive folder or an open archive, `dir`.
-    public async void Drop(PaneView pane, string dir, List<OnlineItem> items, bool move) => await PasteItems(pane, dir, items, move);
+    public async void Drop(PaneView pane, string dir, List<OnlineItem> items, bool move) => await PasteItems(pane, dir, items, move, new());
 
     // From or to OneDrive or an archive. null = the user said no, or it failed.
-    private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineItem> items, bool move)
+    private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineItem> items, bool move, ItemPlaces places)
     {
         using var busy = pane.Busy((move ? "Moving" : "Copying") + "…"); using var work = _work.Start(move ? "moving" : "copying");
         Transfer.Result? r = null; var gone = new List<string>();
@@ -389,7 +391,7 @@ internal sealed class FileCommands
             // copying into the folder an online item is already in makes "name - Copy.ext" instead of doing nothing
             var (same, rest) = CopyPlan.NextToOriginal(items, to, move);
             if (same.Count > 0) { await Task.Run(() => same.ForEach(s => OnlineServices.Of(s.Path).Duplicate(s))); pane.ShowMessage(CopyPlan.Copied(same.Count)); }
-            r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste");
+            r = rest.Count == 0 ? new() : await Carry(rest, to, move, pane, "Paste", null, "", null, places);
             if (r != null) gone.AddRange(r.Gone);
         }
         catch (Exception ex) { Failed(work, pane, ex); }

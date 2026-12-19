@@ -4,7 +4,7 @@ namespace Twin;
 
 // Dropping files into a panel. The panel is a native OLE drop target that hands everything over to the shell's own drop target of the
 // folder under the mouse, so copy / move / shortcut rules (Ctrl, Shift, Alt, right-button menu), conflicts, Outlook attachments and
-// other virtual files behave as in Explorer. Only archives and OneDrive folders are handled by Twin (FileCommands.Drop).
+// other virtual files behave as in Explorer. Only archives and OneDrive folders are handled by Twin (FileCommands.Drop). What a drop means is DropRules (pure); this file reads the pane and the data object into it and carries the answer out.
 internal sealed partial class PaneView
 {
     private const int NoDrop = -1, WholePanel = -2;
@@ -21,20 +21,19 @@ internal sealed partial class PaneView
 
     protected override void OnHandleDestroyed(EventArgs e) { RevokeDragDrop(Handle); _drop = null; base.OnHandleDestroyed(e); }
 
-    // The folder a drop at this point goes to (null = not possible here) and the row to highlight.
-    private string? DropFolder(Point pt, out int row)
+    // The place a drop at this point goes to (DropRules.PlaceAt) and the row to highlight.
+    private DropRules.DropPlace DropFolder(Point pt, out int row)
     {
-        row = NoDrop;
-        int i = RowAt(pt.Y);
+        DropRules.DropRow? r = null; int i = RowAt(pt.Y);
         if (i >= 0 && i < _items.Count)
         {
             var it = _items[i];
-            string? dir = it.IsUp ? (InResults ? null : _loc.Parent) : it.IsDir || it.IsDrive || (!InZip && !InOnline && Commands.IsZip(it)) ? PathOf(it) : null;      // (an archive file is a place files can be dropped on)
-            if (InZip && it.IsUp && dir != null && PaneLocation.Of(dir).Kind != LocationKind.Zip) dir = null;      // (above the archive's top is a folder of the disk: only the folder shown takes files)
-            if (!string.IsNullOrEmpty(dir)) { row = i; return dir; }
+            var kind = it.IsUp ? DropRules.RowKind.Up : it.IsDir || it.IsDrive ? DropRules.RowKind.Folder : !InZip && !InOnline && Commands.IsZip(it) ? DropRules.RowKind.ArchiveFile : DropRules.RowKind.Other;      // (an archive file is a place files can be dropped on)
+            r = new(kind, kind is DropRules.RowKind.Folder or DropRules.RowKind.ArchiveFile ? PathOf(it) : "");
         }
-        if (_path.Length == 0 || InResults) return null;      // This PC and search results are not a place of their own
-        row = WholePanel; return _path;
+        var place = DropRules.PlaceAt(new(_path, _loc.Parent, InResults, InZip, InOnline, _loc.Archive is { IsRoot: true }), r);
+        row = place.Dir == null ? NoDrop : place.OnRow ? i : WholePanel;
+        return place;
     }
 
     private void SetDropRow(int row) { if (row != _dropRow) { _dropRow = row; Invalidate(); } }
@@ -75,6 +74,9 @@ internal sealed partial class PaneView
         private IntPtr _data;
         private string[] _files = Array.Empty<string>();      // empty for virtual files (e.g. an Outlook attachment)
         private List<(string Path, bool IsDir)> _online = new();      // OneDrive items dragged from a Twin panel
+        private DropRules.Dragged _dragged = DropRules.Dragged.Virtual;
+        private DropRules.DropPlace _place = DropRules.DropPlace.None;      // under the pointer at the last Update
+        private DropRules.Decision _dec = DropRules.Decision.No;
         private bool _own;                                    // Twin does the work itself: to or from OneDrive
         private ShellDrag.IDropTarget? _target;               // the shell's target of Folder
         private ShellDrag.IDropTargetHelper? _image;          // draws the drag image of the source over this window
@@ -91,6 +93,7 @@ internal sealed partial class PaneView
                 Marshal.AddRef(data); _data = data; _allowed = allowed;
                 _files = ShellDrag.Files(data);
                 _online = OnlineData.ReadItems(data);
+                _dragged = new(_files, _online, _online.Count > 0 && _online.All(o => OnlineServices.Of(o.Path).KnownMount(o.Path)));
                 effect = Update(keys, pt);
                 _image = ShellDrag.CreateImageHelper();
                 var p = Pt(pt); _image?.DragEnter(pane.Handle, data, ref p, effect);
@@ -118,12 +121,12 @@ internal sealed partial class PaneView
         {
             uint allowed = effect; effect = 0;
             var target = _target; var files = _files; var online = _online; var onlineDir = _own ? Folder : null;
-            bool here = Folder != null; var zipDir = here && IntoZip(Folder!) ? Folder : null;
+            bool here = Folder != null; var zipDir = here && _dec.Who == DropRules.Doer.ArchiveAdd ? Folder : null;
             try
             {
                 if (onlineDir != null)
                 {
-                    uint oe = OnlineEffect(onlineDir, keys); var op = Pt(pt); _image?.Drop(data, ref op, oe == 0 ? 0 : Copy);
+                    uint oe = (uint)DropRules.Decide(_dragged, _place, DropRules.DragKeys.Of(keys), (DragDropEffects)_allowed, pane.InZip).Effect; var op = Pt(pt); _image?.Drop(data, ref op, oe == 0 ? 0 : Copy);
                     if (oe != 0) pane.DropItems(onlineDir, files, online, oe == Move);
                     effect = oe == 0 ? 0 : Copy;      // always "copy" to the source: Twin does the moving itself, after the upload succeeded
                     return 0;
@@ -138,27 +141,18 @@ internal sealed partial class PaneView
             return 0;
         }
 
-        // Finds the folder under the mouse, switches the shell target when it changed, returns the effect to show.
+        // Finds the place under the mouse (DropRules), switches the shell target when it changed, returns the effect to show.
         private uint Update(uint keys, long pt)
         {
             var c = pane.PointToClient(new Point((int)pt, (int)(pt >> 32)));
             AutoScroll(c.Y);
-            var dir = pane.DropFolder(c, out int row);
-            // items of OneDrive in a local folder: the shell would fetch them while this window waits. (The right button asks for its menu; a link this window does not know is fetched by the window it comes from.)
-            _own = dir != null && (OnlinePath.Is(dir) || _online.Count > 0 && !pane.InZip && (keys & RightButton) == 0 && _online.All(o => OnlineServices.Of(o.Path).KnownMount(o.Path)));
-            if (dir != null && _own)
-            {
-                LeaveTarget(); Folder = dir;
-                uint oe = OnlineEffect(dir, keys); pane.SetDropRow(oe == 0 ? NoDrop : row);
-                return oe;
-            }
-            if (dir != null && Pointless(dir, keys)) { dir = null; row = NoDrop; }
-            if (dir != null && IntoZip(dir))
-            {
-                if (_files.Length == 0 || _files.Any(f => f.Equals(dir, StringComparison.OrdinalIgnoreCase)) || !FileRoute.MayGo(new[] { LocationKind.Folder }, LocationKind.Zip).Ok || (_allowed & Copy) == 0) { dir = null; row = NoDrop; }      // (only files of the disk go into an archive)
-                Folder = dir; pane.SetDropRow(row);
-                return dir == null ? 0 : Copy;
-            }
+            _place = pane.DropFolder(c, out int row);
+            var k = DropRules.DragKeys.Of(keys); var allowed = (DragDropEffects)_allowed;
+            _own = DropRules.IsOwn(_dragged, _place, k, pane.InZip);
+            var dec = _dec = DropRules.Decide(_dragged, _place, k, allowed, pane.InZip);
+            if (_own) { LeaveTarget(); Folder = _place.Dir; pane.SetDropRow(dec.Lit ? row : NoDrop); return (uint)dec.Effect; }
+            if (dec.Who != DropRules.Doer.Shell) { LeaveTarget(); Folder = dec.Who == DropRules.Doer.ArchiveAdd ? _place.Dir : null; pane.SetDropRow(dec.Lit ? row : NoDrop); return (uint)dec.Effect; }
+            var dir = _place.Dir;
             uint effect = _allowed;
             if (dir != Folder)
             {
@@ -172,17 +166,6 @@ internal sealed partial class PaneView
             pane.SetDropRow(effect == 0 ? NoDrop : row);
             return effect;
         }
-
-        // The folder (or archive file) is inside an archive or is one: Twin adds the files to it itself.
-        private bool IntoZip(string dir) => pane.InZip || (dir.Contains(".zip", StringComparison.OrdinalIgnoreCase) && ZipPath.Split(dir) != null);
-
-        // Into a OneDrive folder: local files are uploaded (copy, Shift = move), items from a OneDrive panel move (Ctrl = copy). From OneDrive to a
-        // local folder: copy, Shift = move.
-        private uint OnlineEffect(string dir, uint keys) =>
-            (uint)FileRoute.OnlineDrop(_online, _files.Length > 0, dir, (keys & Ctrl) != 0, (keys & 4) != 0, (DragDropEffects)_allowed);
-
-        // (the rules: FileRoute.OnlineDrop / PointlessDrop)
-        private bool Pointless(string dir, uint keys) => FileRoute.PointlessDrop(_files, dir, (keys & (Ctrl | Alt | RightButton)) != 0);
 
         // Near the top / bottom edge the list scrolls (OLE keeps calling DragOver while the mouse rests).
         private void AutoScroll(int y)
@@ -207,7 +190,7 @@ internal sealed partial class PaneView
             LeaveTarget();
             if (_image != null) { Marshal.ReleaseComObject(_image); _image = null; }
             if (_data != IntPtr.Zero) { Marshal.Release(_data); _data = IntPtr.Zero; }
-            _files = Array.Empty<string>(); _online = new(); Folder = null; _own = false; _scrolled = 0;
+            _files = Array.Empty<string>(); _online = new(); _dragged = DropRules.Dragged.Virtual; _place = DropRules.DropPlace.None; _dec = DropRules.Decision.No; Folder = null; _own = false; _scrolled = 0;
             pane.SetDropRow(NoDrop);
         }
 
