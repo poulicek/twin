@@ -104,6 +104,16 @@ public class TileGridTests
         Assert.AreNotEqual(before, g.Content);
     }
 
+    [TestMethod] public void A_thumbnail_that_does_not_have_the_shape_of_the_picture_is_turned_by_its_orientation()
+    {
+        Entry E(int w, int h, byte o = 0) => new() { Width = w, Height = h, Orient = o };
+        Assert.AreEqual(90, MediaSize.Turn(E(1944, 2592, 6), 256, 192));       // Windows: upright photo, thumbnail made from the unturned pixels
+        Assert.AreEqual(270, MediaSize.Turn(E(1944, 2592, 8), 256, 192));
+        Assert.AreEqual(90, MediaSize.Turn(E(1944, 2592), 256, 192));          // no orientation known: the usual quarter to the right
+        Assert.AreEqual(0, MediaSize.Turn(E(1944, 2592, 6), 192, 256));        // the thumbnail is turned already
+        Assert.AreEqual(0, MediaSize.Turn(E(1000, 1000), 256, 192)); Assert.AreEqual(0, MediaSize.Turn(E(-1, -1), 256, 192));      // square or not known: nothing to tell
+    }
+
     [TestMethod] public void Media_are_pictures_and_videos_and_are_counted_in_words()
     {
         Entry E(string name, bool dir = false) { var e = new Entry { IsDir = dir }; e.Rename(name); return e; }

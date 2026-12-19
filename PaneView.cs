@@ -18,7 +18,8 @@ internal sealed class Entry
     public FileAttributes Attr;
     public bool Sel;
     public bool IsNew;      // placeholder row while a new folder is being named
-    public int Width, Height;      // pixels of a picture or video (0 = not known yet, -1 = it has none); see MediaSize
+    public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
+    public byte Orient;            // its EXIF orientation (0 = not known)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
 
     public void Rename(string name)      // sets Name, Stem and Ext (IsDir must be known: a folder has no extension)

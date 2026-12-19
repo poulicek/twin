@@ -18,7 +18,8 @@ internal static class Thumbs
     private static readonly LinkedList<string> Order = new();      // most recently used first
     private static long _bytes;
     private static readonly HashSet<string> Pending = new();
-    private static readonly HashSet<string> Late = new();      // still pending when we stopped asking
+    private static readonly Dictionary<string, long> Late = new();      // not had (still pending, failed, or none yet) -> when it may be asked again
+    private static bool _retrying;
     private static SynchronizationContext? _ui;
     private static readonly SemaphoreSlim Gate = new(4);        // a gallery asks for dozens at once: only a few are loaded at a time
     private static readonly Dictionary<object, HashSet<string>> Wanted = new();      // what each gallery shows now: the rest of its requests is dropped
@@ -37,7 +38,9 @@ internal static class Thumbs
         _ui ??= SynchronizationContext.Current;
         string key = KeyOf(path, stamp, length, size);
         if (Cache.TryGetValue(key, out var hit)) { if (hit.At != Order.First) { Order.Remove(hit.At); Order.AddFirst(hit.At); } return hit.Bmp; }
-        if (!Late.Contains(key) && Pending.Add(key))
+        if (Late.TryGetValue(key, out var due) && Environment.TickCount64 < due) return null;
+        Late.Remove(key);
+        if (Pending.Add(key))
         {
             Task.Run(async () =>
             {
@@ -59,12 +62,22 @@ internal static class Thumbs
                 {
                     Pending.Remove(key);
                     if (dropped) return;
-                    if (pending || failed) { Late.Add(key); return; }      // not "has none": asked again when the cursor comes back to the file
+                    // not had: asked again in a while (also when the cursor comes to the file). Windows may still be making it (a file of a synced folder that
+                    // has just arrived on the disk answers "pending" for a while, or "none"); a local "none" is therefore not final either.
+                    if (pending || failed || bmp == null && !OnlinePath.Is(path)) { Late[key] = Environment.TickCount64 + (OnlinePath.Is(path) ? 20_000 : pending ? 3_000 : 15_000); Retry(); return; }
                     Remember(key, bmp); Loaded?.Invoke();
                 }, null);
             });
         }
         return null;
+    }
+
+    // Asks the panels to draw again a little later, when what was not had may be asked for again.
+    private static void Retry()
+    {
+        if (_retrying) return;
+        _retrying = true;
+        Task.Delay(3_500).ContinueWith(_ => _ui?.Post(_ => { _retrying = false; Loaded?.Invoke(); }, null));
     }
 
     private static void Remember(string key, Bitmap? bmp)

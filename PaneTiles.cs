@@ -272,7 +272,7 @@ internal sealed partial class PaneView
             if (!r.IntersectsWith(area) || !r.IntersectsWith(clip)) continue;
             var it = _items[i]; string path = PathOf(it);
             Bitmap? bmp = Thumbs.Allowed(path, it.Attr, always: true) ? Thumbs.Get(path, it.Time, it.Size, Thumbs.Bucket(Math.Max(r.Width, r.Height)), tile: true) : null;
-            if (bmp != null && it.Width <= 0) { MediaSize.FromPicture(it, path, bmp.Width, bmp.Height); BeginInvoke(() => Invalidate()); }      // (no size from the listing or the file: the shape of its thumbnail)
+            if (bmp != null && (it.Width <= 0 || OnlinePath.Is(path) && MediaSize.Turn(it, bmp.Width, bmp.Height) != 0)) { MediaSize.FromPicture(it, path, bmp.Width, bmp.Height); BeginInvoke(() => Invalidate()); }      // (no size from the listing or the file, or an online service whose size and picture disagree: the shape of its picture, which the service turned itself)
             DrawTile(g, p, r, it, bmp, i == _cursor, i == _tileHover, on);
         }
         g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
@@ -289,9 +289,11 @@ internal sealed partial class PaneView
         using (var b = new SolidBrush(Theme.Blend(p.Field, p.Text, 0.03))) g.FillPath(b, path);
         if (bmp != null)
         {
-            float k = Math.Max((float)r.Width / bmp.Width, (float)r.Height / bmp.Height), w = bmp.Width * k, h = bmp.Height * k;      // the picture fills the tile, the middle of it
+            int turn = MediaSize.Turn(it, bmp.Width, bmp.Height);      // (a thumbnail Windows made without the EXIF orientation: turned like the picture is shown)
+            float bw = turn == 0 ? bmp.Width : bmp.Height, bh = turn == 0 ? bmp.Height : bmp.Width;
+            float k = Math.Max(r.Width / bw, r.Height / bh);      // the picture fills the tile, the middle of it
             using var tb = new TextureBrush(bmp, WrapMode.Clamp);
-            tb.TranslateTransform(r.X + (r.Width - w) / 2f, r.Y + (r.Height - h) / 2f); tb.ScaleTransform(k, k);
+            tb.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f); tb.RotateTransform(turn); tb.ScaleTransform(k, k); tb.TranslateTransform(-bmp.Width / 2f, -bmp.Height / 2f);
             g.FillPath(tb, path);
         }
         else
