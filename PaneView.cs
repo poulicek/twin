@@ -1204,7 +1204,7 @@ internal sealed partial class PaneView : Control
         if (Tiles) { TileDown(e); return; }
         int idx = RowAt(e.Y);
         ContextOnItem = idx >= 0 && idx < _items.Count;
-        if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && !InZip && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
+        if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
         if (idx < 0 || idx >= _items.Count) return;
         _qs = "";
         if (e.Button == MouseButtons.Left)
