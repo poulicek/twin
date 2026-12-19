@@ -157,7 +157,7 @@ internal sealed class FileCommands
         var gone = new List<string>();
         try
         {
-            if (dst.InZip && where.Dirs.Any(d => d.Length > 0)) throw new IOException("A folder cannot be added inside an archive here");
+            if (FileRoute.MayGo(from.Select(Transfer.KindOf), PaneLocation.Of(root).Kind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
             using var busy1 = online || zip ? src.Busy(move ? "Moving…" : "Copying…") : null; using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
             // the folders can differ from item to item ([D] is each one's date): one transfer for each folder
             foreach (var group in Enumerable.Range(0, items.Count).GroupBy(i => where.Dirs[i], StringComparer.OrdinalIgnoreCase).ToList())
@@ -195,7 +195,7 @@ internal sealed class FileCommands
         using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;
         try
         {
-            if (dir.Length > 0 && dst.InZip) throw new IOException("A folder cannot be added inside an archive here");
+            if (FileRoute.MayGo(from.Select(Transfer.KindOf), PaneLocation.Of(root).Kind, dir.Length > 0, asZip: true) is { Ok: false } no) throw new IOException(no.Why);
             stage = TempCopies.Default.NewFolder("transfer");
             string target, into;
             if (toDisk)

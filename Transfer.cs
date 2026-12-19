@@ -54,10 +54,7 @@ internal sealed class Transfer
     private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names)
     {
         _dest = dest; _move = move; _cloud = cloud; _to = PaneLocation.Of(dest); _names = names;
-        if (_to.Kind == LocationKind.ThisPc) throw new IOException("Open a folder first");
-        foreach (var kind in items.Select(KindOf).Distinct())
-            if (_to.Kind == LocationKind.Zip && kind == LocationKind.Zip) throw new IOException("Copying between archives is not supported");
-            else if ((_to.Kind, kind) is (LocationKind.Zip, LocationKind.Online) or (LocationKind.Online, LocationKind.Zip)) throw new IOException("Archives and online drives cannot be combined");
+        if (FileRoute.MayGo(items.Select(KindOf), _to.Kind) is { Ok: false } no) throw new IOException(no.Why);      // (the caller asks it before it asks the user for a name)
         _top = Group(items.Where(i => !(PaneLocation.Same(PaneLocation.ParentOf(i.Path) ?? "", dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
@@ -111,7 +108,7 @@ internal sealed class Transfer
     private static string Join(string dir, string name) => dir.TrimEnd('\\') + "\\" + name;
 
     // The kind of place an item is in (an archive itself is a file in a folder).
-    private static LocationKind KindOf(OnlineItem item) => PaneLocation.Of(PaneLocation.ParentOf(item.Path) ?? "").Kind is var k && k == LocationKind.ThisPc ? LocationKind.Folder : k;
+    internal static LocationKind KindOf(OnlineItem item) => PaneLocation.Of(PaneLocation.ParentOf(item.Path) ?? "").Kind is var k && k == LocationKind.ThisPc ? LocationKind.Folder : k;
 
     private List<Entry> List(string dir) => OnlinePath.Is(dir) ? _cloud.List(dir) : PaneLocation.Of(dir).List(true, null).Items;
 
