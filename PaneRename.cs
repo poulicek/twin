@@ -87,8 +87,8 @@ internal sealed partial class PaneView
         try
         {
             if (InOnline) { _ = RenameOnline(cur, text); return; }
-            var src = PathOf(cur); var dst = System.IO.Path.Combine(RnFolder(cur), text);
-            using (FolderWatch.LetGo(new[] { src })) if (cur.IsDir) Directory.Move(src, dst); else File.Move(src, dst);
+            var src = PathOf(cur);
+            using (FolderWatch.LetGo(new[] { src })) PlaceOperations.Rename(Place(), src, cur.IsDir, text);
             Renamed(new() { (cur, text) });
         }
         catch (Exception ex) { ShowMessage(ex.Message); }
@@ -101,7 +101,7 @@ internal sealed partial class PaneView
         if (InOnline) { _ = RenameOnlineMany(targets, m.Names, m.Plan); return; }
         try
         {
-            using (FolderWatch.LetGo(m.Plan.Select(i => i.Path).ToList())) Renaming.Run(m.Plan);
+            using (FolderWatch.LetGo(m.Plan.Select(i => i.Path).ToList())) PlaceOperations.RenameMany(Place(), m.Plan);
             Renamed(targets.Select((e, i) => (e, m.Names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }
@@ -113,7 +113,8 @@ internal sealed partial class PaneView
         using var busy = Busy("Renaming…");
         try
         {
-            await Task.Run(() => Renaming.Run(plan, (from, to, _) => OnlineServices.Of(from).Rename(from, System.IO.Path.GetFileName(to))));
+            var place = Place();
+            await Task.Run(() => PlaceOperations.RenameMany(place, plan));
             Renamed(targets.Select((e, i) => (e, names[i])).ToList());
         }
         catch (Exception ex) { ShowMessage(ex.Message); Refresh2(); }

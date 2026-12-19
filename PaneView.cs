@@ -302,7 +302,7 @@ internal sealed partial class PaneView : Control
     }
 
     // Something may have changed on disk (removed: what Twin deleted or moved away). Reload is what the user asks for.
-    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (removed != null) _made.RemoveAll(m => removed.Contains(OnlinePath.Join(m.Dir, m.E.Name))); if (_results is { } r) { DropGone(r, removed); return; } _nav.Refresh(); }
+    public void Refresh2(IReadOnlyCollection<string>? removed = null) { if (removed != null) _made.Gone(removed); if (_results is { } r) { DropGone(r, removed); return; } _nav.Refresh(); }
 
     public void SetFilter(string mask)
     {
@@ -319,18 +319,14 @@ internal sealed partial class PaneView : Control
     }
 
     // ---- new items on OneDrive: in the list from the moment they are named, while the request runs and until the server lists them too ----
-    private sealed class Made { public string Dir = ""; public Entry E = null!; public long Done; }      // Done: when the request was finished (0 = still running)
-    private readonly List<Made> _made = new();
+    private readonly PendingItems _made = new();
     private System.Windows.Forms.Timer? _madeTimer;
 
     // A listing has come: what it does not know yet is added to it, and it is asked again in a moment. For a minute and a half at most.
     private void AddMade(string path, List<Entry> items)
     {
-        _made.RemoveAll(m => PaneLocation.Same(m.Dir, path) && items.Any(x => x.Name.Equals(m.E.Name, StringComparison.OrdinalIgnoreCase)) || m.Done != 0 && Environment.TickCount64 - m.Done > 90_000);
-        var here = _made.Where(m => PaneLocation.Same(m.Dir, path)).ToList();
-        items.AddRange(here.Select(m => m.E));
-        if (!here.Any(m => m.Done != 0)) return;
-        if (_madeTimer == null) { _madeTimer = new() { Interval = 2500 }; _madeTimer.Tick += (_, _) => { _madeTimer.Stop(); if (InOnline && !InResults && _made.Count > 0) _nav.Refresh(); }; }
+        if (_made.Merge(path, items) is not int again) return;
+        if (_madeTimer == null) { _madeTimer = new() { Interval = again }; _madeTimer.Tick += (_, _) => { _madeTimer.Stop(); if (InOnline && !InResults && _made.Count > 0) _nav.Refresh(); }; }
         _madeTimer.Stop(); _madeTimer.Start();
     }
 
@@ -845,7 +841,7 @@ internal sealed partial class PaneView : Control
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
             () => _items.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
-            n => !online && System.IO.Path.Exists(System.IO.Path.Combine(folder, n)),
+            n => !online && new DiskPlace().Taken(folder, n),
             choices, folderPatterns ?? Array.Empty<string>(), filePatterns ?? Array.Empty<string>()));
         BeginNew(ses.Text);
         StartSession(ses);
@@ -947,15 +943,14 @@ internal sealed partial class PaneView : Control
         try
         {
             if (InOnline) { _ = CreateOnline(text, nc is { IsFolder: false, Make: not null } ? nc : null); return; }
-            var full = System.IO.Path.Combine(_path, text);
-            if (Directory.Exists(full) || File.Exists(full)) { ShowMessage("Already exists: " + text); _list.Focus(text); EnsureVisible(); return; }
-            if (nc is not { IsFolder: false }) Directory.CreateDirectory(full);
-            else
+            bool file = nc is { IsFolder: false };
+            if (PlaceOperations.Make(Place(), _path, text, !file, file ? nc!.Pack ?? nc.Make : null) is { } refused)
             {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
-                if (nc.Pack is { } pack) { pack(full); return; }
-                nc.Make?.Invoke(full);
+                ShowMessage(refused.Message);
+                if (refused.Taken) { _list.Focus(text); EnsureVisible(); }
+                return;
             }
+            if (file && nc!.Pack != null) return;      // the archive is made in the background and announces itself
             Arrived(System.IO.Path.Combine(_path, text.Split('\\', '/')[0]));
         }
         catch (Exception ex) { ShowMessage(ex); }
@@ -1007,23 +1002,15 @@ internal sealed partial class PaneView : Control
     // file = a file type from the New list: made empty (or from its template) in a temporary folder and uploaded; null = a folder
     private async Task CreateOnline(string name, NewChoice? file = null)
     {
-        if (name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0) { ShowMessage("Invalid characters in name"); return; }
-        if (_items.Any(x => !x.IsUp && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { ShowMessage("Already exists: " + name); return; }
-        var dir = _path;
-        var made = new Made { Dir = dir, E = new Entry { IsDir = file == null, Size = file == null ? -1 : 0, Time = DateTime.Now } }; made.E.Rename(name);
-        _made.Add(made);
+        var dir = _path; var place = Place();
+        if (PlaceOperations.Vet(place, dir, name) is { } refused) { ShowMessage(refused.Message); return; }
+        var made = _made.Add(dir, name, file == null);
         if (!InResults) { _list.Renew(_items.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
         using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…");
         try
         {
-            await Task.Run(() =>
-            {
-                if (file == null) { OnlineServices.Of(dir).CreateFolder(dir, name); return; }
-                var tmp = TempCopies.Default.NewFolder("new");
-                try { var f = System.IO.Path.Combine(tmp, name); file.Make!(f); OnlineServices.Of(dir).CreateFile(dir, name, File.ReadAllBytes(f)); }
-                finally { try { Directory.Delete(tmp, true); } catch { } }
-            });
-            made.Done = Environment.TickCount64;
+            await Task.Run(() => { if (file == null) place.MakeFolder(dir, name); else place.MakeFile(dir, name, file.Make!, false); });
+            _made.Finished(made);
             if (InResults || !PaneLocation.Same(dir, _path)) ShowMessage($"Created {name} in {dir}"); else _nav.Refresh();
         }
         catch (Exception ex)
@@ -1034,11 +1021,14 @@ internal sealed partial class PaneView : Control
         }
     }
 
+    // The operations on the items of this panel's place; online, a name is taken when the list shown has it.
+    private IPlace Place() => InOnline ? new OnlinePlace(n => _items.Any(x => !x.IsUp && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase))) : new DiskPlace();
+
     private async Task RenameOnline(Entry e, string name)
     {
         using var busy = Busy("Renaming…");
-        var src = PathOf(e);
-        try { await Task.Run(() => OnlineServices.Of(src).Rename(src, name)); Renamed(new() { (e, name) }); }
+        var src = PathOf(e); var place = Place();
+        try { await Task.Run(() => PlaceOperations.Rename(place, src, e.IsDir, name)); Renamed(new() { (e, name) }); }
         catch (Exception ex) { ShowMessage(ex); }
     }
 

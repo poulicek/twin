@@ -773,7 +773,8 @@ internal sealed class MainForm : ThemedForm
         try
         {
             var full = Path.Combine(_active.Path, name);
-            if (!File.Exists(full)) File.Create(full).Dispose();
+            var place = new DiskPlace();      // (not online: Commands) an existing file is reused and opened, whatever else the name is
+            if (!place.IsFile(_active.Path, name)) place.MakeFile(_active.Path, name, p => File.Create(p).Dispose(), false);
             _active.Arrived(full);
             EditFile(full);
         }
