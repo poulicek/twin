@@ -1,0 +1,184 @@
+using System.Drawing.Drawing2D;
+using System.IO.Enumeration;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Twin;
+
+// PaneView: the keys of the list (HandleKey), quick find, link following.
+internal sealed partial class PaneView
+{
+    // ---- keyboard -----------------------------------------------------------------------------------------------
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (_edit.Visible && keyData is Keys.Tab or (Keys.Shift | Keys.Tab)) { if (_ses != null) { _ses.Key(EditSession.EditKey.Tab); ShowSession(); } return true; }      // Tab confirms the suggestion, it does not leave the editor
+        if (_edit.Visible || _sbox.Focused) return base.ProcessCmdKey(ref msg, keyData);
+        if (Intercept?.Invoke(keyData) == true) return true;
+        if (HandleKey(keyData)) return true;
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private bool HandleKey(Keys keyData)
+    {
+        var k = keyData & Keys.KeyCode;
+        bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
+        if (k == Keys.Escape && !ctrl && !alt && !shift && _qs.Length == 0 && _items.Any(x => x.Sel)) { ClearSelection(); return true; }      // Esc: deselect first
+        if (_search)
+        {
+            if (k == Keys.Escape && !ctrl && !alt) { EndSearch(true); return true; }
+            if (k == Keys.Enter && !alt && !shift) { if (ctrl) RevealCurrent(); else Open(Current); return true; }
+            if (k == Keys.Back && !ctrl && !alt && !shift)
+            {
+                EndSearch(true);      // Backspace on the list: back to the folder that was searched (the box is for typing)
+                return true;
+            }
+        }
+        if (k == Keys.Escape && _qs.Length > 0) { _qs = ""; Invalidate(); return true; }
+        // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
+        if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
+            && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
+        { var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
+        if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
+        if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
+        if (Tiles && !ctrl && !alt && TileKey(k, shift)) return true;
+
+        if (!ctrl && !alt)
+        {
+            switch (k)
+            {
+                case Keys.Up: if (shift) ShiftMove(_cursor - 1, false); else MoveTo(_cursor - 1); return true;
+                case Keys.Down: if (shift) ShiftMove(_cursor + 1, false); else MoveTo(_cursor + 1); return true;
+                case Keys.PageUp: if (shift) ShiftMove(_cursor - VisRows + 1, false); else MoveTo(_cursor - VisRows + 1); return true;
+                case Keys.PageDown: if (shift) ShiftMove(_cursor + VisRows - 1, false); else MoveTo(_cursor + VisRows - 1); return true;
+                case Keys.Home: if (shift) ShiftMove(0, true); else MoveTo(0); return true;
+                case Keys.End: if (shift) ShiftMove(_items.Count - 1, true); else MoveTo(_items.Count - 1); return true;
+                case Keys.Left: case Keys.Right: return true;
+                case Keys.Enter: if (!shift) { Open(Current); return true; } break;
+                case Keys.Back: if (shift) GoRoot(); else GoUp(); return true;
+                case Keys.Insert: if (!shift && Current is { } c) { Toggle(c); MoveTo(_cursor + 1); return true; } break;
+                case Keys.Space:
+                    if (!shift && Current is { } s) { if (s.IsDir && Selectable(s)) CalcDirSize(s); Toggle(s); MoveTo(_cursor + 1); return true; }
+                    break;
+                case Keys.Add: if (shift) SelectSame(true, false); else SelectByMask(true); return true;
+                case Keys.Subtract: if (shift) SelectSame(false, false); else SelectByMask(false); return true;
+                case Keys.Multiply: if (!shift) { foreach (var e in _items) if (Selectable(e) && !e.IsDir) e.Sel = !e.Sel; Invalidate(); return true; } break;
+                case Keys.Apps: ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Quick); return true;
+            }
+            if (shift && k == Keys.F10) { ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Full); return true; }
+            // Shift+A..Z = change drive (only while no quick search is running, so capitals still work in the search)
+            if (shift && _qs.Length == 0 && k >= Keys.A && k <= Keys.Z)
+            {
+                var root = ((char)k) + ":\\";
+                if (Environment.GetLogicalDrives().Contains(root, StringComparer.OrdinalIgnoreCase)) { Navigate(root); return true; }
+            }
+        }
+        if (ctrl && !alt && !shift && (MapVirtualKey((uint)k, 2) & 0x7FFF) == '\\') { GoRoot(); return true; }   // Ctrl+\ on any layout
+        if (ctrl && !alt && shift && k == Keys.A) { ClearSelection(); return true; }
+        if (ctrl && !alt && !shift)
+        {
+            switch (k)
+            {
+                case Keys.PageUp: GoUp(); return true;
+                case Keys.PageDown: if (Current is { IsDir: true, IsUp: false } d) Open(d); return true;
+                case Keys.Back: GoRoot(); return true;
+                case Keys.A: SelectAllItems(true); return true;
+                case Keys.D: FavoriteToggled?.Invoke(this); Invalidate(); return true;      // Ctrl+D: favourite on / off (Salamander's deselect moved to Ctrl+Shift+A)
+                case Keys.W: RestoreSelection(); return true;
+                case Keys.F3: SetSort("name", true); return true;
+                case Keys.F4: SetSort("ext", true); return true;
+                case Keys.F5: SetSort("date", true); return true;
+                case Keys.F6: SetSort("size", true); return true;
+                case Keys.Home: { int i = _items.FindIndex(x => !x.IsDir); if (i >= 0) MoveTo(i); return true; }
+                case Keys.Up: Scroll(-1); return true;
+                case Keys.Down: Scroll(1); return true;
+                case Keys.Oemplus: SelectByMask(true); return true;
+                case Keys.OemMinus: SelectByMask(false); return true;
+                case Keys.Add: SelectAllItems(true); return true;
+                case Keys.Subtract: SelectAllItems(false); return true;
+                case Keys.Multiply: InvertAll(); return true;
+                case Keys.T: FollowLink(); return true;
+            }
+        }
+        if (ctrl && shift && !alt)
+        {
+            switch (k)
+            {
+                case Keys.Add: SelectSame(true, true); return true;
+                case Keys.Subtract: SelectSame(false, true); return true;
+            }
+        }
+        if (alt && !ctrl)
+        {
+            switch (k)
+            {
+                case Keys.Left: if (!shift) { GoBack(); return true; } break;
+                case Keys.Right: if (!shift) { GoForward(); return true; } break;
+                case Keys.Up: GoSelected(-1, false); return true;
+                case Keys.Down: GoSelected(1, false); return true;
+                case Keys.Home: GoSelected(-1, true); return true;
+                case Keys.End: GoSelected(1, true); return true;
+                case Keys.F10: if (shift) { ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Directory); return true; } break;
+            }
+        }
+        if (ctrl && alt && k == Keys.Insert) { if (_path.Length > 0) Clipboard.SetText(_path); return true; }
+        return false;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
+
+    public void ShowProps()
+    {
+        var c = Current; var h = FindForm()!.Handle;
+        if (c != null && !c.IsUp) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
+    }
+
+    public void CopyNames(bool full)
+    {
+        var t = Targets();
+        Clipboard.SetText(string.Join("\r\n", t.Select(e => full ? PathOf(e) : e.Name)));
+        ShowMessage("Copied " + (full ? "full names" : "names"));
+    }
+
+    private void FollowLink()
+    {
+        if (InOnline || Current is not { IsDir: false } c || !c.Ext.Equals("lnk", StringComparison.OrdinalIgnoreCase)) return;
+        try
+        {
+            var t = Type.GetTypeFromProgID("WScript.Shell")!;
+            dynamic sh = Activator.CreateInstance(t)!;
+            string target = sh.CreateShortcut(PathOf(c)).TargetPath;
+            if (Directory.Exists(target)) Navigate(target);
+            else if (File.Exists(target)) Locate(target);
+            else ShowMessage("Link target not found");
+        }
+        catch (Exception ex) { ShowMessage(ex); }
+    }
+
+    protected override void OnKeyPress(KeyPressEventArgs e)
+    {
+        base.OnKeyPress(e);
+        if (_edit.Visible || char.IsControl(e.KeyChar)) return;
+        if (_search) { _sbox.Focus(); _sbox.AppendText(e.KeyChar.ToString()); _sbox.SelectionStart = _sbox.Text.Length; e.Handled = true; return; }
+        _qs += e.KeyChar;
+        QuickFind();
+        e.Handled = true;
+    }
+
+    private void QuickFind()
+    {
+        if (_qs.Length > 0)
+        {
+            int i = _items.FindIndex(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same));
+            if (i >= 0) { _cursor = i; EnsureVisible(); }
+        }
+        Invalidate();
+    }
+
+    private Point ContextAnchor()
+    {
+        if (Tiles) { var t = TileRect(_cursor); return PointToScreen(new Point(t.X + t.Width / 2, Math.Clamp(t.Bottom, RowsTop, Height))); }
+        int y = RowsTop + (_cursor - _top) * _rowH + _rowH;
+        return PointToScreen(new Point(Px(60), Math.Clamp(y, RowsTop, Height)));
+    }
+
+}

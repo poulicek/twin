@@ -1,0 +1,272 @@
+using System.Drawing.Drawing2D;
+using System.IO.Enumeration;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Twin;
+
+// PaneView: mouse, tooltips of the address-bar buttons, rubber band, dragging out.
+internal sealed partial class PaneView
+{
+    // ---- mouse --------------------------------------------------------------------------------------------------
+    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
+
+    // sortable header under the mouse ("" = none)
+    private string HeaderAt(Point pt)
+    {
+        if (pt.Y < _barH || pt.Y >= RowsTop) return "";
+        if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Id ?? "";
+        if (pt.X < _xNameEnd) return pt.X >= Px(26) ? "Name" : "";
+        if (ShowExt && pt.X < _xExt + _wExt) return "Ext";
+        if (ShowStatus && pt.X >= _xStatus && pt.X < _xStatus + _wStatus) return "Status";
+        if (ShowSize && pt.X >= _xSize && pt.X < _xSize + _wSize) return "Size";
+        if (ShowBytes && pt.X >= _xBytes && pt.X < _xBytes + _wBytes) return "Bytes";
+        if (ShowDate && pt.X >= _xDate && pt.X < _xDate + _wDate) return "Date";
+        if (ShowTime && pt.X >= _xTime && pt.X < _xTime + _wTime) return "Time";
+        return "";
+    }
+
+    // header title -> sort key (Bytes sorts like Size, Time like Date)
+    private static string? SortKeyOf(string header) => header switch
+    {
+        "Name" => "name", "Ext" => "ext", "Size" or "Bytes" => "size", "Date" or "Time" => "date", _ => null,
+    };
+
+    private Rectangle ThumbRect()
+    {
+        var (y, h) = Tiles ? Grid.Thumb(RowsHeight, Px(28)) : _view.Thumb(RowsHeight, Px(28));
+        int w = _hoverThumb || _dragThumb ? Px(8) : Px(4);
+        return h == 0 ? Rectangle.Empty : new Rectangle(Width - Px(6) - w, RowsTop + y, w, h);
+    }
+
+    // On the strip of the scrollbar (not on the row beside it)?
+    private bool OnBar(Point p) => p.X >= Width - Px(16) && p.Y >= RowsTop && p.Y < RowsTop + RowsHeight && !ThumbRect().IsEmpty;
+
+    // ---- tooltips for the address-bar buttons (themed, with the shortcut) ----
+    private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
+    private string _tipText = "";
+    private void InitTips()
+    {
+        _tip.Popup += (_, e) =>
+        {
+            var t = _tip.GetToolTip(e.AssociatedControl!);
+            var sz = TextRenderer.MeasureText(t, _small, Size.Empty, TextFormatFlags.NoPadding);
+            e.ToolTipSize = new Size(sz.Width + Px(18), sz.Height + Px(12));
+        };
+        _tip.Draw += (_, e) =>
+        {
+            var p = Theme.P;
+            e.Graphics.Clear(Theme.Blend(p.Dialog, p.Text, 0.05));
+            using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.14))) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+            TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, e.Bounds, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        };
+    }
+    private void UpdateTip(int btn, int icon)
+    {
+        string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
+        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 13 => "Exact match (* ? wildcards, regular expression)", 6 => "Close search (Esc)", _ => "" };
+        if (t == _tipText) return;
+        _tipText = t;
+        _tip.Hide(this);
+        _tip.SetToolTip(this, t.Length == 0 ? null : t);
+    }
+
+    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
+
+    // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
+    public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
+    public void DebugType(string keys) { foreach (var ch in keys) { if (ch == (char)8) HandleKey(Keys.Back); else { _qs += ch; QuickFind(); } } }
+
+    public void DebugClick(int x, int y)
+    {
+        var a = new MouseEventArgs(MouseButtons.Left, 1, x, y, 0);
+        OnMouseMove(a); Update();
+        OnMouseDown(a); OnMouseUp(a); Update();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        _dragItem = null;
+        var hit = _edit.Visible && e.Y >= RowsTop && RowAt(e.Y) is var at and >= 0 && at < _items.Count ? _items[at] : null;
+        Focus();
+        if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
+        if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
+        if (_edit.Visible) CancelEdit(true);
+        if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowsTop + (now - _top) * _rowH + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
+        if (e.Y < _barH)
+        {
+            if (e.Button == MouseButtons.Right && ButtonAt(e.Location) is var rb && rb is 0 or 1)
+            {
+                var r = rb == 0 ? _rBack : _rFwd;
+                HistoryRequested?.Invoke(this, PointToScreen(new Point(r.X, r.Bottom + Px(2))), rb == 0);
+                return;
+            }
+            if (e.Button != MouseButtons.Left) return;
+            switch (ButtonAt(e.Location))
+            {
+                case 0: GoBack(); return;
+                case 1: GoForward(); return;
+                case 2: PlacesRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2)))); return;
+                case 3: ToggleTiles(); return;
+            }
+            if (!_rAddr.Contains(e.Location)) return;
+            if (_search) for (int i = 0; i < 3; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
+            if (_path.Length > 0 && _rCopy.Contains(e.Location)) { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); return; }
+            for (int i = 0; i < _crumbs.Count; i++)
+                if (_crumbs[i].R.Contains(e.Location)) { if (_crumbs[i].Path.Length > 0 || _path.Length == 0) Navigate(_crumbs[i].Path); return; }
+            BeginPathEdit();
+            return;
+        }
+        if (e.Y < RowsTop)
+        {
+            if (e.Button == MouseButtons.Right) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); return; }
+            if (e.Button != MouseButtons.Left) return;
+            if (SortKeyOf(HeaderAt(e.Location)) is { } key) SetSort(key, true);
+            return;
+        }
+        var tr = ThumbRect();
+        if (e.Button == MouseButtons.Left && OnBar(e.Location))
+        {
+            if (tr.Contains(e.Location) || (e.X >= tr.X - Px(4) && e.Y >= tr.Top && e.Y <= tr.Bottom)) { _dragThumb = true; _dragY = e.Y; _dragTop = Tiles ? Grid.Scroll : _top; Capture = true; }
+            else { int page = Tiles ? Math.Max(1, RowsHeight / (Grid.Wish + Grid.Gap)) : VisRows; Scroll(e.Y < tr.Top ? -page : page); }
+            return;
+        }
+        if (Tiles) { TileDown(e); return; }
+        int idx = RowAt(e.Y);
+        ContextOnItem = idx >= 0 && idx < _items.Count;
+        if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
+        if (idx < 0 || idx >= _items.Count) return;
+        _qs = "";
+        if (e.Button == MouseButtons.Left)
+        {
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
+        }
+        else if (e.Button == MouseButtons.Right) _cursor = idx;
+        EnsureVisible(); Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _dragItem = null;
+        if (_band) { _band = false; Capture = false; Invalidate(); return; }
+        if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
+        if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
+        {
+            ContextOnItem = Tiles ? TileAt(e.Location) >= 0 : RowAt(e.Y) is var i && i >= 0 && i < _items.Count;
+            ContextRequested?.Invoke(this, PointToScreen(e.Location), (ModifierKeys & Keys.Shift) != 0 ? ContextKind.Full : ContextKind.Quick);
+        }
+    }
+
+    // ---- marking with a rubber band: press on the empty part of the list (or its left edge) and drag; Ctrl keeps the marks that were there ----
+    private bool _band;
+    private int _bandY0, _bandX0, _bandX1, _bandY1;      // the corner where it began (y counted from the first row of the list, so scrolling moves it) and the live one
+    private HashSet<string> _bandKept = new();      // by key: a refresh during the drag brings new entries
+
+    private void BeginBand(MouseEventArgs e)
+    {
+        _qs = ""; CancelEdit(false);
+        bool keep = (ModifierKeys & Keys.Control) != 0;
+        _bandKept = keep ? _items.Where(x => x.Sel).Select(PaneList.Key).ToHashSet() : new();
+        if (!keep) _list.Unmark();
+        _band = true; Capture = true;
+        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + BandOffset;
+        Invalidate();
+    }
+
+    private void UpdateBand(Point p)
+    {
+        if (Tiles) { TileBand(p); return; }
+        if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
+        _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
+        int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
+        for (int i = 0; i < _items.Count; i++)
+            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || i >= a && i <= b);
+        _cursor = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, _items.Count - 1));
+        Invalidate();
+    }
+
+    private void DrawBand(Graphics g, Palette p)
+    {
+        int top = RowsTop - BandOffset;
+        var r = Rectangle.FromLTRB(Math.Min(_bandX0, _bandX1), top + Math.Min(_bandY0, _bandY1), Math.Max(_bandX0, _bandX1), top + Math.Max(_bandY0, _bandY1));
+        using (var br = new SolidBrush(Color.FromArgb(46, p.Accent))) g.FillRectangle(br, r);
+        using (var pen = new Pen(Color.FromArgb(150, p.Accent))) g.DrawRectangle(pen, r.X, r.Y, Math.Max(0, r.Width - 1), Math.Max(0, r.Height - 1));
+    }
+
+    // Drag the marked items (or the one under the mouse) to other windows, e.g. onto an Outlook message to attach them.
+    private void DragOut(string path)
+    {
+        // by path: the list may have been reloaded since the button went down (new Entry objects)
+        bool marked = _items.Any(x => x.Sel && PathOf(x) == path);
+        if (InOnline)
+        {
+            // OneDrive items: virtual files for other programs, the private list for Twin panels (see OnlineDrag.cs)
+            var ents = marked ? Targets() : _items.Where(x => PathOf(x) == path).Take(1).ToList();
+            if (ents.Count == 0) return;
+            Capture = false;
+            DoDragDrop(new OnlineData(ents.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList()), DragDropEffects.Copy | DragDropEffects.Move);
+            return;
+        }
+        var paths = marked ? Targets().Select(PathOf).ToList() : new List<string> { path };
+        Capture = false;
+        using var free = FolderWatch.LetGo(paths);
+        if (ShellDrag.Run(Handle, paths)) Refresh2();
+    }
+
+    protected override void OnMouseDoubleClick(MouseEventArgs e)
+    {
+        base.OnMouseDoubleClick(e);
+        if (e.Button == MouseButtons.Left && !OnBar(e.Location) && !(Tiles && OnBadge(e.Location)) && (Tiles ? TileAt(e.Location) : RowAt(e.Y)) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
+        if (_band) { UpdateBand(e.Location); return; }
+        if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }
+        if (_dragItem is { } di && e.Button == MouseButtons.Left)
+        {
+            var ds = SystemInformation.DragSize;
+            if (Math.Abs(e.X - _dragFrom.X) >= ds.Width || Math.Abs(e.Y - _dragFrom.Y) >= ds.Height) { _dragItem = null; DragOut(di); return; }
+        }
+        if (_dragThumb)
+        {
+            if (Tiles) Grid.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28)); else _view.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28));
+            Invalidate(); return;
+        }
+        int hc = -1, hb = -1, hi = 0;
+        bool ha = false;
+        if (e.Y < _barH)
+        {
+            hb = ButtonAt(e.Location);
+            ha = _rAddr.Contains(e.Location);
+            if (ha && (_search || _path.Length > 0)) hi = _search ? (Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
+            if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
+        }
+        bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
+        UpdateTip(hb, hi);
+        string hh = HeaderAt(e.Location);
+        if (hh != _hoverHdr) { _hoverHdr = hh; Invalidate(); }
+        if (hc != _hoverCrumb || hb != _hoverBtn || ht != _hoverThumb || ha != _hoverAddr || hi != _hoverIcon)
+        { _hoverCrumb = hc; _hoverBtn = hb; _hoverThumb = ht; _hoverAddr = ha; _hoverIcon = hi; Invalidate(); }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_hoverHdr.Length > 0) { _hoverHdr = ""; Invalidate(); }
+        if (_tileHover != -1) { _tileHover = -1; Invalidate(); }
+        if (_hoverCrumb != -1 || _hoverBtn != -1 || _hoverThumb || _hoverAddr) { _hoverCrumb = -1; _hoverBtn = -1; _hoverThumb = false; _hoverAddr = false; _hoverIcon = 0; Invalidate(); }
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (Tiles) { TileWheel(e); return; }
+        _view.Wheel(e.Delta, SystemInformation.MouseWheelScrollLines);
+        Invalidate();
+    }
+}
