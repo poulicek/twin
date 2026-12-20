@@ -1,0 +1,72 @@
+# Project context
+
+What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE.md)). Rules for working here: [AGENTS.md](AGENTS.md).
+
+## Keys
+
+`Commands.cs` is the list of command keys; F1 and the README show them. The rest:
+
+- In the list (`PaneView.HandleKey`): moving, Insert / Space (on a folder also its size) and the Num keys mark, Ctrl+F3 / F4 / F5 / F6 sort by name / ext / date / size (again = reverse). Esc clears the marks first, then closes the search.
+- `Commands.JumpOf` (pure, `tests/JumpKeysTests.cs`), carried out in `MainForm.Run`; Help and the Ctrl card show `Commands.JumpKey`: Ctrl+1..9 hot paths (Ctrl+Alt+Shift+n sets one), Ctrl+Shift+1..9 favorites, Ctrl+. = the other panel's folder, Ctrl+; = home, Ctrl+/ or Num / = terminal. Punctuation is matched by the character the key types on the current layout (`Is`), and digits typed with Shift or AltGr stay text (`Types`).
+- With one panel, commands that need the other one only say so (`TwoPanels` in `Commands.cs`).
+
+## Behaviour that is easy to break
+
+### Window and start-up
+
+- **First show.** Windows 11 plays the open animation only on a window's first show, so it cannot be prepared invisibly. The show is held until both panels have a list (`ShowWhenReady`, 2.5 s limit); `FillFirstFrame` and `PaintNow` make the first surface dark in time, otherwise it flashes white. Cloaking and hide / re-show were tried and measured: they do not help. `tools/FlashRec` records launches (`BACK=1 out/flashrec.exe <Twin.exe> 300`; white flash = frames above 130; needs an unlocked screen, run it several times).
+- **One / two panels.** Ctrl+P is the user's choice (`TogglePanes`, saved); a window narrower than 800 px collapses on its own and comes back from 860 px (`AutoPanes`, not saved). Narrow panels drop columns from the right (`WantedCols`).
+- **System dialogs** are centred by `DialogCenter.cs`: cloaked when created, shown after their last move, otherwise they jump.
+- **DPI.** Layout is by hand from `DeviceDpi` (`Px`). Fonts are pixel-sized and rebuilt in `OnDpiChangedAfterParent`; never use `Control.Font` for them (WinForms rescales it) and never dispose a font a control still has (crash).
+- **Drawing.** Rounded shapes only through `Gfx.FillRound` / `StrokeRound` (`PixelOffsetMode.Half`, otherwise the lower and right edges are cut).
+
+### Panel
+
+- **Listing** comes from `FileSystemEnumerable` on a pool thread, without further disk calls per file.
+- **Address and search are one box** (`_sbox`): text that looks like a path goes there, anything else searches. Only archives use the plain `_edit` editor; both ask `AddressText.IsPath` (one rule: ".pdf" or "~x" is a search everywhere; tested in `tests/AddressTextTests.cs`).
+- **Inline editor.** Hiding the TextBox raises LostFocus while it is still visible; `_closing` keeps that from cancelling what is being committed.
+- **Search options** belong to the panel and start at their defaults for every new search. Exact = the whole name (with contents: the whole line); it is a regular expression when it contains regex characters, else wildcards. Content search skips online-only files and says how many.
+- **OneDrive badges** come from file attributes (`CloudBadge.cs`: `CloudRule.Of` the pure flag rule, `DirCloudCache` over `IDirScan` the folder scans cached per path and listing; `tests/CloudBadgeTests.cs`); "syncing" is not visible there. Folders show no such flag, so `DirCloud` looks at their first level in the background. The Status column is shown inside a synced OneDrive folder and in OneDrive, where everything has the cloud.
+- **Entering a folder** puts the cursor on "..", going up on the folder just left, Back / Forward on the remembered item.
+- **Copies next to the original** are named "name - Copy.ext"; a single one goes straight into renaming.
+- **Address bar wipe** (`PaneView.SlideFrom`, `DrawCrumbRow`; the layout and the wipe as numbers: `CrumbLayout`, tested in `tests/CrumbLayoutTests.cs`): when the place changes only the crumbs after the common ones animate, in place: added ones are uncovered from the left, removed ones covered from the right, both (sideways) one after the other; a soft edge, 230 ms, only the bar is repainted. `TextRenderer` obeys a clip only with `TextFormatFlags.PreserveGraphicsClipping`.
+- **Busy bar** (`PaneView.Busy`): painted once per screen refresh (`DwmFlush` on its own thread); a WinForms timer stuttered.
+- **Ctrl card**: appears after 450 ms of Ctrl alone; arrows pick, letting go of Ctrl runs it. Ctrl+Esc cannot cancel it (Windows takes it).
+
+### Shell
+
+- Right-click = Twin's short menu (`ShowQuick`), Shift+right-click / Shift+F10 = the Explorer menu (`ShellMenu.cs`; the owner forwards the menu messages from `WndProc`).
+- **Share**: items in a synced OneDrive folder use OneDrive's own menu command, others the WinRT share sheet. `IDataTransferManagerInterop` derives from IUnknown and is called through raw vtable slots.
+- **Edit** runs the shell verb "edit", else a normal open, or "Open with" for programs and scripts (`Native.Runs`).
+- **Dragging out**: the shell makes the data object (`ShellDrag.cs`); never build a FileDrop list by hand. **Dropping in** is handed to the shell's drop target of the folder under the mouse, so its rules apply; Twin itself refuses moving into the same folder or a folder into itself, and adds files to an archive (an open one: the folder shown, or the folder row under the mouse; in a folder: a `.zip` row, never the archive onto itself: `PaneView.DropFolder`, `DropTarget.IntoZip`; `..` above the archive's top and file rows count as the folder shown).
+- `Properties` uses `SHObjectProperties`; ShellExecuteEx fails for the profile folder.
+
+### OneDrive
+
+- `onedrive:\` is the root of the own drive; `onedrive:\*name@example.com\` the drive of a further account; `onedrive:\?Name\` is a folder opened from a sharing link. Links are separate from the own drive and forgotten on exit unless a favorite points into them. Nobody can go up from any of these roots. A link keeps the account it was opened with; all accounts are tried.
+- The token goes only to `https://graph.microsoft.com/`; pre-authorised upload / download addresses are fetched without it, HTTPS only.
+- Sign-in (`OnlineAuth.cs`): personal accounts, built-in public client id (`OnlineClientId` in the settings overrides it). Start-up never opens a sign-in page. `Gate` is never held while waiting for the browser: the UI thread asks `SignedIn`.
+- `OAuthAccounts.cs` - the accounts and sign-in of both services (`OnlineAuth` and `GoogleAuth` are thin over it, each with an `OAuthProvider`: addresses, scopes, extra fields such as Google's client secret, file prefix, ID-token claims, grant check): code + PKCE in the default browser, loopback listener, refresh tokens DPAPI-protected in `<prefix>.dat` / `<prefix>-<id>.dat`. One rule for both: a renewal is tried 3 times (another window may have signed in to another account meanwhile: then that one is renewed, never a sign-in page); a renewal's answer counts only while the account has the `Id` it was asked with; the file is written at a sign-in and when a new refresh token comes; a sign-in that gives no refresh token fails.
+- Search is OneDrive's own (`search(q=...)`): a few requests, whole words or word starts, no wildcards or regex. Searching folder by folder would need too many requests.
+- A new file or folder is in the list from the moment it is named (`PendingItems`, pure with an injected clock, tested in `tests/PendingItemsTests.cs`; `PaneView._made` only feeds it and runs the re-ask timer), while the request runs and until the server lists it (90 s at most). `OnlineDrive.CreateFile` refuses a taken name; `Upload` replaces.
+- Drags carry a private item list for other Twin panels and virtual files for other programs (`OnlineDrag.cs`; a file is downloaded when the target asks, the UI thread waits meanwhile). There is no Share: OneDrive's dialog cannot be opened from outside.
+
+## Checks from the command line
+
+- GUI checks run on a hidden desktop (a program that starts the app there, then `--shot`), never on the user's screen; give them their own TEMP / TMP, and never touch the real clipboard or Recycle Bin. Modal dialogs are captured with their popups by `MainForm.Snap` (extra pictures `<png>.f0.png`, ...) only in a patched copy of the sources; keep such test hooks out of the repo.
+
+- `Twin.exe --shot <png> [--light|--dark] [--size W,H] <left> <right>` opens the window, draws it into a picture (works with a locked screen, too), closes it and writes no settings. More: `--search "q"` (`--nosub`, `--scontent`, `--sexact`), `--addr "text"` (a newline at the end = Enter), `--type "text"`, `--newdir "name"`, `--click x,y`, `--hint`, `--dlg`, `--keybar` (after the paths), `--busytest`, `--drop x,y,keys,commit "file|file"`.
+- Without a window (`Diagnostics.cs`), result in a file: `--locationtest`, `--masktest`, `--ziptest`, `--newtypes`, `--onlinetest`, `--authtest` (no network or sign-in needed); `--onlinesearch names|content <q>` needs an existing sign-in (result in `%TEMP%`); `--updatetest <out>` = one real update check that replaces the exe it runs from.
+- Several monitors and a live OneDrive account cannot be tested this way.
+
+## Releases and updates
+
+- Public repo `poulicek/twin` (MIT), branch `main`. Commit after each round; push and release only when asked.
+- Everything in the repo is about the project only: no personal names, employer, local paths or anecdotes (those go in the git-ignored `CLAUDE.local.md`). Commits use the repo-local identity and the GitHub noreply address.
+- Release: raise `<Version>` in `Twin.csproj`, push, push a tag `vX.Y.Z`. The workflow tests, builds `Twin-win-x64.zip` and `Twin-Setup.exe` (`installer/Twin.iss`, per user, installs the .NET runtime when missing) and publishes a **pre-release**. Installed copies get it only after `gh release edit vX.Y.Z --prerelease=false --latest`.
+- `Updater.cs` asks for the latest release one minute after start and every 12 h (`AutoUpdate`; Ctrl+Shift+U asks now), checks the SHA-256, renames the running exe to `.old` and puts the new one in its place; it is used from the next start. `InstallerAppId` must match `installer/Twin.iss`.
+
+## Not planned unless asked
+
+Built-in viewer (tried and dropped), directory tree, column resizing, other view modes.
+

@@ -1,0 +1,39 @@
+# AGENTS.md
+
+Instruction manual for agents working on Twin, a minimal dual-pane file manager for Windows (Altap Salamander 4 keys, dark / light, full Unicode). Keep it short; details live in the linked files.
+
+## Read next
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) - entry points and the module map: where a feature belongs.
+- [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) - behaviour that is easy to break, keys, command-line checks, releases, what is not planned.
+- [GLOSSARY.md](GLOSSARY.md) - the words to use. `docs/agents/` - issue tracker (GitHub Issues of `poulicek/twin` through `gh`) and domain docs.
+
+## Rules
+
+- Rules go in a pure module with a test first (`tests/`); `MainForm` / `PaneView` only forward input, draw and call Windows. Do not add a branch to a menu or key handler when a table (`Commands`, `QuickMenu`) owns the rule.
+- Keep files small: a class above ~600 lines is split into partial files by concern (see `MainForm.*.cs`, `Pane*.cs`).
+- Do not repeat a rule in a second place; ask the module that owns it (`OnlineServices`, `PaneLocation`, `FileRoute`, `ItemPlaces`).
+- No packages in the app. Use what Windows offers before drawing something new.
+- **Docs are part of the change.** When you add, move, split or remove a module or a behaviour, update its line in ARCHITECTURE.md / PROJECT_CONTEXT.md in the same commit. State what is true now; no history.
+- Commit after each round; push and release only when asked. Nothing personal in the repo (names, employer, local paths).
+
+## Stack and commands
+
+- .NET 10 WinForms, no packages in the app. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 is suppressed (no designer).
+- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); one test or class: add `--filter "FullyQualifiedName~Variables_are_filled_in"`. There is no linter.
+- A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
+- Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
+- Local install: `powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1`. In a tool shell of the Claude desktop app, writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 goes around it through the admin share.
+- Data in `%LOCALAPPDATA%\Twin`: `settings.json`, `online.dat` (OneDrive sign-in, DPAPI), `google.dat` (Google Drive sign-in, DPAPI), `update.log`, `error.log` (unhandled UI errors).
+- Use what Windows offers (dialogs, menus, progress window, file operations) before drawing something new.
+
+
+## Agent skills (details)
+
+### Issue tracker
+
+Issues are GitHub Issues of `poulicek/twin`, used through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
