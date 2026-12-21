@@ -19,7 +19,7 @@ public class ItemPropsTests
     [TestMethod] public void A_folder_shows_its_size_only_when_it_is_known()
     {
         Assert.AreEqual("Modified=21 Dec 2026, 13:05", Show(ItemProps.Basic(File(-1, dir: true))));
-        Assert.IsTrue(Show(ItemProps.Basic(File(-1, dir: true, dirSize: 5000))).StartsWith("Size=4.9 KB"));
+        Assert.AreEqual("Modified=21 Dec 2026, 13:05 | Size=4.9 KB (5,000 bytes)", Show(ItemProps.Basic(File(-1, dir: true, dirSize: 5000))));      // (late: after what was there)
     }
 
     [TestMethod] public void What_windows_tells_later_is_only_added_after_the_text_that_was_there()

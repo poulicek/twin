@@ -15,16 +15,20 @@ internal static class ItemProps
     {
         var rows = new List<PropFact>();
         long size = it.IsDir ? it.DirSize : it.Size;
-        if (size >= 0) rows.Add(new("Size", size < 1024 ? $"{size} B" : $"{Native.FormatSize(size)} ({size:N0} bytes)"));
-        if (it.Time != default) rows.Add(new("Modified", it.Time.ToString("d MMM yyyy, HH:mm")));
+        var sizeRow = size >= 0 ? new PropFact("Size", size < 1024 ? $"{size} B" : $"{Native.FormatSize(size)} ({size:N0} bytes)") : null;
+        if (sizeRow != null && !it.IsDir) rows.Add(sizeRow);
+        if (it.Time != default) rows.Add(Modified(it.Time));
         var flags = new List<string>();
         if ((it.Attr & FileAttributes.ReadOnly) != 0) flags.Add("Read-only");
         if ((it.Attr & FileAttributes.Hidden) != 0) flags.Add("Hidden");
         if ((it.Attr & FileAttributes.System) != 0) flags.Add("System");
         if (flags.Count > 0) rows.Add(new("Attributes", string.Join(", ", flags)));
         if (!string.IsNullOrEmpty(it.Folder)) rows.Add(new("Folder", it.Folder));
+        if (sizeRow != null && it.IsDir) rows.Add(sizeRow);      // (a folder's size comes when it has been counted: at the end, so the rest stays where it is)
         return rows;
     }
+
+    public static PropFact Modified(DateTime t) => new("Modified", t.ToString("d MMM yyyy, HH:mm"));
 
     // What is known at once comes first and stays as it is; what Windows tells later (type, media properties) is added after it, so the text only grows.
     public static string Status(PropItem it, string? extra, IReadOnlyList<PropFact> shell)

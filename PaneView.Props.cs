@@ -6,7 +6,6 @@ internal sealed partial class PaneView
     private readonly System.Windows.Forms.Timer _propTimer = new() { Interval = 200 };      // (waits while the cursor runs over the list)
     private string _propPath = ""; private bool _propFast, _propUp, _propWired;
     private List<PropFact> _propShell = new();
-    private DateTime _propTime;      // the date of the open folder (asked with the shell's part, not while painting)
 
     // The line for the cursor item, or "" when there is none to describe (a drive, a new folder, an empty list). Windows' part arrives a moment later (Invalidate).
     private string PropsLine()
@@ -15,7 +14,7 @@ internal sealed partial class PaneView
         string path = c.IsUp ? _path : PathOf(c);
         bool local = !InZip && !InOnline, ours = path == _propPath && _propUp == c.IsUp;
         if (local) Want(path, c.IsUp, !c.IsUp && (c.Attr & (FileAttributes)(CloudRule.RecallOnData | CloudRule.RecallOnOpen)) != 0);
-        var item = c.IsUp ? new PropItem(true, -1, -1, local && ours ? _propTime : default, 0, null) : new PropItem(c.IsDir, c.Size, c.DirSize, c.Time, c.Attr, c.Folder);
+        var item = c.IsUp ? new PropItem(true, -1, -1, default, 0, null) : new PropItem(c.IsDir, c.Size, c.DirSize, c.Time, c.Attr, c.Folder);
         string? extra = null;
         if (c.IsUp) { var all = Summary(false); extra = $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}"; }
         return ItemProps.Status(item, extra, local && ours ? _propShell : new List<PropFact>());      // (what Windows tells is added at the end: the text only grows)
@@ -24,7 +23,7 @@ internal sealed partial class PaneView
     private void Want(string path, bool up, bool fast)
     {
         if (path == _propPath && up == _propUp) return;
-        (_propPath, _propUp, _propFast) = (path, up, fast); _propShell = new(); _propTime = default;
+        (_propPath, _propUp, _propFast) = (path, up, fast); _propShell = new();
         if (!_propWired) { _propWired = true; _propTimer.Tick += (_, _) => { _propTimer.Stop(); ReadProps(); }; }
         _propTimer.Stop(); _propTimer.Start();
     }
@@ -32,8 +31,13 @@ internal sealed partial class PaneView
     private async void ReadProps()
     {
         var (path, up, fast) = (_propPath, _propUp, _propFast);
-        var (rows, time) = await Task.Run(() => (ShellProps.Read(path, fast), up ? Directory.GetLastWriteTime(path) : default));
+        var rows = await Task.Run(() =>
+        {
+            var r = ShellProps.Read(path, fast);
+            if (up && Directory.GetLastWriteTime(path) is { Year: >= 1900 } t) r.Insert(r.Count > 0 && r[0].Label == "Type" ? 1 : 0, ItemProps.Modified(t));      // (the open folder's date is not in the list: it comes with Windows' part)
+            return r;
+        });
         if (IsDisposed || path != _propPath || up != _propUp) return;      // (the cursor has moved on)
-        (_propShell, _propTime) = (rows, time.Year < 1900 ? default : time); Invalidate();
+        _propShell = rows; Invalidate();
     }
 }
