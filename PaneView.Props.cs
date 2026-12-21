@@ -16,9 +16,9 @@ internal sealed partial class PaneView
         bool local = !InZip && !InOnline, ours = path == _propPath && _propUp == c.IsUp;
         if (local) Want(path, c.IsUp, !c.IsUp && (c.Attr & (FileAttributes)(CloudRule.RecallOnData | CloudRule.RecallOnOpen)) != 0);
         var item = c.IsUp ? new PropItem(true, -1, -1, local && ours ? _propTime : default, 0, null) : new PropItem(c.IsDir, c.Size, c.DirSize, c.Time, c.Attr, c.Folder);
-        var line = ItemProps.Line(ItemProps.All(item, local && ours ? _propShell : new List<PropFact>()));
-        if (c.IsUp) { var all = Summary(false); line += (line.Length > 0 ? "  ·  " : "") + $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}"; }
-        return line;
+        string? extra = null;
+        if (c.IsUp) { var all = Summary(false); extra = $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}"; }
+        return ItemProps.Status(item, extra, local && ours ? _propShell : new List<PropFact>());      // (what Windows tells is added at the end: the text only grows)
     }
 
     private void Want(string path, bool up, bool fast)

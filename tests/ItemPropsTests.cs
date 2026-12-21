@@ -22,18 +22,18 @@ public class ItemPropsTests
         Assert.IsTrue(Show(ItemProps.Basic(File(-1, dir: true, dirSize: 5000))).StartsWith("Size=4.9 KB"));
     }
 
-    [TestMethod] public void The_type_comes_first_and_the_kind_specific_rows_last()
-    {
-        var shell = new[] { new PropFact("Date taken", "1 Jan 2025"), new PropFact("Type", "JPEG image"), new PropFact("Dimensions", "4000 x 3000") };
-        Assert.AreEqual("Type=JPEG image | Size=1.5 KB (1,500 bytes) | Modified=21 Dec 2026, 13:05 | Date taken=1 Jan 2025 | Dimensions=4000 x 3000", Show(ItemProps.All(File(), shell)));
-    }
-
-    [TestMethod] public void The_status_line_says_type_size_and_date_bare_and_names_the_rest()
+    [TestMethod] public void What_windows_tells_later_is_only_added_after_the_text_that_was_there()
     {
         var shell = new[] { new PropFact("Type", "JPEG image"), new PropFact("Dimensions", "4000 x 3000"), new PropFact("Length", "0:01:23") };
-        Assert.AreEqual("JPEG image  ·  1.5 KB (1,500 bytes)  ·  21 Dec 2026, 13:05  ·  Dimensions: 4000 x 3000  ·  Length: 0:01:23", ItemProps.Line(ItemProps.All(File(), shell)));
-        Assert.AreEqual("", ItemProps.Line(Array.Empty<PropFact>()));
+        var before = ItemProps.Status(File(), null, Array.Empty<PropFact>());
+        var after = ItemProps.Status(File(), null, shell);
+        Assert.AreEqual("1.5 KB (1,500 bytes)  ·  21 Dec 2026, 13:05", before);
+        Assert.AreEqual(before + "  ·  JPEG image  ·  Dimensions: 4000 x 3000  ·  Length: 0:01:23", after);
+        Assert.AreEqual("", ItemProps.Status(File(-1, dir: true) with { Time = default }, null, Array.Empty<PropFact>()));
     }
+
+    [TestMethod] public void The_extra_text_of_the_open_folder_sits_between_the_two()
+        => Assert.AreEqual("21 Dec 2026, 13:05  ·  3 files  ·  File folder", ItemProps.Status(File(-1, dir: true), "3 files", new[] { new PropFact("Type", "File folder") }));
 
     [TestMethod] public void Windows_tells_the_type_and_the_size_of_a_picture_it_knows()
     {
