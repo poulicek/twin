@@ -22,7 +22,16 @@ internal sealed class OnlineData : IDataObject
     private readonly List<Src> _roots;
     private List<(string Rel, Src Item)>? _files;      // every file and folder with its path below the dragged items
 
-    public OnlineData(List<Src> roots) { _roots = roots; }
+    // Other sources use the same virtual files (an archive: ZipDrag in PaneView.Mouse.cs): they give their own list / copy / join / leaf, do not offer the private list
+    // (it names OneDrive items) and keep the copy they hand out (`own` = the file is deleted after it was read).
+    private readonly Func<string, List<Entry>> _list; private readonly Func<string, string> _download;
+    private readonly Func<string, string, string> _join; private readonly Func<string, string> _leaf; private readonly bool _online;
+
+    public OnlineData(List<Src> roots, Func<string, List<Entry>>? list = null, Func<string, string>? download = null, Func<string, string, string>? join = null, Func<string, string>? leaf = null)
+    {
+        _roots = roots; _online = list == null;
+        _list = list ?? ListDir; _download = download ?? Download; _join = join ?? OnlinePath.Join; _leaf = leaf ?? OnlinePath.Leaf;
+    }
 
     private const int DV_E_FORMATETC = unchecked((int)0x80040064), DV_E_TYMED = unchecked((int)0x80040069), E_NOTIMPL = unchecked((int)0x80004001),
         OLE_E_ADVISENOTSUPPORTED = unchecked((int)0x80040003), DATA_S_SAMEFORMATETC = 0x00040130;
@@ -56,7 +65,7 @@ internal sealed class OnlineData : IDataObject
     public void GetData(ref FORMATETC format, out STGMEDIUM medium)
     {
         medium = default;
-        if (format.cfFormat == CfItems && (format.tymed & Global) != 0)
+        if (format.cfFormat == CfItems && (format.tymed & Global) != 0 && _online)
         {
             var text = string.Join("\n", _roots.Select(r => (r.IsDir ? "D|" : "F|") + r.Path)) + "\0";
             medium = new STGMEDIUM { tymed = Global, unionmember = Marshal.StringToHGlobalUni(text) };
@@ -69,8 +78,8 @@ internal sealed class OnlineData : IDataObject
             int i = format.lindex;
             if (i < 0 || i >= files.Count || files[i].Item.IsDir) throw new COMException("No such item", DV_E_FORMATETC);
             string temp;
-            try { temp = Download(files[i].Item.Path); } catch (Exception ex) { throw new COMException(ex.Message, E_NOTIMPL); }
-            var fs = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, FileOptions.DeleteOnClose);
+            try { temp = _download(files[i].Item.Path); } catch (Exception ex) { throw new COMException(ex.Message, E_NOTIMPL); }
+            var fs = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, _online ? FileOptions.DeleteOnClose : FileOptions.None);
             medium = new STGMEDIUM { tymed = Stream, unionmember = Marshal.GetComInterfaceForObject<FileIStream, IStream>(new FileIStream(fs)) };
             return;
         }
@@ -81,6 +90,7 @@ internal sealed class OnlineData : IDataObject
 
     public int QueryGetData(ref FORMATETC format)
     {
+        if (format.cfFormat == CfItems && !_online) return DV_E_FORMATETC;
         if (format.cfFormat == CfItems || format.cfFormat == CfDesc) return (format.tymed & Global) != 0 ? 0 : DV_E_TYMED;
         if (format.cfFormat == CfContents) return (format.tymed & Stream) != 0 ? 0 : DV_E_TYMED;
         return DV_E_FORMATETC;
@@ -98,7 +108,7 @@ internal sealed class OnlineData : IDataObject
             new FORMATETC { cfFormat = CfDesc, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = Global },
             new FORMATETC { cfFormat = CfContents, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = Stream },
             new FORMATETC { cfFormat = CfItems, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = Global },
-        });
+        }.Take(_online ? 3 : 2).ToArray());
     }
 
     public int DAdvise(ref FORMATETC pFormatetc, ADVF advf, IAdviseSink adviseSink, out int connection) { connection = 0; return OLE_E_ADVISENOTSUPPORTED; }
@@ -114,10 +124,10 @@ internal sealed class OnlineData : IDataObject
         {
             all.Add((rel, s));
             if (!s.IsDir) return;
-            foreach (var e in ListDir(s.Path))
-                Walk(rel + "\\" + e.Name, new Src(OnlinePath.Join(s.Path, e.Name), e.IsDir, e.Time, e.Size));
+            foreach (var e in _list(s.Path))
+                Walk(rel + "\\" + e.Name, new Src(_join(s.Path, e.Name), e.IsDir, e.Time, e.Size));
         }
-        foreach (var r in _roots) Walk(OnlinePath.Leaf(r.Path), r);
+        foreach (var r in _roots) Walk(_leaf(r.Path), r);
         return _files = all;
     }
 

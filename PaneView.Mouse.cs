@@ -210,11 +210,25 @@ internal sealed partial class PaneView
             DoDragDrop(new OnlineData(ents.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList()), DragDropEffects.Copy | DragDropEffects.Move);
             return;
         }
+        if (InZip)      // files of an archive: virtual files, each one is extracted when the target asks for it
+        {
+            var inside = marked ? Targets() : _items.Where(x => PathOf(x) == path).Take(1).ToList();
+            if (inside.Count == 0) return;
+            Capture = false;
+            DoDragDrop(ZipDrag(inside), DragDropEffects.Copy);
+            return;
+        }
         var paths = marked ? Targets().Select(PathOf).ToList() : new List<string> { path };
         Capture = false;
         using var free = FolderWatch.LetGo(paths);
         if (ShellDrag.Run(Handle, paths)) Refresh2();
     }
+
+    private OnlineData ZipDrag(List<Entry> items) => new(items.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList(),
+        list: p => ZipPath.Split(p) is { } a ? ZipOps.Read(a.Zip, a.Inner, null) : new(),
+        download: p => ZipPath.Split(p) is { } a ? ZipOps.CopyToOpen(a.Zip, a.Inner) : throw new FileNotFoundException(p),
+        join: (a, b) => a.TrimEnd('\\') + "\\" + b,
+        leaf: p => System.IO.Path.GetFileName(p.TrimEnd('\\')));
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
