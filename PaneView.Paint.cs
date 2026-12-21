@@ -264,17 +264,17 @@ internal sealed partial class PaneView
         if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, Search.Same))
         {
             var pre = shown.Substring(0, Math.Min(_qs.Length, shown.Length));
-            int pw = pre.Length == 0 ? 0 : TextRenderer.MeasureText(g, pre, _font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            int pw = NameText.Width(g, pre, _font);
             if (_qs.Length > shown.Length) pw += Px(2);
             Gfx.FillRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.55), new Rectangle(tx - Px(1), y + Px(4), pw + Px(2), _rowH - Px(8)), Px(3));
             caretX = tx + pw;
         }
-        TextRenderer.DrawText(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg, Gfx.Cell);
+        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg);      // (digits of one width: names line up)
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
         if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
         else if (it.Folder is { Length: > 0 } fl)
         {
-            int nw = TextRenderer.MeasureText(g, shown, _font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width;
+            int nw = NameText.Width(g, shown, _font);
             int fx = tx + nw + Px(10), fw = nameEnd - fx - Px(2);
             if (fw > Px(30)) TextRenderer.DrawText(g, fl, _small, new Rectangle(fx, y, fw, _rowH), p.Dim, Gfx.Cell);
         }
