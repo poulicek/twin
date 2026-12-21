@@ -274,6 +274,13 @@ internal static class OnlineDrive
         return s;
     }
 
+    // The plain address of a file (for Office, which opens it where it is): the website's own address when that is one, else the folder's address and the name.
+    public static string FileUrl(string path)
+    {
+        var web = WebUrl(path); var name = OnlinePath.Leaf(path);
+        return OfficeUri.IsDirect(web, name) ? web : OfficeUri.InFolder(WebUrl(OnlinePath.Parent(path)), name);
+    }
+
     private static Entry Parse(JsonElement v)
     {
         bool dir = v.TryGetProperty("folder", out _) || (v.TryGetProperty("remoteItem", out var ri) && ri.TryGetProperty("folder", out _));

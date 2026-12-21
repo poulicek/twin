@@ -12,7 +12,7 @@ internal sealed partial class PaneView
             {
                 using (Busy("Opening " + e.Name + " in Office…"))
                 {
-                    var url = await Task.Run(() => OnlineServices.Of(full).WebUrl(full));
+                    var url = await Task.Run(() => OnlineDrive.FileUrl(full));
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OfficeUri.Uri(scheme, url)) { UseShellExecute = true });
                 }
                 return;

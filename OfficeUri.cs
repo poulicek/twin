@@ -21,6 +21,17 @@ internal static class OfficeUri
     // The address that opens `webUrl` for editing in that program.
     public static string Uri(string scheme, string webUrl) => $"{scheme}:ofe|u|{webUrl}";
 
+    // Is `webUrl` the plain address of the file (".../Documents/Folder/name.docx")? OneDrive often gives a viewer page for Office files instead
+    // (".../_layouts/15/Doc.aspx?sourcedoc=..."), which Office does not take as a file to open.
+    public static bool IsDirect(string webUrl, string name)
+    {
+        if (!System.Uri.TryCreate(webUrl, UriKind.Absolute, out var u) || u.Query.Length > 0 || u.AbsolutePath.Contains("/_layouts/", StringComparison.OrdinalIgnoreCase)) return false;
+        return System.Uri.UnescapeDataString(u.AbsolutePath).EndsWith("/" + name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The plain address of a file from the address of the folder it is in.
+    public static string InFolder(string folderWebUrl, string name) => folderWebUrl.TrimEnd('/') + "/" + System.Uri.EscapeDataString(name);
+
     // Is a program registered for the scheme (Office is installed)?
     public static bool Installed(string scheme)
     {
