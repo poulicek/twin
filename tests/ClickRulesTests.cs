@@ -18,7 +18,7 @@ public class ClickRulesTests
         {
             var l = List();
             Assert.AreEqual(Clicked.Drag, l.Click(i, false, false, false, inArchive: false, clicks: 1)); Assert.AreEqual(i, l.Cursor);
-            Assert.AreEqual(Clicked.Nothing, l.Click(i, false, false, false, inArchive: true, clicks: 1)); Assert.AreEqual(i, l.Cursor);
+            Assert.AreEqual(Clicked.Drag, l.Click(i, false, false, false, inArchive: true, clicks: 1));      // (files of an archive can be dragged out too) Assert.AreEqual(i, l.Cursor);
             Assert.AreEqual(Clicked.Nothing, l.Click(i, false, false, false, false, clicks: 2));
             Assert.AreEqual("....", Marks(l));
         }

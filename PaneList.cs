@@ -113,7 +113,7 @@ internal sealed class PaneList
             _cursor = idx; return Clicked.Marked;
         }
         _cursor = idx;
-        return clicks == 1 && Selectable(it) && !inArchive ? Clicked.Drag : Clicked.Nothing;
+        return clicks == 1 && Selectable(it) ? Clicked.Drag : Clicked.Nothing;
     }
 
     // The next marked item in that direction (end: the last / first one); -1 = none.
