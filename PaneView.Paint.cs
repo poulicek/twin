@@ -323,6 +323,16 @@ internal sealed partial class PaneView
             Gfx.Glyph(g, "", f, Rectangle.Inflate(r, Px(2), Px(2)), p.Blue);
             return;
         }
+        if (c == Cloud.Syncing)
+        {
+            using var pen = new Pen(p.Blue, Math.Max(1.4f, Px(1) * 1.4f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            var ring = new RectangleF(r.X + r.Width * .12f, r.Y + r.Height * .12f, r.Width * .76f, r.Height * .76f);
+            g.DrawArc(pen, ring, 200, 130); g.DrawArc(pen, ring, 20, 130);
+            using var hb = new SolidBrush(p.Blue); float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, u = r.Width / 10f;
+            g.FillPolygon(hb, new[] { new PointF(cx + 3.6f * u, cy - 1.2f * u), new PointF(cx + 4.6f * u, cy + 1.6f * u), new PointF(cx + 1.6f * u, cy + .6f * u) });
+            g.FillPolygon(hb, new[] { new PointF(cx - 3.6f * u, cy + 1.2f * u), new PointF(cx - 4.6f * u, cy - 1.6f * u), new PointF(cx - 1.6f * u, cy - .6f * u) });
+            g.SmoothingMode = old; return;
+        }
         if (c == Cloud.Pinned) { using var b = new SolidBrush(p.Green); g.FillEllipse(b, r); }
         else { using var pen = new Pen(p.Green, Math.Max(1f, Px(1))); g.DrawEllipse(pen, r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1); }
         using (var pen = new Pen(c == Cloud.Pinned ? Color.White : p.Green, Math.Max(1f, DeviceDpi / 96f * 1.2f)) { StartCap = LineCap.Round, EndCap = LineCap.Round })

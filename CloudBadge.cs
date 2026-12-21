@@ -8,14 +8,15 @@ internal static class CloudRule
     public const int RecallOnOpen = 0x40000, Pinned = 0x80000, RecallOnData = 0x400000;
 
     // online = the place is an online service (nothing of it is on this device); synced = the place is inside a synced OneDrive folder;
-    // folder = what a folder of such a place is (asked only then; the scan runs in the background and answers None until it is known).
-    public static Cloud Of(bool isUp, bool isDrive, bool isDir, int attr, bool online, bool synced, Func<Cloud> folder)
+    // folder = what a folder of such a place is (asked only then; the scan runs in the background and answers None until it is known); syncing = OneDrive is transferring the item (beats Local / Pinned).
+    public static Cloud Of(bool isUp, bool isDrive, bool isDir, int attr, bool online, bool synced, Func<Cloud> folder, Func<bool>? syncing = null)
     {
         if (isUp || isDrive) return Cloud.None;
         if (online) return Cloud.Online;
         if ((attr & (RecallOnData | RecallOnOpen)) != 0) return Cloud.Online;
-        if ((attr & Pinned) != 0) return Cloud.Pinned;
+        if ((attr & Pinned) != 0) return synced && syncing?.Invoke() == true ? Cloud.Syncing : Cloud.Pinned;
         if (!synced) return Cloud.None;
+        if (syncing?.Invoke() == true) return Cloud.Syncing;
         return isDir ? folder() : Cloud.Local;
     }
 }

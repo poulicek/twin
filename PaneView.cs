@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
-internal enum Cloud { None, Online, Local, Pinned }
+internal enum Cloud { None, Online, Local, Pinned, Syncing }
 internal enum ContextKind { Quick, Full, Directory }
 
 internal sealed class Entry
@@ -373,7 +373,7 @@ internal sealed partial class PaneView : Control
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
-        _dirCloudCache?.Trim(_dirGen, 4000);
+        _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
         var before = _loc;
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
         SlideFrom(before, _loc);
@@ -568,14 +568,17 @@ internal sealed partial class PaneView : Control
     private int _dirGen;
 
     private DirCloudCache DirClouds => _dirCloudCache ??= new(new DiskDirScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
+    private DirCloudCache? _syncCache;
+    private DirCloudCache Syncs => _syncCache ??= new(new SyncScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
 
-    public Cloud CloudOf(Entry e) => CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen));
+    public Cloud CloudOf(Entry e) => CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing);
 
     public static string CloudText(Cloud c) => c switch
     {
         Cloud.Online => "Available online only",
         Cloud.Local => "Available on this device",
         Cloud.Pinned => "Always on this device",
+        Cloud.Syncing => "Syncing…",
         _ => "",
     };
 

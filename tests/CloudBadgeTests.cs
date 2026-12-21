@@ -29,6 +29,15 @@ public class CloudBadgeTests
         Assert.AreEqual(0, asked);      // (the scan is asked only for a folder that no flag has settled)
     }
 
+    [TestMethod] public void Syncing_beats_local_and_pinned_only_inside_a_synced_folder()
+    {
+        Assert.AreEqual(Cloud.Syncing, CloudRule.Of(false, false, false, 0, false, true, () => Cloud.None, () => true));
+        Assert.AreEqual(Cloud.Syncing, CloudRule.Of(false, false, true, 0, false, true, () => Cloud.Local, () => true));
+        Assert.AreEqual(Cloud.Syncing, CloudRule.Of(false, false, false, Pin, false, true, () => Cloud.None, () => true));
+        Assert.AreEqual(Cloud.None, CloudRule.Of(false, false, false, 0, false, false, () => Cloud.None, () => true));
+        Assert.AreEqual(Cloud.Online, CloudRule.Of(false, false, false, Open, false, true, () => Cloud.None, () => true));
+    }
+
     private sealed class Fake : IDirScan { public Dictionary<string, Cloud> Answers = new(); public List<string> Scans = new(); public Cloud Scan(string f) { Scans.Add(f); return Answers.GetValueOrDefault(f, Cloud.Local); } }
 
     private static (DirCloudCache C, Fake F, List<Action> Posted, int[] Changed) Make(bool hold = false)
