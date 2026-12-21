@@ -102,6 +102,7 @@ internal sealed partial class PaneView
                 HistoryRequested?.Invoke(this, PointToScreen(new Point(r.X, r.Bottom + Px(2))), rb == 0);
                 return;
             }
+            if (e.Button == MouseButtons.Right && ButtonAt(e.Location) == 2 && _path.Length > 0) { ContextRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2))), ContextKind.Drive); return; }      // the drive's menu
             if (e.Button != MouseButtons.Left) return;
             switch (ButtonAt(e.Location))
             {

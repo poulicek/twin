@@ -4,8 +4,8 @@ namespace Twin;
 internal enum QuickAct
 {
     Separator,
-    // a drive: Open, Open in File Explorer, Open in Terminal, Properties
-    DriveOpen, DriveExplorer, DriveTerminal, DriveProperties,
+    // a drive: Open, Open in File Explorer, Open in Terminal, Eject (a removable one), Properties
+    DriveOpen, DriveExplorer, DriveTerminal, DriveEject, DriveProperties,
     // items
     Open, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
@@ -21,7 +21,8 @@ internal sealed record QuickRow(QuickAct Act, string Text = "", bool Enabled = t
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
-internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git);
+// CanEject = the drive can be ejected (a USB stick or disk).
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false);
 
 // Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
 // left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
@@ -43,6 +44,7 @@ internal static class QuickMenu
             Row(QuickAct.DriveExplorer, Commands.Menu("Open in File Explorer", Cmd.OpenWith));
             Row(QuickAct.DriveTerminal, "Open in Terminal");
             Line();
+            if (c.CanEject) Row(QuickAct.DriveEject, "Eject");
             Row(QuickAct.DriveProperties, "Properties\tAlt+Enter");
             Line();
             Row(QuickAct.MoreOptions, "Show more options\tShift+F10");

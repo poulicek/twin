@@ -91,6 +91,13 @@ public sealed class QuickMenuTests
     }
 
     [TestMethod]
+    public void A_drive_that_can_be_ejected_has_the_row()
+    {
+        var rows = QuickMenu.For(new QuickContext(With("", Other, DriveC), true, false, null, Array.Empty<GitEntry>(), true));
+        Assert.AreEqual("Open | Open in File Explorer | Open in Terminal | ¦ | Eject | Properties | ¦ | Show more options", Show(rows));
+    }
+
+    [TestMethod]
     public void A_drive_has_its_own_short_menu()
     {
         var rows = QuickMenu.For(new QuickContext(With("", Other, DriveC), true, false, null, Array.Empty<GitEntry>()));

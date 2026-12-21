@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Twin;
 
 internal enum Cloud { None, Online, Local, Pinned, Syncing }
-internal enum ContextKind { Quick, Full, Directory }
+internal enum ContextKind { Quick, Full, Directory, Drive }
 
 internal sealed class Entry
 {

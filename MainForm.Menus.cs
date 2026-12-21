@@ -94,16 +94,22 @@ internal sealed partial class MainForm
     // ---- context menus: the simple one is instant, the full Explorer menu (every shell extension) is slow ----------------
     private void ShowContext(PaneView pane, Point screen, ContextKind kind)
     {
+        if (kind == ContextKind.Drive)      // the icon in the address bar: the menu of the drive the panel is on
+        {
+            if (pane.InOnline || pane.InZip || pane.InResults || System.IO.Path.GetPathRoot(pane.Path) is not { Length: > 0 } root) return;
+            ShowQuick(pane, screen, new Entry { IsDir = true, IsDrive = true, Name = root, Stem = root, Ext = "" });
+            return;
+        }
         if (kind == ContextKind.Quick || pane.InOnline) ShowQuick(pane, screen); else ShowShell(pane, screen, kind);
     }
 
-    private void ShowQuick(PaneView pane, Point screen)
+    private void ShowQuick(PaneView pane, Point screen, Entry? driveEntry = null)
     {
-        var cur = pane.Current;
-        bool onItem = pane.ContextOnItem && cur != null && !cur.IsUp;
-        bool onUp = pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
+        var cur = driveEntry ?? pane.Current;
+        bool onItem = driveEntry != null || pane.ContextOnItem && cur != null && !cur.IsUp;
+        bool onUp = driveEntry == null && pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
         List<Entry> targets = new();
-        if (onItem) { targets = pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
+        if (onItem) { targets = driveEntry != null ? new List<Entry>() : pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
         bool single = targets.Count == 1;
         using var m = new NativeMenu();
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
@@ -114,7 +120,7 @@ internal sealed partial class MainForm
         var at = At(pane, targets, clip: true);
         var account = !drive && pane.InOnline ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = drive || pane.InOnline || pane.InZip ? new List<GitEntry>() : GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git));
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name)));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -133,6 +139,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveOpen: return () => pane.Open(cur);
             case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
             case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }
+            case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);
             case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
@@ -166,6 +173,17 @@ internal sealed partial class MainForm
             case QuickAct.MoreOptions: return () => ShowShell(pane, screen, ContextKind.Full);
             default: throw new InvalidOperationException(row.Act.ToString());
         }
+    }
+
+    // Both panels leave the drive first (a panel keeps the folder open to watch it), then Windows ejects it; if something else holds it, Windows says what.
+    private async void Eject(string root)
+    {
+        foreach (var p in new[] { _l, _r }) if (DriveEject.On(root, p.Path)) p.Navigate("");
+        if (DriveEject.On(root, Environment.CurrentDirectory)) Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await Task.Delay(300);      // (listings that were under way let go of their folder)
+        Cursor = Cursors.AppStarting;
+        try { _active.ShowMessage(DriveEject.Run(Handle, root) ? "Ejecting " + root.TrimEnd('\\') + "…" : root.TrimEnd('\\') + " cannot be ejected"); }
+        finally { Cursor = Cursors.Default; }
     }
 
     private async void GitRestore(PaneView pane, GitScope scope)
