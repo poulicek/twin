@@ -274,10 +274,16 @@ internal static class OnlineDrive
         return s;
     }
 
-    // The plain address of a file (for Office, which opens it where it is): the website's own address when that is one, else the folder's address and the name.
+    // The address Office opens a file at, where it is. A personal OneDrive: d.docs.live.net with the drive's id and the path in the drive (its website addresses are
+    // viewer pages Office rejects). OneDrive for work: the website's own address when it is the plain path of the file, else the folder's address and the name.
     public static string FileUrl(string path)
     {
-        var web = WebUrl(path); var name = OnlinePath.Leaf(path);
+        var j = Get(Url(path) + "?$select=name,webUrl,parentReference");
+        var name = j.GetProperty("name").GetString() ?? OnlinePath.Leaf(path);
+        if (j.TryGetProperty("parentReference", out var pr) && pr.TryGetProperty("driveType", out var dt) && dt.GetString() == "personal"
+            && pr.TryGetProperty("driveId", out var di) && pr.TryGetProperty("path", out var pp) && OfficeUri.Personal(di.GetString() ?? "", pp.GetString() ?? "", name) is { } personal)
+            return personal;
+        var web = j.TryGetProperty("webUrl", out var w) ? w.GetString() ?? "" : "";
         return OfficeUri.IsDirect(web, name) ? web : OfficeUri.InFolder(WebUrl(OnlinePath.Parent(path)), name);
     }
 

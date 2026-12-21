@@ -29,4 +29,12 @@ public class OfficeUriTests
 
     [TestMethod] public void The_address_of_a_file_can_be_made_from_its_folder()
         => Assert.AreEqual("https://x-my.sharepoint.com/personal/a/Documents/Proj/Zpr%C3%A1va%20%231.docx", OfficeUri.InFolder("https://x-my.sharepoint.com/personal/a/Documents/Proj/", "Zpráva #1.docx"));
+
+    [TestMethod] public void A_personal_onedrive_file_has_its_address_on_docs_live_net()
+    {
+        Assert.AreEqual("https://d.docs.live.net/0123456789abcdef/Documents/Music/My%20Band/Song.docx", OfficeUri.Personal("0123456789abcdef", "/drive/root:/Documents/Music/My%20Band", "Song.docx"));
+        Assert.AreEqual("https://d.docs.live.net/abc/a.xlsx", OfficeUri.Personal("abc", "/drives/abc/root:", "a.xlsx"));
+        Assert.AreEqual("https://d.docs.live.net/abc/Zpr%C3%A1vy/%231%20a.docx", OfficeUri.Personal("abc", "/drive/root:/Zprávy", "#1 a.docx"));
+        Assert.IsNull(OfficeUri.Personal("", "/drive/root:/x", "a.docx")); Assert.IsNull(OfficeUri.Personal("abc", "/drive/items/1", "a.docx"));
+    }
 }

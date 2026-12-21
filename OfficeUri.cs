@@ -29,6 +29,16 @@ internal static class OfficeUri
         return System.Uri.UnescapeDataString(u.AbsolutePath).EndsWith("/" + name, StringComparison.OrdinalIgnoreCase);
     }
 
+    // The address of a file of a personal OneDrive: "https://d.docs.live.net/<drive id>/<path in the drive>". `parentPath` is Graph's parentReference.path
+    // ("/drive/root:/Documents/Music" or "/drives/<id>/root:"); null when it is not one.
+    public static string? Personal(string driveId, string parentPath, string name)
+    {
+        int r = parentPath.IndexOf("root:", StringComparison.OrdinalIgnoreCase);
+        if (driveId.Length == 0 || r < 0 || name.Length == 0) return null;
+        var segs = System.Uri.UnescapeDataString(parentPath[(r + 5)..]).Split('/', StringSplitOptions.RemoveEmptyEntries).Append(name);
+        return "https://d.docs.live.net/" + driveId + "/" + string.Join("/", segs.Select(System.Uri.EscapeDataString));
+    }
+
     // The plain address of a file from the address of the folder it is in.
     public static string InFolder(string folderWebUrl, string name) => folderWebUrl.TrimEnd('/') + "/" + System.Uri.EscapeDataString(name);
 
