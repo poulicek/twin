@@ -367,6 +367,7 @@ internal sealed partial class PaneView
             var sel = Summary(true);
             var all = Summary(false);
             if (sel.Files + sel.Dirs > 0) { text = $"{sel.Files + sel.Dirs} of {all.Files + all.Dirs} selected · {Native.FormatSize(sel.Size)}"; col = p.SelText; }
+            else if (PropsLine() is { Length: > 0 } props) text = props;      // the item under the cursor (on "..": the open folder)
             else if (Tiles) text = $"{Media.Count(_items)} · {Native.FormatSize(all.Size)}";
             else text = _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
         }

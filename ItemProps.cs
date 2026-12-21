@@ -2,18 +2,18 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-internal sealed record TipFact(string Label, string Value);
+internal sealed record PropFact(string Label, string Value);
 
 // What Twin knows of an item without asking the disk (the list already has it).
-internal sealed record TipItem(string Name, bool IsDir, long Size, long DirSize, DateTime Time, FileAttributes Attr, string? Folder, string Cloud);
+internal sealed record PropItem(bool IsDir, long Size, long DirSize, DateTime Time, FileAttributes Attr, string? Folder);
 
-// The tooltip over an item (list row or tile): the facts the columns would show, for a window too narrow to show them, then what Windows knows of a file
-// (type, and for pictures, videos and music: date taken, dimensions, length, camera...). The rows are rules (tests/ItemTipTests.cs); ShellProps reads the rest.
-internal static class ItemTip
+// The properties of an item for the status bar: the facts the columns would show (for a window too narrow to show them), then what Windows knows of a file
+// (type, and for pictures, videos and music: date taken, dimensions, length, camera...). The rows are rules (tests/ItemPropsTests.cs); ShellProps reads the rest.
+internal static class ItemProps
 {
-    public static List<TipFact> Basic(TipItem it)
+    public static List<PropFact> Basic(PropItem it)
     {
-        var rows = new List<TipFact>();
+        var rows = new List<PropFact>();
         long size = it.IsDir ? it.DirSize : it.Size;
         if (size >= 0) rows.Add(new("Size", size < 1024 ? $"{size} B" : $"{Native.FormatSize(size)} ({size:N0} bytes)"));
         if (it.Time != default) rows.Add(new("Modified", it.Time.ToString("d MMM yyyy, HH:mm")));
@@ -23,26 +23,25 @@ internal static class ItemTip
         if ((it.Attr & FileAttributes.System) != 0) flags.Add("System");
         if (flags.Count > 0) rows.Add(new("Attributes", string.Join(", ", flags)));
         if (!string.IsNullOrEmpty(it.Folder)) rows.Add(new("Folder", it.Folder));
-        if (it.Cloud.Length > 0) rows.Add(new("OneDrive", it.Cloud));
         return rows;
     }
 
     // The type first (what Windows calls it), then the size and date, then what is special to the kind of file.
-    public static List<TipFact> All(TipItem it, IReadOnlyList<TipFact> shell)
+    public static List<PropFact> All(PropItem it, IReadOnlyList<PropFact> shell)
     {
-        var rows = new List<TipFact>();
+        var rows = new List<PropFact>();
         if (shell.FirstOrDefault(f => f.Label == "Type") is { } type) rows.Add(type);
         rows.AddRange(Basic(it));
         rows.AddRange(shell.Where(f => f.Label != "Type"));
         return rows;
     }
 
-    // The tooltip is built only for items that are something: not "..", a drive or the row of a new folder.
-    public static bool Wanted(bool isUp, bool isDrive, bool isNew) => !isUp && !isDrive && !isNew;
+    // One line: type, size, date and attributes say only their value, the rest says what it is ("Dimensions: 4000 x 3000").
+    public static string Line(IEnumerable<PropFact> rows) => string.Join("  ·  ", rows.Select(r => r.Label is "Type" or "Size" or "Modified" or "Attributes" ? r.Value : r.Label + ": " + r.Value));
 }
 
 // Properties from the Windows property system (what Explorer's Details pane shows), formatted by Windows too (so as the user's language and settings say).
-// A blocking call for a pool thread. `fast`: only what is stored without opening the file (a file that is only online must not be downloaded for a tooltip).
+// A blocking call for a pool thread. `fast`: only what is stored without opening the file (a file that is only online must not be downloaded to show its properties).
 internal static class ShellProps
 {
     private static readonly (string Label, string Key)[] Wanted =
@@ -55,9 +54,9 @@ internal static class ShellProps
         ("Title", "System.Title"), ("Artist", "System.Music.Artist"), ("Album", "System.Music.AlbumTitle"), ("Genre", "System.Music.Genre"), ("Year", "System.Media.Year"),
     };
 
-    public static List<TipFact> Read(string path, bool fast)
+    public static List<PropFact> Read(string path, bool fast)
     {
-        var rows = new List<TipFact>();
+        var rows = new List<PropFact>();
         try
         {
             var iid = typeof(IPropertyStore).GUID;

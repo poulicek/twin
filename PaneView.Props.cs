@@ -1,0 +1,39 @@
+namespace Twin;
+
+// PaneView: the properties of the item under the cursor in the status bar (rules: ItemProps.cs). On "..": those of the folder that is open.
+internal sealed partial class PaneView
+{
+    private readonly System.Windows.Forms.Timer _propTimer = new() { Interval = 200 };      // (waits while the cursor runs over the list)
+    private string _propPath = ""; private bool _propFast, _propUp, _propWired;
+    private List<PropFact> _propShell = new();
+    private DateTime _propTime;      // the date of the open folder (asked with the shell's part, not while painting)
+
+    // The line for the cursor item, or "" when there is none to describe (a drive, a new folder, an empty list). Windows' part arrives a moment later (Invalidate).
+    private string PropsLine()
+    {
+        if (Current is not { IsDrive: false, IsNew: false } c || _path.Length == 0) return "";
+        string path = c.IsUp ? _path : PathOf(c);
+        bool local = !InZip && !InOnline, ours = path == _propPath && _propUp == c.IsUp;
+        if (local) Want(path, c.IsUp, !c.IsUp && (c.Attr & (FileAttributes)(CloudRule.RecallOnData | CloudRule.RecallOnOpen)) != 0);
+        var item = c.IsUp ? new PropItem(true, -1, -1, local && ours ? _propTime : default, 0, null) : new PropItem(c.IsDir, c.Size, c.DirSize, c.Time, c.Attr, c.Folder);
+        var line = ItemProps.Line(ItemProps.All(item, local && ours ? _propShell : new List<PropFact>()));
+        if (c.IsUp) { var all = Summary(false); line += (line.Length > 0 ? "  ·  " : "") + $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}"; }
+        return line;
+    }
+
+    private void Want(string path, bool up, bool fast)
+    {
+        if (path == _propPath && up == _propUp) return;
+        (_propPath, _propUp, _propFast) = (path, up, fast); _propShell = new(); _propTime = default;
+        if (!_propWired) { _propWired = true; _propTimer.Tick += (_, _) => { _propTimer.Stop(); ReadProps(); }; }
+        _propTimer.Stop(); _propTimer.Start();
+    }
+
+    private async void ReadProps()
+    {
+        var (path, up, fast) = (_propPath, _propUp, _propFast);
+        var (rows, time) = await Task.Run(() => (ShellProps.Read(path, fast), up ? Directory.GetLastWriteTime(path) : default));
+        if (IsDisposed || path != _propPath || up != _propUp) return;      // (the cursor has moved on)
+        (_propShell, _propTime) = (rows, time.Year < 1900 ? default : time); Invalidate();
+    }
+}

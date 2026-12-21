@@ -20,7 +20,6 @@ internal sealed partial class PaneView
 
     private bool HandleKey(Keys keyData)
     {
-        HideItemTip();
         var k = keyData & Keys.KeyCode;
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         if (k == Keys.Escape && !ctrl && !alt && !shift && _qs.Length == 0 && _items.Any(x => x.Sel)) { ClearSelection(); return true; }      // Esc: deselect first
