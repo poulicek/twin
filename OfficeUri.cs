@@ -1,0 +1,30 @@
+using Microsoft.Win32;
+
+namespace Twin;
+
+// Opening an Office document of OneDrive straight from the network: Office's own address scheme ("ms-word:ofe|u|<address>") opens the file where it is, so Office saves
+// to OneDrive itself (autosave, co-authoring). Without Office, or for any other file, Twin opens a temporary copy as before.
+internal static class OfficeUri
+{
+    private static readonly Dictionary<string, string> Schemes = new(StringComparer.OrdinalIgnoreCase);
+
+    static OfficeUri()
+    {
+        foreach (var e in new[] { "doc", "docx", "docm", "dot", "dotx", "dotm" }) Schemes[e] = "ms-word";
+        foreach (var e in new[] { "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "xltm" }) Schemes[e] = "ms-excel";
+        foreach (var e in new[] { "ppt", "pptx", "pptm", "pps", "ppsx", "ppsm", "pot", "potx", "potm" }) Schemes[e] = "ms-powerpoint";
+    }
+
+    // The scheme of the Office program for a file extension (without the dot), or null when it is not an Office document.
+    public static string? SchemeOf(string ext) => Schemes.GetValueOrDefault(ext.TrimStart('.'));
+
+    // The address that opens `webUrl` for editing in that program.
+    public static string Uri(string scheme, string webUrl) => $"{scheme}:ofe|u|{webUrl}";
+
+    // Is a program registered for the scheme (Office is installed)?
+    public static bool Installed(string scheme)
+    {
+        try { using var k = Registry.ClassesRoot.OpenSubKey(scheme); return k?.GetValue("URL Protocol") != null; }
+        catch { return false; }
+    }
+}

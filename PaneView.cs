@@ -471,7 +471,7 @@ internal sealed partial class PaneView : Control
         if (e.IsUp) { GoUp(); return; }
         var full = PathOf(e);
         if (e.IsDir) { Navigate(full, ".."); return; }
-        if (InOnline) { OpenCopy("Downloading " + e.Name + "…", () => OnlineServices.Of(full).CopyToOpen(full, e.Time)); return; }
+        if (InOnline) { OpenOnlineFile(e, full); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { var inner = zi.EntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
         try { Native.Open(full, _path); }
