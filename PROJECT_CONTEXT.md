@@ -50,6 +50,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 - Search is OneDrive's own (`search(q=...)`): a few requests, whole words or word starts, no wildcards or regex. Searching folder by folder would need too many requests.
 - A new file or folder is in the list from the moment it is named (`PendingItems`, pure with an injected clock, tested in `tests/PendingItemsTests.cs`; `PaneView._made` only feeds it and runs the re-ask timer), while the request runs and until the server lists it (90 s at most). `OnlineDrive.CreateFile` refuses a taken name; `Upload` replaces.
 - Drags carry a private item list for other Twin panels and virtual files for other programs (`OnlineDrag.cs`; a file is downloaded when the target asks, the UI thread waits meanwhile). Files dragged out of an archive are the same virtual files (no private list), each extracted when the target asks (`PaneView.ZipDrag`). There is no Share: OneDrive's dialog cannot be opened from outside.
+- The item tooltip (hover about 0.6 s over a row or a tile) shows nothing for "..", drives and a new-folder row, and reads shell properties only for local files (not inside an archive or OneDrive online); it is hidden on click, key, wheel and when the mouse leaves.
 
 ## Checks from the command line
 
@@ -69,4 +70,3 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 ## Not planned unless asked
 
 Built-in viewer (tried and dropped), directory tree, column resizing, other view modes.
-

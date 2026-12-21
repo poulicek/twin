@@ -158,7 +158,7 @@ internal sealed partial class PaneView : Control
         InitSearch();
         _fwdTimer.Tick += (_, _) => FwdTick();
         InitEditEvents();
-        InitTips();
+        InitTips(); InitItemTip();
         _edit.KeyDown += EditKey;
         _edit.GotFocus += (_, _) => Activated?.Invoke(this);
         _edit.LostFocus += (_, _) => { if (!_closing) WhenLeft(_edit, () => CancelEdit(false)); };
@@ -614,7 +614,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); _previewTimer.Dispose(); }
+        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); _itemTip.Dispose(); _itemTipTimer.Dispose(); _previewTimer.Dispose(); }
         base.Dispose(disposing);
     }
 }

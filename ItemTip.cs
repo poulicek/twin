@@ -1,0 +1,120 @@
+using System.Runtime.InteropServices;
+
+namespace Twin;
+
+internal sealed record TipFact(string Label, string Value);
+
+// What Twin knows of an item without asking the disk (the list already has it).
+internal sealed record TipItem(string Name, bool IsDir, long Size, long DirSize, DateTime Time, FileAttributes Attr, string? Folder, string Cloud);
+
+// The tooltip over an item (list row or tile): the facts the columns would show, for a window too narrow to show them, then what Windows knows of a file
+// (type, and for pictures, videos and music: date taken, dimensions, length, camera...). The rows are rules (tests/ItemTipTests.cs); ShellProps reads the rest.
+internal static class ItemTip
+{
+    public static List<TipFact> Basic(TipItem it)
+    {
+        var rows = new List<TipFact>();
+        long size = it.IsDir ? it.DirSize : it.Size;
+        if (size >= 0) rows.Add(new("Size", size < 1024 ? $"{size} B" : $"{Native.FormatSize(size)} ({size:N0} bytes)"));
+        if (it.Time != default) rows.Add(new("Modified", it.Time.ToString("d MMM yyyy, HH:mm")));
+        var flags = new List<string>();
+        if ((it.Attr & FileAttributes.ReadOnly) != 0) flags.Add("Read-only");
+        if ((it.Attr & FileAttributes.Hidden) != 0) flags.Add("Hidden");
+        if ((it.Attr & FileAttributes.System) != 0) flags.Add("System");
+        if (flags.Count > 0) rows.Add(new("Attributes", string.Join(", ", flags)));
+        if (!string.IsNullOrEmpty(it.Folder)) rows.Add(new("Folder", it.Folder));
+        if (it.Cloud.Length > 0) rows.Add(new("OneDrive", it.Cloud));
+        return rows;
+    }
+
+    // The type first (what Windows calls it), then the size and date, then what is special to the kind of file.
+    public static List<TipFact> All(TipItem it, IReadOnlyList<TipFact> shell)
+    {
+        var rows = new List<TipFact>();
+        if (shell.FirstOrDefault(f => f.Label == "Type") is { } type) rows.Add(type);
+        rows.AddRange(Basic(it));
+        rows.AddRange(shell.Where(f => f.Label != "Type"));
+        return rows;
+    }
+
+    // The tooltip is built only for items that are something: not "..", a drive or the row of a new folder.
+    public static bool Wanted(bool isUp, bool isDrive, bool isNew) => !isUp && !isDrive && !isNew;
+}
+
+// Properties from the Windows property system (what Explorer's Details pane shows), formatted by Windows too (so as the user's language and settings say).
+// A blocking call for a pool thread. `fast`: only what is stored without opening the file (a file that is only online must not be downloaded for a tooltip).
+internal static class ShellProps
+{
+    private static readonly (string Label, string Key)[] Wanted =
+    {
+        ("Type", "System.ItemTypeText"),
+        ("Date taken", "System.Photo.DateTaken"), ("Date encoded", "System.Media.DateEncoded"),
+        ("Dimensions", "System.Image.Dimensions"), ("Length", "System.Media.Duration"),
+        ("Camera", "System.Photo.CameraModel"), ("Aperture", "System.Photo.FNumber"), ("Exposure", "System.Photo.ExposureTime"), ("ISO", "System.Photo.ISOSpeed"), ("Focal length", "System.Photo.FocalLength"),
+        ("Frame rate", "System.Video.FrameRate"), ("Video bit rate", "System.Video.EncodingBitrate"), ("Audio bit rate", "System.Audio.EncodingBitrate"),
+        ("Title", "System.Title"), ("Artist", "System.Music.Artist"), ("Album", "System.Music.AlbumTitle"), ("Genre", "System.Music.Genre"), ("Year", "System.Media.Year"),
+    };
+
+    public static List<TipFact> Read(string path, bool fast)
+    {
+        var rows = new List<TipFact>();
+        try
+        {
+            var iid = typeof(IPropertyStore).GUID;
+            int hr = SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, fast ? 8 : 0, ref iid, out var store);
+            if (hr != 0 && !fast) hr = SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 8, ref iid, out store);      // (the full handler of some types fails)
+            if (hr != 0 || store == null) return rows;
+            try
+            {
+                foreach (var (label, name) in Wanted)
+                    if (Text(store, name) is { Length: > 0 } t) rows.Add(new(label, t));
+                if (!rows.Any(r => r.Label == "Dimensions") && Number(store, "System.Video.FrameWidth") is > 0 and var w && Number(store, "System.Video.FrameHeight") is > 0 and var h)
+                {
+                    int at = rows.FindIndex(r => r.Label == "Length");      // (a video says its frame size, not "dimensions")
+                    rows.Insert(at >= 0 ? at : rows.Count, new("Dimensions", $"{w} x {h}"));
+                }
+            }
+            finally { Marshal.FinalReleaseComObject(store); }
+        }
+        catch { }
+        return rows;
+    }
+
+    private static string? Text(IPropertyStore store, string name)
+    {
+        var key = default(PROPERTYKEY);
+        if (PSGetPropertyKeyFromName(name, ref key) != 0 || store.GetValue(ref key, out var v) != 0) return null;
+        try
+        {
+            if (v.vt == 0) return null;
+            if (PSFormatForDisplayAlloc(ref key, ref v, 0, out var s) != 0 || s == IntPtr.Zero) return null;
+            try { return Marshal.PtrToStringUni(s)?.Trim(); } finally { Marshal.FreeCoTaskMem(s); }
+        }
+        finally { PropVariantClear(ref v); }
+    }
+
+    private static int Number(IPropertyStore store, string name)
+    {
+        var key = default(PROPERTYKEY);
+        if (PSGetPropertyKeyFromName(name, ref key) != 0 || store.GetValue(ref key, out var v) != 0) return 0;
+        try { return v.vt is 19 or 3 or 22 or 23 ? v.i : 0; } finally { PropVariantClear(ref v); }
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct PROPERTYKEY { public Guid fmtid; public uint pid; }
+    [StructLayout(LayoutKind.Explicit, Size = 24)] private struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public int i; }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        [PreserveSig] int GetCount(out uint c);
+        [PreserveSig] int GetAt(uint i, out PROPERTYKEY k);
+        [PreserveSig] int GetValue(ref PROPERTYKEY k, out PROPVARIANT v);
+        [PreserveSig] int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v);
+        [PreserveSig] int Commit();
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bc, int flags, ref Guid iid, out IPropertyStore store);
+    [DllImport("propsys.dll", CharSet = CharSet.Unicode)] private static extern int PSGetPropertyKeyFromName(string name, ref PROPERTYKEY key);
+    [DllImport("propsys.dll")] private static extern int PSFormatForDisplayAlloc(ref PROPERTYKEY key, ref PROPVARIANT v, int flags, out IntPtr text);
+    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PROPVARIANT v);
+}
