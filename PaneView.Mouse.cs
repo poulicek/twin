@@ -161,7 +161,7 @@ internal sealed partial class PaneView
     }
 
     // ---- marking with a rubber band: press on the empty part of the list (or its left edge) and drag; Ctrl keeps the marks that were there ----
-    private bool _band;
+    private bool _band, _bandMoved, _bandKeep;      // a click on the empty part (to activate the panel) must not clear the marks: that happens when the mouse really drags
     private int _bandY0, _bandX0, _bandX1, _bandY1;      // the corner where it began (y counted from the first row of the list, so scrolling moves it) and the live one
     private HashSet<string> _bandKept = new();      // by key: a refresh during the drag brings new entries
 
@@ -170,7 +170,7 @@ internal sealed partial class PaneView
         _qs = ""; CancelEdit(false);
         bool keep = (ModifierKeys & Keys.Control) != 0;
         _bandKept = keep ? _items.Where(x => x.Sel).Select(PaneList.Key).ToHashSet() : new();
-        if (!keep) _list.Unmark();
+        _bandKeep = keep; _bandMoved = false;
         _band = true; Capture = true;
         _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + BandOffset;
         Invalidate();
@@ -178,6 +178,13 @@ internal sealed partial class PaneView
 
     private void UpdateBand(Point p)
     {
+        if (!_bandMoved)
+        {
+            var ds = SystemInformation.DragSize;
+            if (Math.Abs(p.X - _bandX0) < ds.Width && Math.Abs(p.Y - RowsTop + BandOffset - _bandY0) < ds.Height) return;      // (still a click)
+            _bandMoved = true;
+            if (!_bandKeep) _list.Unmark();
+        }
         if (Tiles) { TileBand(p); return; }
         if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
