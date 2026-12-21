@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
 
@@ -22,7 +23,7 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Test
-        run: dotnet test tests/Twin.Tests.csproj -c Release
+        run: dotnet test tests/Twin.Tests.csproj -c Release --blame-hang-timeout 5m
 
       - name: Build app
         shell: pwsh
