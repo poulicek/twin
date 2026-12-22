@@ -43,21 +43,49 @@ internal sealed partial class TextEditor
         return _lines;
     }
 
-    // Over the hidden marks of each divider a faint line: a child of the box, so that the box never paints over it (no blinking).
+    // The lines that are no text: over the hidden marks of each divider, and the grid of each table. Each is a child of the box, so that the box never
+    // paints over it (no blinking).
     private void PlaceRules()
     {
-        var at = _markdown ? _rules.Where(a => a < _box.TextLength).Select(a => _box.GetPositionFromCharIndex(a)).Where(p => p.Y > -Px(30) && p.Y < _box.ClientSize.Height).ToList() : new();
-        int shown = _box.Controls.Count;
-        while (shown++ < at.Count) _box.Controls.Add(new Control { Enabled = false });
-        var color = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
-        int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
+        var wanted = new List<(Rectangle At, Color Color)>();
+        if (_markdown)
+        {
+            var faint = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
+            var grid = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22);
+            int thin = Math.Max(1, Px(1)), length = _box.TextLength;
+            int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
+            foreach (var at in _rules.Where(a => a < length))
+            {
+                var p = _box.GetPositionFromCharIndex(at);
+                if (p.Y > -Px(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Px(9), Math.Max(0, width - p.X), thin), faint));
+            }
+            for (int n = 0; n < _lines.Count; n++)
+            {
+                var l = _lines[n];
+                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length) continue;
+                var top = _box.GetPositionFromCharIndex(l.Start);
+                if (top.Y > _box.ClientSize.Height) break;
+                bool more = n + 1 < _lines.Count && l.Start + l.Text.Length < length;
+                int bottom = more ? _box.GetPositionFromCharIndex(_lines[n + 1].Start).Y : top.Y + Px(20);
+                if (bottom < 0) continue;
+                var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
+                if (bars.Count < 2) continue;
+                int half = (_box.GetPositionFromCharIndex(bars[0] + 1).X - _box.GetPositionFromCharIndex(bars[0]).X) / 2;
+                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half).ToList();
+                foreach (var x in across) wanted.Add((new(x, top.Y, thin, bottom - top.Y), grid));
+                wanted.Add((new(across[0], top.Y, across[^1] - across[0] + thin, thin), grid));
+                // under the head and under the table's last row (the rule line between is hardly any height)
+                bool last = n + 1 >= _lines.Count || _lines[n + 1] is not { Block: MdBlock.Table, Depth: > 0 };
+                if (l.Depth == 3 || last) wanted.Add((new(across[0], bottom, across[^1] - across[0] + thin, thin), grid));
+            }
+        }
+        while (_box.Controls.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
         for (int i = 0; i < _box.Controls.Count; i++)
         {
             var line = _box.Controls[i];
-            if (i >= at.Count) { line.Visible = false; continue; }
-            var bounds = new Rectangle(at[i].X, at[i].Y + Px(9), Math.Max(0, width - at[i].X), Math.Max(1, Px(1)));
-            if (line.BackColor != color) line.BackColor = color;
-            if (line.Bounds != bounds) line.Bounds = bounds;
+            if (i >= wanted.Count) { line.Visible = false; continue; }
+            if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
+            if (line.Bounds != wanted[i].At) line.Bounds = wanted[i].At;
             line.Visible = true;
         }
     }
@@ -71,15 +99,16 @@ internal sealed partial class TextEditor
     private void Paint(MdLine l, bool reveal)
     {
         var p = Theme.P;
-        float size = l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
+        bool table = l.Block == MdBlock.Table && l.Depth > 0, rule = table && l.Depth == 2;
+        float size = rule ? 1f : l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence or MdBlock.Table;
         var rest = Theme.Blend(p.Back, p.Text, 0.08);
-        var color = l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
+        var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
         var back = l.Block == MdBlock.Code ? rest : p.Back;
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
-        _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
+        _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading || table && l.Depth == 3 ? MdLook.Bold : MdLook.None);
         bool dot = l.Block == MdBlock.Bullet;
         _box.SelectionBullet = dot;
         _box.SelectionIndent = Px(l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
@@ -89,7 +118,9 @@ internal sealed partial class TextEditor
         {
             if (r.Length == 0) continue;
             _box.Select(l.Start + r.Start, r.Length);
-            if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
+            // in a table nothing may take less room than it has in the source, or the columns would not line up: what is not seen is painted out
+            if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
+            else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, Theme.Blend(p.Back, p.Text, 0.08), MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }

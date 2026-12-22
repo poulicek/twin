@@ -18,6 +18,7 @@ internal sealed partial class TextEditor
         (MdCmd.Number, "Numbered list", Keys.Control | Keys.Shift | Keys.D7, "Ctrl+Shift+7", 1),
         (MdCmd.Quote, "Quote", Keys.Control | Keys.Shift | Keys.D9, "Ctrl+Shift+9", 1),
         (MdCmd.Divider, "Horizontal divider", Keys.Control | Keys.Shift | Keys.H, "Ctrl+Shift+H", 1),
+        (MdCmd.Table, "Table", Keys.None, "or Tab after a word", 1),
     };
 
     internal static Action<DataObject> ToClipboard = data =>
@@ -120,8 +121,18 @@ internal sealed partial class TextEditor
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         _wentLeft = keyData == Keys.Left;
+        _keyed = true;
         switch (keyData)
         {
+            // a table first (as in OneNote): these keys mean rows and cells there
+            case Keys.Tab or (Keys.Shift | Keys.Tab) when Plain && MarkdownTable.Tab(_box.Text, _box.SelectionStart, keyData != Keys.Tab) is { } cell:
+                Make(cell); return true;
+            case Keys.Enter or (Keys.Control | Keys.Enter) when Plain && MarkdownTable.Enter(_box.Text, _box.SelectionStart, keyData != Keys.Enter) is { } row:
+                Make(row); return true;
+            case Keys.Back or Keys.Delete when Plain && MarkdownTable.Erase(_box.Text, _box.SelectionStart, keyData == Keys.Back) is { } kept:
+                Make(kept); return true;
+            case Keys.Control | Keys.Alt | Keys.R or (Keys.Control | Keys.Alt | Keys.E) when Plain && !AltGr:      // (AltGr is typing: € is AltGr+E)
+                Table((keyData & Keys.KeyCode) == Keys.R ? TableCmd.ColumnRight : TableCmd.ColumnLeft); return true;
             case Keys.Enter when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Enter(_box.Text, _box.SelectionStart) is { } next:
                 Make(next); return true;
             case Keys.Shift | Keys.Enter when Writable:      // (the box would put a line break of its own kind)
@@ -134,8 +145,8 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
             case Keys.Control | Keys.X: case Keys.Shift | Keys.Delete when _box.SelectionLength > 0: Cut(); return true;
             case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: Paste(); return true;
-            case Keys.Control | Keys.Z when _markdown: _box.Undo(); Restyle(true); return true;
-            case Keys.Control | Keys.Y when _markdown: _box.Redo(); Restyle(true); return true;
+            case Keys.Control | Keys.Z when _markdown: AsItWas(() => _box.Undo()); return true;
+            case Keys.Control | Keys.Y when _markdown: AsItWas(() => _box.Redo()); return true;
             case Keys.Tab or (Keys.Shift | Keys.Tab) when _markdown && Writable && OnItem():
                 _ = Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
             case Keys.Back when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Backspace(_box.Text, _box.SelectionStart) is { } c:
@@ -152,6 +163,32 @@ internal sealed partial class TextEditor
     }
 
     private bool OnItem() => TouchesItem();
+    private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { Block: MdBlock.Table, Depth: > 0 };
+
+    private bool Plain => _markdown && Writable && _box.SelectionLength == 0;      // (no selection in Markdown)
+    private static bool AltGr => (GetAsyncKeyState((int)Keys.RMenu) & 0x8000) != 0;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
+    public void Table(TableCmd cmd)
+    {
+        if (_markdown && Writable && MarkdownTable.Apply(_box.Text, _box.SelectionStart, cmd) is { } c) Make(c);
+    }
+
+    // Undo, redo, discard: what comes back is not lined up again.
+    private void AsItWas(Action change)
+    {
+        _undoing = true;
+        change();
+        _undoing = false;
+        Restyle(true);
+    }
+
+    // After typing in a table its columns are lined up again (once the box is done with the key).
+    private void LineUp()
+    {
+        if (!Writable || !_markdown || _box.SelectionLength > 0) return;
+        if (MarkdownTable.Align(_box.Text, _box.SelectionStart) is { } c) Make(c);
+    }
 
     private void ShowMenu(Point screen)
     {
@@ -178,6 +215,19 @@ internal sealed partial class TextEditor
                 var cmd = f.Cmd;
                 m.Add($"{f.Label}\t{f.Shown}", () => _ = Format(cmd));
             }
+        }
+        m.AddSeparator();
+        if (_markdown && Writable && InTable())
+        {
+            var t = m.AddSubmenu("Table");
+            t.Add("Insert column left\tCtrl+Alt+E", () => Table(TableCmd.ColumnLeft));
+            t.Add("Insert column right\tCtrl+Alt+R", () => Table(TableCmd.ColumnRight));
+            t.Add("Insert row above", () => Table(TableCmd.RowAbove));
+            t.Add("Insert row below\tCtrl+Enter", () => Table(TableCmd.RowBelow));
+            t.AddSeparator();
+            t.Add("Delete column", () => Table(TableCmd.DeleteColumn));
+            t.Add("Delete row", () => Table(TableCmd.DeleteRow));
+            t.Add("Delete table", () => Table(TableCmd.DeleteTable));
         }
         m.AddSeparator();
         m.Add("Select all\tCtrl+A", _box.SelectAll);

@@ -82,14 +82,14 @@ public class MarkdownEditTests
         return Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0);
     }
 
-    [TestMethod] public void Enter_makes_the_next_item_and_ends_the_list_on_an_empty_one()
+    [TestMethod] public void Enter_makes_the_next_item_and_an_empty_line_on_an_empty_one()
     {
         Assert.AreEqual("- a\n- |", Enter("- a|"));
         Assert.AreEqual("- a\n- |b", Enter("- a|b"));
         Assert.AreEqual("1. a\n2. |\n3. b", Enter("1. a|\n2. b"));
         Assert.AreEqual("\n- [ ] ", MarkdownEdit.Enter("- [x] a", 7)!.Value.Text);      // (the brackets are a task here, not a selection)
-        Assert.AreEqual("- a\n- |", Enter("- a\n  - |"));
-        Assert.AreEqual("- a\n|", Enter("- a\n- |"));
+        Assert.AreEqual("- a\n\n  - |", Enter("- a\n  - |"));
+        Assert.AreEqual("- a\n\n- |", Enter("- a\n- |"));      // the list goes on
         Assert.AreEqual("plain|", Enter("plain|"));
         Assert.AreEqual("- a\n  1. |\n  2. b", Enter("- a|\n  1. b"));      // the first of its sub-items
     }

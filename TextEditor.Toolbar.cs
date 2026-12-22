@@ -38,7 +38,7 @@ internal sealed partial class TextEditor
             MdCmd.Code => ("\uE943", FontStyle.Regular, true), MdCmd.Link => ("\uE71B", FontStyle.Regular, true),
             MdCmd.Heading1 => ("H1", FontStyle.Regular, false), MdCmd.Heading2 => ("H2", FontStyle.Regular, false), MdCmd.Heading3 => ("H3", FontStyle.Regular, false),
             MdCmd.Bullet => ("\uE8FD", FontStyle.Regular, true), MdCmd.Number => ("1.", FontStyle.Regular, false), MdCmd.Quote => ("\u201D", FontStyle.Bold, false),
-            MdCmd.Divider => ("\u2015", FontStyle.Regular, false), MdCmd.Outdent => ("\u21E4", FontStyle.Regular, false), _ => ("\u21E5", FontStyle.Regular, false),
+            MdCmd.Divider => ("\u2015", FontStyle.Regular, false), MdCmd.Table => ("\uE80A", FontStyle.Regular, true), MdCmd.Outdent => ("\u21E4", FontStyle.Regular, false), _ => ("\u21E5", FontStyle.Regular, false),
         };
 
         private readonly Action<MdCmd> _run;

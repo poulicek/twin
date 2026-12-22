@@ -18,7 +18,7 @@ internal sealed partial class TextEditor : Control
     private readonly System.Windows.Forms.Timer _auto = new();
     private TextDocument? _doc;
     private string _path = "";
-    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _making, _converting;
+    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _keyed, _making, _converting, _undoing;
     private int _at;                          // where the cursor was
 
     public event Action? StatusChanged;
@@ -38,6 +38,7 @@ internal sealed partial class TextEditor : Control
         _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); };
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         _box.GotFocus += (_, _) => Restyle();
+        _box.MouseDown += (_, _) => _keyed = false;
         _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
@@ -55,6 +56,7 @@ internal sealed partial class TextEditor : Control
         if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownEdit.Snap(Lines(), at, _wentLeft ? _at : -1);
+            to = MarkdownTable.Snap(_box.Text, to, _keyed ? _at : -1);
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -134,6 +136,7 @@ internal sealed partial class TextEditor : Control
         _doc.Edit(_box.Text);
         Restyle();
         Invalidate(Strip);
+        if (_markdown && !_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
         _auto.Stop(); _auto.Interval = OnlinePath.Is(_path) ? 2000 : 700; _auto.Start();      // (every save online is an upload)
         Say("Not saved yet");
     }
@@ -157,8 +160,7 @@ internal sealed partial class TextEditor : Control
     {
         if (_doc == null) return;
         _box.SelectAll();
-        Insert(_doc.OriginalText);
-        ToEnd();
+        AsItWas(() => { Insert(_doc.OriginalText); ToEnd(); });
         _ = Save();
     }
 

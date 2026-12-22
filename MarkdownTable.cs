@@ -1,0 +1,222 @@
+using System.Text.RegularExpressions;
+
+namespace Twin;
+
+internal enum TableCmd { ColumnLeft, ColumnRight, RowAbove, RowBelow, DeleteColumn, DeleteRow, DeleteTable }
+
+// Tables of Markdown source, edited as in OneNote: Tab makes one of a typed line, walks the cells and adds columns (to a single row) and rows; Enter adds a
+// row. The source is kept padded with spaces so that the columns line up in the fixed-width font. A table is lines starting with "|" with a rule line second.
+// Every change is one replacement. Text has "\n" line ends. Pure. Tests: tests/MarkdownTableTests.cs.
+internal static class MarkdownTable
+{
+    // The table around the cursor: the rows without the rule line, and the cursor's row, cell and place in the cell's words.
+    private sealed record Grid(int Start, int Length, List<List<string>> Rows, List<string> Aligns, int Row, int Col, int At)
+    {
+        public int Columns => Aligns.Count;
+    }
+
+    private static readonly Regex Rule = new(@"^\s*\|(\s*:?-+:?\s*\|)+\s*$");
+    private static readonly Regex Pipe = new(@"(?<!\\)\|");
+
+    private static List<int> Pipes(string line) => Pipe.Matches(line).Select(m => m.Index).ToList();
+
+    private static List<string> Split(string line)
+    {
+        var parts = Pipe.Split(line.Trim()).ToList();
+        if (parts.Count > 1) parts.RemoveAt(0);
+        if (parts.Count > 1 && parts[^1].Length == 0) parts.RemoveAt(parts.Count - 1);
+        return parts;
+    }
+
+    private static bool IsRow(string line) => line.TrimStart().StartsWith('|');
+
+    // the lines of the table around `line` (first, count); null if it is none
+    private static (int First, int Count)? Block(string[] lines, int line)
+    {
+        if (!IsRow(lines[line])) return null;
+        int a = line, b = line;
+        while (a > 0 && IsRow(lines[a - 1])) a--;
+        while (b + 1 < lines.Length && IsRow(lines[b + 1])) b++;
+        if (b == a || !Rule.IsMatch(lines[a + 1])) return null;
+        return lines.Take(a).Count(l => l.TrimStart().StartsWith("```", StringComparison.Ordinal)) % 2 == 1 ? null : (a, b - a + 1);
+    }
+
+    private static int LineStart(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
+    private static int LineIndex(string text, int at) => text.AsSpan(0, at).Count('\n');
+
+    private static Grid? Find(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int line = LineIndex(text, caret);
+        if (Block(lines, line) is not var (first, count)) return null;
+        var rows = new List<List<string>>();
+        for (int i = first; i < first + count; i++) if (i != first + 1) rows.Add(Split(lines[i]));
+        var aligns = Split(lines[first + 1]).Select(c => c.Trim()).ToList();
+        int columns = Math.Max(aligns.Count, rows.Max(r => r.Count));
+        while (aligns.Count < columns) aligns.Add("---");
+
+        int row = Math.Max(0, line - first - (line > first ? 1 : 0)), column = caret - LineStart(lines, line);
+        var pipes = Pipes(lines[line]);
+        int col = Math.Clamp(pipes.Count(p => p < column) - 1, 0, columns - 1);
+        int from = col < pipes.Count ? pipes[col] + 1 : 0;
+        if (from < lines[line].Length && lines[line][from] == ' ') from++;
+        int at = line == first + 1 ? 0 : Math.Max(0, column - from);
+
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var cells = rows[r];
+            while (cells.Count < columns) cells.Add("");
+            for (int c = 0; c < columns; c++)
+            {
+                var words = cells[c].StartsWith(' ') ? cells[c][1..] : cells[c];
+                // spaces typed just now, before the cursor, stay
+                int keep = r == row && c == col ? Math.Min(at, words.Length) : 0;
+                cells[c] = words[..Math.Max(words.TrimEnd().Length, keep)];
+            }
+        }
+        at = Math.Min(at, rows[row][col].Length);
+        int start = LineStart(lines, first), end = LineStart(lines, first + count) - 1;
+        return new(start, end - start, rows, aligns, row, col, at);
+    }
+
+    // The table written out, with the cursor at (row, col, at), in the place of the old one.
+    private static MdChange Write(string text, Grid g, int row, int col, int at)
+    {
+        var widths = Enumerable.Range(0, g.Columns).Select(c => Math.Max(3, g.Rows.Max(r => r[c].Length))).ToList();
+        string Row(List<string> cells) => "| " + string.Join(" | ", cells.Select((c, i) => c.PadRight(widths[i]))) + " |";
+        var rule = "|" + string.Join("|", g.Aligns.Select((a, i) => (a.StartsWith(':') ? ":" : "-") + new string('-', widths[i]) + (a.EndsWith(':') ? ":" : "-"))) + "|";
+        var lines = g.Rows.Select(Row).ToList();
+        lines.Insert(1, rule);
+        var all = text[..g.Start] + string.Join("\n", lines) + text[(g.Start + g.Length)..];
+        int line = row == 0 ? 0 : row + 1;
+        int caret = g.Start + lines.Take(line).Sum(l => l.Length + 1) + 2 + widths.Take(col).Sum(w => w + 3) + Math.Min(at, g.Rows[row][col].Length is var n && n > at ? n : at);
+        return MarkdownEdit.Change(text, all, caret, 0);
+    }
+
+    private static List<string> Empty(int columns) => Enumerable.Repeat("", columns).ToList();
+
+    // Null: nothing to line up (not in a table, or it is in line already).
+    public static MdChange? Align(string text, int caret)
+    {
+        if (Find(text, caret) is not { } g) return null;
+        var c = Write(text, g, g.Row, g.Col, g.At);
+        return c.Length == 0 && c.Text.Length == 0 ? null : c;
+    }
+
+    // Tab / Shift+Tab. Null: not a table's business.
+    public static MdChange? Tab(string text, int caret, bool back)
+    {
+        if (Find(text, caret) is not { } g) return back ? null : Create(text, caret);
+        int row = g.Row, col = g.Col + (back ? -1 : 1);
+        if (col < 0) { if (row == 0) col = 0; else { row--; col = g.Columns - 1; } }
+        else if (col >= g.Columns)
+        {
+            if (g.Rows.Count == 1) { g.Rows[0].Add(""); g.Aligns.Add("---"); }
+            else { col = 0; if (++row == g.Rows.Count) g.Rows.Add(Empty(g.Columns)); }
+        }
+        // going back, to the end of the words; forward, to their start (they are read, or typed over after End)
+        return Write(text, g, row, col, back ? g.Rows[row][col].Length : 0);
+    }
+
+    // A typed line becomes the first cell of a new table (the cursor at the end of the line, which is ordinary text).
+    private static MdChange? Create(string text, int caret)
+    {
+        var line = MarkdownStyle.Of(text).FindLast(l => l.Start <= caret)!;
+        if (line.Block != MdBlock.Text || line.Text.Trim().Length == 0 || line.Text.Contains('|') || caret != line.Start + line.Text.Length) return null;
+        var g = new Grid(line.Start, line.Text.Length, new() { new() { line.Text.Trim(), "" } }, new() { "---", "---" }, 0, 1, 0);
+        return Write(text, g, 0, 1, 0);
+    }
+
+    // Enter: a row below, at the start of a row above it; from an empty last row out of the table. Ctrl+Enter (below): always a row below. Null: no table.
+    public static MdChange? Enter(string text, int caret, bool below)
+    {
+        if (Find(text, caret) is not { } g) return null;
+        if (!below && g.Row > 0 && g.Row == g.Rows.Count - 1 && g.Rows[g.Row].All(c => c.Length == 0))
+        {
+            g.Rows.RemoveAt(g.Row);
+            var c = Write(text, g, 0, 0, 0);
+            var all = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+            var lines = all.Split('\n');
+            int first = LineIndex(all, g.Start), end = LineStart(lines, first + g.Rows.Count + 1) - 1;
+            var now = all[..end] + "\n" + all[end..];
+            return MarkdownEdit.Change(text, now, end + 1, 0);
+        }
+        bool above = !below && g.Row > 0 && g.Col == 0 && g.At == 0;
+        int row = above ? g.Row : g.Row + 1;
+        g.Rows.Insert(row, Empty(g.Columns));
+        return above ? Write(text, g, row + 1, 0, 0) : Write(text, g, row, 0, 0);
+    }
+
+    // Backspace / Delete in a table: an empty row goes; a pipe is never taken (the change then is nothing). Null: an ordinary key.
+    public static MdChange? Erase(string text, int caret, bool backspace)
+    {
+        if (Find(text, caret) is not { } g) return null;
+        bool edge = backspace ? g.At == 0 : g.At >= g.Rows[g.Row][g.Col].Length;
+        if (!edge) return null;
+        if (g.Row > 0 && g.Rows[g.Row].All(c => c.Length == 0))
+        {
+            g.Rows.RemoveAt(g.Row);
+            return Write(text, g, g.Row - 1, g.Columns - 1, g.Rows[g.Row - 1][g.Columns - 1].Length);
+        }
+        return new(caret, 0, "", caret, 0);
+    }
+
+    public static MdChange? Apply(string text, int caret, TableCmd cmd)
+    {
+        if (Find(text, caret) is not { } g) return null;
+        int row = g.Row, col = g.Col;
+        if (cmd == TableCmd.DeleteTable || cmd == TableCmd.DeleteColumn && g.Columns == 1 || cmd == TableCmd.DeleteRow && g.Rows.Count == 1)
+            return new(g.Start, g.Length, "", g.Start, 0);
+        switch (cmd)
+        {
+            case TableCmd.ColumnLeft or TableCmd.ColumnRight:
+                if (cmd == TableCmd.ColumnRight) col++;
+                foreach (var r in g.Rows) r.Insert(col, "");
+                g.Aligns.Insert(col, "---"); break;
+            case TableCmd.RowAbove or TableCmd.RowBelow:
+                if (cmd == TableCmd.RowBelow) row++;
+                g.Rows.Insert(row, Empty(g.Columns)); break;
+            case TableCmd.DeleteColumn:
+                foreach (var r in g.Rows) r.RemoveAt(col);
+                g.Aligns.RemoveAt(col); col = Math.Min(col, g.Columns - 1); break;
+            case TableCmd.DeleteRow: g.Rows.RemoveAt(row); row = Math.Min(row, g.Rows.Count - 1); break;
+        }
+        return Write(text, g, row, col, 0);
+    }
+
+    // Menu: an empty table of two columns and two rows on a line of its own.
+    public static MdChange New(string text, int caret)
+    {
+        int end = text.IndexOf('\n', caret); if (end < 0) end = text.Length;
+        int start = caret == 0 ? 0 : text.LastIndexOf('\n', caret - 1) + 1;
+        bool empty = text[start..end].Trim().Length == 0;
+        int from = empty ? start : end;
+        var table = "|     |     |\n|-----|-----|\n|     |     |";
+        var s = (empty ? "" : "\n\n") + table;
+        return new(from, end - from, s, from + s.Length - table.Length + 2, 0);
+    }
+
+    // Where the cursor may stand: in a cell's room, never on the rule line. `from`: where it was (-1: it was put there, by the mouse).
+    public static int Snap(string text, int caret, int from)
+    {
+        var lines = text.Split('\n');
+        int line = LineIndex(text, caret);
+        if (Block(lines, line) is not var (first, count)) return caret;
+        int start = LineStart(lines, line), column = caret - start;
+        if (line == first + 1)
+        {
+            int next = from >= 0 && from > caret ? first : first + 2;
+            if (next >= first + count) next = first;
+            return Snap(text, LineStart(lines, next) + Math.Min(column, lines[next].Length), -1);
+        }
+        var pipes = Pipes(lines[line]);
+        var cells = Enumerable.Range(0, pipes.Count - 1).Select(i => (A: Math.Min(pipes[i] + 2, pipes[i + 1]), B: Math.Max(Math.Min(pipes[i] + 2, pipes[i + 1]), pipes[i + 1] - 1))).ToList();
+        if (cells.Count == 0 || cells.Any(c => column >= c.A && column <= c.B)) return caret;
+        bool left = from >= start && from > caret, right = from >= start && from < caret;
+        var before = cells.LastOrDefault(c => c.B < column);
+        var after = cells.FirstOrDefault(c => c.A > column);
+        if (column < cells[0].A) return left && line > first ? start - 1 > 0 ? Snap(text, start - 3, -1) : caret : start + cells[0].A;
+        if (column > cells[^1].B) return right && line + 1 < first + count ? Snap(text, start + lines[line].Length + 1, -1) : start + cells[^1].B;
+        return start + (left ? before.B : right ? after.A : column - before.B <= after.A - column ? before.B : after.A);
+    }
+}

@@ -162,6 +162,19 @@ public class TextEditorTests
         Assert.AreEqual(start, Top());
     }, string.Concat(Enumerable.Range(1, 5000).Select(i => $"line {i}\n")));
 
+    [TestMethod] public void A_table_is_shown_with_lines_and_kept_in_line_while_typing() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        var box = editor.Input;
+        box.Select(2, 1); box.SelectedText = "longer";
+        Wait(Task.Delay(100));
+        Assert.AreEqual("| longer | b   |\n|--------|-----|\n| 1      | 2   |", box.Text);
+        Assert.AreEqual(8, box.SelectionStart);
+        editor.Table(TableCmd.RowBelow);
+        Assert.AreEqual(4, box.Text.Split('\n').Length);
+    }, "| a   | b   |\n|-----|-----|\n| 1   | 2   |", ".md");
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

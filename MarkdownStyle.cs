@@ -5,7 +5,7 @@ namespace Twin;
 internal enum MdBlock { Text, Heading1, Heading2, Heading3, Bullet, Number, Quote, Code, Fence, Table, Rule, Comment, Continuation }      // Continuation: a further line of a list item
 
 // What a stretch of a line looks like. Mark: punctuation of Markdown, not seen in the formatted text; with Stays not even on the cursor's line.
-[Flags] internal enum MdLook { None = 0, Mark = 1, Bold = 2, Italic = 4, Strike = 8, Code = 16, Link = 32, Stays = 64 }
+[Flags] internal enum MdLook { None = 0, Mark = 1, Bold = 2, Italic = 4, Strike = 8, Code = 16, Link = 32, Stays = 64, Bar = 128 }      // Bar: a pipe of a table, there but never seen (a line is drawn over it)
 
 internal readonly record struct MdRun(int Start, int Length, MdLook Look);      // Start counts from the line's beginning
 
@@ -72,7 +72,29 @@ internal static class MarkdownStyle
             res.Add(new(start, line, block, depth, runs.ToArray()));
             start += line.Length + 1;
         }
+        Tables(res);
         return res;
+    }
+
+    // Rows of a real table (a rule line second) get their looks. Depth: 3 = the head row, 1 = a further row, 2 = the rule line, 0 = no table.
+    private static void Tables(List<MdLine> res)
+    {
+        for (int i = 0; i < res.Count; i++)
+        {
+            if (res[i].Block != MdBlock.Table || i + 1 >= res.Count || res[i + 1].Block != MdBlock.Table || !RuleLine.IsMatch(res[i + 1].Text)) continue;
+            for (int k = i; k < res.Count && res[k].Block == MdBlock.Table; k++)
+            {
+                var l = res[k];
+                var runs = new List<MdRun>();
+                if (k != i + 1)
+                {
+                    Inline(l.Text, 0, runs);
+                    foreach (Match m in Bar.Matches(l.Text)) runs.Add(new(m.Index, 1, MdLook.Bar));
+                }
+                res[k] = l with { Depth = k == i ? 3 : k == i + 1 ? 2 : 1, Runs = runs.ToArray() };
+            }
+            while (i + 1 < res.Count && res[i + 1].Block == MdBlock.Table) i++;
+        }
     }
 
     // Code first (nothing inside it counts), then links, then bold, italic and struck text.
@@ -107,6 +129,8 @@ internal static class MarkdownStyle
             }
     }
 
+    private static readonly Regex RuleLine = new(@"^\s*\|(\s*:?-+:?\s*\|)+\s*$");
+    private static readonly Regex Bar = new(@"(?<!\\)\|");
     private static readonly Regex Heading = new(@"^\s{0,3}(#{1,6})\s+");
     private static readonly Regex Ruler = new(@"^([-*_])(\s*\1){2,}$");
     private static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])\s+");

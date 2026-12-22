@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
-internal enum MdCmd { Bold, Italic, Strike, Code, Link, Heading1, Heading2, Heading3, Bullet, Number, Quote, Divider, Indent, Outdent }
+internal enum MdCmd { Bold, Italic, Strike, Code, Link, Heading1, Heading2, Heading3, Bullet, Number, Quote, Divider, Table, Indent, Outdent }
 
 // One replacement in the text and the selection after it.
 internal readonly record struct MdChange(int Start, int Length, string Text, int SelStart, int SelLength);
@@ -19,6 +19,7 @@ internal static class MarkdownEdit
         MdCmd.Code => Mark(text, start, length, "`"),
         MdCmd.Link => Link(text, start, length),
         MdCmd.Divider => Divider(text, start + length),
+        MdCmd.Table => MarkdownTable.New(text, start + length),
         MdCmd.Indent or MdCmd.Outdent => Level(text, start, length, cmd == MdCmd.Indent),
         _ => Block(text, start, length, cmd),
     };
@@ -161,7 +162,7 @@ internal static class MarkdownEdit
     }
 
     // Only what differs is replaced, so that nothing else is selected or styled anew.
-    private static MdChange Change(string old, string now, int selStart, int selLength)
+    internal static MdChange Change(string old, string now, int selStart, int selLength)
     {
         int head = 0, tail = 0, most = Math.Min(old.Length, now.Length);
         while (head < most && old[head] == now[head]) head++;
@@ -253,7 +254,7 @@ internal static class MarkdownEdit
         return string.Join("\n", lines);
     }
 
-    // Enter in a list: the next item (a task stays a task); on an empty one a level out, at the first level the end of the list. Null: an ordinary Enter.
+    // Enter in a list: the next item (a task stays a task); on an empty one an empty line. Null: an ordinary Enter.
     public static MdChange? Enter(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -264,11 +265,8 @@ internal static class MarkdownEdit
         if (owner == i)
         {
             if (caret < line + m.Length) return null;
-            if (lines[i][(m.Length + task)..].Trim().Length == 0)
-            {
-                if (m.Groups[1].Length > 0 && Level(text, caret, 0, deeper: false) is { } up) return up;
-                return Change(text, text[..line] + text[(line + lines[i].Length)..], line, 0);
-            }
+            // on an empty item: an empty line before it, the list goes on (Backspace takes the bullet away)
+            if (lines[i][(m.Length + task)..].Trim().Length == 0) return new(line, 0, "\n", caret + 1, 0);
         }
         // behind an item that has sub-items the new one is the first of them
         if (owner == i && caret == line + lines[i].Length && i + 1 < lines.Length && Item.Match(lines[i + 1]) is { Success: true } child && child.Groups[1].Length > m.Groups[1].Length)
