@@ -258,7 +258,7 @@ internal sealed partial class MainForm : ThemedForm
             var cols = _s.Columns.Split(',');
             p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus"); p.ColGit = !cols.Contains("nogit");
             p.ColumnsRequested += ShowColumns;
-            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.Intercept = HintKey;
+            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetTiles(x.Path, x.Tiles); p.Intercept = HintKey;
         }
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
@@ -326,7 +326,8 @@ internal sealed partial class MainForm : ThemedForm
         return Places.Quick().Concat(Places.Extra()).Any(x => PaneLocation.Same(x.Path, path));
     }
 
-    private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) _active.Navigate(p); else _active.ShowMessage("No favorite on this key"); }
+    private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) OpenFavorite(_active, p); else _active.ShowMessage("No favorite on this key"); }
+    private void OpenFavorite(PaneView pane, string path) => pane.Navigate(path, tiles: _saved.InTiles(path));
 
     // Other windows may have saved places meanwhile.
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); }
@@ -366,7 +367,7 @@ internal sealed partial class MainForm : ThemedForm
                 name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(p).DisplayName(p));
                 if (name == null) return;
             }
-            int n = _saved.Add(p, name?.Trim());
+            int n = _saved.Add(p, name?.Trim(), pane.Tiles);
             pane.ShowMessage(n <= 9 ? $"Favorite added: {FavKey(n)}" : "Favorite added (places menu)");
         }
         _l.Invalidate(); _r.Invalidate();

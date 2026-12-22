@@ -279,9 +279,10 @@ internal sealed partial class PaneView : Control
     private void ForgetKept() { if (!_kept) return; _kept = false; _msg = ""; Invalidate(); }
 
     // ---- navigation / loading -----------------------------------------------------------------------------------
-    public void Navigate(string path, string? focus = null, bool push = true)
+    public void Navigate(string path, string? focus = null, bool push = true, bool tiles = false)
     {
         ForgetKept(); CancelEdit(false);
+        _wantTiles = tiles ? path : null;
         if (!InResults) EndSearch(false);      // results stay until the place has opened
         _nav.Go(path, focus, push ? Here() : null);
     }
@@ -385,6 +386,7 @@ internal sealed partial class PaneView : Control
         UpdateCanTiles(); Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
+        if (_wantTiles is { } want) { _wantTiles = null; if (PaneLocation.Same(want, path)) ToggleTiles(); }
     }
 
     // ---- git ---------------------------------------------------------------------------------------------------

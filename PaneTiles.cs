@@ -40,7 +40,7 @@ internal sealed partial class PaneView
     // otherwise the gallery would be drawn with squares and jump a moment later.
     public async void ToggleTiles()
     {
-        if (_tiles) { LeaveTiles(); return; }
+        if (_tiles) { LeaveTiles(); SayView(); return; }
         if (!CanTiles || _entering) return;
         if (SizesToRead() is { } need)
         {
@@ -52,7 +52,13 @@ internal sealed partial class PaneView
             SizesToRead();      // (what arrived meanwhile and is known already)
         }
         EnterTiles();
+        SayView();
     }
+
+    // The view the user has switched to (not one that ends by itself), for whoever remembers it: a favorite does.
+    public event Action<PaneView>? ViewSwitched;
+    private void SayView() { if (!InResults) ViewSwitched?.Invoke(this); }
+    private string? _wantTiles;      // the place being opened is to be shown as tiles
 
     private bool _entering;      // the sizes are being read before the tiles are shown
 
@@ -126,7 +132,7 @@ internal sealed partial class PaneView
             case Keys.Down: to = g.Down(_cursor); break;
             case Keys.PageUp: to = g.Page(_cursor, -1); break;
             case Keys.PageDown: to = g.Page(_cursor, 1); break;
-            case Keys.Back: if (shift) return false; LeaveTiles(); return true;      // (there is no folder above: back to the list)
+            case Keys.Back: if (shift) return false; ToggleTiles(); return true;      // (there is no folder above: back to the list)
             default: return false;
         }
         if (shift) ShiftMove(to, false); else MoveTo(to);

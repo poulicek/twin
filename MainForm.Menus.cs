@@ -45,7 +45,7 @@ internal sealed partial class MainForm
         if (favs.Count > 0)
         {
             m.AddSeparator();
-            foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{FavKey(f.Number)}" : ""), () => pane.Navigate(f.Path), f.There, PaneLocation.Same(f.Path, cur));
+            foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{FavKey(f.Number)}" : ""), () => OpenFavorite(pane, f.Path), f.There, PaneLocation.Same(f.Path, cur));
         }
         m.AddSeparator();
         AddOnline(m, pane);

@@ -52,6 +52,17 @@ public class SettingsTests
         p.SetHome(null); Assert.AreEqual(Places.Home, p.Home);
     }
 
+    [TestMethod] public void A_favorite_keeps_its_view()
+    {
+        var a = Load(); var p = new SavedPlaces(a); p.Add(@"C:\pics", null, tiles: true); p.Add(@"C:\docs", null);
+        var other = Load(); var q = new SavedPlaces(other);
+        Assert.IsTrue(q.InTiles(@"C:\pics\")); Assert.IsFalse(q.InTiles(@"C:\docs"));
+        p.SetTiles(@"C:\docs", true); p.SetTiles(@"C:\pics", false); other.Refresh();
+        Assert.IsTrue(q.InTiles(@"C:\docs")); Assert.IsFalse(q.InTiles(@"C:\pics"));
+        p.SetTiles(@"C:\elsewhere", true); Assert.IsFalse(p.InTiles(@"C:\elsewhere"));      // only favorites have a view
+        p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteTiles.Contains(@"C:\docs"));
+    }
+
     [TestMethod] public void A_missing_favorite_keeps_its_number()
     {
         var p = new SavedPlaces(Load()); p.Add(Path.Combine(_dir, "gone"), null); p.Add(_dir, null);

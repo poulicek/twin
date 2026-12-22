@@ -64,7 +64,7 @@ internal sealed partial class MainForm
             left.Add(new(n.ToString(), Places.NameOf(p), () => _active.Navigate(p)));
         }
         // favourites have their own keys (Ctrl+Shift+1..9, shown here as Shift+1..9), the digits stay with the preset folders
-        var favRows = _saved.Favorites().Take(9).Select(f => new HintOverlay.Row("\u21E7" + f.Number, f.Name, () => _active.Navigate(f.Path), !f.There)).ToList();      // dim = cannot be reached now
+        var favRows = _saved.Favorites().Take(9).Select(f => new HintOverlay.Row("\u21E7" + f.Number, f.Name, () => OpenFavorite(_active, f.Path), !f.There)).ToList();      // dim = cannot be reached now
         static string L(Cmd c) => Commands.Letter(c);
         var here = At(_active, none: true);
         HintOverlay.Row Row(string key, string text, Cmd c) => new(key, text, () => Do(c), Commands.For(c, here).Can == Can.Never);      // dim = does not work in this place

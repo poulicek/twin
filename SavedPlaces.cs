@@ -22,14 +22,19 @@ internal sealed class SavedPlaces(Settings s)
     private static int IndexOf(Settings x, string path) => x.Favorites.FindIndex(f => PaneLocation.Same(f, path));
     public bool IsFavorite(string path) => IndexOf(s, path) >= 0;
 
+    // The view a favorite opens in: tiles or the list.
+    public bool InTiles(string path) => s.FavoriteTiles.Any(t => PaneLocation.Same(t, path));
+    private static void Mark(Settings x, string path, bool tiles) { x.FavoriteTiles.RemoveAll(t => PaneLocation.Same(t, path)); if (tiles) x.FavoriteTiles.Add(path); }
+    public void SetTiles(string path, bool tiles) { if (IsFavorite(path) && InTiles(path) != tiles) s.Change(x => Mark(x, path, tiles)); }
+
     // Returns its number.
-    public int Add(string path, string? name)
+    public int Add(string path, string? name, bool tiles = false)
     {
-        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; });
+        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; Mark(x, path, tiles); });
         return IndexOf(s, path) + 1;
     }
 
-    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
+    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], false); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
 
     public List<Favorite> Favorites()
     {
