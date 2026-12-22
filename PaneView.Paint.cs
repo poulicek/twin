@@ -357,7 +357,7 @@ internal sealed partial class PaneView
     {
         int y = Height - _statH;
         Gfx.Line(g, p.Stroke, Px(8), y, Width - Px(8), y);
-        string text; Color col = p.Dim;
+        string text; Color col = p.Dim; bool isProps = false;
         if (_busy > 0) { text = _msg.Length > 0 ? _msg : _busyText; col = p.AccentText; }
         else if (_msg.Length > 0) { text = _msg; col = p.SelText; }
         else if (_results is { } found) { text = SearchStatus(found); col = p.AccentText; }
@@ -367,7 +367,7 @@ internal sealed partial class PaneView
             var sel = Summary(true);
             var all = Summary(false);
             if (sel.Files + sel.Dirs > 0) { text = $"{sel.Files + sel.Dirs} of {all.Files + all.Dirs} selected · {Native.FormatSize(sel.Size)}"; col = p.SelText; }
-            else if (PropsLine() is { Length: > 0 } props) text = props;      // the item under the cursor (on "..": the open folder)
+            else if (PropsLine() is { Length: > 0 } props) (text, isProps) = (props, true);      // the item under the cursor (on "..": the open folder)
             else if (Tiles) text = $"{Media.Count(_items)} · {Native.FormatSize(all.Size)}";
             else text = _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
         }
@@ -378,6 +378,9 @@ internal sealed partial class PaneView
             right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
-        TextRenderer.DrawText(g, text, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH), col, Gfx.Cell);
+        var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);
+        PlaceProps(g, isProps ? text : "", room);
+        if (_hoverProps && _propsClick) { Gfx.FillRound(g, p.Hover, _rProps, Px(4)); col = p.Text; }
+        TextRenderer.DrawText(g, text, _small, room, col, Gfx.Cell);
     }
 }

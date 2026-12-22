@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
-// PaneView: mouse, tooltips of the address-bar buttons, rubber band, dragging out.
+// PaneView: mouse, tooltips (address-bar buttons, cut off properties), rubber band, dragging out.
 internal sealed partial class PaneView
 {
     // ---- mouse --------------------------------------------------------------------------------------------------
@@ -42,7 +42,8 @@ internal sealed partial class PaneView
     // On the strip of the scrollbar (not on the row beside it)?
     private bool OnBar(Point p) => p.X >= Width - Px(16) && p.Y >= RowsTop && p.Y < RowsTop + RowsHeight && !ThumbRect().IsEmpty;
 
-    // ---- tooltips for the address-bar buttons (themed, with the shortcut) ----
+    // ---- tooltips: the address-bar buttons (themed, with the shortcut) and a cut off properties line (one fact per line) ----
+    private const TextFormatFlags TipText = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
     private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
     private string _tipText = "";
     private void InitTips()
@@ -50,7 +51,7 @@ internal sealed partial class PaneView
         _tip.Popup += (_, e) =>
         {
             var t = _tip.GetToolTip(e.AssociatedControl!);
-            var sz = TextRenderer.MeasureText(t, _small, Size.Empty, TextFormatFlags.NoPadding);
+            var sz = TextRenderer.MeasureText(t, _small, Size.Empty, TipText);
             e.ToolTipSize = new Size(sz.Width + Px(18), sz.Height + Px(12));
         };
         _tip.Draw += (_, e) =>
@@ -58,14 +59,17 @@ internal sealed partial class PaneView
             var p = Theme.P;
             e.Graphics.Clear(Theme.Blend(p.Dialog, p.Text, 0.05));
             using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.14))) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-            TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, e.Bounds, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (e.ToolTipText!.Contains('\n')) TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, Rectangle.Inflate(e.Bounds, -Px(9), -Px(6)), p.Text, TipText);
+            else TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, e.Bounds, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TipText);
         };
     }
     private void UpdateTip(int btn, int icon)
     {
         string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
         if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 13 => "Exact match (* ? wildcards, regular expression)", 6 => "Close search (Esc)", _ => "" };
+        if (t.Length == 0 && _hoverProps) t = _propsTip;
         if (t == _tipText) return;
+        _tip.AutoPopDelay = _hoverProps ? 30000 : 8000;      // (the properties take longer to read)
         _tipText = t;
         _tip.Hide(this);
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
@@ -93,6 +97,7 @@ internal sealed partial class PaneView
         if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
         if (_edit.Visible) CancelEdit(true);
+        if (e.Button == MouseButtons.Left && _rProps.Contains(e.Location)) { _tip.Hide(this); if (_propsClick && e.Clicks == 1) ShowProps(); return; }      // (a double click opens one window)
         if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowsTop + (now - _top) * _rowH + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
         if (e.Y < _barH)
         {
@@ -269,6 +274,8 @@ internal sealed partial class PaneView
             if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
         }
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
+        bool hp = _rProps.Contains(e.Location);
+        if (hp != _hoverProps) { _hoverProps = hp; Invalidate(); }
         UpdateTip(hb, hi);
         string hh = HeaderAt(e.Location);
         if (hh != _hoverHdr) { _hoverHdr = hh; Invalidate(); }
@@ -279,6 +286,7 @@ internal sealed partial class PaneView
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
+        if (_hoverProps) { _hoverProps = false; Invalidate(); }
         if (_hoverHdr.Length > 0) { _hoverHdr = ""; Invalidate(); }
         if (_tileHover != -1) { _tileHover = -1; Invalidate(); }
         if (_hoverCrumb != -1 || _hoverBtn != -1 || _hoverThumb || _hoverAddr) { _hoverCrumb = -1; _hoverBtn = -1; _hoverThumb = false; _hoverAddr = false; _hoverIcon = 0; Invalidate(); }

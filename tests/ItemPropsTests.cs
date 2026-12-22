@@ -32,6 +32,12 @@ public class ItemPropsTests
         Assert.AreEqual("", ItemProps.Status(File(-1, dir: true) with { Time = default }, null, Array.Empty<PropFact>()));
     }
 
+    [TestMethod] public void The_tooltip_of_a_cut_off_line_has_one_fact_per_line()
+    {
+        var line = ItemProps.Status(File(), "3 files · 1 KB", new[] { new PropFact("Type", "JPEG image"), new PropFact("Length", "0:01:23") });
+        Assert.AreEqual("1.5 KB (1,500 bytes)\n21 Dec 2026, 13:05\n3 files · 1 KB\nJPEG image\nLength: 0:01:23", ItemProps.Tip(line));
+    }
+
     [TestMethod] public void The_extra_text_of_the_open_folder_sits_between_the_two()
         => Assert.AreEqual("21 Dec 2026, 13:05  ·  3 files  ·  File folder", ItemProps.Status(File(-1, dir: true), "3 files", new[] { new PropFact("Type", "File folder") }));
 

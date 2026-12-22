@@ -30,12 +30,17 @@ internal static class ItemProps
 
     public static PropFact Modified(DateTime t) => new("Modified", t.ToString("d MMM yyyy, HH:mm"));
 
+    private const string Gap = "  ·  ";      // between the facts of the status line
+
+    // The status line as a tooltip shows it (when the window is too narrow for it): one fact per line.
+    public static string Tip(string status) => status.Replace(Gap, "\n");
+
     // What is known at once comes first and stays as it is; what Windows tells later (type, media properties) is added after it, so the text only grows.
     public static string Status(PropItem it, string? extra, IReadOnlyList<PropFact> shell)
-        => string.Join("  ·  ", new[] { Line(Basic(it)), extra ?? "", Line(shell) }.Where(s => s.Length > 0));
+        => string.Join(Gap, new[] { Line(Basic(it)), extra ?? "", Line(shell) }.Where(s => s.Length > 0));
 
     // One line: type, size, date and attributes say only their value, the rest says what it is ("Dimensions: 4000 x 3000").
-    public static string Line(IEnumerable<PropFact> rows) => string.Join("  ·  ", rows.Select(r => r.Label is "Type" or "Size" or "Modified" or "Attributes" ? r.Value : r.Label + ": " + r.Value));
+    public static string Line(IEnumerable<PropFact> rows) => string.Join(Gap, rows.Select(r => r.Label is "Type" or "Size" or "Modified" or "Attributes" ? r.Value : r.Label + ": " + r.Value));
 }
 
 // Properties from the Windows property system (what Explorer's Details pane shows), formatted by Windows too (so as the user's language and settings say).
