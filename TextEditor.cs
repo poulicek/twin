@@ -42,7 +42,11 @@ internal sealed partial class TextEditor : Control
         _box.GotFocus += (_, _) => { Restyle(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => _keyed = false;
         // typing over a selection in a table: its words go, then the letter comes
-        _box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar)) ClearCells(); };
+        _box.KeyPress += (_, e) =>
+        {
+            if (!char.IsControl(e.KeyChar)) ClearCells();
+            if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
+        };
         _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);

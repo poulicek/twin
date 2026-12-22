@@ -121,6 +121,19 @@ public class MarkdownEditTests
         Assert.AreEqual(0, MarkdownEdit.Home("ab", 2).SelStart);
     }
 
+    [TestMethod] public void Switching_between_bullets_and_numbers_starts_a_sub_list()
+    {
+        static string Typed(string s) { var (x, at, _) = Read(s); return MarkdownEdit.Nest(x, at) is { } c ? Show(x.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
+        Assert.AreEqual("- a\n  1. |", Typed("- a\n- 1. |"));      // typed behind the bullet Enter made
+        Assert.AreEqual("1. a\n   - |", Typed("1. a\n2. - |"));
+        Assert.AreEqual("- a\n  1. |", Typed("- a\n1. |"));         // typed on a line of its own
+        Assert.AreEqual("1. |", Typed("- 1. |"));                      // nothing to nest under
+        Assert.AreEqual("- a\n- - |", Typed("- a\n- - |"));
+        Assert.AreEqual("- a\n- b|", Typed("- a\n- b|"));
+        Assert.AreEqual("- a\n  1. b|", Done("- a\n- b|", MdCmd.Number));      // by the menu too
+        Assert.AreEqual("1. a|", Done("- a|", MdCmd.Number));
+    }
+
     [TestMethod] public void Delete_at_the_end_brings_up_the_words_only()
     {
         static string Del(string s) { var (x, at, _) = Read(s); return MarkdownEdit.Delete(x, at) is { } c ? Show(x.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }

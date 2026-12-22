@@ -205,6 +205,12 @@ internal sealed partial class TextEditor
         if (_markdown && Writable && MarkdownTable.Apply(_box.Text, _box.SelectionStart, cmd) is { } c) Make(c);
     }
 
+    // A number typed where bullets are (or the other way round) starts a sub-list.
+    private void NestList()
+    {
+        if (Plain && MarkdownEdit.Nest(_box.Text, _box.SelectionStart) is { } c) Make(c);
+    }
+
     // Undo, redo, discard: what comes back is not lined up again.
     private void AsItWas(Action change)
     {

@@ -21,7 +21,7 @@ internal static class MarkdownEdit
         MdCmd.Divider => Divider(text, start + length),
         MdCmd.Table => MarkdownTable.New(text, start + length),
         MdCmd.Indent or MdCmd.Outdent => Level(text, start, length, cmd == MdCmd.Indent),
-        _ => Block(text, start, length, cmd),
+        _ => Switched(text, start, length, cmd),
     };
 
     private static int LineStart(string t, int at) => at <= 0 ? 0 : t.LastIndexOf('\n', at - 1) + 1;
@@ -117,6 +117,55 @@ internal static class MarkdownEdit
     }
 
     // ---- headings, lists, quotes, levels ----
+    // One item changed between bullet and number, by the menu: it becomes a sub-list of the item before it.
+    private static MdChange? Switched(string text, int start, int length, MdCmd cmd)
+    {
+        if (Block(text, start, length, cmd) is not { } c) return null;
+        if (cmd is not (MdCmd.Bullet or MdCmd.Number) || text.AsSpan(start, length).Contains('\n')) return c;
+        var all = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+        if (Under(all, c.SelStart) is not { } nested) return c;
+        var made = all.Remove(nested.Start, nested.Length).Insert(nested.Start, nested.Text);
+        return Change(text, made, nested.SelStart, c.SelLength);
+    }
+
+    // The item at the cursor, moved under the one before it if that is one of the other kind at the same indent. Null: it is not.
+    private static MdChange? Under(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int i = LineIndex(text, caret);
+        var mine = Item.Match(lines[i]);
+        if (!mine.Success) return null;
+        for (int k = i - 1; k >= 0 && (lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2); k--)
+        {
+            var m = Item.Match(lines[k]);
+            if (!m.Success || m.Groups[1].Length > mine.Groups[1].Length) continue;
+            return m.Groups[1].Length == mine.Groups[1].Length && Ordered(m.Groups[2].Value) != Ordered(mine.Groups[2].Value) ? Level(text, caret, 0, deeper: true) : null;
+        }
+        return null;
+    }
+
+    private static bool Ordered(string mark) => char.IsDigit(mark[0]);
+
+    // A list mark just typed (the cursor behind its space) on an item of the other kind, or right below one: a sub-list starts. Null: nothing of the sort.
+    public static MdChange? Nest(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int i = LineIndex(text, caret), line = Offset(lines, i);
+        var m = Typed.Match(lines[i]);
+        if (!m.Success || caret != line + lines[i].Length) return null;
+        var all = text;
+        if (m.Groups[2].Success)      // typed behind the mark that Enter had made: it takes that one's place
+        {
+            if (Ordered(m.Groups[2].Value) == Ordered(m.Groups[3].Value)) return null;
+            all = text[..line] + m.Groups[1].Value + m.Groups[3].Value + " " + text[caret..];
+        }
+        int at = caret - (text.Length - all.Length);
+        if (Under(all, at) is { } c) return Change(text, all.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0);
+        return all == text ? null : Change(text, all, at, 0);
+    }
+
+    private static readonly Regex Typed = new(@"^(\s*)(?:([-*+]|\d{1,3}[.)])[ \t]+(?:\[[ xX]\] )?)?([-*+]|\d{1,3}[.)])[ \t]+$");
+
     private static MdChange? Block(string text, int start, int length, MdCmd cmd)
     {
         int first = LineStart(text, start), last = LineEnd(text, length > 0 && text[start + length - 1] == '\n' ? start + length - 1 : start + length);
