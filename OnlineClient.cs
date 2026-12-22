@@ -124,17 +124,16 @@ internal sealed class OnlineHttp(string service, string tokenHost, Func<string?,
         protected override void Dispose(bool disposing) { if (disposing) response.Dispose(); base.Dispose(disposing); }
     }
 
-    // The contents at `url` into the file `target`. Nothing is left behind by a download that was stopped, went silent or ended early.
-    public void Fetch(string url, string? who, string target)
+    // Contents (`Open`, or what a client made of them) into the file `target`. Nothing is left behind by a download that was stopped, went silent or ended early.
+    public static void Save(Stream from, string target)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var from = Open(url, who);
         var part = Transfer.Part(target);
         try
         {
             using (var fs = File.Create(part))
             {
-                long total = ((Contents)from).Total;
+                long total = from is Contents c ? c.Total : from.Length;
                 var buf = new byte[1 << 17]; long done = 0;
                 for (int n; (n = from.Read(buf, 0, buf.Length)) > 0;) { fs.Write(buf, 0, n); done += n; Work?.Report(done, total); CheckStop(); }
             }
@@ -183,8 +182,9 @@ internal static class OnlineTree
     {
         List<Entry> Read(string dir, Regex? filter);
         void CreateFolder(string parent, string name);                          // refused with status 409 when the name is taken
-        void DownloadFile(string path, string target, DateTime time);           // default time: the item's own; the internet mark as `Marked` says
-        Stream OpenRead(string path);                                           // the contents as they arrive, nothing on the disk
+        Stream OpenRead(string path);                                           // the contents of a file: the one way to them (download, open, drag)
+        DateTime TimeOf(string path);                                           // its last change, asked where the caller has none; default = unknown
+        bool Marked(string path);                                               // somebody else's: a copy on disk carries the "from the internet" mark
         void UploadFile(string local, string dest);                             // creates the file or replaces the contents of the one that is there
         void Copy(OnlineItem item, string destDir, string name, bool move);     // on the server (or through a temporary copy where it cannot)
         void Delete(string path);
@@ -222,7 +222,14 @@ internal static class OnlineTree
             Directory.CreateDirectory(target);
             Transfer.Each(c.Read(src, null), e => e.Name, e => DownloadTree(c, OnlinePath.Join(src, e.Name), e.IsDir, e.Time, target, e.Name));
         }
-        else c.DownloadFile(src, target, time);
+        else DownloadFile(c, src, target, time);
+    }
+
+    // a file of the service into a file on disk; default time = the item's own
+    private static void DownloadFile(IClient c, string path, string target, DateTime time)
+    {
+        using (var from = c.OpenRead(path)) OnlineHttp.Save(from, target);
+        OnlineHttp.Finish(target, time != default ? time : c.TimeOf(path), c.Marked(path));
     }
 
     // a local file or folder (with everything below) into a folder of the service; links are not followed
@@ -252,7 +259,7 @@ internal static class OnlineTree
 
     // a file opened with its program (Enter): a temporary local copy; time = its last change, a changed file is another copy
     public static string CopyToOpen(IClient c, string path, DateTime time) =>
-        TempCopies.Default.ToOpen($"{path}|{time.Ticks}", SafeName(OnlinePath.Leaf(path)), target => c.DownloadFile(path, target, default));
+        TempCopies.Default.ToOpen($"{path}|{time.Ticks}", SafeName(OnlinePath.Leaf(path)), target => DownloadFile(c, path, target, default));
 
     // What a link leads to, opened by the first account it is shared with: `first` is asked first, then the others (or `first` alone when nobody is signed in).
     public static T FirstThatOpens<T>(List<string?> signedIn, string? first, Func<string?, T> open)

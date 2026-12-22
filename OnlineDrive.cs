@@ -323,8 +323,9 @@ internal static class OnlineDrive
     {
         public List<Entry> Read(string dir, Regex? filter) => OnlineDrive.Read(dir, filter);
         public void CreateFolder(string parent, string name) => OnlineDrive.CreateFolder(parent, name);
-        public void DownloadFile(string path, string target, DateTime time) => OnlineDrive.DownloadFile(path, target, time);
         public Stream OpenRead(string path) => OnlineDrive.OpenRead(path);
+        public DateTime TimeOf(string path) => OnlineDrive.TimeOf(path);
+        public bool Marked(string path) => OnlineDrive.Marked(path);
         public void UploadFile(string local, string dest) => OnlineDrive.UploadFile(local, dest);
         public void Copy(OnlineItem item, string destDir, string name, bool move) => CloudToCloud(item, destDir, name, move);
         public void Delete(string path) => OnlineDrive.Delete(path);
@@ -341,11 +342,16 @@ internal static class OnlineDrive
 
     // a file opened with its program (Enter): a temporary local copy
     public static string CopyToOpen(string path, DateTime time) => OnlineTree.CopyToOpen(Files, path, time);
-    // a file dragged out of Twin: read by the target as it arrives
+    // Graph answers with a redirect to a pre-authorised address of the contents
     public static Stream OpenRead(string path)
     {
         var from = Url(path, "/content");
         return Web.Open(from.Url, from.Who);
+    }
+
+    private static DateTime TimeOf(string path)
+    {
+        try { return Get(Url(path) + "?$select=lastModifiedDateTime").TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt) ? dt.ToLocalTime() : default; } catch { return default; }
     }
 
     private static void CloudToCloud(OnlineItem it, string destDir, string name, bool move)
@@ -391,15 +397,6 @@ internal static class OnlineDrive
 
     // files that come from somebody else's link carry the "from the internet" mark, like a browser download
     private static bool Marked(string path) => !OnlinePath.IsAccount(OnlinePath.Split(path).Mount);
-
-    // Graph answers with a redirect to a pre-authorised address of the contents
-    private static void DownloadFile(string path, string target, DateTime time)
-    {
-        var to = Url(path, "/content");
-        Web.Fetch(to.Url, to.Who, target);
-        if (time == default) try { if (Get(Url(path) + "?$select=lastModifiedDateTime").TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) time = dt.ToLocalTime(); } catch { }      // dragged from another window
-        OnlineHttp.Finish(target, time, Marked(path));
-    }
 
     private const int Chunk = 327680 * 32;              // upload sessions want multiples of 320 KiB
 

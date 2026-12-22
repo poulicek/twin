@@ -365,8 +365,9 @@ internal static class GoogleDrive
     {
         public List<Entry> Read(string dir, Regex? filter) => GoogleDrive.Read(dir, filter);
         public void CreateFolder(string parent, string name) => GoogleDrive.CreateFolder(parent, name);
-        public void DownloadFile(string path, string target, DateTime time) => GoogleDrive.DownloadFile(path, target, time);
         public Stream OpenRead(string path) => GoogleDrive.OpenRead(path);
+        public DateTime TimeOf(string path) => Resolve(path).Time;
+        public bool Marked(string path) => GoogleDrive.Marked(path);
         public void UploadFile(string local, string dest) => GoogleDrive.UploadFile(local, dest);
         public void Copy(OnlineItem item, string destDir, string name, bool move) => CopyWithin(item, destDir, name, move);
         public void Delete(string path) => GoogleDrive.Delete(path);
@@ -408,31 +409,15 @@ internal static class GoogleDrive
     }
 
     // ---- downloads and uploads --------------------------------------------------------------------------------------
-    private static void DownloadFile(string path, string target, DateTime time)
-    {
-        var (n, url) = Contents(path);
-        Web.Fetch(url, Who(path), target);
-        OnlineHttp.Finish(target, time != default ? time : n.Time, Marked(path));
-    }
-
-    // a file dragged out of Twin: read by the target as it arrives. An export is taken whole into memory first (Drive limits it to 10 MB): its
-    // size is only known then, the listing says another one.
+    // An export is taken whole into memory (Drive limits it to 10 MB): its size is only known then, the listing says another one.
     public static Stream OpenRead(string path)
-    {
-        var (n, url) = Contents(path);
-        var from = Web.Open(url, Who(path));
-        if (n.ExportMime == null) return from;
-        using (from) { var all = new MemoryStream(); from.CopyTo(all); all.Position = 0; return all; }
-    }
-
-    // where the contents of a file are asked for
-    private static (Node Node, string Url) Contents(string path)
     {
         var n = Resolve(path);
         if (n.IsDir) throw new OnlineException("This is a folder");
-        if (n.ExportMime != null) return (n, Api + $"files/{Esc(n.Target)}/export?mimeType={Esc(n.ExportMime)}");
-        if (n.Mime.StartsWith(AppsMime, StringComparison.Ordinal)) throw new OnlineException("This kind of Google Drive item cannot be downloaded");
-        return (n, Api + $"files/{Esc(n.Target)}?alt=media&supportsAllDrives=true");
+        if (n.ExportMime == null && n.Mime.StartsWith(AppsMime, StringComparison.Ordinal)) throw new OnlineException("This kind of Google Drive item cannot be downloaded");
+        var from = Web.Open(Api + (n.ExportMime != null ? $"files/{Esc(n.Target)}/export?mimeType={Esc(n.ExportMime)}" : $"files/{Esc(n.Target)}?alt=media&supportsAllDrives=true"), Who(path));
+        if (n.ExportMime == null) return from;
+        using (from) { var all = new MemoryStream(); from.CopyTo(all); all.Position = 0; return all; }
     }
 
     // files that come from somebody else (shared with the user, or from a link) carry the "from the internet" mark, like a browser download (as on OneDrive)
