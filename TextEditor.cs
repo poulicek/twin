@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Twin;
 
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
-// plain; Markdown is formatted (TextEditor.Look). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
+// shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
 // TextEditor.Commands, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
@@ -18,7 +18,7 @@ internal sealed partial class TextEditor : Control
     private readonly System.Windows.Forms.Timer _auto = new();
     private TextDocument? _doc;
     private string _path = "";
-    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _making;
+    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _making, _converting;
     private int _at;                          // where the cursor was
 
     public event Action? StatusChanged;
@@ -26,7 +26,6 @@ internal sealed partial class TextEditor : Control
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
     internal RichTextBox Input => _box;
-    internal bool PlainText => (_box.TextMode & 1) != 0;
 
     public TextEditor()
     {
@@ -50,9 +49,9 @@ internal sealed partial class TextEditor : Control
     // break what is being selected.
     private void CursorMoved()
     {
-        if (!_markdown || _styling || _filling || _making) return;
+        if (_styling || _filling || _making) return;
         if (Box.Held) { _bar?.Hide(); return; }
-        if (_box.SelectionLength == 0)
+        if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownEdit.Snap(Lines(), at, _wentLeft ? _at : -1);
             if (to != at) { _box.Select(to, 0); return; }
@@ -100,7 +99,7 @@ internal sealed partial class TextEditor : Control
     private void Fill(string text)
     {
         _filling = true;
-        _box.Prepare(_markdown, Four());
+        _box.Prepare(Four());
         _box.Text = text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
@@ -219,9 +218,9 @@ internal sealed partial class TextEditor : Control
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme(); }
 
-        // Empties the box for a text: tab stops, then the mode, with many steps of undo. The stops can be set only while it is not plain, the mode only
-        // while it is empty and has nothing to undo. Markdown needs a look per character, plain text must have none.
-        public void Prepare(bool rich, double tab)
+        // Empties the box for a text: tab stops and many steps of undo, set while there is nothing in it. Always rich: the box ignores line spacing in
+        // its plain mode (text still goes in and out as text only).
+        public void Prepare(double tab)
         {
             Text = ""; ClearUndo();
             SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 2 | 8 /* rich, many steps of undo */, null);
@@ -230,8 +229,8 @@ internal sealed partial class TextEditor : Control
             SelectionBullet = false; SelectionIndent = 0;
             SelectionTabs = Enumerable.Range(1, 32).Select(i => (int)Math.Round(i * tab)).ToArray();
             ClearUndo();
-            if (!rich) SendMessage(Handle, 0x459, 1 | 8 /* plain */, null);
         }
+
         public event Action? Released, Painted, Scrolled;
         public event Action<Point>? MenuAsked;
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
@@ -252,10 +251,10 @@ internal sealed partial class TextEditor : Control
             }
         }
 
-        // Lines one and a half apart, the whole text.
+        // Lines 1.2 apart, the whole text.
         public void SpaceLines()
         {
-            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 1 /* one and a half */ };
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 5 /* in twentieths of a line */, LineSpacing = 24 };
             SelectAll();
             SendMessagePara(Handle, 0x447 /* EM_SETPARAFORMAT */, 0, ref f);
         }
@@ -281,8 +280,6 @@ internal sealed partial class TextEditor : Control
 
         protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x02000000 /* WS_CLIPCHILDREN: the dividers are not painted over */; return p; } }
 
-        public int TextMode => (int)SendMessageValue(Handle, 0x45A /* EM_GETTEXTMODE */, 0, 0);
-
         // The selection replaced, as one step that can be undone.
         public void Replace(string text) => SendMessage(Handle, 0xC2 /* EM_REPLACESEL */, 1, text);
 
@@ -303,6 +300,5 @@ internal sealed partial class TextEditor : Control
     public static bool DraggingText => Box.Dragging > 0;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, string? l);
-    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageValue(IntPtr h, int msg, nint w, nint l);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string? app, string? ids);
 }

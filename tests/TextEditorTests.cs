@@ -40,7 +40,6 @@ public class TextEditorTests
     [TestMethod] public void Typing_is_saved_and_discarding_brings_the_file_back() => OnItsThread((editor, path) =>
     {
         Assert.IsFalse(editor.Changed);
-        Assert.IsTrue(editor.PlainText);
         var two = editor.Input.Text.IndexOf("two", StringComparison.Ordinal);
         Assert.IsTrue(editor.Input.GetPositionFromCharIndex(two).X < 40, "a tab is four characters");
         editor.Input.Select(0, 0); editor.Input.SelectedText = "new ";
@@ -71,7 +70,6 @@ public class TextEditorTests
     [TestMethod] public void Markdown_is_formatted_and_saved_as_its_source() => OnItsThread((editor, path) =>
     {
         var box = editor.Input;
-        Assert.IsFalse(editor.PlainText);
         Assert.AreEqual(Md.Replace("\r\n", "\n"), box.Text);
         box.Select(2, 5); Assert.IsTrue(box.SelectionFont!.Bold); Assert.IsTrue(box.SelectionFont.SizeInPoints > 13);
         var bold = box.Text.IndexOf("bold", StringComparison.Ordinal);
@@ -122,6 +120,29 @@ public class TextEditorTests
         editor.Format(MdCmd.Outdent);
         Assert.AreEqual("- a\n- b\n  - c", editor.Input.Text);
     }, "- a\n- b\n  - c", ".md");
+
+    [TestMethod] public void Formatting_a_text_file_asks_and_makes_it_markdown() => OnItsThread((editor, path) =>
+    {
+        var md = Path.ChangeExtension(path, ".md");
+        var was = TextEditor.AskConvert;
+        try
+        {
+            editor.Input.Select(0, 4);
+            TextEditor.AskConvert = (_, _, _) => null;
+            Wait(editor.Format(MdCmd.Bold));
+            Assert.AreEqual("word two", editor.Input.Text);
+            Assert.IsFalse(File.Exists(md));
+            TextEditor.AskConvert = (_, _, _) => false;      // a copy
+            string now = "";
+            editor.Converted += (_, to) => now = to;
+            Wait(editor.Format(MdCmd.Bold));
+            Assert.AreEqual(md, now);
+            Wait(editor.Save());
+            Assert.AreEqual("word two", File.ReadAllText(path));
+            Assert.AreEqual("**word** two", File.ReadAllText(md));
+        }
+        finally { TextEditor.AskConvert = was; File.Delete(md); }
+    }, "word two");
 
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {

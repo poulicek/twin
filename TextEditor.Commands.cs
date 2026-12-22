@@ -28,9 +28,45 @@ internal sealed partial class TextEditor
 
     private bool Writable => _doc != null && !_box.ReadOnly;
 
-    public void Format(MdCmd cmd)
+    // true = the text file becomes the Markdown one, false = a Markdown copy is made, null = neither
+    internal static Func<IWin32Window?, string, string, bool?> AskConvert = (owner, from, to) =>
+        DarkDialog.Ask(owner!, "Format as Markdown", $"Formatting is kept in Markdown.\n\nOverwrite: {from} becomes {to}\nCreate a copy: {to} is formatted, {from} stays as it is", "Overwrite", "Create a copy", false);
+
+    public event Action<string, string>? Converted;      // (the text file, the Markdown file now edited)
+
+    public Task Format(MdCmd cmd)
     {
-        if (_markdown && Writable && MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) is { } c) Make(c);
+        if (!Writable) return Task.CompletedTask;
+        if (!_markdown) return Convert(cmd);
+        if (MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) is { } c) Make(c);
+        return Task.CompletedTask;
+    }
+
+    // The first formatting of a plain text: it is made Markdown, then formatted.
+    private async Task Convert(MdCmd cmd)
+    {
+        if (_converting || _doc is not { } doc) return;
+        _converting = true;
+        try
+        {
+            var path = _path;
+            var to = await Task.Run(() => TextConvert.Target(path));
+            if (doc != _doc || AskConvert(FindForm(), Name(path), Name(to)) is not { } overwrite || doc != _doc) return;
+            await Save();
+            if (doc != _doc || doc.Unsaved) return;      // (the status says why it was not saved)
+            // a file of this PC at once, so that no panel sees it half done
+            if (OnlinePath.Is(path)) await Task.Run(() => TextConvert.Make(path, to, overwrite)); else TextConvert.Make(path, to, overwrite);
+            var (made, why) = await Task.Run(() => TextDocument.Open(TextStores.For(to)));
+            if (doc != _doc) return;
+            if (made == null) { Say(why); return; }
+            (_doc, _path, _markdown) = (made, to, true);
+            Converted?.Invoke(path, to);
+            _box.Focus();
+            Restyle(true);
+            await Format(cmd);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { Say("Not converted: " + ex.Message); }
+        finally { _converting = false; }
     }
 
     // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
@@ -101,12 +137,12 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Z when _markdown: _box.Undo(); Restyle(true); return true;
             case Keys.Control | Keys.Y when _markdown: _box.Redo(); Restyle(true); return true;
             case Keys.Tab or (Keys.Shift | Keys.Tab) when _markdown && Writable && OnItem():
-                Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
+                _ = Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
             case Keys.Back when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Backspace(_box.Text, _box.SelectionStart) is { } c:
                 Make(c); return true;
         }
         foreach (var f in Formats)
-            if (f.Keys == keyData) { Format(f.Cmd); return true; }
+            if (f.Keys == keyData) { _ = Format(f.Cmd); return true; }
         switch (keyData)      // the box's own keys for a look of the text: the look is the file's
         {
             case Keys.Control | Keys.U: case Keys.Control | Keys.L: case Keys.Control | Keys.R: case Keys.Control | Keys.J: case Keys.Control | Keys.D5:
@@ -133,14 +169,14 @@ internal sealed partial class TextEditor
         m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
         if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
         m.Add("Paste\tCtrl+V", Paste, Writable);
-        if (_markdown && Writable)
+        if (Writable)
         {
             int group = -1;
             foreach (var f in Formats)
             {
                 if (f.Group != group) { m.AddSeparator(); group = f.Group; }
                 var cmd = f.Cmd;
-                m.Add($"{f.Label}\t{f.Shown}", () => Format(cmd));
+                m.Add($"{f.Label}\t{f.Shown}", () => _ = Format(cmd));
             }
         }
         m.AddSeparator();

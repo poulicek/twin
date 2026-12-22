@@ -1,15 +1,15 @@
 namespace Twin;
 
-// TextEditor: the bar over selected Markdown, a button for each formatting command (and the levels, in a list). It never takes the focus.
+// TextEditor: the bar over selected text, a button for each formatting command (and the levels, in a list). It never takes the focus.
 internal sealed partial class TextEditor
 {
     private FormatBar? _bar;
 
     private void UpdateBar()
     {
-        bool wanted = _markdown && Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
+        bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
         if (!wanted) { _bar?.Hide(); return; }
-        if (_bar == null) { _bar = new FormatBar(Format) { Visible = false }; Controls.Add(_bar); }
+        if (_bar == null) { _bar = new FormatBar(c => _ = Format(c)) { Visible = false }; Controls.Add(_bar); }
         _bar.Fill(TouchesItem(), Width - Px(16));
         // over the start of the selection; with no room there, under its end
         var from = _box.GetPositionFromCharIndex(_box.SelectionStart);

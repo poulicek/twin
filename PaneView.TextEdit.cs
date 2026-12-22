@@ -8,6 +8,7 @@ internal sealed partial class PaneView
     private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
     private string _editing = "";         // the file shown in it ("" = none)
     private string _stamp = "";           // the version of it that was seen last
+    private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
     private Rectangle _rDiscard;          // the button under an edited text that was changed
 
     private bool EditorFocused => _editor?.ContainsFocus == true;
@@ -40,12 +41,23 @@ internal sealed partial class PaneView
             _editor = new TextEditor { Visible = false };
             _editor.StatusChanged += Invalidate;
             _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
+            _editor.Converted += Converted;
             Controls.Add(_editor);
         }
         _editor.Bounds = TextBounds;
         _editor.Visible = true;
+        if (path == _was) return;      // (the list still has the text file that became the one shown)
+        _was = "";
         if (_editing != path) { _editing = path; _stamp = stamp; _ = _editor.Open(path); }
         else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
+    }
+
+    // A plain text became Markdown: the view stays on it, and the list moves its cursor there.
+    private void Converted(string from, string to)
+    {
+        (_editing, _was) = (to, from);
+        (_of ?? this).Arrived(to);
+        Invalidate();
     }
 
     // The view moves on: the file is saved. The task ends with "" or what has to be told (it is shown here, too).
