@@ -10,7 +10,7 @@ namespace Twin.Tests;
         var zip = Path.Combine(dir, "a.zip");
         using (var za = ZipFile.Open(zip, ZipArchiveMode.Create)) { using (var w = new StreamWriter(za.CreateEntry("x/hello.txt").Open())) w.Write("hi there"); using (var w = new StreamWriter(za.CreateEntry("top.txt").Open())) w.Write("top"); }
         var roots = new List<OnlineData.Src> { new(zip + "\\x", true, DateTime.Now, -1), new(zip + "\\top.txt", false, DateTime.Now, 3) };
-        var d = new OnlineData(roots, p => ZipPath.Split(p) is { } a ? ZipOps.Read(a.Zip, a.Inner, null) : new(), p => ZipOps.CopyToOpen(ZipPath.Split(p)!.Value.Zip, ZipPath.Split(p)!.Value.Inner), (a, b) => a.TrimEnd('\\') + "\\" + b, p => Path.GetFileName(p.TrimEnd('\\')));
+        var d = new OnlineData(roots, p => ZipPath.Split(p) is { } a ? ZipOps.Read(a.Zip, a.Inner, null) : new(), p => File.OpenRead(ZipOps.CopyToOpen(ZipPath.Split(p)!.Value.Zip, ZipPath.Split(p)!.Value.Inner)), (a, b) => a.TrimEnd('\\') + "\\" + b, p => Path.GetFileName(p.TrimEnd('\\')));
         var cf = (short)System.Windows.Forms.DataFormats.GetFormat("FileGroupDescriptorW").Id;
         var f = new FORMATETC { cfFormat = cf, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
         d.GetData(ref f, out var m); var p0 = m.unionmember; Assert.AreEqual(3, Marshal.ReadInt32(p0));

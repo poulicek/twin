@@ -233,7 +233,7 @@ internal sealed partial class PaneView
 
     private OnlineData ZipDrag(List<Entry> items) => new(items.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList(),
         list: p => ZipPath.Split(p) is { } a ? ZipOps.Read(a.Zip, a.Inner, null) : new(),
-        download: p => ZipPath.Split(p) is { } a ? ZipOps.CopyToOpen(a.Zip, a.Inner) : throw new FileNotFoundException(p),
+        open: p => ZipPath.Split(p) is { } a ? File.OpenRead(ZipOps.CopyToOpen(a.Zip, a.Inner)) : throw new FileNotFoundException(p),
         join: (a, b) => a.TrimEnd('\\') + "\\" + b,
         leaf: p => System.IO.Path.GetFileName(p.TrimEnd('\\')));
 

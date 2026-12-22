@@ -42,7 +42,7 @@ internal interface IOnlineService : IOnlineWrites
     bool CopiesWithin(string from, string to);                 // can this service copy / move between these two paths on its own side (else: through a temporary copy)
     void CopyWithin(OnlineItem item, string dir, string name, bool move);
     string CopyToOpen(string path, DateTime time);             // a temporary local copy of a file, for its program
-    string CopyToDrag(string path);                            // a temporary local copy of a file dragged out of Twin
+    Stream OpenRead(string path);                              // the contents of a file dragged out of Twin, as they arrive
 }
 
 internal sealed class OneDriveService : IOnlineService
@@ -81,7 +81,7 @@ internal sealed class OneDriveService : IOnlineService
     public bool CopiesWithin(string from, string to) => true;      // (between drives, links and accounts it makes the temporary copy itself)
     public void CopyWithin(OnlineItem item, string dir, string name, bool move) => OnlineDrive.Cloud.Copy(item, dir, name, move);
     public string CopyToOpen(string path, DateTime time) => OnlineDrive.CopyToOpen(path, time);
-    public string CopyToDrag(string path) => OnlineDrive.CopyToDrag(path);
+    public Stream OpenRead(string path) => OnlineDrive.OpenRead(path);
 }
 
 internal sealed class GoogleDriveService : IOnlineService
@@ -120,5 +120,5 @@ internal sealed class GoogleDriveService : IOnlineService
     public bool CopiesWithin(string from, string to) => GoogleDrive.Who(from) is var a && string.Equals(a, GoogleDrive.Who(to), StringComparison.OrdinalIgnoreCase);      // (another account: no shared items)
     public void CopyWithin(OnlineItem item, string dir, string name, bool move) => GoogleDrive.CopyWithin(item, dir, name, move);
     public string CopyToOpen(string path, DateTime time) => GoogleDrive.CopyToOpen(path, time);
-    public string CopyToDrag(string path) => GoogleDrive.CopyToDrag(path);
+    public Stream OpenRead(string path) => GoogleDrive.OpenRead(path);
 }

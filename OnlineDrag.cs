@@ -17,20 +17,20 @@ internal sealed class OnlineData : IDataObject
 
     // replaced by the diagnostic (--onlinedrag), which has no OneDrive
     public static Func<string, List<Entry>> ListDir = p => OnlineServices.Of(p).Read(p, null);
-    public static Func<string, string> Download = p => OnlineServices.Of(p).CopyToDrag(p);
+    public static Func<string, Stream> Open = p => OnlineServices.Of(p).OpenRead(p);
 
     private readonly List<Src> _roots;
     private List<(string Rel, Src Item)>? _files;      // every file and folder with its path below the dragged items
 
-    // Other sources use the same virtual files (an archive: ZipDrag in PaneView.Mouse.cs): they give their own list / copy / join / leaf, do not offer the private list
-    // (it names OneDrive items) and keep the copy they hand out (`own` = the file is deleted after it was read).
-    private readonly Func<string, List<Entry>> _list; private readonly Func<string, string> _download;
+    // Other sources use the same virtual files (an archive: ZipDrag in PaneView.Mouse.cs): they give their own list / contents / join / leaf and do not offer the private list
+    // (it names OneDrive items).
+    private readonly Func<string, List<Entry>> _list; private readonly Func<string, Stream> _open;
     private readonly Func<string, string, string> _join; private readonly Func<string, string> _leaf; private readonly bool _online;
 
-    public OnlineData(List<Src> roots, Func<string, List<Entry>>? list = null, Func<string, string>? download = null, Func<string, string, string>? join = null, Func<string, string>? leaf = null)
+    public OnlineData(List<Src> roots, Func<string, List<Entry>>? list = null, Func<string, Stream>? open = null, Func<string, string, string>? join = null, Func<string, string>? leaf = null)
     {
         _roots = roots; _online = list == null;
-        _list = list ?? ListDir; _download = download ?? Download; _join = join ?? OnlinePath.Join; _leaf = leaf ?? OnlinePath.Leaf;
+        _list = list ?? ListDir; _open = open ?? Open; _join = join ?? OnlinePath.Join; _leaf = leaf ?? OnlinePath.Leaf;
     }
 
     private const int DV_E_FORMATETC = unchecked((int)0x80040064), DV_E_TYMED = unchecked((int)0x80040069), E_NOTIMPL = unchecked((int)0x80004001),
@@ -77,10 +77,8 @@ internal sealed class OnlineData : IDataObject
             var files = Files();
             int i = format.lindex;
             if (i < 0 || i >= files.Count || files[i].Item.IsDir) throw new COMException("No such item", DV_E_FORMATETC);
-            string temp;
-            try { temp = _download(files[i].Item.Path); } catch (Exception ex) { throw new COMException(ex.Message, E_NOTIMPL); }
-            var fs = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16, _online ? FileOptions.DeleteOnClose : FileOptions.None);
-            medium = new STGMEDIUM { tymed = Stream, unionmember = Marshal.GetComInterfaceForObject<FileIStream, IStream>(new FileIStream(fs)) };
+            var file = files[i].Item;
+            medium = new STGMEDIUM { tymed = Stream, unionmember = Marshal.GetComInterfaceForObject<ContentStream, IStream>(new ContentStream(() => _open(file.Path), file.Size)) };
             return;
         }
         throw new COMException("Format not offered", DV_E_FORMATETC);
@@ -173,33 +171,73 @@ internal sealed class OnlineData : IDataObject
         public void Clone(out IEnumFORMATETC newEnum) => newEnum = new FormatEnum(list) { _i = _i };
     }
 
-    // A COM stream over the downloaded temp file (read only).
+    // A COM stream over the contents of one file (read only). They are opened at the first read and read as the target asks: an online file
+    // never goes to the disk on the way. A target that goes back gets them opened again. A failure is an error of the read, never an early end.
     [ComVisible(true)]
-    public sealed class FileIStream(FileStream fs) : IStream
+    public sealed class ContentStream(Func<Stream> open, long listed) : IStream
     {
+        private Stream? _from;
+        private long _at, _wanted, _end = -1;      // where _from is, where the target is, the length once it is known from reading
+
         public void Read(byte[] pv, int cb, IntPtr pcbRead)
         {
-            int n = fs.Read(pv, 0, cb);
+            int n = 0;
+            Do(() =>
+            {
+                if (_end >= 0 && _wanted >= _end) return;
+                if (_from == null || _wanted < _at && !_from.CanSeek) { Reopen(); }
+                if (_from!.CanSeek) { _from.Position = _wanted; _at = _wanted; }
+                for (var skip = new byte[1 << 16]; _at < _wanted;)
+                    if (_from.Read(skip, 0, (int)Math.Min(skip.Length, _wanted - _at)) is var k && k > 0) _at += k; else { Ended(); return; }
+                while (n < cb)      // (a short read means the end to some targets)
+                    if (_from.Read(pv, n, cb - n) is var k && k > 0) { n += k; _at += k; _wanted += k; } else { Ended(); return; }
+            });
             if (pcbRead != IntPtr.Zero) Marshal.WriteInt32(pcbRead, n);
         }
+
+        private void Reopen() { _from?.Dispose(); _from = null; _from = open(); _at = 0; }
+        private void Ended() { _end = _at; _from!.Dispose(); _from = null; }
+
+        // Explorer shows any error; this one says that the network failed.
+        private static void Do(Action act)
+        {
+            try { act(); }
+            catch (Exception ex) { throw new COMException(ex.Message, unchecked((int)0x8007003B)); }      // ERROR_UNEXP_NET_ERR
+        }
+
+        private long Size()
+        {
+            if (_end >= 0) return _end;
+            long size = Math.Max(0, listed);
+            Do(() => { if (_from == null) Reopen(); try { size = _from!.Length; } catch (NotSupportedException) { } });
+            return size;
+        }
+
         public void Write(byte[] pv, int cb, IntPtr pcbWritten) => throw new COMException("", unchecked((int)0x80030005));      // STG_E_ACCESSDENIED
         public void Seek(long move, int origin, IntPtr newPos)
         {
-            long p = fs.Seek(move, (SeekOrigin)origin);
+            long p = origin switch { 0 => move, 1 => _wanted + move, _ => (listed >= 0 && _end < 0 ? listed : Size()) + move };
+            if (p < 0) throw new COMException("", unchecked((int)0x80030019));      // STG_E_SEEKERROR
+            _wanted = p;
             if (newPos != IntPtr.Zero) Marshal.WriteInt64(newPos, p);
         }
         public void SetSize(long newSize) => throw new COMException("", unchecked((int)0x80030005));
         public void CopyTo(IStream dest, long cb, IntPtr pcbRead, IntPtr pcbWritten)
         {
-            var buf = new byte[81920]; long read = 0, written = 0;
-            while (cb > 0)
+            var buf = new byte[1 << 17]; long read = 0, written = 0;
+            var got = Marshal.AllocCoTaskMem(4); var put = Marshal.AllocCoTaskMem(4);
+            try
             {
-                int n = fs.Read(buf, 0, (int)Math.Min(buf.Length, cb));
-                if (n <= 0) break;
-                read += n; cb -= n;
-                var w = Marshal.AllocCoTaskMem(4);
-                try { dest.Write(buf, n, w); written += Marshal.ReadInt32(w); } finally { Marshal.FreeCoTaskMem(w); }
+                while (cb > 0)
+                {
+                    Read(buf, (int)Math.Min(buf.Length, cb), got);
+                    int n = Marshal.ReadInt32(got);
+                    if (n <= 0) break;
+                    read += n; cb -= n;
+                    dest.Write(buf, n, put); written += Marshal.ReadInt32(put);
+                }
             }
+            finally { Marshal.FreeCoTaskMem(got); Marshal.FreeCoTaskMem(put); }
             if (pcbRead != IntPtr.Zero) Marshal.WriteInt64(pcbRead, read);
             if (pcbWritten != IntPtr.Zero) Marshal.WriteInt64(pcbWritten, written);
         }
@@ -207,10 +245,7 @@ internal sealed class OnlineData : IDataObject
         public void Revert() { }
         public void LockRegion(long offset, long cb, int lockType) => throw new COMException("", unchecked((int)0x80030001));
         public void UnlockRegion(long offset, long cb, int lockType) => throw new COMException("", unchecked((int)0x80030001));
-        public void Stat(out STATSTG stat, int flags)
-        {
-            stat = new STATSTG { type = 2 /*STGTY_STREAM*/, cbSize = fs.Length, grfMode = 0 };
-        }
+        public void Stat(out STATSTG stat, int flags) => stat = new STATSTG { type = 2 /*STGTY_STREAM*/, cbSize = Size(), grfMode = 0 };
         public void Clone(out IStream clone) => throw new COMException("", E_NOTIMPL);
     }
 

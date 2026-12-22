@@ -82,32 +82,65 @@ internal sealed class OnlineHttp(string service, string tokenHost, Func<string?,
         return d.RootElement.Clone();
     }
 
-    // The contents at `url` into the file `target`. A redirect leads to a pre-authorised address (asked without the token). Nothing is left behind by
-    // a download that was stopped, went silent (`Silence`) or ended early.
+    // The contents at `url` as they arrive. A redirect leads to a pre-authorised address (asked without the token). A connection that goes silent
+    // (`Silence`) or ends early is an error, never a shorter file. Length is known where the server says it.
+    public Stream Open(string url, string? who)
+    {
+        var r = Send(HttpMethod.Get, url, who, stoppable: true);
+        try
+        {
+            if ((int)r.StatusCode is 301 or 302 or 303 or 307 or 308 && r.Headers.Location?.ToString() is { } loc) { r.Dispose(); r = Send(HttpMethod.Get, loc, null, stoppable: true, auth: false); }
+            Check(r);
+            return new Contents(r, service);
+        }
+        catch { r.Dispose(); throw; }
+    }
+
+    private sealed class Contents(HttpResponseMessage response, string service) : Stream
+    {
+        private readonly Stream _from = response.Content.ReadAsStream();
+        private readonly long? _total = response.Content.Headers.ContentLength;
+        private long _done;
+        public long Total => _total ?? 0;      // 0 = the server does not say
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (count == 0) return 0;
+            int n = Await(ct => _from.ReadAsync(buffer.AsMemory(offset, count), ct).AsTask(), true, Silence);
+            _done += n;
+            if (n == 0 && _total is > 0 && _done != _total) throw new OnlineException($"The connection to {service} was lost", offline: true);
+            return n;
+        }
+
+        public override long Length => _total ?? throw new NotSupportedException();
+        public override long Position { get => _done; set => throw new NotSupportedException(); }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) response.Dispose(); base.Dispose(disposing); }
+    }
+
+    // The contents at `url` into the file `target`. Nothing is left behind by a download that was stopped, went silent or ended early.
     public void Fetch(string url, string? who, string target)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var r0 = Send(HttpMethod.Get, url, who, stoppable: true);
-        HttpResponseMessage r1 = r0;
-        string? loc = (int)r0.StatusCode is 301 or 302 or 303 or 307 or 308 ? r0.Headers.Location?.ToString() : null;
+        using var from = Open(url, who);
+        var part = Transfer.Part(target);
         try
         {
-            if (loc != null) r1 = Send(HttpMethod.Get, loc, null, stoppable: true, auth: false);
-            Check(r1);
-            var part = Transfer.Part(target);
-            try
+            using (var fs = File.Create(part))
             {
-                using (var fs = File.Create(part))
-                {
-                    var from = r1.Content.ReadAsStream(); var buf = new byte[1 << 17]; long done = 0, total = r1.Content.Headers.ContentLength ?? 0;
-                    for (int n; (n = Await(ct => from.ReadAsync(buf, ct).AsTask(), true, Silence)) > 0;) { fs.Write(buf, 0, n); done += n; Work?.Report(done, total); CheckStop(); }
-                    if (total > 0 && done != total) throw new OnlineException($"The connection to {service} was lost", offline: true);
-                }
-                File.Move(part, target, true);
+                long total = ((Contents)from).Total;
+                var buf = new byte[1 << 17]; long done = 0;
+                for (int n; (n = from.Read(buf, 0, buf.Length)) > 0;) { fs.Write(buf, 0, n); done += n; Work?.Report(done, total); CheckStop(); }
             }
-            catch { try { File.Delete(part); } catch { } throw; }
+            File.Move(part, target, true);
         }
-        finally { if (!ReferenceEquals(r1, r0)) r1.Dispose(); }
+        catch { try { File.Delete(part); } catch { } throw; }
     }
 
     // A downloaded file gets the time of the original, and the "from the internet" mark when it comes from somebody else, like a browser download.
@@ -143,7 +176,7 @@ internal sealed class OnlineHttp(string service, string tokenHost, Func<string?,
 }
 
 // What is the same for both cloud clients above single requests: trees going up and down, folders made on the way, copies next to the original,
-// temporary copies to open or drag, a link tried with every account. Each client gives the few things only it knows (`IClient`).
+// temporary copies to open, a link tried with every account. Each client gives the few things only it knows (`IClient`).
 internal static class OnlineTree
 {
     internal interface IClient
@@ -151,6 +184,7 @@ internal static class OnlineTree
         List<Entry> Read(string dir, Regex? filter);
         void CreateFolder(string parent, string name);                          // refused with status 409 when the name is taken
         void DownloadFile(string path, string target, DateTime time);           // default time: the item's own; the internet mark as `Marked` says
+        Stream OpenRead(string path);                                           // the contents as they arrive, nothing on the disk
         void UploadFile(string local, string dest);                             // creates the file or replaces the contents of the one that is there
         void Copy(OnlineItem item, string destDir, string name, bool move);     // on the server (or through a temporary copy where it cannot)
         void Delete(string path);
@@ -219,14 +253,6 @@ internal static class OnlineTree
     // a file opened with its program (Enter): a temporary local copy; time = its last change, a changed file is another copy
     public static string CopyToOpen(IClient c, string path, DateTime time) =>
         TempCopies.Default.ToOpen($"{path}|{time.Ticks}", SafeName(OnlinePath.Leaf(path)), target => c.DownloadFile(path, target, default));
-
-    // a file dragged out of Twin: a temporary copy for its contents (the reader deletes it)
-    public static string CopyToDrag(IClient c, string path)
-    {
-        var target = Path.Combine(TempCopies.Default.NewFolder("drag"), SafeName(OnlinePath.Leaf(path)));
-        c.DownloadFile(path, target, default);
-        return target;
-    }
 
     // What a link leads to, opened by the first account it is shared with: `first` is asked first, then the others (or `first` alone when nobody is signed in).
     public static T FirstThatOpens<T>(List<string?> signedIn, string? first, Func<string?, T> open)

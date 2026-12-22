@@ -324,6 +324,7 @@ internal static class OnlineDrive
         public List<Entry> Read(string dir, Regex? filter) => OnlineDrive.Read(dir, filter);
         public void CreateFolder(string parent, string name) => OnlineDrive.CreateFolder(parent, name);
         public void DownloadFile(string path, string target, DateTime time) => OnlineDrive.DownloadFile(path, target, time);
+        public Stream OpenRead(string path) => OnlineDrive.OpenRead(path);
         public void UploadFile(string local, string dest) => OnlineDrive.UploadFile(local, dest);
         public void Copy(OnlineItem item, string destDir, string name, bool move) => CloudToCloud(item, destDir, name, move);
         public void Delete(string path) => OnlineDrive.Delete(path);
@@ -338,9 +339,14 @@ internal static class OnlineDrive
     // A copy next to the original, like the file system: "name - Copy.ext", then "name - Copy (2).ext" (server-side copy). Returns the new name.
     public static string Duplicate(OnlineItem it) => OnlineTree.Duplicate(Files, it);
 
-    // a file opened with its program (Enter) / dragged out of Twin: a temporary local copy
+    // a file opened with its program (Enter): a temporary local copy
     public static string CopyToOpen(string path, DateTime time) => OnlineTree.CopyToOpen(Files, path, time);
-    public static string CopyToDrag(string path) => OnlineTree.CopyToDrag(Files, path);
+    // a file dragged out of Twin: read by the target as it arrives
+    public static Stream OpenRead(string path)
+    {
+        var from = Url(path, "/content");
+        return Web.Open(from.Url, from.Who);
+    }
 
     private static void CloudToCloud(OnlineItem it, string destDir, string name, bool move)
     {

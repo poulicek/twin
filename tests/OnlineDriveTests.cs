@@ -26,6 +26,16 @@ public class OnlineDriveTests
         return rest(u, r) ?? (u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{_account}\"}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : Ok("{\"value\":[]}"));
     }));
 
+    [TestMethod] public void Contents_read_as_a_stream_end_with_an_error_when_the_connection_ends_early()
+    {
+        Answers((u, _) => u.Contains("/content") ? new HttpResponseMessage(HttpStatusCode.OK) { Content = Body("abc", said: 10) } : null);
+        using var s = OnlineDrive.OpenRead(@"onedrive:\a.txt");
+        Assert.AreEqual(10, s.Length);
+        var e = Assert.ThrowsExactly<OnlineException>(() => s.CopyTo(Stream.Null)); Assert.IsTrue(e.Offline);
+    }
+
+    private static HttpContent Body(string text, long said) { var c = new StreamContent(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(text))); c.Headers.ContentLength = said; return c; }
+
     [TestMethod] public void A_new_file_never_replaces_one_that_is_there()
     {
         Answers((u, r) => r.Method == HttpMethod.Put ? u.Contains("a.txt:/content?@microsoft.graph.conflictBehavior=fail") ? Ok("{\"error\":{\"code\":\"nameAlreadyExists\",\"message\":\"taken\"}}", HttpStatusCode.Conflict) : Ok("{}") : null);

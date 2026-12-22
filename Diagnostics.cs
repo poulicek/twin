@@ -31,10 +31,11 @@ internal static class Diagnostics
             var fake = new Dictionary<string, List<Entry>>
             {
                 ["onedrive:\\Docs"] = new() { new Entry { Name = "a.txt", Stem = "a", Ext = "txt", Size = 5, Time = DateTime.Now }, new Entry { Name = "sub", Stem = "sub", IsDir = true, Time = DateTime.Now } },
-                ["onedrive:\\Docs\\sub"] = new() { new Entry { Name = "b.txt", Stem = "b", Ext = "txt", Size = 5, Time = DateTime.Now } },
+                ["onedrive:\\Docs\\sub"] = new() { new Entry { Name = "b.txt", Stem = "b", Ext = "txt", Size = 3_000_000, Time = DateTime.Now } },
             };
             OnlineData.ListDir = p => fake[p];
-            OnlineData.Download = p => { var f = Path.Combine(Path.GetTempPath(), "twin-fake-" + Path.GetFileName(p)); File.WriteAllText(f, "hello"); return f; };
+            OnlineData.Open = p => new System.IO.Compression.DeflateStream(new MemoryStream(Packed(p.EndsWith("b.txt") ? 3_000_000 : 5)), System.IO.Compression.CompressionMode.Decompress);      // like a connection: no length, no seeking
+            static byte[] Packed(int n) { var m = new MemoryStream(); using (var z = new System.IO.Compression.DeflateStream(m, System.IO.Compression.CompressionLevel.Fastest)) z.Write(System.Text.Encoding.ASCII.GetBytes(new string('x', n))); return m.ToArray(); }
             var data = new OnlineData(new List<OnlineData.Src> { new("onedrive:\\Docs\\a.txt", false, DateTime.Now, 5), new("onedrive:\\Docs", true, DateTime.Now, -1) });
             var ptr = System.Runtime.InteropServices.Marshal.GetComInterfaceForObject<OnlineData, System.Runtime.InteropServices.ComTypes.IDataObject>(data);
             Application.OleRequired();
@@ -45,7 +46,7 @@ internal static class Diagnostics
                 uint e = 7; var ok = target.DragEnter(ptr, 0, 0, ref e); res.Add($"enter hr={ok} effect={e}");
                 e = 1; ok = target.Drop(ptr, 0, 0, ref e); res.Add($"drop hr={ok} effect={e}");
             }
-            res.AddRange(Directory.Exists(args[1]) ? Directory.GetFileSystemEntries(args[1], "*", SearchOption.AllDirectories).Select(f => "created " + f) : new[] { "no folder" });
+            res.AddRange(Directory.Exists(args[1]) ? Directory.GetFileSystemEntries(args[1], "*", SearchOption.AllDirectories).Select(f => "created " + f + (File.Exists(f) ? " " + new FileInfo(f).Length : "")) : new[] { "no folder" });
             File.WriteAllLines(args[2], res); return true;
         }
         if (args.Length == 3 && args[0] == "--onlinesearch")      // diagnostic: OneDrive search below Documents; args: names|content query. Needs an existing sign-in.
