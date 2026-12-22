@@ -87,6 +87,7 @@ internal sealed partial class PaneView
         public int DragEnter(IntPtr data, uint keys, long pt, ref uint effect)
         {
             End();
+            pane.CloseFull();      // (a drop goes to what is seen)
             uint allowed = effect; effect = 0;
             try
             {

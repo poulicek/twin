@@ -372,6 +372,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
+        CloseFull();
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();

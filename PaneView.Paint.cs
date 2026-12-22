@@ -22,13 +22,17 @@ internal sealed partial class PaneView
         g.SmoothingMode = SmoothingMode.Default;
         var state = g.Save();
         g.SetClip(cardPath, CombineMode.Intersect);
-        DrawBar(g, p);
-        DrawHeader(g, p);
-        DrawRows(g, p, e.ClipRectangle);
-        DrawBusyNote(g, p);
-        DrawDropMark(g, p);
-        DrawStatus(g, p);
-        DrawBusy(g, p);
+        if (DrawFull(g, p)) DrawBusy(g, p);
+        else
+        {
+            DrawBar(g, p);
+            DrawHeader(g, p);
+            DrawRows(g, p, e.ClipRectangle);
+            DrawBusyNote(g, p);
+            DrawDropMark(g, p);
+            DrawStatus(g, p);
+            DrawBusy(g, p);
+        }
         if (_edit.Visible && _renaming)
         {
             Gfx.FillRound(g, p.Field, _editBox, Px(5));

@@ -548,6 +548,7 @@ internal sealed partial class MainForm : ThemedForm
     private void Do(Cmd c)
     {
         if (c == Cmd.Paste && _files.PastePath()) return;
+        if (c == Cmd.OpenWith && _active.ToggleFull()) return;      // F3 over a picture shows it, also where there is no "Open with" (online drives)
         if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
         {

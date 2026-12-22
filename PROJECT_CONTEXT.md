@@ -6,6 +6,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 
 `Commands.cs` is the list of command keys; F1 and the README show them. The rest:
 
+- F3 on a picture (not a video, not in an archive; also in OneDrive / Google Drive) shows its thumbnail over the whole panel instead of *Open with* (`MainForm.Do` asks the panel first). Esc / F3 goes back; arrows and the wheel go to the neighbouring pictures and stop before anything that is not one. The file itself is never opened or downloaded.
 - In the list (`PaneView.HandleKey`): moving, Insert / Space (on a folder also its size) and the Num keys mark, Ctrl+F3 / F4 / F5 / F6 sort by name / ext / date / size (again = reverse). Esc clears the marks first, then closes the search.
 - `Commands.JumpOf` (pure, `tests/JumpKeysTests.cs`), carried out in `MainForm.Run`; Help and the Ctrl card show `Commands.JumpKey`: Ctrl+1..9 hot paths (Ctrl+Alt+Shift+n sets one), Ctrl+Shift+1..9 favorites, Ctrl+. = the other panel's folder, Ctrl+; = home, Ctrl+/ or Num / = terminal. Punctuation is matched by the character the key types on the current layout (`Is`), and digits typed with Shift or AltGr stay text (`Types`).
 - With one panel, commands that need the other one only say so (`TwoPanels` in `Commands.cs`).
@@ -71,4 +72,4 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 
 ## Not planned unless asked
 
-Built-in viewer (tried and dropped), directory tree, column resizing, other view modes.
+Built-in viewer of file contents (tried and dropped; the F3 picture view shows thumbnails only), directory tree, column resizing, other view modes.

@@ -17,7 +17,7 @@ internal sealed partial class PaneView
     private void InitPreview()
     {
         _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
-        Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles)) Invalidate(); };
+        Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles || _full)) Invalidate(); };
     }
 
     private void DrawPreview(Graphics g, Palette p)
@@ -38,7 +38,7 @@ internal sealed partial class PaneView
         if (!_previewReady || key.Length == 0) return;
         if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(path)) return;      // (the shape is being read: a moment)
         if (Thumbnails.Shared.For(it, path, 0, Use.Card) is not { } pic) return;
-        var bmp = pic.Bmp; int turn = pic.Turn, bw = pic.Width, bh = pic.Height;
+        int bw = pic.Width, bh = pic.Height;
         int box = Px(150), pad = Px(6);
         double k = Math.Min(1.0, Math.Min((double)box / bw, (double)box / bh));
         int w = Math.Max(1, (int)(bw * k)), h = Math.Max(1, (int)(bh * k));
@@ -54,14 +54,17 @@ internal sealed partial class PaneView
         Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.05), card, Px(6));
         Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), card, Px(6));
         var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        if (turn == 0) g.DrawImage(bmp, new Rectangle(card.X + pad, card.Y + pad, w, h));
-        else
-        {
-            var st = g.Save();
-            g.TranslateTransform(card.X + pad + w / 2f, card.Y + pad + h / 2f); g.RotateTransform(turn);
-            g.DrawImage(bmp, new RectangleF(-h / 2f, -w / 2f, h, w));      // (before the turn the picture is h wide and w high)
-            g.Restore(st);
-        }
+        DrawPicture(g, pic, new Rectangle(card.X + pad, card.Y + pad, w, h));
         g.InterpolationMode = old;
+    }
+
+    // The thumbnail turned upright into `r` (r is as it is seen).
+    private static void DrawPicture(Graphics g, Picture pic, Rectangle r)
+    {
+        if (pic.Turn == 0) { g.DrawImage(pic.Bmp, r); return; }
+        var st = g.Save();
+        g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f); g.RotateTransform(pic.Turn);
+        g.DrawImage(pic.Bmp, new RectangleF(-r.Height / 2f, -r.Width / 2f, r.Height, r.Width));      // (before the turn the picture is as wide as r is high)
+        g.Restore(st);
     }
 }

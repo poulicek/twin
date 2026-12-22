@@ -94,6 +94,7 @@ internal sealed partial class PaneView
         _dragItem = null;
         var hit = _edit.Visible && e.Y >= RowsTop && RowAt(e.Y) is var at and >= 0 && at < _items.Count ? _items[at] : null;
         Focus();
+        if (_full) return;      // (the rows are behind the picture)
         if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
         if (_edit.Visible) CancelEdit(true);
@@ -245,12 +246,13 @@ internal sealed partial class PaneView
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
-        if (e.Button == MouseButtons.Left && !OnBar(e.Location) && !(Tiles && OnBadge(e.Location)) && (Tiles ? TileAt(e.Location) : RowAt(e.Y)) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
+        if (!_full && e.Button == MouseButtons.Left && !OnBar(e.Location) && !(Tiles && OnBadge(e.Location)) && (Tiles ? TileAt(e.Location) : RowAt(e.Y)) is var i && i >= 0 && i < _items.Count) Open(_items[i]);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_full) return;
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
         if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }
@@ -295,6 +297,7 @@ internal sealed partial class PaneView
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
+        if (_full) { if (e.Delta != 0) StepFull(e.Delta > 0 ? -1 : 1); return; }
         if (Tiles) { TileWheel(e); return; }
         _view.Wheel(e.Delta, SystemInformation.MouseWheelScrollLines);
         Invalidate();

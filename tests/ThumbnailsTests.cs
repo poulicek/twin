@@ -52,6 +52,39 @@ public class ThumbnailsTests
         Assert.AreEqual(1, _src.Loads);
     }
 
+    private Picture? Full(Entry e, string path, params (Entry, string)[] near)
+    {
+        var p = _t.Full(this, e, path, 1000, near);
+        _t.Settled().Wait();
+        return p;
+    }
+
+    [TestMethod] public void The_full_view_shows_the_picture_it_has_until_the_large_one_arrives_and_then_asks_for_the_neighbours()
+    {
+        var e = File("a.jpg"); var next = File("b.jpg"); var small = new Bitmap(4, 3); var large = new Bitmap(8, 6);
+        _src.Answer = _ => (small, false); Ask(e, @"C:\p\a.jpg");
+        _src.Answer = _ => (large, false);
+        Assert.AreSame(small, Full(e, @"C:\p\a.jpg", (next, @"C:\p\b.jpg"))!.Bmp);
+        Assert.AreEqual(2, _src.Loads);      // (the neighbour waits for the picture shown)
+        Assert.AreSame(large, Full(e, @"C:\p\a.jpg", (next, @"C:\p\b.jpg"))!.Bmp);
+        Assert.AreEqual(3, _src.Loads);
+    }
+
+    [TestMethod] public void The_full_view_works_with_the_previews_switched_off()
+    {
+        _t.Enabled = false;
+        var e = File("a.jpg");
+        Full(e, @"C:\p\a.jpg");
+        Assert.IsNotNull(Full(e, @"C:\p\a.jpg"));
+    }
+
+    [TestMethod] public void The_full_view_asks_an_online_service_once_for_a_picture()
+    {
+        var e = File("a.jpg");
+        Full(e, @"onedrive:\a.jpg");
+        Assert.AreEqual(1, _src.Loads);
+    }
+
     [TestMethod] public void A_file_on_the_disk_that_stays_pending_gets_its_thumbnail_from_the_handler_of_its_kind()
     {
         _src.Answer = _ => (null, true);

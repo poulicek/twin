@@ -2,8 +2,9 @@ using System.Collections.Concurrent;
 
 namespace Twin;
 
-// Who asks for a thumbnail: the preview card obeys the user's switch (Ctrl+Q); the tiles view always shows its pictures and drops what scrolled away.
-internal enum Use { Card, Tile }
+// Who asks for a thumbnail: the preview card obeys the user's switch (Ctrl+Q); the tiles view always shows its pictures and drops what scrolled away;
+// the full-pane view (F3) was asked for by its key, takes larger sizes and drops what it has moved on from.
+internal enum Use { Card, Tile, Full }
 
 // A thumbnail ready to draw: the bitmap and how far clockwise it is turned to be seen upright. Width and Height are as it is shown.
 internal sealed class Picture
@@ -72,7 +73,7 @@ internal sealed class Thumbnails
     // May a thumbnail be asked for? Not when the card is switched off, not for files moved to slow storage or not on this disk (reading them would download them),
     // not for online files of a kind that has no picture.
     public bool Can(Entry e, string path, Use use) =>
-        (use == Use.Tile || Enabled) && (OnlinePath.Is(path) ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.')) : Readable(path, e.Attr));
+        (use != Use.Card || Enabled) && (OnlinePath.Is(path) ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.')) : Readable(path, e.Attr));
 
     private static bool Readable(string path, FileAttributes a) =>
         path.Length > 3 && (a & FileAttributes.Directory) == 0 && ((a & FileAttributes.Offline) == 0 || (a & Recall) != 0);
@@ -83,7 +84,7 @@ internal sealed class Thumbnails
     {
         _ui ??= SynchronizationContext.Current;
         if (!Can(e, path, use)) return null;
-        int size = use == Use.Card ? CardSize : Bucket(px);
+        int size = SizeFor(use, px);
         string key = KeyOf(path, e, size);
         if (_cache.TryGetValue(key, out var hit))
         {
@@ -94,8 +95,25 @@ internal sealed class Thumbnails
         }
         if (_late.TryGetValue(key, out var due) && _now() < due) return null;
         _late.Remove(key);
-        if (_pending.Add(key)) Start(key, e, path, size, use == Use.Tile);
+        if (_pending.Add(key)) Start(key, e, path, size, use != Use.Card);
         return null;
+    }
+
+    // The picture of the full-pane view, `px` its longer side: the large thumbnail when it is there, until then whatever smaller one is had or comes fast
+    // (never a second request to an online service for that). Only then are the neighbours asked for, so the arrows find them ready.
+    public Picture? Full(object owner, Entry e, string path, int px, IReadOnlyList<(Entry E, string Path)> near)
+    {
+        var keys = new HashSet<string> { KeyOf(path, e, SizeFor(Use.Full, px)), KeyOf(path, e, SizeFor(Use.Tile, 0)) };
+        foreach (var (n, p) in near) keys.Add(KeyOf(p, n, SizeFor(Use.Full, px)));
+        lock (_wanted) _wanted[owner] = keys;
+        if (For(e, path, px, Use.Full) is { } large)
+        {
+            foreach (var (n, p) in near) For(n, p, px, Use.Full);
+            return large;
+        }
+        foreach (int size in AllSizes)
+            if (_cache.TryGetValue(KeyOf(path, e, size), out var hit) && hit.Bmp != null) return new Picture(hit.Bmp, TurnOf(e, path, hit.Bmp));
+        return OnlinePath.Is(path) ? null : For(e, path, 0, Use.Tile);
     }
 
     // The cursor came to this file: what was not had may be asked for again at once.
@@ -166,6 +184,9 @@ internal sealed class Thumbnails
 
     // The sizes that are asked for (a window that is resized would otherwise load every picture again for every pixel).
     private static int Bucket(int px) => px <= 256 ? 256 : px <= 384 ? 384 : 512;
+
+    private static readonly int[] AllSizes = { 1920, 1280, 768, 512, 384, 256, CardSize };
+    private static int SizeFor(Use use, int px) => use switch { Use.Card => CardSize, Use.Tile => Bucket(px), _ => px <= 768 ? 768 : px <= 1280 ? 1280 : 1920 };
 
     private static string ShapeKey(string path, Entry e) => path + "|" + e.Time.Ticks + "|" + e.Size;
     private static string KeyOf(string path, Entry e, int size) => ShapeKey(path, e) + "|" + size;

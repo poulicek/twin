@@ -97,6 +97,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
+        _sbox.Visible = !_full;      // (a child control would lie over the full-pane picture)
         int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
