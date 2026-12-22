@@ -43,13 +43,13 @@ public class FullViewTests
 
     private static bool Fits(Entry e) => Takes(e, Folder);
 
-    [TestMethod] public void The_arrows_go_to_the_neighbour_and_stop_before_anything_else()
+    [TestMethod] public void The_arrows_skip_what_is_not_shown_and_stay_at_the_last_that_is()
     {
-        var items = new List<Entry> { E("d", dir: true), E("a.jpg"), E("b.png"), E("c.txt"), E("d.jpg") };
+        var items = new List<Entry> { E("d", dir: true), E("a.jpg"), E("b.png"), E("c.txt"), E("e", dir: true), E("d.jpg"), E("f.txt") };
         Assert.AreEqual(2, FullView.Step(items, 1, 1, Fits));
-        Assert.AreEqual(1, FullView.Step(items, 2, -1, Fits));
-        Assert.AreEqual(2, FullView.Step(items, 2, 1, Fits));      // a text file follows: stay
-        Assert.AreEqual(1, FullView.Step(items, 1, -1, Fits));     // a folder precedes
-        Assert.AreEqual(4, FullView.Step(items, 4, 1, Fits));      // the end of the list
+        Assert.AreEqual(5, FullView.Step(items, 2, 1, Fits));       // over a text file and a folder
+        Assert.AreEqual(2, FullView.Step(items, 5, -1, Fits));
+        Assert.AreEqual(5, FullView.Step(items, 5, 1, Fits));       // nothing more towards the end: stay
+        Assert.AreEqual(1, FullView.Step(items, 1, -1, Fits));      // nor towards the start
     }
 }

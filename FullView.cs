@@ -8,7 +8,11 @@ internal static class FullView
         e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && at.Kind is LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc
         && (thumbnails ?? Thumbnails.Shared).Offers(e, path ?? System.IO.Path.Combine(at.Path, e.Name));
 
-    // The neighbour in the list when it is shown too, else where it was: the view never jumps over other items.
-    public static int Step(IReadOnlyList<Entry> items, int at, int by, Func<Entry, bool> takes) =>
-        at + by >= 0 && at + by < items.Count && takes(items[at + by]) ? at + by : at;
+    // The next item that way (by = 1 or -1) that is shown, over those that are not; where it was when there is none up to the end of the list.
+    public static int Step(IReadOnlyList<Entry> items, int at, int by, Func<Entry, bool> takes)
+    {
+        for (int i = at + by; i >= 0 && i < items.Count; i += by)
+            if (takes(items[i])) return i;
+        return at;
+    }
 }

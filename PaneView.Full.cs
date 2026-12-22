@@ -3,8 +3,8 @@ using System.Drawing.Drawing2D;
 namespace Twin;
 
 // PaneView: F3 over a file with a thumbnail: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
-// (rules: FullView, the pictures: Thumbnails.Full). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go to the neighbouring
-// pictures. The full file is never opened or downloaded.
+// (rules: FullView, the pictures: Thumbnails.Full). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from one such file to the next,
+// over the others. The full file is never opened or downloaded.
 internal sealed partial class PaneView
 {
     public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
