@@ -1,0 +1,134 @@
+namespace Twin;
+
+// TextEditor: what the keys and the right-click menu do with the text. The formatting commands are one table (MarkdownEdit does them).
+internal sealed partial class TextEditor
+{
+    // shown in the menu in this order; a line between the groups
+    private static readonly (MdCmd Cmd, string Label, Keys Keys, string Shown, int Group)[] Formats =
+    {
+        (MdCmd.Bold, "Bold", Keys.Control | Keys.B, "Ctrl+B", 0),
+        (MdCmd.Italic, "Italic", Keys.Control | Keys.I, "Ctrl+I", 0),
+        (MdCmd.Strike, "Strikethrough", Keys.Control | Keys.Shift | Keys.X, "Ctrl+Shift+X", 0),
+        (MdCmd.Code, "Code", Keys.Control | Keys.E, "Ctrl+E", 0),
+        (MdCmd.Link, "Link", Keys.Control | Keys.K, "Ctrl+K", 0),
+        (MdCmd.Heading1, "Heading 1", Keys.Control | Keys.D1, "Ctrl+1", 1),
+        (MdCmd.Heading2, "Heading 2", Keys.Control | Keys.D2, "Ctrl+2", 1),
+        (MdCmd.Heading3, "Heading 3", Keys.Control | Keys.D3, "Ctrl+3", 1),
+        (MdCmd.Bullet, "Bulleted list", Keys.Control | Keys.Shift | Keys.D8, "Ctrl+Shift+8", 1),
+        (MdCmd.Number, "Numbered list", Keys.Control | Keys.Shift | Keys.D7, "Ctrl+Shift+7", 1),
+        (MdCmd.Quote, "Quote", Keys.Control | Keys.Shift | Keys.D9, "Ctrl+Shift+9", 1),
+        (MdCmd.Divider, "Horizontal divider", Keys.Control | Keys.Shift | Keys.H, "Ctrl+Shift+H", 1),
+    };
+
+    internal static Action<DataObject> ToClipboard = data =>
+    {
+        try { Clipboard.SetDataObject(data, true); }
+        catch (System.Runtime.InteropServices.ExternalException) { }      // (another program holds the clipboard)
+    };
+
+    private bool Writable => _doc != null && !_box.ReadOnly;
+
+    public void Format(MdCmd cmd)
+    {
+        if (_markdown && Writable && MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) is { } c) Make(c);
+    }
+
+    private void Make(MdChange c)
+    {
+        _box.Select(c.Start, c.Length);
+        Insert(c.Text);
+        _box.Select(c.SelStart, c.SelLength);
+        Restyle();
+    }
+
+    // The selection replaced, as one step of undo. All lines are styled again: what comes in takes the look of its surroundings.
+    private void Insert(string text)
+    {
+        _box.Replace(text);
+        Restyle(true);
+    }
+
+    // Markdown goes out formatted (HTML for Word and the like, the words for a plain box) or as its source; plain text as it is.
+    public void Copy(bool asSource = false)
+    {
+        int at = _box.SelectionStart, length = _box.SelectionLength;
+        if (length == 0) return;
+        var data = new DataObject();
+        if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, _box.Text.Substring(at, length).Replace("\n", "\r\n"));
+        else
+        {
+            var (html, plain) = MarkdownHtml.Of(_box.Text, at, length);
+            data.SetData(DataFormats.UnicodeText, plain.Replace("\n", "\r\n"));
+            data.SetData(DataFormats.Html, new MemoryStream(MarkdownHtml.Clip(html)));
+        }
+        ToClipboard(data);
+    }
+
+    private void Cut() { if (!Writable || _box.SelectionLength == 0) return; Copy(); Insert(""); }
+
+    // text is pasted as text, never with a look of its own
+    private void Paste() { if (Writable && Clipboard.ContainsText()) Insert(Clipboard.GetText().Replace("\r\n", "\n")); }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        _wentLeft = keyData == Keys.Left;
+        switch (keyData)
+        {
+            case Keys.Escape: Done?.Invoke(); return true;
+            case Keys.Control | Keys.S: _ = Save(); return true;
+            case Keys.Control | Keys.Shift | Keys.Z: Discard(); return true;
+            case Keys.Control | Keys.C: case Keys.Control | Keys.Insert: Copy(); return true;
+            case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
+            case Keys.Control | Keys.X: case Keys.Shift | Keys.Delete when _box.SelectionLength > 0: Cut(); return true;
+            case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: Paste(); return true;
+            case Keys.Control | Keys.Z when _markdown: _box.Undo(); Restyle(true); return true;
+            case Keys.Control | Keys.Y when _markdown: _box.Redo(); Restyle(true); return true;
+            case Keys.Tab or (Keys.Shift | Keys.Tab) when _markdown && Writable && OnItem():
+                Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
+            case Keys.Back when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Backspace(_box.Text, _box.SelectionStart) is { } c:
+                Make(c); return true;
+        }
+        foreach (var f in Formats)
+            if (f.Keys == keyData) { Format(f.Cmd); return true; }
+        switch (keyData)      // the box's own keys for a look of the text: the look is the file's
+        {
+            case Keys.Control | Keys.U: case Keys.Control | Keys.L: case Keys.Control | Keys.R: case Keys.Control | Keys.J: case Keys.Control | Keys.D5:
+            case Keys.Control | Keys.Shift | Keys.L: case Keys.Control | Keys.Shift | Keys.A: case Keys.Control | Keys.Shift | Keys.V: return true;
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private bool OnItem() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)].Block is MdBlock.Bullet or MdBlock.Number;
+
+    private void ShowMenu(Point screen)
+    {
+        if (screen.X == -1 && screen.Y == -1) screen = _box.PointToScreen(_box.GetPositionFromCharIndex(_box.SelectionStart));      // (the Menu key)
+        else
+        {
+            // a right click beside the selection moves the cursor there first
+            int at = _box.GetCharIndexFromPosition(_box.PointToClient(screen));
+            if (at < _box.SelectionStart || at > _box.SelectionStart + _box.SelectionLength) _box.Select(at, 0);
+        }
+        _box.Focus();
+        bool some = _box.SelectionLength > 0;
+        using var m = new NativeMenu();
+        m.Add("Cut\tCtrl+X", Cut, some && Writable);
+        m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
+        if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
+        m.Add("Paste\tCtrl+V", Paste, Writable);
+        if (_markdown && Writable)
+        {
+            int group = -1;
+            foreach (var f in Formats)
+            {
+                if (f.Group != group) { m.AddSeparator(); group = f.Group; }
+                var cmd = f.Cmd;
+                m.Add($"{f.Label}\t{f.Shown}", () => Format(cmd));
+            }
+        }
+        m.AddSeparator();
+        m.Add("Select all\tCtrl+A", _box.SelectAll);
+        if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
+        m.Show(FindForm()?.Handle ?? Handle, screen);
+    }
+}

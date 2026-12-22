@@ -7,7 +7,7 @@ namespace Twin.Tests;
 public class MarkdownStyleTests
 {
     private static MdLine One(string line) => MarkdownStyle.Of(line).Single();
-    private static string Marks(MdLine l) => string.Join("|", l.Runs.Where(r => r.Look == MdLook.Mark).OrderBy(r => r.Start).Select(r => l.Text.Substring(r.Start, r.Length)));
+    private static string Marks(MdLine l) => string.Join("|", l.Runs.Where(r => (r.Look & MdLook.Mark) != 0).OrderBy(r => r.Start).Select(r => l.Text.Substring(r.Start, r.Length)));
     private static string With(MdLine l, MdLook look) => string.Join("|", l.Runs.Where(r => r.Look == look).OrderBy(r => r.Start).Select(r => l.Text.Substring(r.Start, r.Length)));
 
     [TestMethod] public void Blocks_and_their_marks()
@@ -15,6 +15,7 @@ public class MarkdownStyleTests
         Assert.AreEqual((MdBlock.Heading2, "## "), (One("## Title").Block, Marks(One("## Title"))));
         Assert.AreEqual((MdBlock.Bullet, "  - ", 1), (One("  - two").Block, Marks(One("  - two")), One("  - two").Depth));
         Assert.AreEqual((MdBlock.Number, ""), (One("3. three").Block, Marks(One("3. three"))));      // the number is seen
+        Assert.AreEqual(MdLook.Mark | MdLook.Stays, One("  3. three").Runs.Single().Look);      // what makes its level is not
         Assert.AreEqual((MdBlock.Quote, "> "), (One("> said").Block, Marks(One("> said"))));
         Assert.AreEqual(MdBlock.Rule, One("---").Block);
         Assert.AreEqual(MdBlock.Table, One("| a |").Block);

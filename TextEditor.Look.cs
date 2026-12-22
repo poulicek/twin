@@ -3,17 +3,23 @@ using System.Runtime.InteropServices;
 namespace Twin;
 
 // TextEditor: Markdown shown formatted (MarkdownStyle). Only the look of the characters changes, never the text. The marks are hidden, except on the line
-// the cursor is on while the editor has the focus, so that they can be edited there. Styling is kept out of the undo history.
+// the cursor is on while the editor has the focus, so that they can be edited there (what makes a list item's level never is). A divider is drawn over its
+// marks. Styling is kept out of the undo history.
 internal sealed partial class TextEditor
 {
     private List<string> _looks = new();      // the key of each line as it was last styled
     private int _revealed = -1;               // the line whose marks are seen (-1 = none)
+    private List<MdLine> _lines = new();      // of the text _linesOf
+    private string _linesOf = "\0";
+    private List<int> _rules = new();         // where the drawn dividers start
 
     private void Restyle(bool all = false)
     {
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
-        var lines = MarkdownStyle.Of(_box.Text);
-        int reveal = _box.Focused && !_box.ReadOnly ? LineAt(lines, _box.SelectionStart) : -1;
+        var lines = Lines();
+        int reveal = _revealed;      // kept while something is being selected: over several lines, or with the mouse
+        if (!_box.Focused || _box.ReadOnly) reveal = -1;
+        else if (!Box.Held && !_box.SelectedText.Contains('\n')) reveal = LineAt(lines, _box.SelectionStart);
         var keys = lines.Select((l, i) => (i == reveal ? "*" : "") + l.Key).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
@@ -23,10 +29,32 @@ internal sealed partial class TextEditor
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
         }
         _looks = keys; _revealed = reveal;
+        _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
         _styling = true;
         _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal); });
         _styling = false;
+    }
+
+    private List<MdLine> Lines()
+    {
+        var text = _box.Text;
+        if (text != _linesOf) { _linesOf = text; _lines = MarkdownStyle.Of(text); }
+        return _lines;
+    }
+
+    // Over the hidden marks of each divider, a line across.
+    private void PaintRules()
+    {
+        if (!_markdown || _rules.Count == 0) return;
+        using var g = Graphics.FromHwnd(_box.Handle);
+        using var pen = new Pen(Theme.Blend(Theme.P.Stroke, Theme.P.Text, 0.2), Math.Max(1, Px(1)));
+        foreach (var at in _rules.Where(a => a < _box.TextLength))
+        {
+            var p = _box.GetPositionFromCharIndex(at);
+            int y = p.Y + Px(9);
+            if (y > 0 && y < _box.ClientSize.Height) g.DrawLine(pen, p.X, y, _box.ClientSize.Width - Px(4), y);
+        }
     }
 
     private static int LineAt(List<MdLine> lines, int at)
@@ -41,12 +69,12 @@ internal sealed partial class TextEditor
         float size = l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence or MdBlock.Table;
-        var color = l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
+        var color = l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
         var back = l.Block == MdBlock.Code ? Theme.Blend(p.Back, p.Text, 0.08) : p.Back;
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
-        bool dot = l.Block == MdBlock.Bullet && !reveal;
+        bool dot = l.Block == MdBlock.Bullet;
         _box.SelectionBullet = dot;
         _box.SelectionIndent = Px(l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
@@ -55,7 +83,7 @@ internal sealed partial class TextEditor
         {
             if (r.Length == 0) continue;
             _box.Select(l.Start + r.Start, r.Length);
-            if (r.Look == MdLook.Mark) { if (reveal) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
+            if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, Theme.Blend(p.Back, p.Text, 0.08), MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }

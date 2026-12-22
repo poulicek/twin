@@ -1,0 +1,75 @@
+using System.Runtime.InteropServices;
+
+namespace Twin;
+
+// TextEditor: the scroll bar is a thumb alone, as in the list. Windows' own bar of the box stays (it does the scrolling) just outside the editor, unseen.
+internal sealed partial class TextEditor
+{
+    private bool _hoverThumb;
+    private int _grab = -1;      // where in the thumb it is held (-1 = it is not)
+
+    private Rectangle Strip => new(Width - Px(12), 0, Px(12), Height);
+
+    private ScrollInfo Info()
+    {
+        var i = new ScrollInfo { Size = Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 /* SIF_ALL */ };
+        if (_box.IsHandleCreated) GetScrollInfo(_box.Handle, 1 /* SB_VERT */, ref i);
+        return i;
+    }
+
+    private Rectangle Thumb()
+    {
+        var i = Info();
+        long range = (long)i.Max - i.Min + 1, page = i.Page, track = Height - Px(8);
+        if (page <= 0 || page >= range || track <= Px(28)) return Rectangle.Empty;
+        int h = (int)Math.Max(Px(28), track * page / range);
+        int y = Px(4) + (int)((track - h) * Math.Clamp(i.Pos, 0, range - page) / (range - page));
+        int w = _hoverThumb || _grab >= 0 ? Px(8) : Px(4);
+        return new Rectangle(Width - Px(2) - w, y, w, h);
+    }
+
+    private void ScrollTo(int thumbTop)
+    {
+        var i = Info(); var t = Thumb();
+        int room = Height - Px(8) - t.Height;
+        if (t.IsEmpty || room <= 0) return;
+        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Px(4), 0, room) * (i.Max - i.Min + 1 - i.Page) / room));
+        SendMessagePoint(_box.Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref p);
+        Invalidate(Strip);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        var t = Thumb();
+        if (t.IsEmpty) return;
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        Gfx.FillRound(e.Graphics, _hoverThumb || _grab >= 0 ? Twin.Theme.P.ThumbHot : Twin.Theme.P.Thumb, t, t.Width / 2);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        var t = Thumb();
+        if (e.Button != MouseButtons.Left || t.IsEmpty || !Strip.Contains(e.Location)) return;
+        if (e.Y >= t.Top && e.Y < t.Bottom) _grab = e.Y - t.Top;
+        else Page(e.Y < t.Top ? -1 : 1);
+        Invalidate(Strip);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_grab >= 0) ScrollTo(e.Y - _grab);
+        bool over = Strip.Contains(e.Location);
+        if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hoverThumb = false; Invalidate(Strip); }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); SendMessage(_box.Handle, 0x20A /* WM_MOUSEWHEEL */, (nint)(e.Delta << 16), null); }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScrollInfo { public int Size; public uint Mask; public int Min, Max, Page, Pos, TrackPos; }
+    [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr h, int bar, ref ScrollInfo info);
+}

@@ -90,6 +90,29 @@ public class TextEditorTests
         Assert.AreEqual(Md, File.ReadAllText(path));
     }, Md, ".md");
 
+    [TestMethod] public void Commands_change_the_source_and_copy_gives_it_formatted() => OnItsThread((editor, path) =>
+    {
+        var box = editor.Input;
+        box.Select(0, 4);
+        editor.Format(MdCmd.Bold);
+        Assert.AreEqual("**word** two", box.Text);
+        Assert.AreEqual("word", box.SelectedText);
+        Assert.IsTrue(box.SelectionFont!.Bold);
+        DataObject? copied = null;
+        var was = TextEditor.ToClipboard; TextEditor.ToClipboard = d => copied = d;
+        try
+        {
+            editor.Copy();
+            Assert.AreEqual("word", copied!.GetData(DataFormats.UnicodeText));
+            StringAssert.Contains(System.Text.Encoding.UTF8.GetString(((MemoryStream)copied.GetData(DataFormats.Html)!).ToArray()), "<b>word</b>");
+            box.SelectAll(); editor.Copy(asSource: true);
+            Assert.AreEqual("**word** two", copied.GetData(DataFormats.UnicodeText));
+        }
+        finally { TextEditor.ToClipboard = was; }
+        Wait(editor.Save());
+        Assert.AreEqual("**word** two", File.ReadAllText(path));
+    }, "word two", ".md");
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

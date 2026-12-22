@@ -4,8 +4,8 @@ namespace Twin;
 
 internal enum MdBlock { Text, Heading1, Heading2, Heading3, Bullet, Number, Quote, Code, Fence, Table, Rule, Comment }
 
-// What a stretch of a line looks like. Mark: punctuation of Markdown, not seen in the formatted text.
-[Flags] internal enum MdLook { None = 0, Mark = 1, Bold = 2, Italic = 4, Strike = 8, Code = 16, Link = 32 }
+// What a stretch of a line looks like. Mark: punctuation of Markdown, not seen in the formatted text; with Stays not even on the cursor's line.
+[Flags] internal enum MdLook { None = 0, Mark = 1, Bold = 2, Italic = 4, Strike = 8, Code = 16, Link = 32, Stays = 64 }
 
 internal readonly record struct MdRun(int Start, int Length, MdLook Look);      // Start counts from the line's beginning
 
@@ -52,7 +52,9 @@ internal static class MarkdownStyle
                 bool bullet = i.Groups[2].Value is "-" or "*" or "+";
                 block = bullet ? MdBlock.Bullet : MdBlock.Number;
                 depth = Math.Min(6, (i.Groups[1].Length + 1) / 2);
-                if (bullet) runs.Add(new(0, i.Length, MdLook.Mark));      // (its dot is drawn by the paragraph)
+                // the paragraph is indented and draws the dot: what made the level is never seen
+                if (bullet) runs.Add(new(0, i.Length, MdLook.Mark | MdLook.Stays));
+                else if (i.Groups[1].Length > 0) runs.Add(new(0, i.Groups[1].Length, MdLook.Mark | MdLook.Stays));
                 Inline(line, i.Length, runs);
             }
             else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs); }
