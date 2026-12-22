@@ -144,6 +144,24 @@ public class TextEditorTests
         finally { TextEditor.AskConvert = was; File.Delete(md); }
     }, "word two");
 
+    // The wheel moves the text at once, and no further than its ends.
+    [TestMethod] public void The_wheel_scrolls_at_once_from_end_to_end() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(400, 300);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);      // (no window is shown)
+        editor.PerformLayout();
+        var box = editor.Input;
+        int Top() => box.GetPositionFromCharIndex(0).Y;
+        int Bottom() => box.GetPositionFromCharIndex(box.TextLength).Y;
+        var start = Top();
+        editor.Wheel(-120);
+        Assert.IsTrue(Top() < start - 20, "one notch moves at once");
+        for (int i = 0; i < 2000; i++) editor.Wheel(-120);
+        Assert.IsTrue(Bottom() > 0 && Bottom() < box.ClientSize.Height, $"the last line stays in sight: {Bottom()}");
+        for (int i = 0; i < 2000; i++) editor.Wheel(120);
+        Assert.AreEqual(start, Top());
+    }, string.Concat(Enumerable.Range(1, 5000).Select(i => $"line {i}\n")));
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

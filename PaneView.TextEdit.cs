@@ -80,7 +80,7 @@ internal sealed partial class PaneView
         int right = _rClose.Left - Px(6);
         int w = action.Length == 0 ? 0 : TextRenderer.MeasureText(g, action, _small).Width + Px(16);
         _rDiscard = w == 0 ? Rectangle.Empty : new Rectangle(right - w, _rClose.Y, w, _rClose.Height);
-        TextRenderer.DrawText(g, caption, _small, new Rectangle(Px(12), room.Y, Math.Max(0, right - w - Px(18)), room.Height), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, caption, _small, new Rectangle(Px(12), room.Y, Math.Max(0, right - w - Px(18)), room.Height), p.Dim, Gfx.Cell);
         if (w == 0) return;
         Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.06), _rDiscard, Px(5));
         Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), _rDiscard, Px(5));

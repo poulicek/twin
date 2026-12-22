@@ -26,6 +26,7 @@ internal sealed partial class TextEditor : Control
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
     internal RichTextBox Input => _box;
+    internal void Wheel(int delta) => _box.Wheel(delta);
 
     public TextEditor()
     {
@@ -237,6 +238,8 @@ internal sealed partial class TextEditor : Control
 
         protected override void WndProc(ref Message m)
         {
+            // the box would glide there, late: the wheel moves it at once (with Ctrl it keeps its own zoom)
+            if (m.Msg == 0x20A /* WM_MOUSEWHEEL */ && ((long)m.WParam & 8 /* MK_CONTROL */) == 0) { Wheel((short)((long)m.WParam >> 16)); return; }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
             bool held = Held;
             if (held) Dragging++;
@@ -247,7 +250,7 @@ internal sealed partial class TextEditor : Control
                 case 0x202 /* button up */: Released?.Invoke(); break;
                 case 0x201 or 0x203 when !Held: Released?.Invoke(); break;      // (the box took the release itself)
                 case 0x0F /* WM_PAINT */: Painted?.Invoke(); Scrolled?.Invoke(); break;
-                case 0x115 or 0x20A: Scrolled?.Invoke(); break;
+                case 0x115: Scrolled?.Invoke(); break;
             }
         }
 

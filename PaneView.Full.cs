@@ -104,7 +104,7 @@ internal sealed partial class PaneView
         _ = EndEdit(); _rDiscard = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
-        TextRenderer.DrawText(g, caption, _small, Rectangle.FromLTRB(_rClose.Width + Px(18), room.Y, _rClose.Left - Px(6), room.Bottom), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, caption, _small, Rectangle.FromLTRB(Px(12), room.Y, _rClose.Left - Px(6), room.Bottom), p.Dim, Gfx.Cell);
         if (area.Width <= 0 || area.Height <= 0) return true;
 
         var near = new List<(Entry E, string Path)>();

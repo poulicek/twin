@@ -69,6 +69,31 @@ internal sealed partial class TextEditor
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hoverThumb = false; Invalidate(Strip); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); SendMessage(_box.Handle, 0x20A /* WM_MOUSEWHEEL */, (nint)(e.Delta << 16), null); }
 
+    private sealed partial class Box
+    {
+        private int _wheel;      // what of the wheel's turning has not moved the text yet (a touchpad turns it in small steps)
+
+        // As many lines per notch as Windows is set to (or a page), without gliding.
+        public void Wheel(int delta)
+        {
+            int line = (int)Math.Round(20 * DeviceDpi / 96.0), lines = SystemInformation.MouseWheelScrollLines;
+            int notch = lines < 0 ? Math.Max(line, ClientSize.Height - line) : lines * line;
+            _wheel += delta * notch;
+            int by = _wheel / 120;
+            _wheel -= by * 120;
+            if (by == 0) return;
+            var at = new Point();
+            SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref at);
+            // the box does not stop at the end by itself: not further than the last line at the bottom
+            var last = GetPositionFromCharIndex(TextLength);
+            int most = Math.Max(0, at.Y + last.Y + line - ClientSize.Height);
+            var to = new Point(at.X, Math.Clamp(at.Y - by, 0, Math.Max(most, by > 0 ? at.Y : 0)));
+            if (to.Y == at.Y) return;
+            SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref to);
+            Scrolled?.Invoke();
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct ScrollInfo { public int Size; public uint Mask; public int Min, Max, Page, Pos, TrackPos; }
     [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr h, int bar, ref ScrollInfo info);
