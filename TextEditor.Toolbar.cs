@@ -10,7 +10,7 @@ internal sealed partial class TextEditor
         bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
         if (!wanted) { _bar?.Hide(); return; }
         if (_bar == null) { _bar = new FormatBar(c => _ = Format(c)) { Visible = false }; Controls.Add(_bar); }
-        _bar.Fill(TouchesItem(), Width - Px(16));
+        _bar.Fill(MarkdownKeys.OnItem(_box.Text, _box.SelectionStart, _box.SelectionLength), Width - Px(16));
         // over the start of the selection; with no room there, under its end
         var from = _box.GetPositionFromCharIndex(_box.SelectionStart);
         var to = _box.GetPositionFromCharIndex(_box.SelectionStart + _box.SelectionLength);
@@ -19,14 +19,6 @@ internal sealed partial class TextEditor
         _bar.Location = new Point(Math.Clamp(_box.Left + from.X - Px(8), Px(4), Math.Max(Px(4), Width - _bar.Width - Px(12))), Math.Clamp(y, 0, Math.Max(0, Height - _bar.Height)));
         _bar.Show();
         _bar.BringToFront();
-    }
-
-    private bool TouchesItem()
-    {
-        var lines = Lines();
-        if (lines.Count == 0) return false;
-        int a = LineAt(lines, _box.SelectionStart), b = LineAt(lines, _box.SelectionStart + Math.Max(0, _box.SelectionLength - 1));
-        return lines.Skip(a).Take(b - a + 1).Any(l => l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation);
     }
 
     private sealed class FormatBar : Control

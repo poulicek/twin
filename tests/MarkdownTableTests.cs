@@ -81,7 +81,7 @@ public class MarkdownTableTests
     [TestMethod] public void The_file_keeps_spaces_and_an_untouched_table_stays_as_it_was()
     {
         const string S = "- item\n  |a|bb|\n  |-|-|\n  |1|2|\ntext";
-        var known = new Dictionary<string, string>();
+        var known = new Dictionary<string, List<string>>();
         var view = MarkdownTable.ToView(S, known);
         Assert.AreEqual("- item\n  | a\t| bb\t|\n  |---|---|\n  | 1\t| 2\t|\ntext", view);
         Assert.AreEqual(S, MarkdownTable.ToSource(view, known));

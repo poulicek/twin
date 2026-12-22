@@ -48,6 +48,7 @@ internal sealed partial class TextEditor
     {
         if (_converting || _doc is not { } doc) return;
         _converting = true;
+        _box.ReadOnly = true;      // (what was typed now would stay in the old text)
         try
         {
             var path = _path;
@@ -61,15 +62,20 @@ internal sealed partial class TextEditor
             if (doc != _doc) return;
             if (made == null) { Say(why); return; }
             (_doc, _path, _markdown) = (made, to, true);
+            _box.ReadOnly = false;
             Converted?.Invoke(path, to);
             _box.Focus();
             Restyle(true);
-            var view = MarkdownTable.ToView(_box.Text);
+            var view = MarkdownTable.ToView(_box.Text, _tables = new());
             if (view != _box.Text) Make(MarkdownEdit.Change(_box.Text, view, _box.SelectionStart, _box.SelectionLength));
             await Format(cmd);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { Say("Not converted: " + ex.Message); }
-        finally { _converting = false; }
+        finally
+        {
+            _converting = false;
+            if (doc == _doc) _box.ReadOnly = false;      // (not converted: the same text goes on)
+        }
     }
 
     // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
@@ -79,11 +85,14 @@ internal sealed partial class TextEditor
         _box.Unseen(() =>
         {
             _making = true;
-            Unhide();
-            _box.Select(c.Start, c.Length);
-            Insert(c.Text);
-            _box.Select(c.SelStart, c.SelLength);
-            _making = false;
+            try
+            {
+                Unhide();      // (before the selection: the box moves one that ends beside hidden text)
+                _box.Select(c.Start, c.Length);
+                Insert(c.Text);
+                _box.Select(c.SelStart, c.SelLength);
+            }
+            finally { _making = false; }
             CursorMoved();
         });
         _stops = "";      // (rows may be new)
@@ -100,6 +109,7 @@ internal sealed partial class TextEditor
     // The selection replaced, as one step of undo. All lines are styled again: what comes in takes the look of its surroundings.
     private void Insert(string text)
     {
+        Unhide();
         _box.Replace(text);
         Restyle(true);
     }
@@ -144,27 +154,16 @@ internal sealed partial class TextEditor
     {
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
+        // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
+        if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
+        {
+            if (change is { } made) Make(made);
+            return true;
+        }
         switch (keyData)
         {
-            // a table first (as in OneNote): these keys mean rows and cells there
-            case Keys.Tab or (Keys.Shift | Keys.Tab) when Plain && MarkdownTable.Tab(_box.Text, _box.SelectionStart, keyData != Keys.Tab) is { } cell:
-                Make(cell); return true;
-            case Keys.Back or Keys.Delete or Keys.Enter or (Keys.Shift | Keys.Enter) or (Keys.Control | Keys.Enter) when ClearCells():
-                return true;
-            // (a cell has one line: Shift+Enter is a new row too)
-            case Keys.Enter or (Keys.Shift | Keys.Enter) or (Keys.Control | Keys.Enter) when Plain && MarkdownTable.Enter(_box.Text, _box.SelectionStart, keyData != Keys.Enter) is { } row:
-                Make(row); return true;
-            case Keys.Back or Keys.Delete when Plain && MarkdownTable.Erase(_box.Text, _box.SelectionStart, keyData == Keys.Back) is { } kept:
-                Make(kept); return true;
-            case Keys.Delete when Plain && MarkdownEdit.Delete(_box.Text, _box.SelectionStart) is { } up:
-                Make(up); return true;
-            case Keys.Control | Keys.Alt | Keys.R or (Keys.Control | Keys.Alt | Keys.E) when Plain && !AltGr:      // (AltGr is typing: € is AltGr+E)
-                Table((keyData & Keys.KeyCode) == Keys.R ? TableCmd.ColumnRight : TableCmd.ColumnLeft); return true;
-            case Keys.Enter when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Enter(_box.Text, _box.SelectionStart) is { } next:
-                Make(next); return true;
-            case Keys.Shift | Keys.Enter when Writable:      // (the box would put a line break of its own kind)
-                if (_markdown && _box.SelectionLength == 0) Make(MarkdownEdit.NewLine(_box.Text, _box.SelectionStart)); else Insert("\n");
-                return true;
+            case Keys.Back or Keys.Delete or Keys.Enter or (Keys.Control | Keys.Enter) when ClearCells(): return true;
+            case Keys.Shift | Keys.Enter when Writable: Insert("\n"); return true;      // (plain text: a line end like any other)
             case Keys.Escape: Done?.Invoke(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.Shift | Keys.Z: Discard(); return true;
@@ -172,16 +171,8 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
             case Keys.Control | Keys.X: case Keys.Shift | Keys.Delete when _box.SelectionLength > 0: Cut(); return true;
             case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: Paste(); return true;
-            case Keys.Control | Keys.Z when _markdown: AsItWas(() => _box.Undo()); return true;
+            case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back) when _markdown: AsItWas(() => _box.Undo()); return true;
             case Keys.Control | Keys.Y when _markdown: AsItWas(() => _box.Redo()); return true;
-            case Keys.Tab or (Keys.Shift | Keys.Tab) when _markdown && Writable && OnItem():
-                _ = Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
-            // (held down it ends here; the box itself would step back onto the line above)
-            case Keys.Shift | Keys.Tab when _markdown && Writable:
-                if (Plain) Make(MarkdownEdit.Home(_box.Text, _box.SelectionStart));
-                return true;
-            case Keys.Back when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Backspace(_box.Text, _box.SelectionStart) is { } c:
-                Make(c); return true;
         }
         foreach (var f in Formats)
             if (f.Keys == keyData) { _ = Format(f.Cmd); return true; }
@@ -193,7 +184,6 @@ internal sealed partial class TextEditor
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private bool OnItem() => TouchesItem();
     private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { Block: MdBlock.Table, Depth: > 0 };
 
     private bool Plain => _markdown && Writable && _box.SelectionLength == 0;      // (no selection in Markdown)
@@ -215,8 +205,8 @@ internal sealed partial class TextEditor
     private void AsItWas(Action change)
     {
         _undoing = true;
-        change();
-        _undoing = false;
+        try { change(); }
+        finally { _undoing = false; }
         Restyle(true);
     }
 

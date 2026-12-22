@@ -19,6 +19,8 @@ internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, 
 // links. Nothing is added, removed or rewritten, so saving cannot change what was not typed. Pure; TextEditor paints it. Tests: tests/MarkdownStyleTests.cs.
 internal static class MarkdownStyle
 {
+    public static bool IsCode(MdBlock b) => b is MdBlock.Code or MdBlock.Fence or MdBlock.Comment;
+
     // text: with "\n" line ends
     public static List<MdLine> Of(string text)
     {
@@ -81,7 +83,8 @@ internal static class MarkdownStyle
     {
         for (int i = 0; i < res.Count; i++)
         {
-            if (res[i].Block != MdBlock.Table || i + 1 >= res.Count || res[i + 1].Block != MdBlock.Table || !RuleLine.IsMatch(res[i + 1].Text)) continue;
+            // (a table begins where the lines with a pipe do)
+            if (res[i].Block != MdBlock.Table || i > 0 && res[i - 1].Block == MdBlock.Table || i + 1 >= res.Count || res[i + 1].Block != MdBlock.Table || !RuleLine.IsMatch(res[i + 1].Text)) continue;
             for (int k = i; k < res.Count && res[k].Block == MdBlock.Table; k++)
             {
                 var l = res[k];
@@ -131,11 +134,12 @@ internal static class MarkdownStyle
             }
     }
 
-    private static readonly Regex RuleLine = new(@"^\s*\|(\s*:?-+:?\s*\|)+\s*$");
-    private static readonly Regex Bar = new(@"(?<!\\)\|");
+    // What the edit rules need to know the same way: a rule line of a table, its pipes, the beginning of a list item (indent, mark, space).
+    internal static readonly Regex RuleLine = new(@"^\s*\|(\s*:?-+:?\s*\|)+\s*$");
+    internal static readonly Regex Bar = new(@"(?<!\\)\|");
     private static readonly Regex Heading = new(@"^\s{0,3}(#{1,6})\s+");
     private static readonly Regex Ruler = new(@"^([-*_])(\s*\1){2,}$");
-    private static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])\s+");
+    internal static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])([ \t]+)");
     private static readonly Regex Quote = new(@"^\s{0,3}>\s?(?:>\s?)*");
     private static readonly Regex CodeSpan = new(@"`[^`]+`");
     private static readonly Regex Link = new(@"!?\[([^\]]*)\]\([^)]*\)");

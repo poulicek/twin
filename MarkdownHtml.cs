@@ -60,9 +60,9 @@ internal static class MarkdownHtml
                     html.Append(Encode(words)); break;
                 case MdBlock.Table:
                     if (open != "table") { Close(); html.Append("<table border=\"1\" style=\"border-collapse:collapse\">"); open = "table"; }
-                    if (Separator.IsMatch(l.Text)) break;
+                    if (l.Depth == 2) break;      // (the rule line)
                     html.Append("<tr>");
-                    foreach (var c in l.Text.Trim().Trim('|').Split('|')) { var one = MarkdownStyle.Of(c.Trim())[0]; html.Append($"<td>{Inline(one, 0, one.Text.Length)}</td>"); }
+                    foreach (var (from, to) in Cells(l)) html.Append($"<td>{Inline(l, from, to).Replace("\\|", "|")}</td>");
                     html.Append("</tr>"); break;
                 case MdBlock.Quote:
                     if (open != "blockquote") { Close(); html.Append("<blockquote>"); open = "blockquote"; } else html.Append("<br>");
@@ -78,8 +78,21 @@ internal static class MarkdownHtml
         return (html.ToString(), string.Join("\n", plain));
     }
 
-    private static readonly Regex Separator = new(@"^[\s|:\-]+$");
     private static readonly Regex NumberMark = new(@"^\s*\d{1,3}[.)]\s+");
+
+    // Between the pipes of a row, without the spaces around the words.
+    private static IEnumerable<(int From, int To)> Cells(MdLine l)
+    {
+        var bars = MarkdownStyle.Bar.Matches(l.Text).Select(m => m.Index).ToList();
+        if (l.Text[(bars[^1] + 1)..].Trim().Length > 0) bars.Add(l.Text.Length);
+        for (int i = 0; i + 1 < bars.Count; i++)
+        {
+            int from = bars[i] + 1, to = bars[i + 1];
+            while (from < to && char.IsWhiteSpace(l.Text[from])) from++;
+            while (to > from && char.IsWhiteSpace(l.Text[to - 1])) to--;
+            yield return (from, to);
+        }
+    }
 
     private static string Encode(string s) => WebUtility.HtmlEncode(s);
 

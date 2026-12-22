@@ -47,7 +47,20 @@ internal sealed partial class PaneView
         if (!Takes(Current) || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
         var it = Current!;
         string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
-        if (v != this && now != _viewed) { _viewed = now; v.Invalidate(); }
+        if (now == _viewed) return;
+        _viewed = now;
+        BeginInvoke(v.Follow);      // (files are opened and saved after the paint, not inside it)
+        if (v != this) v.Invalidate();
+    }
+
+    // The viewer takes on the item under the cursor of the panel it shows: a text goes into the editor, anything else ends the one there.
+    private void Follow()
+    {
+        if (_of is not { } src || !src.Takes(src.Current)) return;
+        var it = src.Current!;
+        if (src.KindOf(it) == FullKind.Text) ShowText(src.PathOf(it), StampOf(it));
+        else _ = EndEdit();
+        Invalidate();
     }
 
     // Shown in the other panel: taking that panel over (Tab, its own navigation) or hiding it ends the view.
@@ -87,7 +100,7 @@ internal sealed partial class PaneView
     private bool DrawFull(Graphics g, Palette p)
     {
         if (_of is not { } src) return false;
-        if (!src.Takes(src.Current)) { src.CloseFull(); return false; }
+        if (!src.Takes(src.Current)) { src.Invalidate(); return false; }      // (its next paint closes the view)
         var it = src.Current!; string path = src.PathOf(it);
         var area = new Rectangle(Px(8), Px(8), Width - Px(16), Height - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
@@ -96,12 +109,12 @@ internal sealed partial class PaneView
         if (src.KindOf(it) == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            ShowText(path, StampOf(it));
-            DrawTextFoot(g, p, room, $"{it.Name}   ·   {_editor!.Status}", _editor.Changed ? "Discard changes (Ctrl+Shift+Z)" : "");
+            if (_editor != null) _editor.Bounds = TextBounds;
+            DrawTextFoot(g, p, room, $"{it.Name}   ·   {_editor?.Status}", _editor?.Changed == true ? "Discard changes (Ctrl+Shift+Z)" : "");
             DrawClose(g, p);
             return true;
         }
-        _ = EndEdit(); _rDiscard = Rectangle.Empty;
+        _rDiscard = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.FromLTRB(Px(12), room.Y, _rClose.Left - Px(6), room.Bottom), p.Dim, Gfx.Cell);

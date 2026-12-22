@@ -34,10 +34,8 @@ internal sealed partial class TextEditor
         _looks = keys; _revealed = reveal;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
-        _styling = true;
-        _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2)); });
+        Painting(() => _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2)); }));
         LineUpColumns(lines);
-        _styling = false;
     }
 
     private List<MdLine> Lines()
@@ -52,6 +50,15 @@ internal sealed partial class TextEditor
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
     private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? 24 + 20 * (l.In - 1) : 0);
+
+    // While the look is put on, what the box reports is neither typing nor the cursor moving.
+    private void Painting(Action paint)
+    {
+        bool was = _styling;
+        _styling = true;
+        try { paint(); }
+        finally { _styling = was; }
+    }
 
     // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
     private void LineUpColumns(List<MdLine> lines)
@@ -86,7 +93,7 @@ internal sealed partial class TextEditor
         var now = $"{lines.Count}:" + string.Join(";", stops.Select(s => $"{lines.IndexOf(s.Row)}={string.Join(",", s.At)}"));
         if (now == _stops) return;
         _stops = now;
-        _box.Quietly(() =>
+        Painting(() => _box.Quietly(() =>      // (the rows it selects are no places of the cursor)
         {
             for (int i = 0; i < stops.Count; i++)
             {
@@ -96,7 +103,7 @@ internal sealed partial class TextEditor
                 _box.SelectionTabs = at;
                 _box.Around(Twips(first ? Pad + Margin : Pad), Twips(last ? Pad + Margin : Pad));
             }
-        }, frozen: false);
+        }, frozen: false));
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
@@ -224,8 +231,7 @@ internal sealed partial class TextEditor
             var scroll = new Point();
             SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref scroll);
             var doc = Document();
-            if (frozen) doc?.Freeze(IntPtr.Zero); else SendMessage(Handle, 0x0B /* WM_SETREDRAW */, 0, null);
-            if (!frozen) SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, 1, null);
+            if (frozen) doc?.Freeze(IntPtr.Zero); else Hold(true);
             doc?.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
             try { paint(); }
             finally
@@ -234,7 +240,7 @@ internal sealed partial class TextEditor
                 SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref scroll);
                 doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero);
                 if (frozen) doc?.Unfreeze(IntPtr.Zero);
-                else { SendMessage(Handle, 0x43F, 0, null); SendMessage(Handle, 0x0B, 1, null); }
+                else Hold(false);
                 if (doc != null) Marshal.ReleaseComObject(doc);
             }
             Invalidate();

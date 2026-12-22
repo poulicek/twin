@@ -16,8 +16,7 @@ internal static class MarkdownTable
         public int Columns => Aligns.Count;
     }
 
-    private static readonly Regex Rule = new(@"^\s*\|(\s*:?-+:?\s*\|)+\s*$");
-    private static readonly Regex Pipe = new(@"(?<!\\)\|");
+    private static Regex Pipe => MarkdownStyle.Bar;
 
     private static List<int> Pipes(string line) => Pipe.Matches(line).Select(m => m.Index).ToList();
 
@@ -34,12 +33,14 @@ internal static class MarkdownTable
     // the lines of the table around `line` (first, count); null if it is none
     private static (int First, int Count)? Block(string[] lines, int line)
     {
-        if (!IsRow(lines[line])) return null;
+        if (!IsRow(lines[line])) return null;      // (most lines: no need to look at the whole text)
+        var all = MarkdownStyle.Of(string.Join("\n", lines));
+        bool Row(int i) => all[i].Block == MdBlock.Table && all[i].Depth > 0;
+        if (!Row(line)) return null;
         int a = line, b = line;
-        while (a > 0 && IsRow(lines[a - 1])) a--;
-        while (b + 1 < lines.Length && IsRow(lines[b + 1])) b++;
-        if (b == a || !Rule.IsMatch(lines[a + 1])) return null;
-        return lines.Take(a).Count(l => l.TrimStart().StartsWith("```", StringComparison.Ordinal)) % 2 == 1 ? null : (a, b - a + 1);
+        while (all[a].Depth != 3) a--;
+        while (b + 1 < lines.Length && Row(b + 1) && all[b + 1].Depth != 3) b++;
+        return (a, b - a + 1);
     }
 
     private static int LineStart(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
@@ -108,15 +109,18 @@ internal static class MarkdownTable
     }
 
     // Every table of `text` written the other way. `known` gets, or gives back, what a table looked like before, so that an untouched one is saved as it was.
-    private static string Each(string text, Func<Grid, List<string>> write, Action<string, string>? seen = null, IReadOnlyDictionary<string, string>? known = null)
+    private static string Each(string text, Func<Grid, List<string>> write, Action<string, string>? seen = null, IReadOnlyDictionary<string, List<string>>? known = null)
     {
         var lines = text.Split('\n');
         var res = new List<string>();
+        var met = new Dictionary<string, int>();      // tables that look alike: which of them this is
         for (int i = 0; i < lines.Length; i++)
         {
             if (Block(lines, i) is not var (first, count) || first != i) { res.Add(lines[i]); continue; }
             var old = string.Join("\n", lines, first, count);
-            var now = known != null && known.TryGetValue(old, out var was) ? was : string.Join("\n", write(Find(text, LineStart(lines, i))!));
+            int nth = met.GetValueOrDefault(old);
+            met[old] = nth + 1;
+            var now = known != null && known.TryGetValue(old, out var was) ? was[Math.Min(nth, was.Count - 1)] : string.Join("\n", write(Find(text, LineStart(lines, i))!));
             seen?.Invoke(now, old);
             res.Add(now);
             i += count - 1;
@@ -124,8 +128,13 @@ internal static class MarkdownTable
         return string.Join("\n", res);
     }
 
-    public static string ToView(string source, Dictionary<string, string>? known = null) => Each(source, ViewLines, known == null ? null : (view, was) => known[view] = was);
-    public static string ToSource(string view, IReadOnlyDictionary<string, string>? known = null) => Each(view, SourceLines, known: known);
+    // `known`: each table as shown -> how the file had it, in the order of the file.
+    public static string ToView(string source, Dictionary<string, List<string>>? known = null) => Each(source, ViewLines, known == null ? null : (view, was) =>
+    {
+        if (!known.TryGetValue(view, out var list)) known[view] = list = new();
+        list.Add(was);
+    });
+    public static string ToSource(string view, IReadOnlyDictionary<string, List<string>>? known = null) => Each(view, SourceLines, known: known);
 
     private static List<string> Empty(int columns) => Enumerable.Repeat("", columns).ToList();
 
@@ -272,7 +281,7 @@ internal static class MarkdownTable
         int end = text.IndexOf('\n', caret); if (end < 0) end = text.Length;
         int start = caret == 0 ? 0 : text.LastIndexOf('\n', caret - 1) + 1;
         var line = text[start..end];
-        var item = Regex.Match(line, @"^\s*([-*+]|\d{1,3}[.)])[ \t]+");
+        var item = MarkdownStyle.Item.Match(line);
         var lead = item.Success ? new string(' ', item.Length) : line[..(line.Length - line.TrimStart().Length)];
         bool empty = !item.Success && line.Trim().Length == 0;
         int from = empty ? start : end;

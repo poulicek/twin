@@ -17,14 +17,16 @@ internal sealed partial class TextEditor : Control
     private readonly Box _box = new();
     private readonly System.Windows.Forms.Timer _auto = new();
     private TextDocument? _doc;
-    private Dictionary<string, string> _tables = new();      // each table as shown -> as the file had it
+    private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
     private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _keyed, _making, _converting, _undoing;
     private int _at;                          // where the cursor was
+    private int _load;                        // counts the files asked for: a late one is dropped
 
     public event Action? StatusChanged;
     public event Action? Done;                          // Esc
+    public event Action<string>? Lost;                  // what has to be told about the file that was left (where its text was kept)
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
     internal RichTextBox Input => _box;
@@ -75,7 +77,8 @@ internal sealed partial class TextEditor : Control
     // Shows the file from its top. The task ends when it is there.
     public async Task Open(string path)
     {
-        _ = Finish();
+        Tell(Finish());
+        int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
         Fill(""); _box.ReadOnly = true; Say("Opening…");
         var before = Pending(path);
@@ -87,7 +90,7 @@ internal sealed partial class TextEditor : Control
             var file = TextFile.Load(path);      // (not edited here: its beginning is shown)
             return (doc, file.Note.Length > 0 ? file.Note : why + (file.Cut ? " · the beginning only" : ""), file.Text.Replace("\r\n", "\n").Replace('\r', '\n'));
         });
-        if (_path != path || IsDisposed) return;      // (another one was asked for meanwhile)
+        if (load != _load || IsDisposed) return;      // (another one was asked for meanwhile, or this one again)
         _loading = false;
         // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
         _box.Hold(true);
@@ -117,12 +120,15 @@ internal sealed partial class TextEditor : Control
     private void Fill(string text)
     {
         _filling = true;
+        try
+        {
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
         _box.Text = text; _seen = _box.Text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
-        _filling = false;
+        }
+        finally { _filling = false; }
     }
 
     // Takes the keys, the cursor behind the last character (Tab); a click puts it where it was clicked by itself.
@@ -190,12 +196,18 @@ internal sealed partial class TextEditor : Control
     {
         _auto.Stop();
         var doc = _doc; var path = _path;
-        _doc = null; _path = ""; _loading = _wantEnd = false;
+        _doc = null; _path = ""; _load++; _loading = _wantEnd = false;
         if (doc == null) return Task.FromResult("");
         var name = Name(path);
         var task = Pending(path).ContinueWith(_ => doc.Finish(name, KeepIn), TaskScheduler.Default);
         Saving[path] = (task, doc);
         return task;
+    }
+
+    private async void Tell(Task<string> last)
+    {
+        var problem = await last;
+        if (problem.Length > 0 && !IsDisposed) Lost?.Invoke(problem);
     }
 
     private static string Name(string path) => OnlinePath.Is(path) ? OnlinePath.Leaf(path) : Path.GetFileName(path);
@@ -296,9 +308,20 @@ internal sealed partial class TextEditor : Control
         // While held the box draws nothing, not even a selection.
         public void Hold(bool on)
         {
-            if (on) SendMessage(Handle, 0x0B /* WM_SETREDRAW */, 0, null);
-            SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, on ? 1 : 0, null);
-            if (!on) { SendMessage(Handle, 0x0B, 1, null); Invalidate(); }
+            if (on && _held++ == 0) SendMessage(Handle, 0x0B /* WM_SETREDRAW */, 0, null);
+            if (on) HideSelected(true);
+            else
+            {
+                HideSelected(false);
+                if (--_held == 0) { SendMessage(Handle, 0x0B, 1, null); Invalidate(); }
+            }
+        }
+
+        private int _held, _hidden;
+
+        private void HideSelected(bool on)
+        {
+            if (on ? _hidden++ == 0 : --_hidden == 0) SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, on ? 1 : 0, null);
         }
 
         public void SpaceLines()
@@ -313,11 +336,11 @@ internal sealed partial class TextEditor : Control
         {
             var doc = Document();
             doc?.Freeze(IntPtr.Zero);
-            SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, 1, null);
+            HideSelected(true);
             try { change(); }
             finally
             {
-                SendMessage(Handle, 0x43F, 0, null);
+                HideSelected(false);
                 doc?.Unfreeze(IntPtr.Zero);
                 if (doc != null) Marshal.ReleaseComObject(doc);
                 Invalidate();

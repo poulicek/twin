@@ -42,6 +42,7 @@ internal sealed partial class PaneView
             _editor.StatusChanged += Invalidate;
             _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
             _editor.Converted += Converted;
+            _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }
         _editor.Bounds = TextBounds;

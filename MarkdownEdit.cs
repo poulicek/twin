@@ -11,7 +11,8 @@ internal readonly record struct MdChange(int Start, int Length, string Text, int
 // and, as bullets are not seen, where the cursor may stand and what Backspace does there. Text has "\n" line ends. Pure. Tests: tests/MarkdownEditTests.cs.
 internal static class MarkdownEdit
 {
-    public static MdChange? Apply(string text, int start, int length, MdCmd cmd) => cmd switch
+    // Null: nothing to do, or not here: code is left as it is, and in a table only the words of one cell take a mark.
+    public static MdChange? Apply(string text, int start, int length, MdCmd cmd) => !Takes(text, start, length, cmd) ? null : cmd switch
     {
         MdCmd.Bold => Mark(text, start, length, "**"),
         MdCmd.Italic => Mark(text, start, length, "*"),
@@ -23,6 +24,18 @@ internal static class MarkdownEdit
         MdCmd.Indent or MdCmd.Outdent => Level(text, start, length, cmd == MdCmd.Indent),
         _ => Switched(text, start, length, cmd),
     };
+
+    private static bool Takes(string text, int start, int length, MdCmd cmd)
+    {
+        var lines = MarkdownStyle.Of(text);
+        int a = LineIndex(text, start), b = LineIndex(text, start + Math.Max(0, length - 1));
+        var touched = lines.GetRange(a, b - a + 1);
+        if (touched.Any(l => MarkdownStyle.IsCode(l.Block))) return false;
+        if (!touched.Any(l => l.Block == MdBlock.Table && l.Depth > 0)) return true;
+        return cmd is MdCmd.Bold or MdCmd.Italic or MdCmd.Strike or MdCmd.Code or MdCmd.Link && !MarkdownStyle.Bar.IsMatch(text.Substring(start, length)) && a == b;
+    }
+
+    private static bool InCode(string text, int at) => MarkdownStyle.IsCode(MarkdownStyle.Of(text)[LineIndex(text, at)].Block);
 
     private static int LineStart(string t, int at) => at <= 0 ? 0 : t.LastIndexOf('\n', at - 1) + 1;
     private static int LineEnd(string t, int at) { int i = t.IndexOf('\n', at); return i < 0 ? t.Length : i; }
@@ -152,7 +165,7 @@ internal static class MarkdownEdit
         var lines = text.Split('\n');
         int i = LineIndex(text, caret), line = Offset(lines, i);
         var m = Typed.Match(lines[i]);
-        if (!m.Success || caret != line + lines[i].Length) return null;
+        if (!m.Success || caret != line + lines[i].Length || InCode(text, caret)) return null;
         var all = text;
         if (m.Groups[2].Success)      // typed behind the mark that Enter had made: it takes that one's place
         {
@@ -220,7 +233,7 @@ internal static class MarkdownEdit
     }
 
     // ---- list items ----
-    private static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])([ \t]+)");
+    private static Regex Item => MarkdownStyle.Item;
 
     private static readonly Regex Numbered = new(@"^(\s*)\d{1,3}(?=[.)][ \t])");
 
@@ -288,13 +301,14 @@ internal static class MarkdownEdit
     {
         var lines = text.Split('\n');
         bool Part(int k) => lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2;
+        var kinds = MarkdownStyle.Of(text);
         int i = LineIndex(text, at), from = i;
         while (from > 0 && Part(from - 1)) from--;
         var open = new List<(int Indent, int Was, int Now)>();      // Was < 0: a bullet
         for (int k = from; k < lines.Length && (k <= i || Part(k)); k++)
         {
             var m = Item.Match(lines[k]);
-            if (!m.Success) continue;
+            if (!m.Success || MarkdownStyle.IsCode(kinds[k].Block)) continue;
             int indent = m.Groups[1].Length;
             while (open.Count > 0 && open[^1].Indent > indent) open.RemoveAt(open.Count - 1);
             (int Indent, int Was, int Now)? before = open.Count > 0 && open[^1].Indent == indent ? open[^1] : null;
@@ -314,7 +328,7 @@ internal static class MarkdownEdit
     {
         var lines = text.Split('\n');
         int i = LineIndex(text, caret), owner = Owner(lines, i);
-        if (owner < 0) return null;
+        if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
         int line = Offset(lines, i), task = lines[owner][m.Length..] is var rest && (rest.StartsWith("[ ]") || rest.StartsWith("[x]") || rest.StartsWith("[X]")) ? Math.Min(4, rest.Length) : 0;
         if (owner == i)
@@ -371,6 +385,7 @@ internal static class MarkdownEdit
         var lines = text.Split('\n');
         int i = LineIndex(text, caret), line = Offset(lines, i);
         var m = Item.Match(lines[i]);
+        if (InCode(text, caret)) return null;
         if (!m.Success)
             return i > 0 && Owner(lines, i) >= 0 && caret == line + Indent(lines[i]) && caret > line ? new(line - 1, caret - line + 1, "", line - 1, 0) : null;
         if (caret != line + m.Length) return null;
@@ -388,7 +403,7 @@ internal static class MarkdownEdit
     {
         var lines = text.Split('\n');
         int i = LineIndex(text, caret), line = Offset(lines, i);
-        if (caret != line + lines[i].Length || i + 1 >= lines.Length) return null;
+        if (caret != line + lines[i].Length || i + 1 >= lines.Length || InCode(text, caret) || InCode(text, caret + 1)) return null;
         var m = Item.Match(lines[i + 1]);
         if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;
         // an empty line goes as a whole: the list line keeps its bullet
