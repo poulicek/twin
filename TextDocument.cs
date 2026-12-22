@@ -100,7 +100,9 @@ internal sealed class TextDocument
     public string KeepCopy(string name, string dir)
     {
         Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, $"{DateTime.Now:yyyyMMdd-HHmmss-fff} {name}");
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+        var path = Path.Combine(dir, $"{stamp} {name}");
+        for (int i = 2; File.Exists(path); i++) path = Path.Combine(dir, $"{stamp} ({i}) {name}");      // (a copy never replaces one)
         File.WriteAllBytes(path, Encode(_text));
         return path;
     }

@@ -40,6 +40,9 @@ public class TextEditorTests
     [TestMethod] public void Typing_is_saved_and_discarding_brings_the_file_back() => OnItsThread((editor, path) =>
     {
         Assert.IsFalse(editor.Changed);
+        Assert.IsTrue(editor.PlainText);
+        var two = editor.Input.Text.IndexOf("two", StringComparison.Ordinal);
+        Assert.IsTrue(editor.Input.GetPositionFromCharIndex(two).X < 40, "a tab is four characters");
         editor.Input.Select(0, 0); editor.Input.SelectedText = "new ";
         Assert.IsTrue(editor.Changed);
         Wait(editor.Save());
@@ -52,10 +55,11 @@ public class TextEditorTests
 
     [TestMethod] public void Discarding_can_be_undone() => OnItsThread((editor, _) =>
     {
+        Assert.AreEqual(1, editor.Input.SelectionStart);      // the cursor waits behind the last character
         editor.Input.SelectedText = "x";
         editor.Discard();
         Assert.AreEqual("a", editor.Input.Text);
         editor.Input.Undo();
-        Assert.AreEqual("xa", editor.Input.Text);
+        Assert.AreEqual("ax", editor.Input.Text);
     }, "a");
 }

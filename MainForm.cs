@@ -553,6 +553,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (c == Cmd.Paste && _files.PastePath()) return;
         if (c == Cmd.OpenWith && _active.ToggleFull()) return;      // F3 over a picture shows it, also where there is no "Open with" (online drives)
+        if (c == Cmd.SwitchPanel && _active.ActivateView()) return;      // Tab goes into the F3 view, not to the other panel
         if (c == Cmd.Edit && _active.EditText()) return;      // over a text that is shown: edited there, online drives too
         if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)

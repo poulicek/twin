@@ -15,7 +15,7 @@ internal static class TextLines
 
     public static List<TextLine> Of(string text, bool markdown)
     {
-        var src = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\t", "    ").Split('\n').ToList();
+        var src = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(Untab).ToList();
         if (src.Count > 0 && src[^1].Length == 0) src.RemoveAt(src.Count - 1);      // (the end of the last line is not an empty one)
         var res = new List<TextLine>();
         if (!markdown) { foreach (var l in src) Add(res, TextStyle.Text, l); return res; }
@@ -70,6 +70,17 @@ internal static class TextLines
         Flush();
         while (res.Count > 0 && res[^1] == new TextLine(TextStyle.Text, "")) res.RemoveAt(res.Count - 1);
         return res;
+    }
+
+    // Tabs as spaces up to the next stop, every four characters (as the editor has them).
+    private static string Untab(string line)
+    {
+        if (!line.Contains('\t')) return line;
+        var s = new System.Text.StringBuilder();
+        foreach (var c in line)
+            if (c == '\t') s.Append(' ', 4 - s.Length % 4);
+            else s.Append(c);
+        return s.ToString();
     }
 
     private static void Add(List<TextLine> res, TextStyle style, string text, int indent = 0, string mark = "")

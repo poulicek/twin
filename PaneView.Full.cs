@@ -122,12 +122,12 @@ internal sealed partial class PaneView
             {
                 t.Bounds = at; t.Visible = true;
                 _ = t.Open(path, it.Time.Ticks + "|" + it.Size);
-                DrawTextFoot(g, p, room, t.Info.Length > 0 ? $"{it.Name}   ·   {t.Info}" : it.Name, "Edit");
+                DrawTextFoot(g, p, room, t.Info.Length > 0 ? $"{it.Name}   ·   {t.Info}" : it.Name, "");
             }
             DrawClose(g, p);
             return true;
         }
-        _ = EndEdit(); HideText(); _rAction = Rectangle.Empty;
+        _ = EndEdit(); HideText(); _rDiscard = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);

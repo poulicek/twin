@@ -8,6 +8,8 @@ public class TextLinesTests
 {
     private static TextLine Md(string text) => TextLines.Of(text, markdown: true).Single();
 
+    [TestMethod] public void A_tab_reaches_the_next_stop_of_four() => Assert.AreEqual("ab  c   d", TextLines.Of("ab\tc\td", false).Single().Text);
+
     [TestMethod] public void A_text_file_keeps_its_lines_as_they_are_and_very_long_ones_are_split()
     {
         CollectionAssert.AreEqual(new[] { "# not a heading", "", "    **x**" }, TextLines.Of("# not a heading\r\n\r\n\t**x**\r\n", false).Select(l => l.Text).ToArray());

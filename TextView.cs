@@ -93,7 +93,7 @@ internal sealed class TextView : Control
         g.Clear(p.Back);
         Fonts();
         _max = 0;
-        var area = new Rectangle(Px(8), Px(4), Width - Px(20), Height - Px(8));      // (right of it the scroll bar)
+        var area = new Rectangle(Px(8), Px(4), Width - Px(8) - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), Height - Px(8));      // (as wide as the editor's text, so that lines break alike)
         if (_file is not { } file || area.Width <= Px(40) || area.Height <= 0) return;
         if ((file.Note.Length > 0 ? file.Note : _lines.Count == 0 ? "Empty file" : "") is { Length: > 0 } note)
         {

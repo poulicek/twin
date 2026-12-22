@@ -23,6 +23,7 @@ internal sealed class TextEditor : Control
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
     internal RichTextBox Input => _box;
+    internal bool PlainText => (_box.TextMode & 1) != 0;
 
     public TextEditor()
     {
@@ -48,6 +49,7 @@ internal sealed class TextEditor : Control
         Fill(doc.OriginalText);
         if (_box.Text != doc.OriginalText) return "It cannot be shown exactly: not edited";      // (what the box would change is not saved over)
         _doc = doc; _box.ReadOnly = false;
+        ToEnd();
         Say("Saves as you type");
         return "";
     }
@@ -55,10 +57,20 @@ internal sealed class TextEditor : Control
     private void Fill(string text)
     {
         _filling = true;
-        _ = _box.Handle;      // (plain text mode is set with the handle, before any text)
+        _box.Prepare(Four());
         _box.Text = text; _box.Select(0, 0); _box.ClearUndo();
         _filling = false;
     }
+
+    // The cursor behind the last character, scrolled there.
+    public void ToEnd()
+    {
+        _box.Select(_box.TextLength, 0);
+        SendMessage(_box.Handle, 0x115 /* WM_VSCROLL */, 7 /* SB_BOTTOM */, null);
+    }
+
+    // Four characters of the box's font: a tab, as wide as in the view.
+    private double Four() => TextRenderer.MeasureText(new string('0', 40), _box.Font, Size.Empty, TextFormatFlags.NoPadding).Width / 10.0;
 
     private void Typed()
     {
@@ -89,7 +101,7 @@ internal sealed class TextEditor : Control
         if (_doc == null) return;
         _box.SelectAll();
         SendMessage(_box.Handle, 0xC2 /* EM_REPLACESEL */, 1 /* can be undone */, _doc.OriginalText);
-        _box.Select(0, 0);
+        ToEnd();
         _ = Save();
     }
 
@@ -140,23 +152,31 @@ internal sealed class TextEditor : Control
         if (_box.IsHandleCreated) _box.Theme();
     }
 
-    protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); _box.Bounds = new Rectangle(Px(8), Px(4), Math.Max(0, Width - Px(8)), Math.Max(0, Height - Px(8))); }
+    protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); _box.Bounds = new Rectangle(Px(8) - 1, Px(4), Math.Max(0, Width - Px(8) + 1), Math.Max(0, Height - Px(8))); }      // (the box sits where the view draws its first character)
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); _box.Focus(); }
 
     private sealed class Box : RichTextBox
     {
         public Box() { BorderStyle = BorderStyle.None; AcceptsTab = true; DetectUrls = false; HideSelection = false; ScrollBars = RichTextBoxScrollBars.Vertical; MaxLength = int.MaxValue; }
 
-        protected override void OnHandleCreated(EventArgs e)
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme(); }
+
+        // Empties the box for a text: tab stops, then plain text with many steps of undo. The stops can be set only while it is not plain, the mode only
+        // while it is empty and has nothing to undo.
+        public void Prepare(double tab)
         {
-            SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 1 | 8 /* plain text, many steps of undo */, null);
-            base.OnHandleCreated(e);
-            Theme();
+            Text = ""; ClearUndo();
+            SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 2 | 8 /* rich, many steps of undo */, null);
+            SelectionTabs = Enumerable.Range(1, 32).Select(i => (int)Math.Round(i * tab)).ToArray();
+            ClearUndo();
+            SendMessage(Handle, 0x459, 1 | 8 /* plain */, null);
         }
+        public int TextMode => (int)SendMessageValue(Handle, 0x45A /* EM_GETTEXTMODE */, 0, 0);
 
         public void Theme() => SetWindowTheme(Handle, Twin.Theme.Dark ? "DarkMode_Explorer" : "Explorer", null);
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, string? l);
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageValue(IntPtr h, int msg, nint w, nint l);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string? app, string? ids);
 }

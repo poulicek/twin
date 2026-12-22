@@ -97,7 +97,8 @@ internal sealed partial class PaneView
         {
             if (_of == this) Focus();
             if (e.Button == MouseButtons.Left && _rClose.Contains(e.Location)) _of.CloseFull();
-            else if (e.Button == MouseButtons.Left && _rAction.Contains(e.Location)) ClickAction();
+            else if (e.Button == MouseButtons.Left && _rDiscard.Contains(e.Location)) { _editor?.Discard(); _editor?.Focus(); }
+            else if (e.Button == MouseButtons.Left) _of.EditText();      // activating the view edits its text; a picture cannot be activated
             return;
         }
         Focus();
