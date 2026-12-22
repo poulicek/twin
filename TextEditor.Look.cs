@@ -50,12 +50,15 @@ internal sealed partial class TextEditor
     // Room in a table: left of the words (the grid stands that far before the pipes), above and below them in a cell, and around the whole table.
     private const int Left = 4, Pad = 3, Margin = 6;
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
+    private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
     private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? 24 + 20 * (l.In - 1) : 0);
 
     // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
     private void LineUpColumns(List<MdLine> lines)
     {
         var stops = new List<(MdLine Row, int[] At)>();
+        // right after a repaint the box has not laid the text out and puts every character in one place: then it is made to paint first
+        if (lines.Find(l => l.Block == MdBlock.Table && l.Depth == 3) is { } head && !Measurable(head)) _box.Refresh();
         for (int i = 0; i < lines.Count; i++)
         {
             if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3) continue;
@@ -78,6 +81,7 @@ internal sealed partial class TextEditor
             foreach (var row in rows) stops.Add((row, table));
         }
         if (stops.Count == 0) { _stops = ""; return; }
+        if (!Measurable(stops[0].Row)) return;      // (nothing to measure by: the stops stay as they are)
         // selecting rows shows: only when a width or the set of rows changed
         var now = $"{lines.Count}:" + string.Join(";", stops.Select(s => $"{lines.IndexOf(s.Row)}={string.Join(",", s.At)}"));
         if (now == _stops) return;

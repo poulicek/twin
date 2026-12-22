@@ -39,11 +39,11 @@ internal sealed partial class TextEditor : Control
         _box.Painted += PlaceRules;
         _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); };
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => Restyle();
+        _box.GotFocus += (_, _) => { Restyle(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => _keyed = false;
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar)) ClearCells(); };
-        _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); };
+        _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
         Theme.Changed += Colors;
