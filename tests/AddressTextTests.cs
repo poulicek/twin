@@ -16,4 +16,10 @@ public class AddressTextTests
         foreach (var t in new[] { "budget", ".pdf", ".gitignore", "~x", "~$report.docx", "50%", "%x", "my file", "*.jpg", "a.b.c", "..." })
             Assert.IsFalse(AddressText.IsPath(t), t);
     }
+
+    [TestMethod] public void A_regular_expression_with_a_backslash_is_searched_not_opened()
+    {
+        foreach (var t in new[] { @"img_\d+", @"^log\.txt$", @"\w+\d{2}$", @"(?:a|b)\.txt" }) Assert.IsFalse(AddressText.IsPath(t), t);
+        foreach (var t in new[] { @"C:\a\$Recycle.Bin", @"\\server\share$", @"sub\dir", @"sub\.git", @"..\x" }) Assert.IsTrue(AddressText.IsPath(t), t);
+    }
 }

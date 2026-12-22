@@ -33,7 +33,7 @@ internal sealed partial class MainForm : ThemedForm
     private bool _testHint, _testDlg, _testFavKey;
     private string? _testNewDir;
     private string? _testType, _testSearch, _testAddr;
-    private bool _argContent, _argNoSub, _argExact;
+    private bool _argContent, _argNoSub;
     private readonly HintOverlay _hint = new();
     private readonly System.Windows.Forms.Timer _hintTimer = new() { Interval = 60 };
     private long _ctrlSince;
@@ -173,7 +173,6 @@ internal sealed partial class MainForm : ThemedForm
             else if (args[i] == "--addr" && i + 1 < args.Length) _testAddr = args[++i];
             else if (args[i] == "--searchback") _testSearchBack = 1;
             else if (args[i] == "--scontent") _argContent = true;
-            else if (args[i] == "--sexact") _argExact = true;
             else if (args[i] == "--nosub") _argNoSub = true;
             else if (args[i] == "--favkey") _testFavKey = true;
             else if (args[i] == "--busytest") _testBusy = 1;
@@ -215,7 +214,7 @@ internal sealed partial class MainForm : ThemedForm
         _barWanted = _s.ShowKeyBar || args.Contains("--keybar");
         Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
         _maxPane = _s.SinglePane; ApplyMinSize();
-        foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent || _argExact) sp.SetSearchOptions(!_argNoSub, _argContent, _argExact);
+        foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
         _active = _s.ActivePane == 1 ? _r : _l;
         _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
         {

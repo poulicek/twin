@@ -10,19 +10,11 @@ public sealed class SearchSuggestionsTests
     [TestMethod]
     public void The_preset_is_first_and_not_forgettable()
     {
-        var rows = SearchSuggestions.For(new[] { "invoice" }, true);
+        var rows = SearchSuggestions.For(new[] { "invoice" });
         Assert.AreEqual("Media files", rows[0].Label);
         Assert.IsFalse(rows[0].Recent);
         Assert.AreEqual("invoice", rows[1].Query);
         Assert.IsTrue(rows[1].Recent);
-    }
-
-    [TestMethod]
-    public void No_preset_where_wildcards_do_not_work_but_recent_searches_stay()
-    {
-        var rows = SearchSuggestions.For(new[] { "invoice" }, false);
-        Assert.AreEqual(1, rows.Count);
-        Assert.IsTrue(rows[0].Recent);
     }
 
     [TestMethod]

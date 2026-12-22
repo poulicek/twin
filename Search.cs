@@ -5,14 +5,14 @@ using System.Text.RegularExpressions;
 namespace Twin;
 
 // What to look for and where. Root = a folder, an onedrive: folder, or "" (This PC = all fixed drives).
-//   Plain:   words separated by spaces must all be in the name; a word with * or ? is a pattern; ";" separates alternatives ("*.cs;*.txt").
-//   Exact:   the whole name must match - a regular expression when it uses regex characters (^ $ + ( ) { } | [ ] \), else a * ? pattern.
-//   Content: files that contain the text (with Exact: that have a line matching the pattern).
-internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false, bool Exact = false)
+//   Names:    words separated by spaces must all be in the name; a word with * or ? covers the whole name; ";" separates alternatives ("*.cs;*.txt").
+//             Text that reads as a regular expression (SearchPattern) also finds what the expression matches.
+//   Content:  files that contain the text, or have a line that matches it as wildcards / regular expression.
+internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false)
 {
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
-    public string[] Alternatives => (Content || Exact ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
+    public string[] Alternatives => (Content ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
     public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name) is var p && (OnlinePath.Is(Root) || ZipPath.Split(Root) != null) ? p : Native.Exact(p);
     public string Title => $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
@@ -27,10 +27,14 @@ internal sealed class Search
 
     // OneDrive's own search: the hits for `text` anywhere below `root` (Entry.Folder = relative to it)
     public delegate IEnumerable<Entry> OnlineHits(string root, string text);
+    // one folder of an online drive, for what that search cannot answer (wildcards, regular expressions)
+    public delegate List<Entry> OnlineList(string dir);
+    private const int ReadsAtOnce = 4;
 
     private readonly ConcurrentQueue<Entry> _queue = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<string, bool> _match;
+    private readonly Regex? _line;      // Content: what a line may match besides containing the text
     private readonly string[] _first;      // the words a good hit starts with
     private volatile bool _done;
     private volatile int _skipped;
@@ -40,27 +44,33 @@ internal sealed class Search
     public SearchQuery Query { get; }
     public bool Running { get; private set; } = true;      // false once Take has handed over everything
     public string? Error => _error;                        // it ended early: folder not readable, signed out, offline
-    public bool BadPattern { get; }                        // Exact: not a valid regular expression
+    public bool BadPattern { get; }                        // reads as a regular expression but is none: only its letters are searched for
     public int Skipped => _skipped;                        // Content: online-only files, which are never read (that would download them)
 
     private Search(SearchQuery q)
     {
-        if (OnlinePath.Is(q.Root)) q = q with { Exact = false };      // OneDrive's search knows no patterns
         Query = q;
         _old = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(PageFor(q.Text))));
-        _match = Matcher(q, out bool bad); BadPattern = bad;
-        _first = q.Content || q.Exact ? new[] { "" } : q.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
+        var t = q.Text.Trim();
+        var regex = Expression(t, out bool bad); BadPattern = bad;
+        _match = Matcher(q, regex);
+        _line = q.Content ? regex ?? (SearchPattern.HasWildcard(t) ? new Regex(SearchPattern.Wild(t), Rx, Patience) : null) : null;
+        _first = q.Content ? new[] { "" } : q.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
 
-    public static Search Start(SearchQuery query, bool showHidden, OnlineHits? online = null)
+    public static Search Start(SearchQuery query, bool showHidden, OnlineHits? online = null, OnlineList? list = null)
     {
         var s = new Search(query);
         Task.Run(() =>
         {
             try
             {
-                if (!s.Query.CanRun || s.BadPattern) return;
-                if (OnlinePath.Is(s.Query.Root)) s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
+                if (!s.Query.CanRun) return;
+                if (OnlinePath.Is(s.Query.Root))
+                {
+                    if (!s.Query.Content && SearchPattern.Is(s.Query.Text)) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
+                    else s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
+                }
                 else if (ZipPath.Split(s.Query.Root) is { } zip) s.CrawlZip(zip.Zip, zip.Inner);
                 else if (s.Query.Root.Length > 0) s.Crawl(s.Query.Root, showHidden);
                 else foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
@@ -148,6 +158,33 @@ internal sealed class Search
         }
     }
 
+    // Folder by folder, a few at once. A shortcut to a folder is not followed (like a junction on disk); a folder that is not ours to see is left out.
+    private void WalkOnline(OnlineList list)
+    {
+        var waiting = new Queue<string>(); var reading = new List<(Task<List<Entry>> Read, string Folder)>();
+        waiting.Enqueue("");
+        while (waiting.Count > 0 || reading.Count > 0)
+        {
+            _stop.Token.ThrowIfCancellationRequested();
+            while (reading.Count < ReadsAtOnce && waiting.TryDequeue(out var next))
+            {
+                var dir = next.Length == 0 ? Query.Root : OnlinePath.Join(Query.Root, next);
+                reading.Add((Task.Run(() => list(dir)), next));
+            }
+            int i = Task.WaitAny(reading.Select(r => (Task)r.Read).ToArray(), _stop.Token);
+            var (read, folder) = reading[i]; reading.RemoveAt(i);
+            List<Entry> items;
+            try { items = read.GetAwaiter().GetResult(); }
+            catch (OnlineException ex) when (folder.Length > 0 && ex.Data["status"] is 403 or 404) { continue; }
+            foreach (var e in items)
+            {
+                e.Folder = folder;
+                if (Query.Sub && e.IsDir && !e.IsShortcut) waiting.Enqueue(Path.Combine(folder, e.Name));
+                if (_match(e.Name) && !Found(e)) return;
+            }
+        }
+    }
+
     private void Crawl(string root, bool showHidden)
     {
         int skip = Query.Root.Length == 0 ? 0 : root.TrimEnd('\\').Length;      // on all drives the folder is shown in full
@@ -222,9 +259,9 @@ internal sealed class Search
         {
             if (fs.Length == 0 || fs.Length > 256L * 1024 * 1024) return false;
             using var sr = new StreamReader(fs, TextOf(fs, needle), true, 64 * 1024);
-            if (Query.Exact)      // a whole line must match the pattern
+            if (_line != null)
             {
-                while (sr.ReadLine() is { } line) { if (_match(line)) return true; ct.ThrowIfCancellationRequested(); }
+                while (sr.ReadLine() is { } line) { if (line.Contains(needle, StringComparison.OrdinalIgnoreCase) || Matches(_line, line)) return true; ct.ThrowIfCancellationRequested(); }
                 return false;
             }
             const int Block = 65536;
@@ -284,29 +321,27 @@ internal sealed class Search
 
     // ---- matching ----------------------------------------------------------------------------------------------------
     private const RegexOptions Rx = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline;
-    private static string Wild(string w) => Regex.Escape(w).Replace("\\*", ".*").Replace("\\?", ".");
+    private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(200);
+    private static bool Matches(Regex rx, string text) { try { return rx.IsMatch(text); } catch (RegexMatchTimeoutException) { return false; } }
 
-    private static Func<string, bool> Matcher(SearchQuery q, out bool bad)
+    private static Regex? Expression(string text, out bool bad)
     {
         bad = false;
-        if (q.Exact)
-        {
-            var t = q.Text.Trim();
-            try
-            {
-                var rx = new Regex("^(?:" + (t.IndexOfAny("^$+(){}|[]\\".ToCharArray()) >= 0 ? t : Wild(t)) + ")$", Rx, TimeSpan.FromMilliseconds(200));
-                return n => { try { return rx.IsMatch(n); } catch (RegexMatchTimeoutException) { return false; } };
-            }
-            catch (ArgumentException) { bad = true; return _ => false; }
-        }
+        if (!SearchPattern.IsRegex(text)) return null;
+        try { return new Regex(text, Rx, Patience); }
+        catch (ArgumentException) { bad = true; return null; }
+    }
+
+    private static Func<string, bool> Matcher(SearchQuery q, Regex? regex)
+    {
         var alternatives = q.Alternatives.Select(a => a.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Word).ToArray()).ToArray();
-        return n => alternatives.Any(words => words.All(w => w(n)));
+        return n => alternatives.Any(words => words.All(w => w(n))) || regex != null && Matches(regex, n);
     }
 
     private static Func<string, bool> Word(string w)
     {
         if (w.IndexOfAny(new[] { '*', '?' }) < 0) return n => n.Contains(w, Same);
-        var rx = new Regex("^" + Wild(w) + "$", Rx);
+        var rx = new Regex("^" + SearchPattern.Wild(w) + "$", Rx);
         return rx.IsMatch;
     }
 }

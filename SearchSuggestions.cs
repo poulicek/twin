@@ -10,11 +10,10 @@ internal static class SearchSuggestions
     // Label = what the row says, Query = what the box gets; Recent rows can be forgotten.
     public sealed record Row(string Label, string Query, bool Recent);
 
-    // The rows in order: the preset (only where a wildcard search works: not in OneDrive / Google Drive), then the recent searches.
-    public static List<Row> For(IEnumerable<string> recent, bool wildcards)
+    // The rows in order, the same in every place: the preset, then the recent searches.
+    public static List<Row> For(IEnumerable<string> recent)
     {
-        var rows = new List<Row>();
-        if (wildcards) rows.Add(new Row(MediaLabel, Media.Query, false));
+        var rows = new List<Row> { new(MediaLabel, Media.Query, false) };
         foreach (var r in recent.Take(Kept)) rows.Add(new Row(r, r, true));
         return rows;
     }

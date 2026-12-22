@@ -36,8 +36,8 @@ public sealed class SearchTests
         return (l.Select(e => Path.Combine(e.Folder ?? "", e.Name)).ToList(), s, l);
     }
 
-    private void Finds(string text, string expected, bool sub = true, bool content = false, bool exact = false, bool hidden = true) =>
-        Assert.AreEqual(expected, string.Join("|", Run(new SearchQuery(_dir, text, sub, content, exact), hidden).Hits));
+    private void Finds(string text, string expected, bool sub = true, bool content = false, bool hidden = true) =>
+        Assert.AreEqual(expected, string.Join("|", Run(new SearchQuery(_dir, text, sub, content), hidden).Hits));
 
     // ---- names ----
 
@@ -92,22 +92,21 @@ public sealed class SearchTests
         Assert.IsFalse(new SearchQuery("", "a").CanRun); Assert.IsTrue(new SearchQuery("", "ab").CanRun); Assert.IsTrue(new SearchQuery("C:\\", "a").CanRun);
     }
 
-    // ---- exact ----
+    // ---- regular expressions ----
 
     [TestMethod]
-    public void ExactMatchesTheWholeName() { Files("log.txt", "log.txt.bak", "log1.txt", "log22.txt"); Finds("log.txt", "log.txt", exact: true); Finds("log?.txt", "log1.txt", exact: true); }
+    public void ARegularExpressionNeedsNoSwitch() { Files("log.txt", "log1.txt", "log22.txt", "my log3.txt"); Finds("^log\\d+\\.txt$", "log1.txt|log22.txt"); Finds("log\\d", "log1.txt|log22.txt|my log3.txt"); }
 
     [TestMethod]
-    public void ExactWithARegularExpression() { Files("log.txt", "log1.txt", "log22.txt"); Finds("log\\d+\\.txt", "log1.txt|log22.txt", exact: true); }
+    public void NamesWithBracketsAreStillFoundByTheirLetters() { Files("report (1).txt", "[draft-2].txt", "a;b.txt"); Finds("report (1)", "report (1).txt"); Finds("[draft-2]", "[draft-2].txt"); }
 
     [TestMethod]
-    public void ExactTakesASemicolonLiterally() { Files("a;b.txt", "a", "b.txt"); Finds("a;b.txt", "a;b.txt", exact: true); }
-
-    [TestMethod]
-    public void BadPatternIsReported()
+    public void BadPatternIsReportedAndItsLettersSearched()
     {
-        Files("a.txt");
-        var (hits, s, _) = Run(new SearchQuery(_dir, "(", Exact: true));
+        Files("a^(.txt", "a.txt");
+        var (hits, s, _) = Run(new SearchQuery(_dir, "a^("));
+        Assert.IsFalse(s.BadPattern); CollectionAssert.AreEqual(new[] { "a^(.txt" }, hits);      // (no mark of an expression)
+        (hits, s, _) = Run(new SearchQuery(_dir, "^a^("));
         Assert.IsTrue(s.BadPattern); Assert.IsEmpty(hits); Assert.IsNull(s.Error);
     }
 
@@ -127,7 +126,7 @@ public sealed class SearchTests
     }
 
     [TestMethod]
-    public void ExactContentsMatchAWholeLine() { File_("a.txt", "x\nclass KeyBar : Control\n"); File_("b.txt", "my class KeyBar"); Finds("class KeyBar*", "a.txt", content: true, exact: true); }
+    public void ContentsTakeWildcardsAndRegularExpressions() { File_("a.txt", "x\nclass KeyBar : Control\n"); File_("b.txt", "my class KeyBar"); Finds("class*Control", "a.txt", content: true); Finds("^class \\w+", "a.txt", content: true); }
 
     // ---- after something changed ----
 
@@ -169,6 +168,29 @@ public sealed class SearchTests
     private static string Item(string name, string parent, bool folder = false) =>
         $"{{\"name\":\"{name}\",\"size\":5,\"lastModifiedDateTime\":\"2026-01-02T03:04:05Z\",{(folder ? "\"folder\":{}" : "\"file\":{}")},\"parentReference\":{{\"path\":\"/drives/d1/root:{parent}\"}}}}";
 
+    private static Search.OnlineList Drive(params (string Dir, string[] Names)[] folders) => dir =>
+        folders.Single(f => f.Dir == dir).Names.Select(n => { var e = new Entry { IsDir = n.EndsWith('/'), IsShortcut = n.StartsWith('>') }; e.Rename(n.Trim('>', '/')); return e; }).ToList();
+
+    [TestMethod]
+    public void OneDriveAndGoogleDriveAreReadFolderByFolderForPatterns()
+    {
+        foreach (var root in new[] { @"onedrive:\x", @"gdrive:\x" })
+        {
+            var drive = Drive((root, ["a.JPG", "b.txt", "sub/", ">linked/"]), (root + @"\sub", ["c.mp4", "deep/"]), (root + @"\sub\deep", ["d.png"]));
+            Search.OnlineHits none = (_, _) => throw new AssertFailedException("the drive's own search knows no patterns");
+            List<string> Find(SearchQuery q)
+            {
+                var s = Search.Start(q, true, none, drive); var l = new List<Entry>(); var end = DateTime.UtcNow.AddSeconds(20);
+                while (s.Running) { Assert.IsTrue(DateTime.UtcNow < end); s.Take(l); Thread.Sleep(2); }
+                Assert.IsNull(s.Error);
+                return l.Select(e => Path.Combine(e.Folder ?? "", e.Name)).Order().ToList();
+            }
+            CollectionAssert.AreEqual(new[] { "a.JPG", @"sub\c.mp4", @"sub\deep\d.png" }, Find(new(root, Media.Query)));
+            CollectionAssert.AreEqual(new[] { "a.JPG" }, Find(new(root, Media.Query, Sub: false)));
+            CollectionAssert.AreEqual(new[] { @"sub\deep\d.png" }, Find(new(root, @"^d\.")));
+        }
+    }
+
     private static Search.OnlineHits Recorded(string rootInDrive, params string[] items) =>
         (_, _) => OnlineDrive.Hits(items.Select(i => JsonDocument.Parse($"{{\"value\":[{i}]}}").RootElement), rootInDrive);
 
@@ -192,15 +214,14 @@ public sealed class SearchTests
         Assert.AreEqual("x\\car.md|car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car"), online: answer).Hits));
         Assert.AreEqual("car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Sub: false), online: answer).Hits));
         Assert.AreEqual("car.txt|notes.txt|x\\car.md", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Content: true), online: answer).Hits));
-        Assert.AreEqual("x\\car.md|car.txt", string.Join("|", Run(new SearchQuery("onedrive:\\", "car", Exact: true), online: answer).Hits));      // it knows no patterns
     }
 
     [TestMethod]
     public void OneDriveIsAskedPerAlternative()
     {
         var asked = new List<string>();
-        var (hits, _, _) = Run(new SearchQuery("onedrive:\\", "*.cs;*.txt"), online: (_, t) => { asked.Add(t); return OnlineDrive.Hits(new[] { JsonDocument.Parse($"{{\"value\":[{Item("a.cs", "")},{Item("b.txt", "")}]}}").RootElement }, ""); });
-        Assert.AreEqual(".cs|.txt", string.Join("|", asked)); Assert.AreEqual("a.cs|b.txt", string.Join("|", hits));      // found twice, shown once
+        var (hits, _, _) = Run(new SearchQuery("onedrive:\\", "cs;txt"), online: (_, t) => { asked.Add(t); return OnlineDrive.Hits(new[] { JsonDocument.Parse($"{{\"value\":[{Item("a.cs", "")},{Item("b.txt", "")}]}}").RootElement }, ""); });
+        Assert.AreEqual("cs|txt", string.Join("|", asked)); Assert.AreEqual("a.cs|b.txt", string.Join("|", hits));      // found twice, shown once
     }
 
     [TestMethod]
@@ -319,11 +340,11 @@ public sealed class SearchTests
     }
 
     [TestMethod]
-    public void AnArchiveSearchIsExactWhenAsked()
+    public void AnArchiveSearchTakesRegularExpressions()
     {
         var zip = Tree();
-        Assert.AreEqual("readme.txt", Names(new SearchQuery(zip, @"^read.*\.txt$", Exact: true)));
-        Assert.AreEqual(@"src\a.cs", Names(new SearchQuery(zip, "a.cs", Exact: true)));
+        Assert.AreEqual("readme.txt", Names(new SearchQuery(zip, @"^read.*\.txt$")));
+        Assert.AreEqual(@"src\a.cs", Names(new SearchQuery(zip, "a.cs")));
     }
 
     [TestMethod]

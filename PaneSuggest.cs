@@ -2,8 +2,7 @@ namespace Twin;
 
 // Under the address / search box while nothing is typed in it (or only the folder's own path, as the box opens): the preset "Media files" and the last
 // searches. A click or Enter on a row fills the box and searches at once; × or Shift+Del forgets a recent search. What the rows are is SearchSuggestions.cs;
-// the list is kept in the settings by MainForm. Only plain searches are offered and remembered (not with the contents / exact options), and the preset
-// only where wildcards work (not in OneDrive / Google Drive).
+// the list is kept in the settings by MainForm. Only name searches are offered and remembered (not with the contents option).
 internal sealed partial class PaneView
 {
     private RenamePopup? _sugPop;
@@ -17,7 +16,7 @@ internal sealed partial class PaneView
 
     private bool SuggestWanted()
     {
-        if (!_search || !_sbox.Visible || !_sbox.Focused || InResults || _query.Content || _query.Exact) return false;
+        if (!_search || !_sbox.Visible || !_sbox.Focused || InResults || _query.Content) return false;
         var t = _sbox.Text.Trim();
         return t.Length == 0 || t.Equals(_path, StringComparison.OrdinalIgnoreCase);
     }
@@ -25,7 +24,7 @@ internal sealed partial class PaneView
     private void UpdateSuggest()
     {
         if (_sugOff || !SuggestWanted()) { HideSuggest(); return; }
-        _sugRows = SearchSuggestions.For(RecentSearches?.Invoke() ?? Array.Empty<string>(), !OnlinePath.Is(_query.Root));
+        _sugRows = SearchSuggestions.For(RecentSearches?.Invoke() ?? Array.Empty<string>());
         if (_sugRows.Count == 0) { HideSuggest(); return; }
         if (_sugPop == null)
         {
@@ -83,7 +82,7 @@ internal sealed partial class PaneView
     // A search the user asked for (Enter, or on to the results with the arrows) is worth remembering when it is a plain name, not a path.
     private void RememberSearch(string text)
     {
-        if (_query.Content || _query.Exact || !SearchSuggestions.Worth(text) || IsPathText(text.Trim())) return;
+        if (_query.Content || !SearchSuggestions.Worth(text) || IsPathText(text.Trim())) return;
         SearchRemembered?.Invoke(text.Trim());
     }
 }

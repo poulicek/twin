@@ -18,7 +18,7 @@ internal sealed partial class PaneView
     private bool _keepOptions;                       // the next search starts with the options as they are
     public bool InResults => _results != null;
 
-    public void SetSearchOptions(bool sub, bool content, bool exact) { _query = _query with { Sub = sub, Content = content, Exact = exact }; _keepOptions = true; }      // diagnostics
+    public void SetSearchOptions(bool sub, bool content) { _query = _query with { Sub = sub, Content = content }; _keepOptions = true; }      // diagnostics
 
     private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsUp: false } c ? PathOf(c) : null) : new(_path);
 
@@ -66,13 +66,12 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = PaneLocation.TitleOf(_query.Root);
-        bool plain = !_query.Content && !_query.Exact;
-        string what = _query.Content ? (_query.Exact ? "Exact lines in files of " : "Text in files of ") : _query.Exact ? "Exact name in " : "Search in ";
-        SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (_query.Sub ? "" : " (this folder only)") + (plain ? ", or enter a path" : ""));      // native placeholder: the box is opaque, a drawn hint hid behind it
+        string what = _query.Content ? "Text in files of " : "Search in ";
+        SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (_query.Sub ? "" : " (this folder only)") + (_query.Content ? "" : ", or enter a path"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
     // Path-looking text (a pasted path, ~, %ENV%, a link) is an address, not a name to search - unless the options say it is a pattern or a text.
-    private bool IsPathText(string q) => !_query.Content && !_query.Exact && AddressText.IsPath(q);
+    private bool IsPathText(string q) => !_query.Content && AddressText.IsPath(q);
 
     // Enter in the box: an address goes there. True when it was handled.
     private bool GoFromBox()
@@ -81,7 +80,7 @@ internal sealed partial class PaneView
         if (t.Length == 0) return false;
         if (OnlinePath.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
         bool pathy = IsPathText(t);
-        if (!pathy && !(_fromAddr && !_query.Content && !_query.Exact)) return false;
+        if (!pathy && !(_fromAddr && !_query.Content)) return false;
         if (Places.Resolve(t, _query.Root) is { } pr) { Navigate(pr.Dir, pr.Focus); return true; }
         if (pathy) { ShowMessage("Path not found: " + t); return true; }
         return false;
@@ -89,7 +88,7 @@ internal sealed partial class PaneView
 
     private void ToggleSearchOption(int i)
     {
-        _query = i == 0 ? _query with { Sub = !_query.Sub } : i == 1 ? _query with { Content = !_query.Content } : _query with { Exact = !_query.Exact };
+        _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content };
         UpdateCue();
         _sbox.Focus(); Invalidate(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) { _sDebounce.Stop(); RunSearch(_sbox.Text); }
@@ -98,7 +97,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * 3 + Px(8);
+        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
@@ -214,16 +213,14 @@ internal sealed partial class PaneView
     private void DrawSearchBar(Graphics g, Palette p)
     {
         var box = _rAddr;
-        bool[] on = { _query.Sub, _query.Content, _query.Exact };
-        string[] glyph = { "\uE8B7", "\uE8A5", "\uE9D5" };
-        for (int i = 0; i < 3; i++)
+        bool[] on = { _query.Sub, _query.Content };
+        string[] glyph = { "\uE8B7", "\uE8A5" };
+        for (int i = 0; i < _rOpt.Length; i++)
         {
             var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4));
             if (on[i]) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
             else if (_hoverIcon == 11 + i) Gfx.FillRound(g, p.Hover, r, Px(4));
-            var ink = on[i] ? p.AccentText : _hoverIcon == 11 + i ? p.Text : p.Dim;
-            if (i == 2) TextRenderer.DrawText(g, ".*", _font, _rOpt[i], ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);      // regular-expression style label
-            else Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], ink);
+            Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], on[i] ? p.AccentText : _hoverIcon == 11 + i ? p.Text : p.Dim);
         }
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
@@ -231,7 +228,7 @@ internal sealed partial class PaneView
     private string SearchStatus(Search s)
     {
         var q = s.Query; int n = _items.Count;
-        return (q.Content ? (q.Exact ? "[contents, exact] " : "[contents] ") : q.Exact ? "[exact] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
+        return (q.Content ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (n >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "");
     }

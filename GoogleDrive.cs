@@ -202,7 +202,13 @@ internal static class GoogleDrive
         var kids = Children(folder, Who(path));
         Remember_(Who(path), Rel(path), kids);
         var list = new List<Entry>(kids.Count);
-        foreach (var k in kids) if (filter == null || k.IsDir || filter.IsMatch(k.Name)) list.Add(Make(k));
+        foreach (var k in kids)
+        {
+            if (filter != null && !k.IsDir && !filter.IsMatch(k.Name)) continue;
+            var e = Make(k);
+            e.IsShortcut = k.IsDir && (IsList(k) || k.Id != k.Target && !k.Id.StartsWith("link:", StringComparison.Ordinal));
+            list.Add(e);
+        }
         return list;
     }
 

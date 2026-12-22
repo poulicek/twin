@@ -17,6 +17,7 @@ internal sealed class Entry
     public DateTime Time;
     public FileAttributes Attr;
     public bool Sel;
+    public bool IsShortcut;      // a folder that only points to another one (Google Drive): a search does not go into it
     public bool IsNew;      // placeholder row while a new folder is being named
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
@@ -121,7 +122,7 @@ internal sealed partial class PaneView : Control
     private int _xStatus, _wStatus, _xGit, _wGit, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
     private int _xExt, _xSize, _xBytes, _xDate, _xTime, _xAttr, _wExt, _wSize, _wBytes, _wDate, _wTime, _wAttr, _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
-    private readonly Rectangle[] _rOpt = new Rectangle[3];      // search mode: option toggles (subfolders, contents, exact)
+    private readonly Rectangle[] _rOpt = new Rectangle[2];      // search mode: option toggles (subfolders, contents)
     private bool _hoverAddr;
     private string _hoverHdr = "";                                     // title of the hovered column header ("" none)
     private int _hoverIcon;                                           // 0 none, 1 copy path, 4 search options, 6 close search
@@ -254,7 +255,7 @@ internal sealed partial class PaneView : Control
         _rAddr = new Rectangle(ax, by, Math.Max(Px(40), right - ax), _btn);
         _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
         _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
-        for (int i = 0; i < 3; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (3 - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
+        for (int i = 0; i < _rOpt.Length; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (_rOpt.Length - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
         PlaceSearchBox();
     }
 
@@ -356,7 +357,7 @@ internal sealed partial class PaneView : Control
         Show(a.Path, a.Items, a.Free, a.Focus);
         if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
-            SetSearchOptions(q.Sub, q.Content, q.Exact);
+            SetSearchOptions(q.Sub, q.Content);
             BeginSearch(q.Text);
             _focusHit = v.Focus;
         }

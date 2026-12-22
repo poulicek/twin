@@ -66,7 +66,7 @@ internal sealed partial class PaneView
     private void UpdateTip(int btn, int icon)
     {
         string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
-        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 13 => "Exact match (* ? wildcards, regular expression)", 6 => "Close search (Esc)", _ => "" };
+        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 6 => "Close search (Esc)", _ => "" };
         if (t.Length == 0 && _hoverProps) t = _propsTip;
         if (t == _tipText) return;
         _tip.AutoPopDelay = _hoverProps ? 30000 : 8000;      // (the properties take longer to read)
@@ -117,7 +117,7 @@ internal sealed partial class PaneView
                 case 3: ToggleTiles(); return;
             }
             if (!_rAddr.Contains(e.Location)) return;
-            if (_search) for (int i = 0; i < 3; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
+            if (_search) for (int i = 0; i < _rOpt.Length; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
             if (_path.Length > 0 && _rCopy.Contains(e.Location)) { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); return; }
             for (int i = 0; i < _crumbs.Count; i++)
                 if (_crumbs[i].R.Contains(e.Location)) { if (_crumbs[i].Path.Length > 0 || _path.Length == 0) Navigate(_crumbs[i].Path); return; }
