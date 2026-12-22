@@ -2,8 +2,8 @@ using System.Drawing.Drawing2D;
 
 namespace Twin;
 
-// PaneView: F3 over a file with a thumbnail, or a text or Markdown file (PaneView.Text): it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
-// (rules: FullView, the pictures: Thumbnails.Full). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from one such file to the next,
+// PaneView: F3 over a file with a thumbnail, or a text or Markdown file: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
+// (rules: FullView, the pictures: Thumbnails.Full, the text: TextView, a child control). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from one such file to the next,
 // over the others. The full file is never opened or downloaded.
 internal sealed partial class PaneView
 {
@@ -15,7 +15,22 @@ internal sealed partial class PaneView
     private bool _hoverClose;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
-    private bool Takes(Entry? e) => e != null && FullView.Takes(e, _loc, PathOf(e));
+    private TextView? _text;              // the text shown here in the picture's place (made at the first one)
+
+    private FullKind KindOf(Entry? e) => e == null ? FullKind.None : FullView.KindOf(e, _loc, PathOf(e));
+    private bool Takes(Entry? e) => KindOf(e) != FullKind.None;
+    private TextView? ShownText => _text is { Visible: true } t ? t : null;
+
+    private TextView MakeText()
+    {
+        var t = new TextView { Visible = false };
+        t.Loaded += Invalidate;      // (the line count under it)
+        t.MouseDown += (_, _) => { if (_of == this) Focus(); };
+        Controls.Add(t);
+        return t;
+    }
+
+    private void HideText() { if (_text == null) return; _text.Visible = false; _text.Clear(); }
 
     // F3. False when the cursor item has no thumbnail to show (the key then does what it usually does).
     public bool ToggleFull()
@@ -35,7 +50,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _viewer = null; v._of = null; v._hoverClose = false;
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
-        v.DropText();
+        v.HideText();
         v._tip.Hide(v); v._tipText = "";
         v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
@@ -59,7 +74,7 @@ internal sealed partial class PaneView
         int to = FullView.Step(_items, _cursor, by, Takes);
         if (to == _cursor) return;
         MoveTo(to);
-        if (!TextPreview.Offers(Current!, PathOf(Current!))) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
+        if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
     // While the picture is shown the arrows lead through the pictures; over this panel the other keys that would move the hidden cursor do nothing.
@@ -72,10 +87,12 @@ internal sealed partial class PaneView
             case Keys.Up: case Keys.Left: StepFull(-1); return true;
             case Keys.Down: case Keys.Right: StepFull(1); return true;
             // A shown text is scrolled by the page keys; Home and End only where the list they would move in is covered.
-            case Keys.PageUp: return _viewer!.ScrollText(-_viewer._textPage) || _viewer == this;
-            case Keys.PageDown: return _viewer!.ScrollText(_viewer._textPage) || _viewer == this;
-            case Keys.Home: if (_viewer == this) ScrollText(-_textMax); return _viewer == this;
-            case Keys.End: if (_viewer == this) ScrollText(_textMax); return _viewer == this;
+            case Keys.PageUp: case Keys.PageDown:
+                if (_viewer!.ShownText is not { } text) return _viewer == this;
+                text.Page((keyData & Keys.KeyCode) == Keys.PageUp ? -1 : 1); return true;
+            case Keys.Home: case Keys.End:
+                if (_viewer == this) ShownText?.ToEnd((keyData & Keys.KeyCode) == Keys.End);
+                return _viewer == this;
             case Keys.Insert: case Keys.Space: return _viewer == this;
             default: return false;
         }
@@ -90,13 +107,18 @@ internal sealed partial class PaneView
         var area = new Rectangle(Px(8), Px(8), Width - Px(16), Height - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
-        if (TextPreview.Offers(it, path))
+        if (src.KindOf(it) == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            DrawTextFile(g, p, it, path, room); DrawClose(g, p);
+            var t = _text ??= MakeText();
+            t.Bounds = new Rectangle(Px(8), Px(8), Math.Max(0, Width - Px(22) - _btn), Math.Max(0, room.Y - Px(12)));      // (left of the ×)
+            t.Visible = true;
+            _ = t.Open(path, it.Time.Ticks + "|" + it.Size);
+            TextRenderer.DrawText(g, t.Info.Length > 0 ? $"{it.Name}   ·   {t.Info}" : it.Name, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+            DrawClose(g, p);
             return true;
         }
-        DropText();
+        HideText();
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
@@ -104,7 +126,7 @@ internal sealed partial class PaneView
 
         var near = new List<(Entry E, string Path)>();
         foreach (int by in new[] { 1, -1 }) if (FullView.Step(src._items, src._cursor, by, src.Takes) is var n && n != src._cursor) near.Add((src._items[n], src.PathOf(src._items[n])));
-        near.RemoveAll(t => TextPreview.Offers(t.E, t.Path));      // (a text has no picture to have ready)
+        near.RemoveAll(t => src.KindOf(t.E) == FullKind.Text);      // (a text has no picture to have ready)
         // A local picture's own size and orientation are read before its thumbnail is asked for, the neighbours' too: a thumbnail that arrives first
         // would pass for the picture's size.
         var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0 && Media.Is(t.E)).ToList() : new();

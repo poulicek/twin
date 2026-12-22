@@ -29,6 +29,8 @@ public class FullViewTests
         Assert.IsTrue(Takes(E("a.docx"), Folder));
         Assert.IsTrue(Takes(E("a.pdf"), Online));      // the service has a picture of it
         Assert.IsTrue(Takes(E("a.txt"), Folder));      // shown as text
+        Assert.AreEqual(FullKind.Text, FullView.KindOf(E("a.txt"), Folder, thumbnails: Thumbs));
+        Assert.AreEqual(FullKind.Picture, FullView.KindOf(E("a.jpg"), Folder, thumbnails: Thumbs));
         Assert.IsTrue(Takes(E("a.md"), Folder));
         Assert.IsFalse(Takes(E("a.txt"), Online));
         Assert.IsFalse(Takes(E("a.exe"), Folder));
