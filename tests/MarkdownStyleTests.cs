@@ -13,7 +13,7 @@ public class MarkdownStyleTests
     [TestMethod] public void Blocks_and_their_marks()
     {
         Assert.AreEqual((MdBlock.Heading2, "## "), (One("## Title").Block, Marks(One("## Title"))));
-        Assert.AreEqual((MdBlock.Bullet, "  - ", 1), (One("  - two").Block, Marks(One("  - two")), One("  - two").Depth));
+        Assert.AreEqual((MdBlock.Bullet, "  - ", 1), (One("  - two").Block, Marks(One("  - two")), MarkdownStyle.Of("- one\n  - two")[1].Depth));
         Assert.AreEqual((MdBlock.Number, ""), (One("3. three").Block, Marks(One("3. three"))));      // the number is seen
         Assert.AreEqual(MdLook.Mark | MdLook.Stays, One("  3. three").Runs.Single().Look);      // what makes its level is not
         Assert.AreEqual((MdBlock.Quote, "> "), (One("> said").Block, Marks(One("> said"))));

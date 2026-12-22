@@ -57,6 +57,26 @@ internal static class Gfx
         g.DrawPath(pen, gp); g.SmoothingMode = old; g.PixelOffsetMode = oldPo;
     }
 
+    // The look of a tooltip, the list's and the editor's alike.
+    public static void StyleTip(ToolTip tip, Func<Font> font, Func<float, int> px)
+    {
+        const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+        tip.OwnerDraw = true;
+        tip.Popup += (_, e) =>
+        {
+            var size = TextRenderer.MeasureText(tip.GetToolTip(e.AssociatedControl!), font(), Size.Empty, flags);
+            e.ToolTipSize = new Size(size.Width + px(18), size.Height + px(12));
+        };
+        tip.Draw += (_, e) =>
+        {
+            var p = Theme.P;
+            e.Graphics.Clear(Theme.Blend(p.Dialog, p.Text, 0.05));
+            using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.14))) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
+            if (e.ToolTipText!.Contains('\n')) TextRenderer.DrawText(e.Graphics, e.ToolTipText, font(), Rectangle.Inflate(e.Bounds, -px(9), -px(6)), p.Text, flags);
+            else TextRenderer.DrawText(e.Graphics, e.ToolTipText, font(), e.Bounds, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | flags);
+        };
+    }
+
     public static void Line(Graphics g, Color c, int x1, int y1, int x2, int y2)
     {
         var old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.None;

@@ -87,6 +87,7 @@ internal sealed partial class PaneView
         public int DragEnter(IntPtr data, uint keys, long pt, ref uint effect)
         {
             End();
+            if (TextEditor.DraggingText) { effect = 0; return 0; }      // (text of the F3 view moved about: no drop, the view stays)
             pane._of?.CloseFull();      // (a drop goes to what is seen)
             uint allowed = effect; effect = 0;
             try
@@ -106,6 +107,7 @@ internal sealed partial class PaneView
         public int DragOver(uint keys, long pt, ref uint effect)
         {
             _allowed = effect;
+            if (TextEditor.DraggingText) { effect = 0; return 0; }
             try { effect = Update(keys, pt); var p = Pt(pt); _image?.DragOver(ref p, effect); }
             catch { effect = 0; }
             return 0;

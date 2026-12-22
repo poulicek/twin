@@ -33,12 +33,24 @@ internal sealed partial class TextEditor
         if (_markdown && Writable && MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) is { } c) Make(c);
     }
 
-    private void Make(MdChange c)
+    // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
+    // out of a list item's unseen beginning).
+    private void Make(MdChange c) => _box.Unseen(() =>
     {
+        _making = true;
+        Unhide();
         _box.Select(c.Start, c.Length);
         Insert(c.Text);
         _box.Select(c.SelStart, c.SelLength);
-        Restyle();
+        _making = false;
+        CursorMoved();
+    });
+
+    // The box takes hidden characters beside a change with it, so nothing is hidden while the text is changed.
+    private void Unhide()
+    {
+        if (_markdown) _box.Quietly(() => { _box.SelectAll(); _box.ShowAll(); });
+        _looks = new();
     }
 
     // The selection replaced, as one step of undo. All lines are styled again: what comes in takes the look of its surroundings.
@@ -74,6 +86,11 @@ internal sealed partial class TextEditor
         _wentLeft = keyData == Keys.Left;
         switch (keyData)
         {
+            case Keys.Enter when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Enter(_box.Text, _box.SelectionStart) is { } next:
+                Make(next); return true;
+            case Keys.Shift | Keys.Enter when Writable:      // (the box would put a line break of its own kind)
+                if (_markdown && _box.SelectionLength == 0) Make(MarkdownEdit.NewLine(_box.Text, _box.SelectionStart)); else Insert("\n");
+                return true;
             case Keys.Escape: Done?.Invoke(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.Shift | Keys.Z: Discard(); return true;
@@ -98,7 +115,7 @@ internal sealed partial class TextEditor
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private bool OnItem() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)].Block is MdBlock.Bullet or MdBlock.Number;
+    private bool OnItem() => TouchesItem();
 
     private void ShowMenu(Point screen)
     {

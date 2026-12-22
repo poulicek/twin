@@ -59,10 +59,46 @@ public class MarkdownEditTests
         Assert.AreEqual("> a|", Done("a|", MdCmd.Quote));
     }
 
-    [TestMethod] public void Indent_and_outdent()
+    [TestMethod] public void A_list_item_goes_under_the_one_before_and_back()
     {
-        Assert.AreEqual("  - a|", Done("- a|", MdCmd.Indent));
-        Assert.AreEqual("- a|", Done("  - a|", MdCmd.Outdent));
+        Assert.AreEqual("- a\n  - b|", Done("- a\n- b|", MdCmd.Indent));
+        Assert.AreEqual("- a\n- b|", Done("- a\n  - b|", MdCmd.Outdent));
+        Assert.AreEqual("- a|", Done("- a|", MdCmd.Indent));      // nothing to go under
+        Assert.AreEqual("1. a\n   - b|", Done("1. a\n- b|", MdCmd.Indent));      // the step is the parent's: lists of both kinds nest
+        Assert.AreEqual("- a\n  1. b|", Done("- a\n  - b|", MdCmd.Number));
+        Assert.AreEqual("- a\n  - b|\n    - c", Done("- a\n- b|\n  - c", MdCmd.Indent));      // sub-items come along
+    }
+
+    [TestMethod] public void Numbers_stay_in_order()
+    {
+        Assert.AreEqual("1. a\n   1. b|\n2. c", Done("1. a\n2. b|\n3. c", MdCmd.Indent));
+        Assert.AreEqual("1. a\n2. b|\n3. c", Done("1. a\n   1. b|\n2. c", MdCmd.Outdent));
+    }
+
+    private static string Enter(string s)
+    {
+        var (t, at, _) = Read(s);
+        if (MarkdownEdit.Enter(t, at) is not { } c) return s;
+        return Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0);
+    }
+
+    [TestMethod] public void Enter_makes_the_next_item_and_ends_the_list_on_an_empty_one()
+    {
+        Assert.AreEqual("- a\n- |", Enter("- a|"));
+        Assert.AreEqual("- a\n- |b", Enter("- a|b"));
+        Assert.AreEqual("1. a\n2. |\n3. b", Enter("1. a|\n2. b"));
+        Assert.AreEqual("\n- [ ] ", MarkdownEdit.Enter("- [x] a", 7)!.Value.Text);      // (the brackets are a task here, not a selection)
+        Assert.AreEqual("- a\n- |", Enter("- a\n  - |"));
+        Assert.AreEqual("- a\n|", Enter("- a\n- |"));
+        Assert.AreEqual("plain|", Enter("plain|"));
+        Assert.AreEqual("- a\n  1. |\n  2. b", Enter("- a|\n  1. b"));      // the first of its sub-items
+    }
+
+    [TestMethod] public void Shift_Enter_stays_in_the_item()
+    {
+        Assert.AreEqual(new MdChange(3, 0, "\n  ", 6, 0), MarkdownEdit.NewLine("- a", 3));
+        Assert.AreEqual(new MdChange(1, 0, "\n", 2, 0), MarkdownEdit.NewLine("a", 1));
+        Assert.AreEqual(MdBlock.Continuation, MarkdownStyle.Of("- a\n  ")[1].Block);
     }
 
     [TestMethod] public void A_divider_stands_between_empty_lines()
@@ -80,10 +116,13 @@ public class MarkdownEditTests
 
     [TestMethod] public void Backspace_at_the_start_of_an_item_removes_the_bullet_and_the_cursor_skips_it()
     {
-        Assert.AreEqual(new MdChange(0, 2, "", 0, 0), MarkdownEdit.Backspace("- a", 2));
-        Assert.AreEqual(new MdChange(0, 4, "- ", 2, 0), MarkdownEdit.Backspace("  - a", 4));      // one level out first
-        Assert.IsNull(MarkdownEdit.Backspace("- ab", 3));
-        Assert.AreEqual(4, MarkdownEdit.Snap("x\n- a", 2, 0));       // into the item's text
-        Assert.AreEqual(1, MarkdownEdit.Snap("x\n- a", 3, 4));       // going left: to the line before
+        static string Back(string s) { var (t, at, _) = Read(s); return MarkdownEdit.Backspace(t, at) is { } c ? Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
+        Assert.AreEqual("|a", Back("- |a"));
+        Assert.AreEqual("- |a", Back("  - |a"));      // one level out first
+        Assert.AreEqual("- a|b", Back("- a\n  |b"));
+        Assert.AreEqual("- a|b", Back("- a|b"));
+        var lines = MarkdownStyle.Of("x\n- a");
+        Assert.AreEqual(4, MarkdownEdit.Snap(lines, 2, 0));       // into the item's text
+        Assert.AreEqual(1, MarkdownEdit.Snap(lines, 3, 4));       // going left: to the line before
     }
 }

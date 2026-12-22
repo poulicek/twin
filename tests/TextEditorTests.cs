@@ -113,6 +113,16 @@ public class TextEditorTests
         Assert.AreEqual("**word** two", File.ReadAllText(path));
     }, "word two", ".md");
 
+    // Places beside hidden characters: what is inserted must land where the rule says.
+    [TestMethod] public void A_command_beside_hidden_marks_changes_the_right_place() => OnItsThread((editor, _) =>
+    {
+        editor.Input.Select(5, 0);
+        editor.Format(MdCmd.Indent);
+        Assert.AreEqual("- a\n  - b\n    - c", editor.Input.Text);      // the sub-item comes along
+        editor.Format(MdCmd.Outdent);
+        Assert.AreEqual("- a\n- b\n  - c", editor.Input.Text);
+    }, "- a\n- b\n  - c", ".md");
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

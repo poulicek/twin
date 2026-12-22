@@ -40,7 +40,7 @@ internal static class MarkdownHtml
         foreach (var l in lines)
         {
             int a = Math.Clamp(start - l.Start, 0, l.Text.Length), b = Math.Clamp(end - l.Start, 0, l.Text.Length);
-            bool item = l.Block is MdBlock.Bullet or MdBlock.Number;
+            bool item = l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation;
             if (!item) Lists(0, "");
             var words = Words(l, a, b);
             if (l.Block is MdBlock.Fence or MdBlock.Comment) { if (l.Block == MdBlock.Fence) Close(); continue; }
@@ -53,6 +53,8 @@ internal static class MarkdownHtml
                     Close(); Lists(l.Depth + 1, l.Block == MdBlock.Bullet ? "ul" : "ol");
                     var number = l.Block == MdBlock.Number ? NumberMark.Match(l.Text).Length : 0;      // (the list numbers itself)
                     html.Append($"<li>{Inline(l, Math.Max(a, number), Math.Max(b, number))}</li>"); break;
+                case MdBlock.Continuation when html.ToString().EndsWith("</li>", StringComparison.Ordinal):
+                    html.Length -= 5; html.Append($"<br>{Inline(l, a, b)}</li>"); break;
                 case MdBlock.Rule: Close(); html.Append("<hr>"); break;
                 case MdBlock.Code:
                     if (open != "pre") { Close(); html.Append("<pre>"); open = "pre"; } else html.Append('\n');

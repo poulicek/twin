@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // plain; Markdown is formatted (TextEditor.Look). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
-// TextEditor.Commands, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// TextEditor.Commands, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -18,7 +18,7 @@ internal sealed partial class TextEditor : Control
     private readonly System.Windows.Forms.Timer _auto = new();
     private TextDocument? _doc;
     private string _path = "";
-    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft;
+    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _making;
     private int _at;                          // where the cursor was
 
     public event Action? StatusChanged;
@@ -34,11 +34,11 @@ internal sealed partial class TextEditor : Control
         _box.SelectionChanged += (_, _) => CursorMoved();
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
-        _box.Painted += PaintRules;
-        _box.Scrolled += () => Invalidate(Strip);
+        _box.Painted += PlaceRules;
+        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); };
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         _box.GotFocus += (_, _) => Restyle();
-        _box.LostFocus += (_, _) => { Restyle(); _ = Save(); };
+        _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
         Theme.Changed += Colors;
@@ -50,14 +50,16 @@ internal sealed partial class TextEditor : Control
     // break what is being selected.
     private void CursorMoved()
     {
-        if (!_markdown || _styling || _filling || Box.Held) return;
+        if (!_markdown || _styling || _filling || _making) return;
+        if (Box.Held) { _bar?.Hide(); return; }
         if (_box.SelectionLength == 0)
         {
-            int at = _box.SelectionStart, to = MarkdownEdit.Snap(_box.Text, at, _wentLeft ? _at : -1);
+            int at = _box.SelectionStart, to = MarkdownEdit.Snap(Lines(), at, _wentLeft ? _at : -1);
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
         Restyle();
+        UpdateBar();
     }
 
     // Shows the file from its top. The task ends when it is there.
@@ -99,7 +101,8 @@ internal sealed partial class TextEditor : Control
     {
         _filling = true;
         _box.Prepare(_markdown, Four());
-        _box.Text = text; _box.Select(0, 0); _box.ClearUndo();
+        _box.Text = text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
+        _bar?.Hide();
         _looks = new(); _revealed = -1;
         _filling = false;
     }
@@ -121,8 +124,8 @@ internal sealed partial class TextEditor : Control
     public void ScrollToEnd(bool end) => Scroll(end ? 7 : 6 /* SB_TOP */);
     private void Scroll(int how) => SendMessage(_box.Handle, 0x115 /* WM_VSCROLL */, how, null);
 
-    // Four characters of the fixed-width font: a tab.
-    private double Four() => TextRenderer.MeasureText(new string('0', 40), Mono(), Size.Empty, TextFormatFlags.NoPadding).Width / 10.0;
+    // Four figures wide: a tab.
+    private double Four() => TextRenderer.MeasureText(new string('0', 40), Prose(), Size.Empty, TextFormatFlags.NoPadding).Width / 10.0;
 
     private void Typed()
     {
@@ -187,7 +190,7 @@ internal sealed partial class TextEditor : Control
 
     // ---- look ----
     private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-    private Font Mono() => new("Consolas", 13f * DeviceDpi / 96f, GraphicsUnit.Pixel);
+    private Font Prose() => Ui.Font(13f * DeviceDpi / 96f);      // the font of the file list
 
     private void Colors()
     {
@@ -222,7 +225,7 @@ internal sealed partial class TextEditor : Control
         {
             Text = ""; ClearUndo();
             SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 2 | 8 /* rich, many steps of undo */, null);
-            Font = rich ? new Font(Ui.Text, 13f * DeviceDpi / 96f, GraphicsUnit.Pixel) : new Font("Consolas", 13f * DeviceDpi / 96f, GraphicsUnit.Pixel);
+            Font = Ui.Font(13f * DeviceDpi / 96f);      // the font of the file list
             ForeColor = Twin.Theme.P.Text;
             SelectionBullet = false; SelectionIndent = 0;
             SelectionTabs = Enumerable.Range(1, 32).Select(i => (int)Math.Round(i * tab)).ToArray();
@@ -236,7 +239,10 @@ internal sealed partial class TextEditor : Control
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
-            base.WndProc(ref m);
+            bool held = Held;
+            if (held) Dragging++;
+            try { base.WndProc(ref m); }
+            finally { if (held) Dragging--; }
             switch (m.Msg)
             {
                 case 0x202 /* button up */: Released?.Invoke(); break;
@@ -246,6 +252,35 @@ internal sealed partial class TextEditor : Control
             }
         }
 
+        // Lines one and a half apart, the whole text.
+        public void SpaceLines()
+        {
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 1 /* one and a half */ };
+            SelectAll();
+            SendMessagePara(Handle, 0x447 /* EM_SETPARAFORMAT */, 0, ref f);
+        }
+
+        // Runs `change`, which moves the selection about, without it or anything half done being seen.
+        public void Unseen(Action change)
+        {
+            var doc = Document();
+            doc?.Freeze(IntPtr.Zero);
+            SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, 1, null);
+            try { change(); }
+            finally
+            {
+                SendMessage(Handle, 0x43F, 0, null);
+                doc?.Unfreeze(IntPtr.Zero);
+                if (doc != null) Marshal.ReleaseComObject(doc);
+                Invalidate();
+            }
+        }
+
+        // while the mouse is down in a box the box itself may be dragging some of its text about
+        public static int Dragging;
+
+        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.Style |= 0x02000000 /* WS_CLIPCHILDREN: the dividers are not painted over */; return p; } }
+
         public int TextMode => (int)SendMessageValue(Handle, 0x45A /* EM_GETTEXTMODE */, 0, 0);
 
         // The selection replaced, as one step that can be undone.
@@ -253,6 +288,19 @@ internal sealed partial class TextEditor : Control
 
         public void Theme() => SetWindowTheme(Handle, Twin.Theme.Dark ? "DarkMode_Explorer" : "Explorer", null);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ParaFormat
+    {
+        public int Size; public uint Mask; public short Numbering, Reserved; public int StartIndent, RightIndent, Offset; public short Alignment, TabCount;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)] public int[] Tabs;
+        public int SpaceBefore, SpaceAfter, LineSpacing; public short Style; public byte LineSpacingRule, OutlineLevel;
+        public short ShadingWeight, ShadingStyle, NumberingStart, NumberingStyle, NumberingTab, BorderSpace, BorderWidth, Borders;
+    }
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessagePara(IntPtr h, int msg, nint w, ref ParaFormat f);
+
+    // Is some of a box's text being dragged right now? A panel does not take that for a drop.
+    public static bool DraggingText => Box.Dragging > 0;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, string? l);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageValue(IntPtr h, int msg, nint w, nint l);

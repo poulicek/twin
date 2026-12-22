@@ -43,25 +43,11 @@ internal sealed partial class PaneView
     private bool OnBar(Point p) => p.X >= Width - Px(16) && p.Y >= RowsTop && p.Y < RowsTop + RowsHeight && !ThumbRect().IsEmpty;
 
     // ---- tooltips: the address-bar buttons (themed, with the shortcut) and a cut off properties line (one fact per line) ----
-    private const TextFormatFlags TipText = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
     private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
     private string _tipText = "";
     private void InitTips()
     {
-        _tip.Popup += (_, e) =>
-        {
-            var t = _tip.GetToolTip(e.AssociatedControl!);
-            var sz = TextRenderer.MeasureText(t, _small, Size.Empty, TipText);
-            e.ToolTipSize = new Size(sz.Width + Px(18), sz.Height + Px(12));
-        };
-        _tip.Draw += (_, e) =>
-        {
-            var p = Theme.P;
-            e.Graphics.Clear(Theme.Blend(p.Dialog, p.Text, 0.05));
-            using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.14))) e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
-            if (e.ToolTipText!.Contains('\n')) TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, Rectangle.Inflate(e.Bounds, -Px(9), -Px(6)), p.Text, TipText);
-            else TextRenderer.DrawText(e.Graphics, e.ToolTipText, _small, e.Bounds, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TipText);
-        };
+        Gfx.StyleTip(_tip, () => _small, Px);
     }
     private void UpdateTip(int btn, int icon)
     {

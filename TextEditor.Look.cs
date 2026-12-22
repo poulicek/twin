@@ -43,17 +43,22 @@ internal sealed partial class TextEditor
         return _lines;
     }
 
-    // Over the hidden marks of each divider, a line across.
-    private void PaintRules()
+    // Over the hidden marks of each divider a faint line: a child of the box, so that the box never paints over it (no blinking).
+    private void PlaceRules()
     {
-        if (!_markdown || _rules.Count == 0) return;
-        using var g = Graphics.FromHwnd(_box.Handle);
-        using var pen = new Pen(Theme.Blend(Theme.P.Stroke, Theme.P.Text, 0.2), Math.Max(1, Px(1)));
-        foreach (var at in _rules.Where(a => a < _box.TextLength))
+        var at = _markdown ? _rules.Where(a => a < _box.TextLength).Select(a => _box.GetPositionFromCharIndex(a)).Where(p => p.Y > -Px(30) && p.Y < _box.ClientSize.Height).ToList() : new();
+        int shown = _box.Controls.Count;
+        while (shown++ < at.Count) _box.Controls.Add(new Control { Enabled = false });
+        var color = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
+        int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
+        for (int i = 0; i < _box.Controls.Count; i++)
         {
-            var p = _box.GetPositionFromCharIndex(at);
-            int y = p.Y + Px(9);
-            if (y > 0 && y < _box.ClientSize.Height) g.DrawLine(pen, p.X, y, _box.ClientSize.Width - Px(4), y);
+            var line = _box.Controls[i];
+            if (i >= at.Count) { line.Visible = false; continue; }
+            var bounds = new Rectangle(at[i].X, at[i].Y + Px(9), Math.Max(0, width - at[i].X), Math.Max(1, Px(1)));
+            if (line.BackColor != color) line.BackColor = color;
+            if (line.Bounds != bounds) line.Bounds = bounds;
+            line.Visible = true;
         }
     }
 
@@ -69,14 +74,15 @@ internal sealed partial class TextEditor
         float size = l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence or MdBlock.Table;
+        var rest = Theme.Blend(p.Back, p.Text, 0.08);
         var color = l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
-        var back = l.Block == MdBlock.Code ? Theme.Blend(p.Back, p.Text, 0.08) : p.Back;
+        var back = l.Block == MdBlock.Code ? rest : p.Back;
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
         bool dot = l.Block == MdBlock.Bullet;
         _box.SelectionBullet = dot;
-        _box.SelectionIndent = Px(l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
+        _box.SelectionIndent = Px(l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
 
         foreach (var r in l.Runs)
@@ -106,6 +112,13 @@ internal sealed partial class TextEditor
             if ((look & MdLook.Strike) != 0) { f.Mask |= 0x8; f.Effects |= 0x8; }
             if (look == MdLook.Mark) { f.Mask |= 0x100; f.Effects |= 0x100; }
             SendMessageFormat(Handle, 0x444 /* EM_SETCHARFORMAT */, 1 /* the selection */, ref f);
+        }
+
+        // Nothing of the selection is hidden.
+        public void ShowAll()
+        {
+            var f = new CharFormat { Size = Marshal.SizeOf<CharFormat>(), Face = "", Mask = 0x100 /* CFM_HIDDEN */ };
+            SendMessageFormat(Handle, 0x444, 1, ref f);
         }
 
         // Runs `paint` (which moves the selection) without the screen, the scroll position, the selection or the undo history showing it.
