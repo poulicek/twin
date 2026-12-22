@@ -184,7 +184,7 @@ internal static class MarkdownTable
     // Backspace / Delete in a table: an empty row goes; a pipe is never taken (the change then is nothing). Null: an ordinary key.
     public static MdChange? Erase(string text, int caret, bool backspace)
     {
-        if (Find(text, caret) is not { } g) return null;
+        if (Find(text, caret) is not { } g) return Beside(text, caret, backspace);
         bool edge = backspace ? g.At == 0 : g.At >= g.Rows[g.Row][g.Col].Length;
         if (!edge) return null;
         if (g.Row > 0 && g.Rows[g.Row].All(c => c.Length == 0))
@@ -193,6 +193,49 @@ internal static class MarkdownTable
             return Write(text, g, g.Row - 1, g.Columns - 1, g.Rows[g.Row - 1][g.Columns - 1].Length);
         }
         return new(caret, 0, "", caret, 0);
+    }
+
+    // Backspace below a table / Delete above one: the line's words are not pulled into it (a new cell or a broken row would come of it).
+    private static MdChange? Beside(string text, int caret, bool backspace)
+    {
+        var lines = text.Split('\n');
+        int i = LineIndex(text, caret), start = LineStart(lines, i), other = backspace ? i - 1 : i + 1;
+        if (caret != (backspace ? start : start + lines[i].Length) || other < 0 || other >= lines.Length || Block(lines, other) == null) return null;
+        if (lines[i].Trim().Length == 0) return null;      // an empty line just goes
+        return new(caret, 0, "", backspace ? caret - 1 : caret, 0);
+    }
+
+    // What a selection that reaches into a table may lose: the words, never the pipes, the line ends or the rule line. A table selected as a whole goes.
+    // Null: no table is touched, the selection goes as it is.
+    public static MdChange? Clear(string text, int start, int length)
+    {
+        var lines = text.Split('\n');
+        var kept = new bool[text.Length];
+        bool any = false;
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (Block(lines, i) is not var (first, count) || first != i) continue;
+            int from = LineStart(lines, first), to = LineStart(lines, first + count) - 1;
+            i += count - 1;
+            if (start >= to + 1 || start + length <= from - 1 || start <= from && start + length >= to) continue;
+            any = true;
+            if (from > 0) kept[from - 1] = true;
+            if (to < text.Length) kept[to] = true;
+            for (int k = first; k < first + count; k++)
+            {
+                int at = LineStart(lines, k);
+                var line = lines[k];
+                var pipes = Pipes(line);
+                for (int c = 0; c < line.Length; c++)
+                    kept[at + c] = k == first + 1 || pipes.Count == 0 || c <= pipes[0] + 1 || line[c] is '|' or '\t' || pipes.Contains(c - 1) && line[c] == ' ';
+                if (k + 1 < first + count) kept[at + line.Length] = true;
+            }
+        }
+        if (!any) return null;
+        var rest = string.Concat(Enumerable.Range(start, length).Where(k => kept[k]).Select(k => text[k]));
+        // the cursor: where the first thing went
+        int caret = Enumerable.Range(start, length).FirstOrDefault(k => !kept[k], start);
+        return new(start, length, rest, caret, 0);
     }
 
     public static MdChange? Apply(string text, int caret, TableCmd cmd)

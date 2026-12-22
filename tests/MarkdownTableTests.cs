@@ -92,6 +92,20 @@ public class MarkdownTableTests
         Assert.AreEqual("\n  | \t| \t|\n  |---|---|\n  | \t| \t|", under.Text);
     }
 
+    [TestMethod] public void No_edit_takes_a_pipe_or_pulls_a_line_in()
+    {
+        const string T = "x\n| a\t| b\t|\n|---|---|\n| cd\t| ef\t|\nyz";
+        string After(MdChange? c) => c is { } m ? T.Remove(m.Start, m.Length).Insert(m.Start, m.Text).Insert(m.SelStart, "^") : "-";
+        int cd = T.IndexOf("cd", StringComparison.Ordinal);
+        Assert.AreEqual("x\n| a\t| b\t|\n|---|---|\n| ^\t| \t|\nyz", After(MarkdownTable.Clear(T, cd, 7)));
+        Assert.AreEqual("^\n| \t| b\t|\n|---|---|\n| cd\t| ef\t|\nyz", After(MarkdownTable.Clear(T, 0, 5)));
+        Assert.AreEqual("-", After(MarkdownTable.Clear(T, 0, T.Length)));      // the whole table goes with the rest
+        Assert.AreEqual("-", After(MarkdownTable.Clear(T, T.Length - 2, 2)));
+        int y = T.IndexOf('y'), end = y - 1;
+        Assert.AreEqual(T.Insert(end, "^"), After(MarkdownTable.Erase(T, y, backspace: true)));
+        Assert.AreEqual(T.Insert(1, "^"), After(MarkdownTable.Erase(T, 1, backspace: false)));
+    }
+
     [TestMethod] public void The_cursor_stays_in_the_cells()
     {
         const string T = "| a | b |\n|---|---|\n| 1 | 2 |";

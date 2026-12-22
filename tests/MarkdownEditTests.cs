@@ -123,7 +123,6 @@ public class MarkdownEditTests
         Assert.AreEqual("- a|b", Del("- a|\n  b"));
         Assert.AreEqual("- |b", Del("|\n- b"));
         Assert.AreEqual("a|\nb", Del("a|\nb"));
-        Assert.AreEqual("- a|\n  [x]", Del("- a|\n  [x]".Replace("[x]", "| x |")).Replace("| x |", "[x]"));
         Assert.AreEqual("a|", Done("- a|", MdCmd.Outdent));      // out of the list
     }
 

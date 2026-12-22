@@ -41,6 +41,8 @@ internal sealed partial class TextEditor : Control
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         _box.GotFocus += (_, _) => Restyle();
         _box.MouseDown += (_, _) => _keyed = false;
+        // typing over a selection in a table: its words go, then the letter comes
+        _box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar)) ClearCells(); };
         _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
@@ -265,6 +267,13 @@ internal sealed partial class TextEditor : Control
         }
 
         // Lines 1.2 apart, the whole text.
+        // The selected line gets exactly this height, in twentieths of a point; 0: the ordinary one.
+        public void LineHeight(int twips)
+        {
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100, LineSpacingRule = (byte)(twips > 0 ? 4 : 5), LineSpacing = twips > 0 ? twips : 24 };
+            SendMessagePara(Handle, 0x447, 0, ref f);
+        }
+
         public void SpaceLines()
         {
             var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 5 /* in twentieths of a line */, LineSpacing = 24 };

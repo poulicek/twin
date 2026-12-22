@@ -334,7 +334,6 @@ internal static class MarkdownEdit
         if (caret != line + lines[i].Length || i + 1 >= lines.Length) return null;
         var m = Item.Match(lines[i + 1]);
         if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;
-        if (lines[i].Trim().Length > 0 && lines[i + 1].TrimStart().StartsWith('|')) return new(caret, 0, "", caret, 0);      // (a table is not pulled up into a line)
         // an empty line goes as a whole: the list line keeps its bullet
         if (lines[i].Trim().Length == 0) return Change(text, text[..line] + text[(caret + 1)..], line + (m.Success ? m.Length : Indent(lines[i + 1])), 0);
         var all = text[..caret] + text[(caret + 1 + (m.Success ? m.Length : Indent(lines[i + 1])))..];

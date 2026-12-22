@@ -86,6 +86,7 @@ internal sealed partial class TextEditor
             _making = false;
             CursorMoved();
         });
+        _stops = "";      // (rows may be new)
         LineUpColumns(Lines());      // (nothing could be measured while the box was kept from showing)
     }
 
@@ -119,13 +120,23 @@ internal sealed partial class TextEditor
         ToClipboard(data);
     }
 
-    private void Cut() { if (!Writable || _box.SelectionLength == 0) return; Copy(); Insert(""); }
+    private void Cut() { if (!Writable || _box.SelectionLength == 0) return; Copy(); if (!ClearCells()) Insert(""); }
+
+    // A selection reaching into a table loses only its words. False: no table there.
+    private bool ClearCells()
+    {
+        if (!_markdown || !Writable || _box.SelectionLength == 0 || MarkdownTable.Clear(_box.Text, _box.SelectionStart, _box.SelectionLength) is not { } c) return false;
+        Make(c);
+        return true;
+    }
 
     // text is pasted as text, never with a look of its own
     private void Paste()
     {
         if (!Writable || !Clipboard.ContainsText()) return;
         var text = Clipboard.GetText().Replace("\r\n", "\n");
+        ClearCells();
+        if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ").Replace("|", "\\|")); return; }      // (into one cell)
         Insert(_markdown ? MarkdownTable.ToView(text) : text);
     }
 
@@ -138,7 +149,10 @@ internal sealed partial class TextEditor
             // a table first (as in OneNote): these keys mean rows and cells there
             case Keys.Tab or (Keys.Shift | Keys.Tab) when Plain && MarkdownTable.Tab(_box.Text, _box.SelectionStart, keyData != Keys.Tab) is { } cell:
                 Make(cell); return true;
-            case Keys.Enter or (Keys.Control | Keys.Enter) when Plain && MarkdownTable.Enter(_box.Text, _box.SelectionStart, keyData != Keys.Enter) is { } row:
+            case Keys.Back or Keys.Delete or Keys.Enter or (Keys.Shift | Keys.Enter) or (Keys.Control | Keys.Enter) when ClearCells():
+                return true;
+            // (a cell has one line: Shift+Enter is a new row too)
+            case Keys.Enter or (Keys.Shift | Keys.Enter) or (Keys.Control | Keys.Enter) when Plain && MarkdownTable.Enter(_box.Text, _box.SelectionStart, keyData != Keys.Enter) is { } row:
                 Make(row); return true;
             case Keys.Back or Keys.Delete when Plain && MarkdownTable.Erase(_box.Text, _box.SelectionStart, keyData == Keys.Back) is { } kept:
                 Make(kept); return true;
