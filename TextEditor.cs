@@ -89,12 +89,19 @@ internal sealed partial class TextEditor : Control
         });
         if (_path != path || IsDisposed) return;      // (another one was asked for meanwhile)
         _loading = false;
-        Fill(shown);
-        if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
-        _doc = doc; _box.ReadOnly = doc == null;
-        Restyle(true);
-        if (_wantEnd) ToEnd();
-        _wantEnd = false;
+        // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
+        _box.Hold(true);
+        try
+        {
+            Fill(shown);
+            if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
+            _doc = doc; _box.ReadOnly = doc == null;
+            Restyle(true);
+            if (_wantEnd) ToEnd();
+            _wantEnd = false;
+        }
+        finally { _box.Hold(false); }
+        if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
     }
@@ -284,6 +291,14 @@ internal sealed partial class TextEditor : Control
         {
             var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0xC0 /* PFM_SPACEBEFORE | PFM_SPACEAFTER */, SpaceBefore = before, SpaceAfter = after };
             SendMessagePara(Handle, 0x447, 0, ref f);
+        }
+
+        // While held the box draws nothing, not even a selection.
+        public void Hold(bool on)
+        {
+            if (on) SendMessage(Handle, 0x0B /* WM_SETREDRAW */, 0, null);
+            SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, on ? 1 : 0, null);
+            if (!on) { SendMessage(Handle, 0x0B, 1, null); Invalidate(); }
         }
 
         public void SpaceLines()
