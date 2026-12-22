@@ -60,6 +60,13 @@ internal sealed class TextDocument
 
     public void Edit(string text) => _text = Normal(text);
 
+    // Has somebody else changed the file? Blocks.
+    public bool Stale()
+    {
+        try { return !_store.Read(MaxBytes).AsSpan().SequenceEqual(_stored); }
+        catch (Exception) { return false; }      // (cannot be read just now: keep what is shown)
+    }
+
     // The text as the file would have it: untouched text is the very bytes that were opened (mixed line ends too).
     private byte[] Encode(string text)
     {

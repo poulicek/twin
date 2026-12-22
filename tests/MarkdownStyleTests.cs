@@ -1,0 +1,41 @@
+using Twin;
+
+namespace Twin.Tests;
+
+// Markdown shown formatted while the text stays the source: what is a mark, what is bold, a heading, a list.
+[TestClass]
+public class MarkdownStyleTests
+{
+    private static MdLine One(string line) => MarkdownStyle.Of(line).Single();
+    private static string Marks(MdLine l) => string.Join("|", l.Runs.Where(r => r.Look == MdLook.Mark).OrderBy(r => r.Start).Select(r => l.Text.Substring(r.Start, r.Length)));
+    private static string With(MdLine l, MdLook look) => string.Join("|", l.Runs.Where(r => r.Look == look).OrderBy(r => r.Start).Select(r => l.Text.Substring(r.Start, r.Length)));
+
+    [TestMethod] public void Blocks_and_their_marks()
+    {
+        Assert.AreEqual((MdBlock.Heading2, "## "), (One("## Title").Block, Marks(One("## Title"))));
+        Assert.AreEqual((MdBlock.Bullet, "  - ", 1), (One("  - two").Block, Marks(One("  - two")), One("  - two").Depth));
+        Assert.AreEqual((MdBlock.Number, ""), (One("3. three").Block, Marks(One("3. three"))));      // the number is seen
+        Assert.AreEqual((MdBlock.Quote, "> "), (One("> said").Block, Marks(One("> said"))));
+        Assert.AreEqual(MdBlock.Rule, One("---").Block);
+        Assert.AreEqual(MdBlock.Table, One("| a |").Block);
+    }
+
+    [TestMethod] public void Inline_marks_and_what_they_mark()
+    {
+        var l = One("a **bold** _it_ `co*de*` [words](http://x) ***both*** snake_case 2 * 3");
+        Assert.AreEqual("bold", With(l, MdLook.Bold));
+        Assert.AreEqual("it", With(l, MdLook.Italic));
+        Assert.AreEqual("co*de*", With(l, MdLook.Code));
+        Assert.AreEqual("words", With(l, MdLook.Link));
+        Assert.AreEqual("both", With(l, MdLook.Bold | MdLook.Italic));
+        Assert.AreEqual("**|**|_|_|`|`|[|](http://x)|***|***", Marks(l));
+    }
+
+    [TestMethod] public void Inside_a_code_block_nothing_is_marked_and_the_fences_are_marks()
+    {
+        var d = MarkdownStyle.Of("```\n**x**\n# y\n```\n# z");
+        CollectionAssert.AreEqual(new[] { MdBlock.Fence, MdBlock.Code, MdBlock.Code, MdBlock.Fence, MdBlock.Heading1 }, d.Select(l => l.Block).ToArray());
+        Assert.AreEqual(0, d[1].Runs.Length);
+        Assert.AreEqual(4, d[1].Start);
+    }
+}

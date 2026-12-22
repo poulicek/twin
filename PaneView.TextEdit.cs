@@ -1,16 +1,20 @@
 namespace Twin;
 
-// PaneView: editing the text the F3 view shows (TextEditor, a child control in the view's place). Activating the view (a click in it, Tab, the key of
-// Cmd.Edit) starts it, the cursor at the end; Esc goes back to the view and the list. It ends, saving, when the view moves to another file or closes.
+// PaneView: the F3 view of a text or Markdown file is the editor itself (TextEditor, a child control in the picture's place), so activating it moves
+// nothing. A click in it starts where it was clicked, Tab and the key of Cmd.Edit at the end; Esc saves and goes back to the list. The arrows in the list
+// lead on to the next file, which finishes this one.
 internal sealed partial class PaneView
 {
-    private TextEditor? _editor;          // in the panel that shows the view (made at the first edit)
-    private string _editing = "";         // the file edited here ("" = none)
+    private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
+    private string _editing = "";         // the file shown in it ("" = none)
+    private string _stamp = "";           // the version of it that was seen last
     private Rectangle _rDiscard;          // the button under an edited text that was changed
 
     private bool EditorFocused => _editor?.ContainsFocus == true;
+    private bool TextShown => _editor is { Visible: true };
+    private Rectangle TextBounds => new(Px(8), Px(8), Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - Px(12)));
 
-    // Tab while the view is open: it, not the other panel. A view with no text cannot be activated, and Tab does nothing.
+    // Tab while the view is open: it, not the other panel. A picture cannot be activated, and Tab does nothing.
     public bool ActivateView()
     {
         if (_viewer == null) return false;
@@ -22,60 +26,49 @@ internal sealed partial class PaneView
     public bool EditText()
     {
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
-        v.StartEdit(PathOf(Current!));
+        v.ShowText(PathOf(Current!), StampOf(Current!));
+        v._editor!.Activate();
         return true;
     }
 
-    private void StartEdit(string path)
+    private static string StampOf(Entry e) => e.Time.Ticks + "|" + e.Size;
+
+    private void ShowText(string path, string stamp)
     {
         if (_editor == null)
         {
             _editor = new TextEditor { Visible = false };
             _editor.StatusChanged += Invalidate;
-            _editor.Done += () => _ = EndEdit();
+            _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
             Controls.Add(_editor);
         }
-        bool open = _editing != path;
-        if (open) { _editing = path; if (_text != null) _editor.Bounds = _text.Bounds; }
-        if (_text != null) _text.Visible = false;
-        _editor.Visible = true; _editor.Focus();
-        if (!open) _editor.ToEnd();
-        Invalidate();
-        if (open) Load(path);
+        _editor.Bounds = TextBounds;
+        _editor.Visible = true;
+        if (_editing != path) { _editing = path; _stamp = stamp; _ = _editor.Open(path); }
+        else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
     }
 
-    // A file that cannot be edited goes back to the view, with the reason.
-    private async void Load(string path)
-    {
-        var src = _of ?? this;
-        var why = await _editor!.Open(path);
-        if (why.Length == 0 || IsDisposed || _editing != path) return;
-        _ = EndEdit(); src.ShowMessage(why);
-    }
-
-    // The task ends with the last save: "" or what has to be told (it is shown here, too).
+    // The view moves on: the file is saved. The task ends with "" or what has to be told (it is shown here, too).
     public async Task<string> EndEdit()
     {
         if (_editing.Length == 0 || _editor == null) return "";
         var src = _of; bool focused = EditorFocused;
         _editing = "";
         var last = _editor.Finish();
-        _editor.Visible = false; _text?.Clear();      // (the view reads the file anew)
+        _editor.Visible = false;
         if (focused) (src ?? this).Focus();
-        Invalidate();
         var problem = await last;
-        if (IsDisposed) return problem;
-        if (_editing.Length == 0) { _text?.Clear(); Invalidate(); }      // (again: an upload may have ended only now)
-        if (problem.Length > 0) (src ?? this).ShowMessage(problem, keep: true);
+        if (problem.Length > 0 && !IsDisposed) (src ?? this).ShowMessage(problem, keep: true);
         return problem;
     }
 
-    // Under the text: the state of the file and the button.
+    // Under a text: the state of the file, left of the × the button that goes back.
     private void DrawTextFoot(Graphics g, Palette p, Rectangle room, string caption, string action)
     {
+        int right = _rClose.Left - Px(6);
         int w = action.Length == 0 ? 0 : TextRenderer.MeasureText(g, action, _small).Width + Px(16);
-        _rDiscard = w == 0 ? Rectangle.Empty : new Rectangle(Width - Px(10) - w, room.Y + Px(3), w, room.Height - Px(6));
-        TextRenderer.DrawText(g, caption, _small, new Rectangle(Px(12), room.Y, Width - Px(28) - w, room.Height), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+        _rDiscard = w == 0 ? Rectangle.Empty : new Rectangle(right - w, _rClose.Y, w, _rClose.Height);
+        TextRenderer.DrawText(g, caption, _small, new Rectangle(Px(12), room.Y, Math.Max(0, right - w - Px(18)), room.Height), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
         if (w == 0) return;
         Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.06), _rDiscard, Px(5));
         Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), _rDiscard, Px(5));

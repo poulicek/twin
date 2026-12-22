@@ -16,12 +16,12 @@ public class TextEditorTests
         task.GetAwaiter().GetResult();
     }
 
-    private static void OnItsThread(Action<TextEditor, string> test, string content)
+    private static void OnItsThread(Action<TextEditor, string> test, string content, string ext = ".txt")
     {
         Exception? failed = null;
         var thread = new Thread(() =>
         {
-            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".txt");
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ext);
             try
             {
                 File.WriteAllText(path, content);
@@ -55,11 +55,44 @@ public class TextEditorTests
 
     [TestMethod] public void Discarding_can_be_undone() => OnItsThread((editor, _) =>
     {
-        Assert.AreEqual(1, editor.Input.SelectionStart);      // the cursor waits behind the last character
+        Assert.AreEqual(0, editor.Input.SelectionStart);      // shown from its top
+        editor.ToEnd();
+        Assert.AreEqual(1, editor.Input.SelectionStart);
         editor.Input.SelectedText = "x";
         editor.Discard();
         Assert.AreEqual("a", editor.Input.Text);
         editor.Input.Undo();
         Assert.AreEqual("ax", editor.Input.Text);
     }, "a");
+
+    private const string Md = "# Title\r\n\r\nsome **bold** and [a link](http://x)\r\n\r\n- item\r\n```\r\ncode\r\n```\r\n";
+
+    // What is hidden or big is only a look: the text is the source, byte for byte.
+    [TestMethod] public void Markdown_is_formatted_and_saved_as_its_source() => OnItsThread((editor, path) =>
+    {
+        var box = editor.Input;
+        Assert.IsFalse(editor.PlainText);
+        Assert.AreEqual(Md.Replace("\r\n", "\n"), box.Text);
+        box.Select(2, 5); Assert.IsTrue(box.SelectionFont!.Bold); Assert.IsTrue(box.SelectionFont.SizeInPoints > 13);
+        var bold = box.Text.IndexOf("bold", StringComparison.Ordinal);
+        box.Select(bold, 4); Assert.IsTrue(box.SelectionFont!.Bold);
+        box.Select(bold - 7, 4); Assert.IsFalse(box.SelectionFont!.Bold);
+        box.Select(box.Text.IndexOf("item", StringComparison.Ordinal), 4); Assert.IsTrue(box.SelectionBullet);
+        // the marks take no room
+        Assert.AreEqual(box.GetPositionFromCharIndex(bold - 2).X, box.GetPositionFromCharIndex(bold).X);
+
+        box.Select(box.Text.IndexOf("some", StringComparison.Ordinal), 0); box.SelectedText = "Now ";
+        Wait(editor.Save());
+        Assert.AreEqual(Md.Replace("some", "Now some"), File.ReadAllText(path));
+        box.Undo();
+        Assert.AreEqual(Md.Replace("\r\n", "\n"), box.Text, "undo takes back the typing, not the look");
+        var last = editor.Finish(); Wait(last);
+        Assert.AreEqual(Md, File.ReadAllText(path));
+    }, Md, ".md");
+
+    [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
+    {
+        Assert.IsTrue(editor.Input.ReadOnly);
+        Assert.AreEqual("Not a text file", editor.Status);
+    }, "a\0b");
 }

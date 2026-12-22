@@ -98,7 +98,7 @@ internal sealed partial class PaneView
             if (_of == this) Focus();
             if (e.Button == MouseButtons.Left && _rClose.Contains(e.Location)) _of.CloseFull();
             else if (e.Button == MouseButtons.Left && _rDiscard.Contains(e.Location)) { _editor?.Discard(); _editor?.Focus(); }
-            else if (e.Button == MouseButtons.Left) _of.EditText();      // activating the view edits its text; a picture cannot be activated
+            else if (e.Button == MouseButtons.Left && TextShown) _editor!.Input.Focus();      // (beside the text; a picture cannot be activated)
             return;
         }
         Focus();
@@ -307,8 +307,7 @@ internal sealed partial class PaneView
         base.OnMouseWheel(e);
         if (_of is { } src)      // over a picture the wheel goes to the next one, over a text it scrolls
         {
-            if (ShownText is { } text) text.Wheel(e.Delta);
-            else if (e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1);
+            if (!TextShown && e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1);
             return;
         }
         if (Tiles) { TileWheel(e); return; }

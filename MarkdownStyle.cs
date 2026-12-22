@@ -1,0 +1,105 @@
+using System.Text.RegularExpressions;
+
+namespace Twin;
+
+internal enum MdBlock { Text, Heading1, Heading2, Heading3, Bullet, Number, Quote, Code, Fence, Table, Rule, Comment }
+
+// What a stretch of a line looks like. Mark: punctuation of Markdown, not seen in the formatted text.
+[Flags] internal enum MdLook { None = 0, Mark = 1, Bold = 2, Italic = 4, Strike = 8, Code = 16, Link = 32 }
+
+internal readonly record struct MdRun(int Start, int Length, MdLook Look);      // Start counts from the line's beginning
+
+internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs)
+{
+    // Lines that look alike have equal keys (where they are does not matter).
+    public string Key => $"{(int)Block}:{Depth}:{Text}";
+}
+
+// How Markdown source is shown formatted while it stays the very same text: for each line its kind and which stretches are marks, bold, italic, code or
+// links. Nothing is added, removed or rewritten, so saving cannot change what was not typed. Pure; TextEditor paints it. Tests: tests/MarkdownStyleTests.cs.
+internal static class MarkdownStyle
+{
+    // text: with "\n" line ends
+    public static List<MdLine> Of(string text)
+    {
+        var res = new List<MdLine>();
+        string fence = "";
+        bool comment = false;
+        int start = 0;
+        foreach (var line in text.Split('\n'))
+        {
+            var t = line.TrimStart();
+            var runs = new List<MdRun>();
+            var block = MdBlock.Text; int depth = 0;
+            if (fence.Length > 0)
+            {
+                if (t.StartsWith(fence, StringComparison.Ordinal)) { fence = ""; block = MdBlock.Fence; runs.Add(new(0, line.Length, MdLook.Mark)); }
+                else block = MdBlock.Code;
+            }
+            else if (comment) { block = MdBlock.Comment; comment = !t.Contains("-->"); }
+            else if (t.StartsWith("<!--", StringComparison.Ordinal)) { block = MdBlock.Comment; comment = !t.Contains("-->"); }
+            else if (t.StartsWith("```", StringComparison.Ordinal) || t.StartsWith("~~~", StringComparison.Ordinal)) { fence = t[..3]; block = MdBlock.Fence; runs.Add(new(0, line.Length, MdLook.Mark)); }
+            else if (Heading.Match(line) is { Success: true } h)
+            {
+                block = h.Groups[1].Length switch { 1 => MdBlock.Heading1, 2 => MdBlock.Heading2, _ => MdBlock.Heading3 };
+                runs.Add(new(0, h.Length, MdLook.Mark));
+                Inline(line, h.Length, runs);
+            }
+            else if (Ruler.IsMatch(t.TrimEnd())) block = MdBlock.Rule;
+            else if (t.StartsWith('|')) block = MdBlock.Table;
+            else if (Item.Match(line) is { Success: true } i)
+            {
+                bool bullet = i.Groups[2].Value is "-" or "*" or "+";
+                block = bullet ? MdBlock.Bullet : MdBlock.Number;
+                depth = Math.Min(6, (i.Groups[1].Length + 1) / 2);
+                if (bullet) runs.Add(new(0, i.Length, MdLook.Mark));      // (its dot is drawn by the paragraph)
+                Inline(line, i.Length, runs);
+            }
+            else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs); }
+            else Inline(line, 0, runs);
+            res.Add(new(start, line, block, depth, runs.ToArray()));
+            start += line.Length + 1;
+        }
+        return res;
+    }
+
+    // Code first (nothing inside it counts), then links, then bold, italic and struck text.
+    private static void Inline(string line, int from, List<MdRun> runs)
+    {
+        var rest = line.ToCharArray();
+        Array.Fill(rest, ' ', 0, from);
+        void Blank(int at, int length) => Array.Fill(rest, '\u0001', at, length);      // (taken: not looked at again, and no space beside a mark)
+
+        foreach (Match m in CodeSpan.Matches(new string(rest)))
+        {
+            runs.Add(new(m.Index, 1, MdLook.Mark)); runs.Add(new(m.Index + 1, m.Length - 2, MdLook.Code)); runs.Add(new(m.Index + m.Length - 1, 1, MdLook.Mark));
+            Blank(m.Index, m.Length);
+        }
+        foreach (Match m in Link.Matches(new string(rest)))
+        {
+            var words = m.Groups[1];
+            runs.Add(new(m.Index, words.Index - m.Index, MdLook.Mark));
+            runs.Add(new(words.Index, words.Length, MdLook.Link));
+            runs.Add(new(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length, MdLook.Mark));
+            Blank(m.Index, words.Index - m.Index); Blank(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length);
+        }
+        for (int pass = 0; pass < 3; pass++)      // (bold around italic: found one after the other)
+            foreach (Match m in Emphasis.Matches(new string(rest)))
+            {
+                var mark = m.Groups[1];
+                var look = mark.Value switch { "~~" => MdLook.Strike, "*" or "_" => MdLook.Italic, "**" or "__" => MdLook.Bold, _ => MdLook.Bold | MdLook.Italic };
+                runs.Add(new(m.Index, mark.Length, MdLook.Mark));
+                runs.Add(new(m.Groups[2].Index, m.Groups[2].Length, look));
+                runs.Add(new(m.Index + m.Length - mark.Length, mark.Length, MdLook.Mark));
+                Blank(m.Index, mark.Length); Blank(m.Index + m.Length - mark.Length, mark.Length);
+            }
+    }
+
+    private static readonly Regex Heading = new(@"^\s{0,3}(#{1,6})\s+");
+    private static readonly Regex Ruler = new(@"^([-*_])(\s*\1){2,}$");
+    private static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])\s+");
+    private static readonly Regex Quote = new(@"^\s{0,3}>\s?(?:>\s?)*");
+    private static readonly Regex CodeSpan = new(@"`[^`]+`");
+    private static readonly Regex Link = new(@"!?\[([^\]]*)\]\([^)]*\)");
+    private static readonly Regex Emphasis = new(@"(?<![\w*~])(\*\*\*|\*\*|\*|___|__|_|~~)(?=\S)(.+?)(?<=\S)\1(?![\w*~])");
+}
