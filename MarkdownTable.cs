@@ -185,6 +185,8 @@ internal static class MarkdownTable
     public static MdChange? Erase(string text, int caret, bool backspace)
     {
         if (Find(text, caret) is not { } g) return Beside(text, caret, backspace);
+        // the last row, and nothing in it: the table goes
+        if (g.Rows.Count == 1 && g.Rows[0].All(c => c.Length == 0)) return new(g.Start, g.Length, "", g.Start, 0);
         bool edge = backspace ? g.At == 0 : g.At >= g.Rows[g.Row][g.Col].Length;
         if (!edge) return null;
         if (g.Row > 0 && g.Rows[g.Row].All(c => c.Length == 0))
@@ -202,6 +204,9 @@ internal static class MarkdownTable
         int i = LineIndex(text, caret), start = LineStart(lines, i), other = backspace ? i - 1 : i + 1;
         if (caret != (backspace ? start : start + lines[i].Length) || other < 0 || other >= lines.Length || Block(lines, other) == null) return null;
         if (lines[i].Trim().Length == 0) return null;      // an empty line just goes
+        // Delete before a table with nothing in it: it goes, as an empty line would
+        if (!backspace && Find(text, LineStart(lines, other)) is { } g && g.Start == LineStart(lines, other) && g.Rows.All(r => r.All(c => c.Length == 0)))
+            return new(caret, g.Start + g.Length - caret, "", caret, 0);
         return new(caret, 0, "", backspace ? caret - 1 : caret, 0);
     }
 

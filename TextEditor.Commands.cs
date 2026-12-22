@@ -176,6 +176,10 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Y when _markdown: AsItWas(() => _box.Redo()); return true;
             case Keys.Tab or (Keys.Shift | Keys.Tab) when _markdown && Writable && OnItem():
                 _ = Format(keyData == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent); return true;
+            // (held down it ends here; the box itself would step back onto the line above)
+            case Keys.Shift | Keys.Tab when _markdown && Writable:
+                if (Plain) Make(MarkdownEdit.Home(_box.Text, _box.SelectionStart));
+                return true;
             case Keys.Back when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Backspace(_box.Text, _box.SelectionStart) is { } c:
                 Make(c); return true;
         }

@@ -201,6 +201,27 @@ public class TextEditorTests
         Assert.IsTrue(after[0] > box.GetPositionFromCharIndex(box.Text.IndexOf("name", StringComparison.Ordinal) + 3).X, "as wide as the words: " + after[0]);
     }, "- item\n  | name | qty |\n  |---|---|\n  | milk | 2 |\n  |   |   |", ".md");
 
+    private static void Press(TextEditor editor, Keys key)
+    {
+        var m = typeof(TextEditor).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        Assert.IsTrue((bool)m.Invoke(editor, new object[] { new Message(), key })!, key.ToString());
+        Wait(Task.Delay(40));
+    }
+
+    [TestMethod] public void Shift_Tab_held_ends_at_the_start_of_the_line_and_Delete_takes_an_empty_table() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        var box = editor.Input;
+        box.Select(box.Text.IndexOf('b') + 1, 0);
+        for (int i = 0; i < 4; i++) Press(editor, Keys.Shift | Keys.Tab);
+        Assert.AreEqual("- a\nb\n| \t| \t|\n|---|---|\nx", box.Text);
+        Assert.AreEqual(4, box.SelectionStart);
+        box.Select(5, 0);
+        Press(editor, Keys.Delete);
+        Assert.AreEqual("- a\nb\nx", box.Text);
+    }, "- a\n  - b\n|  |  |\n|---|---|\nx", ".md");
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

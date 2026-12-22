@@ -213,7 +213,7 @@ internal static class MarkdownEdit
         {
             int begin = Offset(lines, first), length1 = Item.Match(lines[first]).Length;
             var plain = text.Remove(begin, length1);
-            return Change(text, plain, Math.Max(begin, start - length1), 0);
+            return Change(text, plain, length == 0 ? begin : Math.Max(begin, start - length1), 0);      // (a bare cursor goes to the start)
         }
         if (now < 0 || now == indent) return null;
         int by = now - indent, last = Math.Max(b, first);
@@ -305,6 +305,14 @@ internal static class MarkdownEdit
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;
         return from == l.Start + hidden && l.Start > 0 ? l.Start - 1 : l.Start + hidden;
+    }
+
+    // Shift+Tab where there is no list left: the cursor to the start of the line, and no indent before it.
+    public static MdChange Home(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int i = LineIndex(text, caret), line = Offset(lines, i);
+        return new(line, lines[i].Length - lines[i].TrimStart().Length, "", line, 0);
     }
 
     // Backspace at the start of an item's text: the line goes, what stood on it joins the line before (on the first line only the bullet goes). Of a further

@@ -114,6 +114,13 @@ public class MarkdownEditTests
         Assert.AreEqual(new MdChange(0, 8, "[text](http://x)", 1, 4), MarkdownEdit.Apply("http://x", 0, 8, MdCmd.Link));
     }
 
+    [TestMethod] public void Shift_Tab_without_a_list_goes_to_the_start_of_the_line()
+    {
+        var c = MarkdownEdit.Home("x\n   ab", 6);
+        Assert.AreEqual((2, 3, 2), (c.Start, c.Length, c.SelStart));
+        Assert.AreEqual(0, MarkdownEdit.Home("ab", 2).SelStart);
+    }
+
     [TestMethod] public void Delete_at_the_end_brings_up_the_words_only()
     {
         static string Del(string s) { var (x, at, _) = Read(s); return MarkdownEdit.Delete(x, at) is { } c ? Show(x.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
@@ -123,7 +130,7 @@ public class MarkdownEditTests
         Assert.AreEqual("- a|b", Del("- a|\n  b"));
         Assert.AreEqual("- |b", Del("|\n- b"));
         Assert.AreEqual("a|\nb", Del("a|\nb"));
-        Assert.AreEqual("a|", Done("- a|", MdCmd.Outdent));      // out of the list
+        Assert.AreEqual("|a", Done("- a|", MdCmd.Outdent));      // out of the list
     }
 
     [TestMethod] public void Backspace_at_the_start_of_an_item_removes_the_bullet_and_the_cursor_skips_it()

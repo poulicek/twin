@@ -106,6 +106,14 @@ public class MarkdownTableTests
         Assert.AreEqual(T.Insert(1, "^"), After(MarkdownTable.Erase(T, 1, backspace: false)));
     }
 
+    [TestMethod] public void An_empty_table_goes_like_an_empty_line()
+    {
+        const string T = "ab\n| \t| \t|\n|---|---|\ncd";
+        string After(MdChange? c) => c is { } m ? T.Remove(m.Start, m.Length).Insert(m.Start, m.Text).Insert(m.SelStart, "^") : "-";
+        Assert.AreEqual("ab^\ncd", After(MarkdownTable.Erase(T, 2, backspace: false)));      // Delete above it
+        Assert.AreEqual("ab\n^\ncd", After(MarkdownTable.Erase(T, 5, backspace: true)));   // Backspace in it
+    }
+
     [TestMethod] public void The_cursor_stays_in_the_cells()
     {
         const string T = "| a | b |\n|---|---|\n| 1 | 2 |";

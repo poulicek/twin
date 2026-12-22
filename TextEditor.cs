@@ -268,9 +268,17 @@ internal sealed partial class TextEditor : Control
 
         // Lines 1.2 apart, the whole text.
         // The selected line gets exactly this height, in twentieths of a point; 0: the ordinary one.
-        public void LineHeight(int twips)
+        // `bare`: and no room around it.
+        public void LineHeight(int twips, bool bare)
         {
-            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100, LineSpacingRule = (byte)(twips > 0 ? 4 : 5), LineSpacing = twips > 0 ? twips : 24 };
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = bare ? 0x1C0u /* with space before and after */ : 0x100u, LineSpacingRule = (byte)(twips > 0 ? 4 : 5), LineSpacing = twips > 0 ? twips : 24 };
+            SendMessagePara(Handle, 0x447, 0, ref f);
+        }
+
+        // Room above and below the selected line, in twentieths of a point.
+        public void Around(int before, int after)
+        {
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0xC0 /* PFM_SPACEBEFORE | PFM_SPACEAFTER */, SpaceBefore = before, SpaceAfter = after };
             SendMessagePara(Handle, 0x447, 0, ref f);
         }
 

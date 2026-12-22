@@ -47,7 +47,10 @@ internal sealed partial class TextEditor
         return _lines;
     }
 
-    private static int TableIndent(MdLine l) => l.In > 0 ? 24 + 20 * (l.In - 1) : 0;
+    // Room in a table: left of the words (the grid stands that far before the pipes), above and below them in a cell, and around the whole table.
+    private const int Left = 4, Pad = 3, Margin = 6;
+    private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
+    private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? 24 + 20 * (l.In - 1) : 0);
 
     // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
     private void LineUpColumns(List<MdLine> lines)
@@ -65,7 +68,7 @@ internal sealed partial class TextEditor
                 {
                     // from the pipe to the tab that ends the cell
                     int from = row.Start + bars[c], to = row.Start + Math.Max(bars[c] + 1, bars[c + 1] - 1);
-                    int wide = _box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X + Px(14);
+                    int wide = _box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X + Px(18);
                     while (widths.Count <= c) widths.Add(Px(40));
                     widths[c] = Math.Max(widths[c], wide);
                 }
@@ -81,7 +84,14 @@ internal sealed partial class TextEditor
         _stops = now;
         _box.Quietly(() =>
         {
-            foreach (var (row, at) in stops) { _box.Select(row.Start, row.Text.Length); _box.SelectionTabs = at; }
+            for (int i = 0; i < stops.Count; i++)
+            {
+                var (row, at) = stops[i];
+                bool first = row.Depth == 3, last = i + 1 >= stops.Count || stops[i + 1].Row.Depth == 3;
+                _box.Select(row.Start, row.Text.Length);
+                _box.SelectionTabs = at;
+                _box.Around(Twips(first ? Pad + Margin : Pad), Twips(last ? Pad + Margin : Pad));
+            }
         }, frozen: false);
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
@@ -111,18 +121,20 @@ internal sealed partial class TextEditor
                 // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
                 int next = l.Depth == 3 && n + 2 < _lines.Count && _lines[n + 2] is { Block: MdBlock.Table, Depth: 1 } ? n + 2 : n + 1;
                 bool more = next < _lines.Count && _lines[next].Start <= length;
-                int bottom = more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : top.Y + Px(20);
-                if (bottom < 0) continue;
+                // under the table's last row
+                bool last = next >= _lines.Count || _lines[next] is not { Block: MdBlock.Table, Depth: 1 };
+                // A position is the top of a row with its padding. The box puts the room of the line spacing under the words: the grid sits a little higher, so
+                // that they stand in the middle of their cells.
+                int margin = l.Depth == 3 ? Px(Margin) : 0;
+                int above = top.Y + margin - Px(2);
+                int under = !more ? top.Y + margin + Px(20 + 2 * Pad - 2) : _box.GetPositionFromCharIndex(_lines[next].Start).Y - Px(last ? Margin + 2 : 2);
+                if (under < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
                 int half = (_box.GetPositionFromCharIndex(bars[0] + 1).X - _box.GetPositionFromCharIndex(bars[0]).X) / 2;
-                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half).ToList();
-                // the box puts the room of the line spacing under the words: the grid sits a little higher, so that they stand in the middle of their cells
-                int above = top.Y - Px(2), under = bottom - Px(2);
+                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half - Px(Left)).ToList();
                 foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
                 wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
-                // under the table's last row
-                bool last = next >= _lines.Count || _lines[next] is not { Block: MdBlock.Table, Depth: 1 or 2 };
                 if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
             }
         }
@@ -158,7 +170,7 @@ internal sealed partial class TextEditor
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
         bool dot = l.Block == MdBlock.Bullet;
         _box.SelectionBullet = dot;
-        _box.LineHeight(rule ? 1 : 0);      // (Markdown's line under the first row takes no room)
+        _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         _box.SelectionIndent = Px(table ? TableIndent(l) :l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
 
