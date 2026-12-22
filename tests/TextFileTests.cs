@@ -16,9 +16,9 @@ public class TextFileTests
         Assert.IsTrue(TextFile.Offers(E("README.MD"), @"C:\p\README.MD"));
         Assert.IsTrue(TextFile.Offers(E("a.markdown"), @"C:\p\a.markdown"));
         Assert.IsFalse(TextFile.Offers(E("a.docx"), @"C:\p\a.docx"));
-        Assert.IsFalse(TextFile.Offers(E("a.txt"), @"onedrive:\p\a.txt"));                                      // would have to be downloaded
-        Assert.IsFalse(TextFile.Offers(E("a.txt", FileAttributes.Offline), @"C:\p\a.txt"));
-        Assert.IsFalse(TextFile.Offers(E("a.txt", (FileAttributes)0x400000), @"C:\p\a.txt"));                   // online only: reading it would fetch it
+        Assert.IsTrue(TextFile.Offers(E("a.txt"), @"onedrive:\p\a.txt"));                                       // downloaded to be shown
+        Assert.IsTrue(TextFile.Offers(E("a.txt", FileAttributes.Offline | (FileAttributes)0x400000), @"C:\p\a.txt"));      // online only: reading fetches it
+        Assert.IsFalse(TextFile.Offers(E("a.txt", FileAttributes.Offline), @"C:\p\a.txt"));                         // moved to slow storage
     }
 
     [TestMethod] public void What_is_read_can_be_written_back_as_it_was()

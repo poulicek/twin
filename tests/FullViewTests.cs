@@ -32,7 +32,7 @@ public class FullViewTests
         Assert.AreEqual(FullKind.Text, FullView.KindOf(E("a.txt"), Folder, thumbnails: Thumbs));
         Assert.AreEqual(FullKind.Picture, FullView.KindOf(E("a.jpg"), Folder, thumbnails: Thumbs));
         Assert.IsTrue(Takes(E("a.md"), Folder));
-        Assert.IsFalse(Takes(E("a.txt"), Online));
+        Assert.IsTrue(Takes(E("a.txt"), Online));
         Assert.IsFalse(Takes(E("a.exe"), Folder));
         Assert.IsFalse(Takes(E("a.lnk"), Folder));
         Assert.IsFalse(Takes(E("a.jpg", dir: true), Folder));

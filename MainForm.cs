@@ -437,6 +437,9 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (!MayClose(e.CloseReason)) { e.Cancel = true; return; }
         base.OnFormClosing(e);
+        _ = _l.EndEdit(); _ = _r.EndEdit();
+        var unsaved = TextEditor.Wait(TimeSpan.FromSeconds(20));      // (an upload of the last changes)
+        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Confirm(this, "Twin", unsaved, "OK", no: "Close");
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s =>
         {
@@ -550,6 +553,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (c == Cmd.Paste && _files.PastePath()) return;
         if (c == Cmd.OpenWith && _active.ToggleFull()) return;      // F3 over a picture shows it, also where there is no "Open with" (online drives)
+        if (c == Cmd.Edit && _active.EditText()) return;      // over a text that is shown: edited there, online drives too
         if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
         {

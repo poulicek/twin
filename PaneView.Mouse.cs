@@ -97,6 +97,7 @@ internal sealed partial class PaneView
         {
             if (_of == this) Focus();
             if (e.Button == MouseButtons.Left && _rClose.Contains(e.Location)) _of.CloseFull();
+            else if (e.Button == MouseButtons.Left && _rAction.Contains(e.Location)) ClickAction();
             return;
         }
         Focus();

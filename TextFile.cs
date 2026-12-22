@@ -9,12 +9,14 @@ namespace Twin;
 internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false, string Note = "")
 {
     public const int PreviewBytes = 256 * 1024;
-    private const FileAttributes Away = FileAttributes.Offline | (FileAttributes)0x440000;      // a file that is not on this disk: reading it would fetch it
+    private const FileAttributes Recall = (FileAttributes)0x440000;      // a file of a cloud service that is not on this disk: reading it fetches it
 
     public static bool IsMarkdown(string path) => Path.GetExtension(path) is var x && (x.Equals(".md", StringComparison.OrdinalIgnoreCase) || x.Equals(".markdown", StringComparison.OrdinalIgnoreCase));
 
     public static bool Offers(Entry e, string path) =>
-        (e.Ext.Equals("txt", StringComparison.OrdinalIgnoreCase) || IsMarkdown(path)) && !OnlinePath.Is(path) && (e.Attr & Away) == 0;
+        (e.Ext.Equals("txt", StringComparison.OrdinalIgnoreCase) || IsMarkdown(path)) && !SlowStorage(e.Attr);
+
+    private static bool SlowStorage(FileAttributes a) => (a & FileAttributes.Offline) != 0 && (a & Recall) == 0;
 
     private static TextFile Instead(string note) => new("", new UTF8Encoding(false), Note: note);
 
@@ -23,11 +25,18 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
     {
         try
         {
-            if ((File.GetAttributes(path) & Away) != 0) return Instead("Not on this PC");      // (the listing may be older than the file)
+            if (OnlinePath.Is(path))
+            {
+                var service = OnlineServices.Of(path);
+                if (!service.Ready(path)) return Instead("Not signed in");      // (never opens a sign-in)
+                using var from = service.OpenRead(path);
+                return Read(from, limit);
+            }
+            if (SlowStorage(File.GetAttributes(path))) return Instead("Not on this PC");      // (the listing may be older than the file)
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return Read(s, limit);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Instead(ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { return Instead(ex.Message); }
     }
 
     // By the byte order mark; without one UTF-8, else the ANSI code page of Windows. Zero bytes without a mark: not text.

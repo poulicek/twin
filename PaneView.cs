@@ -104,7 +104,7 @@ internal sealed partial class PaneView : Control
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
     public Entry? Current => _list.Current;
-    public bool Editing => _edit.Visible || _sbox.Focused;
+    public bool Editing => _edit.Visible || _sbox.Focused || EditorFocused;      // a text box has the keys
     public bool QuickActive => _qs.Length > 0;
     public bool ContextOnItem { get; private set; }
     public string FilterText => _filterText;

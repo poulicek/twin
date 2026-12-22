@@ -36,6 +36,16 @@ public class OnlineDriveTests
 
     private static HttpContent Body(string text, long said) { var c = new StreamContent(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(text))); c.Headers.ContentLength = said; return c; }
 
+    [TestMethod] public void Saving_an_edited_text_replaces_the_file_under_its_own_name()
+    {
+        Answers((u, r) => r.Method == HttpMethod.Put ? Ok("{}") : null);
+        var local = Path.GetTempFileName(); File.WriteAllText(local, "text");
+        try { OnlineDrive.Cloud.Upload(local, @"onedrive:\x", "a.txt"); }
+        finally { File.Delete(local); }
+        var put = _log.Single(l => l.StartsWith("PUT"));
+        StringAssert.Contains(put, "/x/a.txt:/content ["); StringAssert.EndsWith(put, " 4");
+    }
+
     [TestMethod] public void A_new_file_never_replaces_one_that_is_there()
     {
         Answers((u, r) => r.Method == HttpMethod.Put ? u.Contains("a.txt:/content?@microsoft.graph.conflictBehavior=fail") ? Ok("{\"error\":{\"code\":\"nameAlreadyExists\",\"message\":\"taken\"}}", HttpStatusCode.Conflict) : Ok("{}") : null);

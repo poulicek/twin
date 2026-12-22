@@ -4,7 +4,7 @@ namespace Twin;
 
 // PaneView: F3 over a file with a thumbnail, or a text or Markdown file: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
 // (rules: FullView, the pictures: Thumbnails.Full, the text: TextView, a child control). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from one such file to the next,
-// over the others. The full file is never opened or downloaded.
+// over the others. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
 internal sealed partial class PaneView
 {
     public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
@@ -25,7 +25,7 @@ internal sealed partial class PaneView
     {
         var t = new TextView { Visible = false };
         t.Loaded += Invalidate;      // (the line count under it)
-        t.MouseDown += (_, _) => { if (_of == this) Focus(); };
+        t.MouseDown += (_, e) => { if (e.Button == MouseButtons.Left) _of?.EditText(); };
         Controls.Add(t);
         return t;
     }
@@ -50,7 +50,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _viewer = null; v._of = null; v._hoverClose = false;
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
-        v.HideText();
+        _ = v.EndEdit(); v.HideText();
         v._tip.Hide(v); v._tipText = "";
         v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
@@ -61,6 +61,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         if (!Takes(Current) || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
         var it = Current!;
+        if (v._editing.Length > 0 && v._editing != PathOf(it)) _ = v.EndEdit();      // (the cursor went on)
         string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
         if (v != this && now != _viewed) { _viewed = now; v.Invalidate(); }
     }
@@ -111,14 +112,22 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             var t = _text ??= MakeText();
-            t.Bounds = new Rectangle(Px(8), Px(8), Math.Max(0, Width - Px(22) - _btn), Math.Max(0, room.Y - Px(12)));      // (left of the ×)
-            t.Visible = true;
-            _ = t.Open(path, it.Time.Ticks + "|" + it.Size);
-            TextRenderer.DrawText(g, t.Info.Length > 0 ? $"{it.Name}   ·   {t.Info}" : it.Name, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+            var at = new Rectangle(Px(8), Px(8), Math.Max(0, Width - Px(22) - _btn), Math.Max(0, room.Y - Px(12)));      // (left of the ×)
+            if (_editing == path)
+            {
+                _editor!.Bounds = at;
+                DrawTextFoot(g, p, room, $"{it.Name}   ·   {_editor.Status}", _editor.Changed ? "Discard changes (Ctrl+Shift+Z)" : "");
+            }
+            else
+            {
+                t.Bounds = at; t.Visible = true;
+                _ = t.Open(path, it.Time.Ticks + "|" + it.Size);
+                DrawTextFoot(g, p, room, t.Info.Length > 0 ? $"{it.Name}   ·   {t.Info}" : it.Name, "Edit");
+            }
             DrawClose(g, p);
             return true;
         }
-        HideText();
+        _ = EndEdit(); HideText(); _rAction = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);

@@ -24,7 +24,7 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
 - Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
 - Local install: `powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1`. In a tool shell of the Claude desktop app, writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 goes around it through the admin share.
-- Data in `%LOCALAPPDATA%\Twin`: `settings.json`, `online.dat` (OneDrive sign-in, DPAPI), `google.dat` (Google Drive sign-in, DPAPI), `update.log`, `error.log` (unhandled UI errors).
+- Data in `%LOCALAPPDATA%\Twin`: `settings.json`, `online.dat` (OneDrive sign-in, DPAPI), `google.dat` (Google Drive sign-in, DPAPI), `update.log`, `error.log` (unhandled UI errors), `recovered\` (edited texts that could not be saved).
 - Use what Windows offers (dialogs, menus, progress window, file operations) before drawing something new.
 
 
