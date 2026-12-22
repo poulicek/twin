@@ -26,8 +26,7 @@ internal static class MarkdownHtml
 
         var lists = new Stack<string>();
         string open = "";      // "p", "blockquote", "pre" or "table"
-        int rows = 0;
-        void Close()
+          void Close()
         {
             if (open.Length > 0) html.Append($"</{open}>");
             open = "";
@@ -60,12 +59,10 @@ internal static class MarkdownHtml
                     if (open != "pre") { Close(); html.Append("<pre>"); open = "pre"; } else html.Append('\n');
                     html.Append(Encode(words)); break;
                 case MdBlock.Table:
-                    if (open != "table") { Close(); html.Append("<table border=\"1\" style=\"border-collapse:collapse\">"); open = "table"; rows = 0; }
+                    if (open != "table") { Close(); html.Append("<table border=\"1\" style=\"border-collapse:collapse\">"); open = "table"; }
                     if (Separator.IsMatch(l.Text)) break;
-                    var at = all.IndexOf(l);
-                    var cell = rows++ == 0 && at + 1 < all.Count && Separator.IsMatch(all[at + 1].Text) ? "th" : "td";
                     html.Append("<tr>");
-                    foreach (var c in l.Text.Trim().Trim('|').Split('|')) { var one = MarkdownStyle.Of(c.Trim())[0]; html.Append($"<{cell}>{Inline(one, 0, one.Text.Length)}</{cell}>"); }
+                    foreach (var c in l.Text.Trim().Trim('|').Split('|')) { var one = MarkdownStyle.Of(c.Trim())[0]; html.Append($"<td>{Inline(one, 0, one.Text.Length)}</td>"); }
                     html.Append("</tr>"); break;
                 case MdBlock.Quote:
                     if (open != "blockquote") { Close(); html.Append("<blockquote>"); open = "blockquote"; } else html.Append("<br>");

@@ -14,7 +14,7 @@ public class MarkdownHtmlTests
         Assert.AreEqual("<h2>T</h2><p><b>b</b> <i>i</i> <s>s</s> <a href=\"http://x\">l</a></p>", Html("## T\n**b** *i* ~~s~~ [l](http://x)"));
         Assert.AreEqual("<ul><li>a</li><ul><li>b</li></ul></ul><ol><li>c</li></ol>", Html("- a\n  - b\n1. c"));
         Assert.AreEqual("<hr><blockquote>q</blockquote><pre>x &lt; 1\n**y**</pre>", Html("---\n> q\n```\nx < 1\n**y**\n```"));
-        Assert.AreEqual("<table border=\"1\" style=\"border-collapse:collapse\"><tr><th>k</th></tr><tr><td><b>v</b></td></tr></table>", Html("| k |\n|---|\n| **v** |"));
+        Assert.AreEqual("<table border=\"1\" style=\"border-collapse:collapse\"><tr><td>k</td></tr><tr><td><b>v</b></td></tr></table>", Html("| k |\n|---|\n| **v** |"));
     }
 
     [TestMethod] public void A_part_of_a_line_keeps_its_look_and_no_paragraph()

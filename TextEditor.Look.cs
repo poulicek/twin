@@ -32,7 +32,8 @@ internal sealed partial class TextEditor
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
         _styling = true;
-        _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal); });
+        _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2)); });
+        LineUpColumns(lines);
         _styling = false;
     }
 
@@ -41,6 +42,41 @@ internal sealed partial class TextEditor
         var text = _box.Text;
         if (text != _linesOf) { _linesOf = text; _lines = MarkdownStyle.Of(text); }
         return _lines;
+    }
+
+    private static int TableIndent(MdLine l) => l.In > 0 ? 24 + 20 * (l.In - 1) : 0;
+
+    // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
+    private void LineUpColumns(List<MdLine> lines)
+    {
+        var stops = new List<(MdLine Row, int[] At)>();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3) continue;
+            var rows = lines.Skip(i).TakeWhile((l, k) => l.Block == MdBlock.Table && l.Depth > 0 && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
+            var widths = new List<int>();
+            foreach (var row in rows)
+            {
+                var bars = row.Runs.Where(r => r.Look == MdLook.Bar).Select(r => r.Start).ToList();
+                for (int c = 0; c + 1 < bars.Count; c++)
+                {
+                    // from the pipe to the tab that ends the cell
+                    int from = row.Start + bars[c], to = row.Start + Math.Max(bars[c] + 1, bars[c + 1] - 1);
+                    int wide = _box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X + Px(14);
+                    while (widths.Count <= c) widths.Add(Px(40));
+                    widths[c] = Math.Max(widths[c], wide);
+                }
+            }
+            int at = Px(TableIndent(rows[0]));      // (tab stops count from the margin, not from a list's indent)
+            var table = widths.Select(w => at += w).ToArray();
+            foreach (var row in rows) stops.Add((row, table));
+        }
+        if (stops.Count == 0) return;
+        _box.Quietly(() =>
+        {
+            foreach (var (row, at) in stops) { _box.Select(row.Start, row.Text.Length); _box.SelectionTabs = at; }
+        }, frozen: false);
+        _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
     // The lines that are no text: over the hidden marks of each divider, and the grid of each table. Each is a child of the box, so that the box never
@@ -65,8 +101,10 @@ internal sealed partial class TextEditor
                 if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length) continue;
                 var top = _box.GetPositionFromCharIndex(l.Start);
                 if (top.Y > _box.ClientSize.Height) break;
-                bool more = n + 1 < _lines.Count && l.Start + l.Text.Length < length;
-                int bottom = more ? _box.GetPositionFromCharIndex(_lines[n + 1].Start).Y : top.Y + Px(20);
+                // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
+                int next = l.Depth == 3 && n + 2 < _lines.Count && _lines[n + 2] is { Block: MdBlock.Table, Depth: 1 } ? n + 2 : n + 1;
+                bool more = next < _lines.Count && _lines[next].Start <= length;
+                int bottom = more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : top.Y + Px(20);
                 if (bottom < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
@@ -74,9 +112,9 @@ internal sealed partial class TextEditor
                 var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half).ToList();
                 foreach (var x in across) wanted.Add((new(x, top.Y, thin, bottom - top.Y), grid));
                 wanted.Add((new(across[0], top.Y, across[^1] - across[0] + thin, thin), grid));
-                // under the head and under the table's last row (the rule line between is hardly any height)
-                bool last = n + 1 >= _lines.Count || _lines[n + 1] is not { Block: MdBlock.Table, Depth: > 0 };
-                if (l.Depth == 3 || last) wanted.Add((new(across[0], bottom, across[^1] - across[0] + thin, thin), grid));
+                // under the table's last row
+                bool last = next >= _lines.Count || _lines[next] is not { Block: MdBlock.Table, Depth: 1 or 2 };
+                if (last) wanted.Add((new(across[0], bottom, across[^1] - across[0] + thin, thin), grid));
             }
         }
         while (_box.Controls.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
@@ -102,16 +140,16 @@ internal sealed partial class TextEditor
         bool table = l.Block == MdBlock.Table && l.Depth > 0, rule = table && l.Depth == 2;
         float size = rule ? 1f : l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
-        bool mono = l.Block is MdBlock.Code or MdBlock.Fence or MdBlock.Table;
+        bool mono = l.Block is MdBlock.Code or MdBlock.Fence || l.Block == MdBlock.Table && !table;
         var rest = Theme.Blend(p.Back, p.Text, 0.08);
         var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
         var back = l.Block == MdBlock.Code ? rest : p.Back;
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
-        _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading || table && l.Depth == 3 ? MdLook.Bold : MdLook.None);
+        _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
         bool dot = l.Block == MdBlock.Bullet;
         _box.SelectionBullet = dot;
-        _box.SelectionIndent = Px(l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
+        _box.SelectionIndent = Px(table ? TableIndent(l) :l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
 
         foreach (var r in l.Runs)
@@ -119,7 +157,7 @@ internal sealed partial class TextEditor
             if (r.Length == 0) continue;
             _box.Select(l.Start + r.Start, r.Length);
             // in a table nothing may take less room than it has in the source, or the columns would not line up: what is not seen is painted out
-            if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
+            if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, Theme.Blend(p.Back, p.Text, 0.08), MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
@@ -153,19 +191,24 @@ internal sealed partial class TextEditor
         }
 
         // Runs `paint` (which moves the selection) without the screen, the scroll position, the selection or the undo history showing it.
-        public void Quietly(Action paint)
+        // `frozen` false: for what changes where the text stands (tab stops). The box does not lay it out anew when told while frozen.
+        public void Quietly(Action paint, bool frozen = true)
         {
             int at = SelectionStart, length = SelectionLength;
             var scroll = new Point();
             SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref scroll);
             var doc = Document();
-            doc?.Freeze(IntPtr.Zero); doc?.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
+            if (frozen) doc?.Freeze(IntPtr.Zero); else SendMessage(Handle, 0x0B /* WM_SETREDRAW */, 0, null);
+            if (!frozen) SendMessage(Handle, 0x43F /* EM_HIDESELECTION */, 1, null);
+            doc?.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
             try { paint(); }
             finally
             {
                 Select(at, length);
                 SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref scroll);
-                doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero); doc?.Unfreeze(IntPtr.Zero);
+                doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero);
+                if (frozen) doc?.Unfreeze(IntPtr.Zero);
+                else { SendMessage(Handle, 0x43F, 0, null); SendMessage(Handle, 0x0B, 1, null); }
                 if (doc != null) Marshal.ReleaseComObject(doc);
             }
             Invalidate();

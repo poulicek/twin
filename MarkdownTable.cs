@@ -5,12 +5,13 @@ namespace Twin;
 internal enum TableCmd { ColumnLeft, ColumnRight, RowAbove, RowBelow, DeleteColumn, DeleteRow, DeleteTable }
 
 // Tables of Markdown source, edited as in OneNote: Tab makes one of a typed line, walks the cells and adds columns (to a single row) and rows; Enter adds a
-// row. The source is kept padded with spaces so that the columns line up in the fixed-width font. A table is lines starting with "|" with a rule line second.
-// Every change is one replacement. Text has "\n" line ends. Pure. Tests: tests/MarkdownTableTests.cs.
+// row. A table is lines starting with "|" (indented in a list item) with a rule line second; Markdown wants that line, the editor hides it. In the editor a
+// cell ends with a tab ("view"), so that tab stops line the columns up in any font; the file keeps them lined up with spaces ("source"): ToView and
+// ToSource go between the two. Every change is one replacement in the view. Text has "\n" line ends. Pure. Tests: tests/MarkdownTableTests.cs.
 internal static class MarkdownTable
 {
     // The table around the cursor: the rows without the rule line, and the cursor's row, cell and place in the cell's words.
-    private sealed record Grid(int Start, int Length, List<List<string>> Rows, List<string> Aligns, int Row, int Col, int At)
+    private sealed record Grid(int Start, int Length, List<List<string>> Rows, List<string> Aligns, int Row, int Col, int At, string Lead = "")
     {
         public int Columns => Aligns.Count;
     }
@@ -68,7 +69,7 @@ internal static class MarkdownTable
             while (cells.Count < columns) cells.Add("");
             for (int c = 0; c < columns; c++)
             {
-                var words = cells[c].StartsWith(' ') ? cells[c][1..] : cells[c];
+                var words = (cells[c].StartsWith(' ') ? cells[c][1..] : cells[c]).TrimEnd('\t');
                 // spaces typed just now, before the cursor, stay
                 int keep = r == row && c == col ? Math.Min(at, words.Length) : 0;
                 cells[c] = words[..Math.Max(words.TrimEnd().Length, keep)];
@@ -76,22 +77,55 @@ internal static class MarkdownTable
         }
         at = Math.Min(at, rows[row][col].Length);
         int start = LineStart(lines, first), end = LineStart(lines, first + count) - 1;
-        return new(start, end - start, rows, aligns, row, col, at);
+        return new(start, end - start, rows, aligns, row, col, at, lines[first][..(lines[first].Length - lines[first].TrimStart().Length)]);
     }
 
-    // The table written out, with the cursor at (row, col, at), in the place of the old one.
+    private static List<string> ViewLines(Grid g)
+    {
+        var lines = g.Rows.Select(r => g.Lead + string.Concat(r.Select(c => "| " + c + "\t")) + "|").ToList();
+        lines.Insert(1, g.Lead + "|" + string.Concat(g.Aligns.Select(a => Dashes(a, 1) + "|")));
+        return lines;
+    }
+
+    private static string Dashes(string align, int width) => (align.StartsWith(':') ? ":" : "-") + new string('-', width) + (align.EndsWith(':') ? ":" : "-");
+
+    private static List<string> SourceLines(Grid g)
+    {
+        var widths = Enumerable.Range(0, g.Columns).Select(c => Math.Max(3, g.Rows.Max(r => r[c].Trim().Length))).ToList();
+        var lines = g.Rows.Select(r => g.Lead + "| " + string.Join(" | ", r.Select((c, i) => c.Trim().PadRight(widths[i]))) + " |").ToList();
+        lines.Insert(1, g.Lead + "|" + string.Join("|", g.Aligns.Select((a, i) => Dashes(a, widths[i]))) + "|");
+        return lines;
+    }
+
+    // The table written out in the place of the old one, with the cursor at (row, col, at).
     private static MdChange Write(string text, Grid g, int row, int col, int at)
     {
-        var widths = Enumerable.Range(0, g.Columns).Select(c => Math.Max(3, g.Rows.Max(r => r[c].Length))).ToList();
-        string Row(List<string> cells) => "| " + string.Join(" | ", cells.Select((c, i) => c.PadRight(widths[i]))) + " |";
-        var rule = "|" + string.Join("|", g.Aligns.Select((a, i) => (a.StartsWith(':') ? ":" : "-") + new string('-', widths[i]) + (a.EndsWith(':') ? ":" : "-"))) + "|";
-        var lines = g.Rows.Select(Row).ToList();
-        lines.Insert(1, rule);
+        var lines = ViewLines(g);
         var all = text[..g.Start] + string.Join("\n", lines) + text[(g.Start + g.Length)..];
         int line = row == 0 ? 0 : row + 1;
-        int caret = g.Start + lines.Take(line).Sum(l => l.Length + 1) + 2 + widths.Take(col).Sum(w => w + 3) + Math.Min(at, g.Rows[row][col].Length is var n && n > at ? n : at);
+        int caret = g.Start + lines.Take(line).Sum(l => l.Length + 1) + g.Lead.Length + 2 + g.Rows[row].Take(col).Sum(c => c.Length + 3) + Math.Min(at, g.Rows[row][col].Length);
         return MarkdownEdit.Change(text, all, caret, 0);
     }
+
+    // Every table of `text` written the other way. `known` gets, or gives back, what a table looked like before, so that an untouched one is saved as it was.
+    private static string Each(string text, Func<Grid, List<string>> write, Action<string, string>? seen = null, IReadOnlyDictionary<string, string>? known = null)
+    {
+        var lines = text.Split('\n');
+        var res = new List<string>();
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (Block(lines, i) is not var (first, count) || first != i) { res.Add(lines[i]); continue; }
+            var old = string.Join("\n", lines, first, count);
+            var now = known != null && known.TryGetValue(old, out var was) ? was : string.Join("\n", write(Find(text, LineStart(lines, i))!));
+            seen?.Invoke(now, old);
+            res.Add(now);
+            i += count - 1;
+        }
+        return string.Join("\n", res);
+    }
+
+    public static string ToView(string source, Dictionary<string, string>? known = null) => Each(source, ViewLines, known == null ? null : (view, was) => known[view] = was);
+    public static string ToSource(string view, IReadOnlyDictionary<string, string>? known = null) => Each(view, SourceLines, known: known);
 
     private static List<string> Empty(int columns) => Enumerable.Repeat("", columns).ToList();
 
@@ -122,8 +156,8 @@ internal static class MarkdownTable
     private static MdChange? Create(string text, int caret)
     {
         var line = MarkdownStyle.Of(text).FindLast(l => l.Start <= caret)!;
-        if (line.Block != MdBlock.Text || line.Text.Trim().Length == 0 || line.Text.Contains('|') || caret != line.Start + line.Text.Length) return null;
-        var g = new Grid(line.Start, line.Text.Length, new() { new() { line.Text.Trim(), "" } }, new() { "---", "---" }, 0, 1, 0);
+        if (line.Block is not (MdBlock.Text or MdBlock.Continuation) || line.Text.Trim().Length == 0 || line.Text.Contains('|') || caret != line.Start + line.Text.Length) return null;
+        var g = new Grid(line.Start, line.Text.Length, new() { new() { line.Text.Trim(), "" } }, new() { "---", "---" }, 0, 1, 0, line.Text[..(line.Text.Length - line.Text.TrimStart().Length)]);
         return Write(text, g, 0, 1, 0);
     }
 
@@ -184,16 +218,19 @@ internal static class MarkdownTable
         return Write(text, g, row, col, 0);
     }
 
-    // Menu: an empty table of two columns and two rows on a line of its own.
+    // Menu: an empty table of two columns and two rows on a line of its own; at a list item, under it.
     public static MdChange New(string text, int caret)
     {
         int end = text.IndexOf('\n', caret); if (end < 0) end = text.Length;
         int start = caret == 0 ? 0 : text.LastIndexOf('\n', caret - 1) + 1;
-        bool empty = text[start..end].Trim().Length == 0;
+        var line = text[start..end];
+        var item = Regex.Match(line, @"^\s*([-*+]|\d{1,3}[.)])[ \t]+");
+        var lead = item.Success ? new string(' ', item.Length) : line[..(line.Length - line.TrimStart().Length)];
+        bool empty = !item.Success && line.Trim().Length == 0;
         int from = empty ? start : end;
-        var table = "|     |     |\n|-----|-----|\n|     |     |";
-        var s = (empty ? "" : "\n\n") + table;
-        return new(from, end - from, s, from + s.Length - table.Length + 2, 0);
+        var table = ViewLines(new Grid(0, 0, new() { Empty(2), Empty(2) }, new() { "---", "---" }, 0, 0, 0, lead));
+        var s = (empty ? "" : item.Success || lead.Length > 0 ? "\n" : "\n\n") + string.Join("\n", table);
+        return new(from, end - from, s, from + s.IndexOf('|') + 2, 0);
     }
 
     // Where the cursor may stand: in a cell's room, never on the rule line. `from`: where it was (-1: it was put there, by the mouse).

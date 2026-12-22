@@ -209,6 +209,12 @@ internal static class MarkdownEdit
             if (!deeper && other < indent) { now = other; break; }
         }
         if (!deeper && now < 0 && indent > 0) now = 0;
+        if (!deeper && indent == 0)      // out of the list: the bullet or number goes
+        {
+            int begin = Offset(lines, first), length1 = Item.Match(lines[first]).Length;
+            var plain = text.Remove(begin, length1);
+            return Change(text, plain, Math.Max(begin, start - length1), 0);
+        }
         if (now < 0 || now == indent) return null;
         int by = now - indent, last = Math.Max(b, first);
         while (last + 1 < lines.Length && lines[last + 1].Trim().Length > 0 && Indent(lines[last + 1]) > indent) last++;      // (its sub-items move along)
@@ -254,7 +260,7 @@ internal static class MarkdownEdit
         return string.Join("\n", lines);
     }
 
-    // Enter in a list: the next item (a task stays a task); on an empty one an empty line. Null: an ordinary Enter.
+    // Enter in a list: the next item (a task stays a task), from an empty one too. Null: an ordinary Enter.
     public static MdChange? Enter(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -265,8 +271,6 @@ internal static class MarkdownEdit
         if (owner == i)
         {
             if (caret < line + m.Length) return null;
-            // on an empty item: an empty line before it, the list goes on (Backspace takes the bullet away)
-            if (lines[i][(m.Length + task)..].Trim().Length == 0) return new(line, 0, "\n", caret + 1, 0);
         }
         // behind an item that has sub-items the new one is the first of them
         if (owner == i && caret == line + lines[i].Length && i + 1 < lines.Length && Item.Match(lines[i + 1]) is { Success: true } child && child.Groups[1].Length > m.Groups[1].Length)
@@ -297,13 +301,14 @@ internal static class MarkdownEdit
     public static int Snap(List<MdLine> lines, int caret, int from)
     {
         var l = lines.FindLast(x => x.Start <= caret)!;
+        if (l.Block == MdBlock.Table && l.Depth == 2) return caret;      // (the table's business)
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;
         return from == l.Start + hidden && l.Start > 0 ? l.Start - 1 : l.Start + hidden;
     }
 
-    // Backspace at the start of an item's text: one level out, at the first level no item any more; of a further line of an item: joined to the line
-    // before. Null: an ordinary Backspace.
+    // Backspace at the start of an item's text: the line goes, what stood on it joins the line before (on the first line only the bullet goes). Of a further
+    // line of an item: joined to the line before. Null: an ordinary Backspace.
     public static MdChange? Backspace(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -311,8 +316,28 @@ internal static class MarkdownEdit
         var m = Item.Match(lines[i]);
         if (!m.Success)
             return i > 0 && Owner(lines, i) >= 0 && caret == line + Indent(lines[i]) && caret > line ? new(line - 1, caret - line + 1, "", line - 1, 0) : null;
-        if (caret != line + m.Length || !"-*+".Contains(m.Groups[2].Value[0])) return null;
-        if (m.Groups[1].Length > 0 && Level(text, caret, 0, deeper: false) is { } up) return up;
-        return Change(text, text[..line] + text[caret..], line, 0);
+        if (caret != line + m.Length) return null;
+        bool empty = m.Length == lines[i].Length;
+        if (i == 0) return Change(text, empty ? text[Math.Min(text.Length, lines[0].Length + 1)..] : text[m.Length..], 0, 0);
+        // nothing is written onto a table, a divider or a fence
+        var before = lines[i - 1].TrimStart();
+        if (!empty && (before.StartsWith('|') || before.StartsWith("```", StringComparison.Ordinal) || before.TrimEnd() is "---" or "***")) return Change(text, text[..line] + text[caret..], line, 0);
+        var all = text[..(line - 1)] + text[caret..];
+        return Change(text, Renumbered(all, line - 1), line - 1, 0);
+    }
+
+    // Delete at the end of a line before a list line: its words come up, not its indent and bullet. Null: an ordinary Delete.
+    public static MdChange? Delete(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int i = LineIndex(text, caret), line = Offset(lines, i);
+        if (caret != line + lines[i].Length || i + 1 >= lines.Length) return null;
+        var m = Item.Match(lines[i + 1]);
+        if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;
+        if (lines[i].Trim().Length > 0 && lines[i + 1].TrimStart().StartsWith('|')) return new(caret, 0, "", caret, 0);      // (a table is not pulled up into a line)
+        // an empty line goes as a whole: the list line keeps its bullet
+        if (lines[i].Trim().Length == 0) return Change(text, text[..line] + text[(caret + 1)..], line + (m.Success ? m.Length : Indent(lines[i + 1])), 0);
+        var all = text[..caret] + text[(caret + 1 + (m.Success ? m.Length : Indent(lines[i + 1])))..];
+        return Change(text, Renumbered(all, caret), caret, 0);
     }
 }

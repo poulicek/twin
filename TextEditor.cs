@@ -17,6 +17,8 @@ internal sealed partial class TextEditor : Control
     private readonly Box _box = new();
     private readonly System.Windows.Forms.Timer _auto = new();
     private TextDocument? _doc;
+    private Dictionary<string, string> _tables = new();      // each table as shown -> as the file had it
+    private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
     private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _keyed, _making, _converting, _undoing;
     private int _at;                          // where the cursor was
@@ -82,7 +84,7 @@ internal sealed partial class TextEditor : Control
         if (_path != path || IsDisposed) return;      // (another one was asked for meanwhile)
         _loading = false;
         Fill(shown);
-        if (doc != null && _box.Text != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
+        if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
         _doc = doc; _box.ReadOnly = doc == null;
         Restyle(true);
         if (_wantEnd) ToEnd();
@@ -103,7 +105,8 @@ internal sealed partial class TextEditor : Control
     {
         _filling = true;
         _box.Prepare(Four());
-        _box.Text = text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
+        if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
+        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
         _filling = false;
@@ -132,8 +135,9 @@ internal sealed partial class TextEditor : Control
     private void Typed()
     {
         if (_filling || _styling || _doc == null) return;
-        if (_box.Text == _doc.Text) return;      // (a new font or colour is no typing)
-        _doc.Edit(_box.Text);
+        if (_box.Text == _seen) return;      // (a new font or colour is no typing)
+        _seen = _box.Text;
+        _doc.Edit(Source(_seen));
         Restyle();
         Invalidate(Strip);
         if (_markdown && !_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
@@ -155,12 +159,16 @@ internal sealed partial class TextEditor : Control
         Say(saved.Result is SaveResult.Saved or SaveResult.Unchanged ? doc.Unsaved ? "Not saved yet" : "Saved" : "Not saved: " + saved.Problem);
     }
 
+    // What the box shows as the file has it: tables are lined up with tabs there, with spaces here (untouched ones as they were).
+    private string Source(string view) => _markdown ? MarkdownTable.ToSource(view, _tables) : view;
+
     // The text as it was when opened; one step that Ctrl+Z takes back.
     public void Discard()
     {
         if (_doc == null) return;
         _box.SelectAll();
-        AsItWas(() => { Insert(_doc.OriginalText); ToEnd(); });
+        AsItWas(() => { Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText); ToEnd(); });
+        _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
         _ = Save();
     }
 

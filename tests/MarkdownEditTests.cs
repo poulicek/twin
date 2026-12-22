@@ -82,14 +82,14 @@ public class MarkdownEditTests
         return Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0);
     }
 
-    [TestMethod] public void Enter_makes_the_next_item_and_an_empty_line_on_an_empty_one()
+    [TestMethod] public void Enter_makes_the_next_item_also_from_an_empty_one()
     {
         Assert.AreEqual("- a\n- |", Enter("- a|"));
         Assert.AreEqual("- a\n- |b", Enter("- a|b"));
         Assert.AreEqual("1. a\n2. |\n3. b", Enter("1. a|\n2. b"));
         Assert.AreEqual("\n- [ ] ", MarkdownEdit.Enter("- [x] a", 7)!.Value.Text);      // (the brackets are a task here, not a selection)
-        Assert.AreEqual("- a\n\n  - |", Enter("- a\n  - |"));
-        Assert.AreEqual("- a\n\n- |", Enter("- a\n- |"));      // the list goes on
+        Assert.AreEqual("- a\n  - \n  - |", Enter("- a\n  - |"));
+        Assert.AreEqual("- a\n- \n- |", Enter("- a\n- |"));      // the list goes on
         Assert.AreEqual("plain|", Enter("plain|"));
         Assert.AreEqual("- a\n  1. |\n  2. b", Enter("- a|\n  1. b"));      // the first of its sub-items
     }
@@ -114,11 +114,26 @@ public class MarkdownEditTests
         Assert.AreEqual(new MdChange(0, 8, "[text](http://x)", 1, 4), MarkdownEdit.Apply("http://x", 0, 8, MdCmd.Link));
     }
 
+    [TestMethod] public void Delete_at_the_end_brings_up_the_words_only()
+    {
+        static string Del(string s) { var (x, at, _) = Read(s); return MarkdownEdit.Delete(x, at) is { } c ? Show(x.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
+        Assert.AreEqual("- a|b", Del("- a|\n- b"));
+        Assert.AreEqual("- a|b", Del("- a|\n  - b"));
+        Assert.AreEqual("1. a|b\n2. c", Del("1. a|\n2. b\n3. c"));
+        Assert.AreEqual("- a|b", Del("- a|\n  b"));
+        Assert.AreEqual("- |b", Del("|\n- b"));
+        Assert.AreEqual("a|\nb", Del("a|\nb"));
+        Assert.AreEqual("- a|\n  [x]", Del("- a|\n  [x]".Replace("[x]", "| x |")).Replace("| x |", "[x]"));
+        Assert.AreEqual("a|", Done("- a|", MdCmd.Outdent));      // out of the list
+    }
+
     [TestMethod] public void Backspace_at_the_start_of_an_item_removes_the_bullet_and_the_cursor_skips_it()
     {
         static string Back(string s) { var (t, at, _) = Read(s); return MarkdownEdit.Backspace(t, at) is { } c ? Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
-        Assert.AreEqual("|a", Back("- |a"));
-        Assert.AreEqual("- |a", Back("  - |a"));      // one level out first
+        Assert.AreEqual("|a", Back("- |a"));      // the first line: only the bullet
+        Assert.AreEqual("- x|\n- z", Back("- x\n- |\n- z"));
+        Assert.AreEqual("1. x|y\n2. z", Back("1. x\n2. |y\n3. z"));
+        Assert.AreEqual("- a|b", Back("- a\n  - |b"));
         Assert.AreEqual("- a|b", Back("- a\n  |b"));
         Assert.AreEqual("- a|b", Back("- a|b"));
         var lines = MarkdownStyle.Of("x\n- a");

@@ -9,10 +9,10 @@ internal enum MdBlock { Text, Heading1, Heading2, Heading3, Bullet, Number, Quot
 
 internal readonly record struct MdRun(int Start, int Length, MdLook Look);      // Start counts from the line's beginning
 
-internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs)
+internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs, int In = 0)      // In: a table inside so many list items
 {
     // Lines that look alike have equal keys (where they are does not matter).
-    public string Key => $"{(int)Block}:{Depth}:{Text}";
+    public string Key => $"{(int)Block}:{Depth}:{In}:{Text}";
 }
 
 // How Markdown source is shown formatted while it stays the very same text: for each line its kind and which stretches are marks, bold, italic, code or
@@ -31,7 +31,7 @@ internal static class MarkdownStyle
         {
             var t = line.TrimStart();
             var runs = new List<MdRun>();
-            var block = MdBlock.Text; int depth = 0;
+            var block = MdBlock.Text; int depth = 0, inside = 0;
             if (fence.Length > 0)
             {
                 if (t.StartsWith(fence, StringComparison.Ordinal)) { fence = ""; block = MdBlock.Fence; runs.Add(new(0, line.Length, MdLook.Mark)); }
@@ -47,7 +47,7 @@ internal static class MarkdownStyle
                 Inline(line, h.Length, runs);
             }
             else if (Ruler.IsMatch(t.TrimEnd())) block = MdBlock.Rule;
-            else if (t.StartsWith('|')) block = MdBlock.Table;
+            else if (t.StartsWith('|')) { block = MdBlock.Table; if (line.Length - t.Length >= 2) inside = levels.Count; }
             else if (Item.Match(line) is { Success: true } i)
             {
                 bool bullet = i.Groups[2].Value is "-" or "*" or "+";
@@ -61,15 +61,15 @@ internal static class MarkdownStyle
                 Inline(line, i.Length, runs);
             }
             else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs); }
-            else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && res[^1].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+            else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && (res[^1].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation || res[^1].In > 0))
             {
                 block = MdBlock.Continuation; depth = Math.Min(6, levels.Count - 1);
                 runs.Add(new(0, line.Length - t.Length, MdLook.Mark | MdLook.Stays));
                 Inline(line, line.Length - t.Length, runs);
             }
             else Inline(line, 0, runs);
-            if (t.Length > 0 && block is not (MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)) levels.Clear();
-            res.Add(new(start, line, block, depth, runs.ToArray()));
+            if (t.Length > 0 && inside == 0 && block is not (MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)) levels.Clear();
+            res.Add(new(start, line, block, depth, runs.ToArray(), inside));
             start += line.Length + 1;
         }
         Tables(res);
@@ -86,8 +86,10 @@ internal static class MarkdownStyle
             {
                 var l = res[k];
                 var runs = new List<MdRun>();
-                if (k != i + 1)
+                if (k == i + 1) runs.Add(new(0, l.Text.Length, MdLook.Mark | MdLook.Stays));      // (Markdown wants the line; nothing is seen of it)
+                else
                 {
+                    if (l.In > 0 && l.Text.Length > l.Text.TrimStart().Length) runs.Add(new(0, l.Text.Length - l.Text.TrimStart().Length, MdLook.Mark | MdLook.Stays));
                     Inline(l.Text, 0, runs);
                     foreach (Match m in Bar.Matches(l.Text)) runs.Add(new(m.Index, 1, MdLook.Bar));
                 }

@@ -6,11 +6,28 @@ namespace Twin.Tests;
 [TestClass]
 public class MarkdownTableTests
 {
+    // written and compared as the file has it (the rules themselves work on the view, where a cell ends with a tab)
     private static string Do(string s, Func<string, int, MdChange?> op)
     {
         int at = s.IndexOf('^'); var t = s.Remove(at, 1);
-        if (op(t, at) is not { } c) return s;
-        return t.Remove(c.Start, c.Length).Insert(c.Start, c.Text).Insert(c.SelStart, "^");
+        var view = MarkdownTable.ToView(t);
+        if (op(view, Map(t, view, at)) is not { } c) return s;
+        var after = view.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+        var source = MarkdownTable.ToSource(after);
+        return source.Insert(Map(after, source, c.SelStart), "^");
+    }
+
+    // the same place in the other form: the same line, the same cell, as far into its words
+    private static int Map(string from, string to, int at)
+    {
+        int line = from.AsSpan(0, at).Count('\n');
+        var a = from.Split('\n')[line]; var all = to.Split('\n'); var b = all[Math.Min(line, all.Length - 1)];
+        int start = all.Take(line).Sum(l => l.Length + 1), column = at - (at == 0 ? 0 : from.LastIndexOf('\n', at - 1) + 1);
+        int pipes = a[..column].Count(c => c == '|');
+        if (pipes == 0) return start + Math.Min(column, b.Length);
+        int p = -1, q = -1;
+        for (int i = 0; i < pipes; i++) { p = a.IndexOf('|', p + 1); q = b.IndexOf('|', q + 1); }
+        return start + Math.Min(q + column - p, b.Length);
     }
     private static string Tab(string s) => Do(s, (t, at) => MarkdownTable.Tab(t, at, back: false));
     private static string Back(string s) => Do(s, (t, at) => MarkdownTable.Tab(t, at, back: true));
@@ -38,9 +55,10 @@ public class MarkdownTableTests
         Assert.AreEqual("| a   |\n|-----|\n^\nx", Enter("| a |\n|---|\n| ^ |\nx"));
     }
 
-    [TestMethod] public void Typing_keeps_the_columns_in_line_and_the_cursor_where_it_was()
+    [TestMethod] public void Saved_columns_line_up_whatever_was_typed()
     {
-        Assert.AreEqual("| wide ^ | b   |\n|-------|-----|\n| 1     | 2   |", Do("| wide ^ | b |\n|---|---|\n| 1 | 2 |", MarkdownTable.Align));
+        Assert.AreEqual("| wide | b   |\n|------|-----|\n| 1    | 2   |", MarkdownTable.ToSource(MarkdownTable.ToView("| wide | b |\n|---|---|\n| 1 | 2 |")));
+        Assert.IsNull(MarkdownTable.Align(MarkdownTable.ToView("|a|\n|-|\n|1|"), 3));      // nothing to mend while typing
     }
 
     [TestMethod] public void Rows_and_columns_are_added_and_deleted()
@@ -56,8 +74,22 @@ public class MarkdownTableTests
     {
         Assert.AreEqual("| a   |\n|-----|\n| 1^   |", Do("| a   |\n|-----|\n| 1   |\n| ^    |", (t, at) => MarkdownTable.Erase(t, at, backspace: true)));
         Assert.AreEqual("| a | ^b |", Do("| a | ^b |", (t, at) => MarkdownTable.Erase(t, at, backspace: true)));      // no table without a rule line
-        var at = MarkdownTable.Erase("| a | b |\n|---|---|", 6, backspace: true)!.Value;
+        var at = MarkdownTable.Erase("| a\t| b\t|\n|---|---|", 6, backspace: true)!.Value;
         Assert.AreEqual((0, ""), (at.Length, at.Text));
+    }
+
+    [TestMethod] public void The_file_keeps_spaces_and_an_untouched_table_stays_as_it_was()
+    {
+        const string S = "- item\n  |a|bb|\n  |-|-|\n  |1|2|\ntext";
+        var known = new Dictionary<string, string>();
+        var view = MarkdownTable.ToView(S, known);
+        Assert.AreEqual("- item\n  | a\t| bb\t|\n  |---|---|\n  | 1\t| 2\t|\ntext", view);
+        Assert.AreEqual(S, MarkdownTable.ToSource(view, known));
+        Assert.AreEqual("- item\n  | a   | bb  |\n  |-----|-----|\n  | 1   | 2   |\ntext", MarkdownTable.ToSource(view));
+        var lines = MarkdownStyle.Of(view + "\n- next");
+        Assert.AreEqual((MdBlock.Table, 1), (lines[1].Block, lines[1].In));      // in the item
+        var under = MarkdownTable.New("- a", 3);
+        Assert.AreEqual("\n  | \t| \t|\n  |---|---|\n  | \t| \t|", under.Text);
     }
 
     [TestMethod] public void The_cursor_stays_in_the_cells()

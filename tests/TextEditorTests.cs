@@ -162,18 +162,44 @@ public class TextEditorTests
         Assert.AreEqual(start, Top());
     }, string.Concat(Enumerable.Range(1, 5000).Select(i => $"line {i}\n")));
 
-    [TestMethod] public void A_table_is_shown_with_lines_and_kept_in_line_while_typing() => OnItsThread((editor, _) =>
+    [TestMethod] public void A_table_is_shown_with_lines_and_kept_in_line_while_typing() => OnItsThread((editor, path) =>
     {
         editor.Size = new Size(500, 300);
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
         var box = editor.Input;
         box.Select(2, 1); box.SelectedText = "longer";
         Wait(Task.Delay(100));
-        Assert.AreEqual("| longer | b   |\n|--------|-----|\n| 1      | 2   |", box.Text);
+        Assert.AreEqual("| longer\t| b\t|\n|---|---|\n| 1\t| 2\t|", box.Text);
         Assert.AreEqual(8, box.SelectionStart);
+        // the columns stand under each other, whatever the letters are
+        int X(string word) => box.GetPositionFromCharIndex(box.Text.IndexOf(word, StringComparison.Ordinal)).X;
+        Assert.AreEqual(X("b"), X("2"));
+        Wait(editor.Save());
+        Assert.AreEqual("| longer | b   |\n|--------|-----|\n| 1      | 2   |", File.ReadAllText(path));
         editor.Table(TableCmd.RowBelow);
         Assert.AreEqual(4, box.Text.Split('\n').Length);
+        Wait(Task.Delay(100));
+        Assert.AreEqual(X("b"), X("2"));      // still, after a change made by a command
     }, "| a   | b   |\n|-----|-----|\n| 1   | 2   |", ".md");
+
+    [TestMethod] public void The_columns_of_a_table_in_a_list_line_up_in_every_row() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        var box = editor.Input;
+        Wait(Task.Delay(100));
+        var second = box.Text.Split('\n').Skip(1).Where((_, i) => i != 1).Select(row => box.GetPositionFromCharIndex(box.Text.IndexOf(row, StringComparison.Ordinal) + row.IndexOf('|', 3)).X).ToList();
+        Assert.AreEqual(1, second.Distinct().Count(), string.Join(",", second));
+        // and after a change made by a key or the menu
+        box.Select(box.Text.LastIndexOf('|') - 1, 0);
+        editor.Table(TableCmd.RowBelow);
+        Wait(Task.Delay(100));
+        var rows = box.Text.Split('\n').Select((row, i) => (row, i)).Where(r => r.i > 0 && r.i != 2).ToList();
+        var after = rows.Select(r => box.GetPositionFromCharIndex(box.Text.Split('\n').Take(r.i).Sum(l => l.Length + 1) + r.row.IndexOf('|', 3)).X).ToList();
+        Assert.AreEqual(4, after.Count);
+        Assert.AreEqual(1, after.Distinct().Count(), string.Join(",", after));
+        Assert.IsTrue(after[0] > box.GetPositionFromCharIndex(box.Text.IndexOf("name", StringComparison.Ordinal) + 3).X, "as wide as the words: " + after[0]);
+    }, "- item\n  | name | qty |\n  |---|---|\n  | milk | 2 |\n  |   |   |", ".md");
 
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {

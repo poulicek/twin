@@ -64,6 +64,8 @@ internal sealed partial class TextEditor
             Converted?.Invoke(path, to);
             _box.Focus();
             Restyle(true);
+            var view = MarkdownTable.ToView(_box.Text);
+            if (view != _box.Text) Make(MarkdownEdit.Change(_box.Text, view, _box.SelectionStart, _box.SelectionLength));
             await Format(cmd);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { Say("Not converted: " + ex.Message); }
@@ -72,16 +74,20 @@ internal sealed partial class TextEditor
 
     // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
     // out of a list item's unseen beginning).
-    private void Make(MdChange c) => _box.Unseen(() =>
+    private void Make(MdChange c)
     {
-        _making = true;
-        Unhide();
-        _box.Select(c.Start, c.Length);
-        Insert(c.Text);
-        _box.Select(c.SelStart, c.SelLength);
-        _making = false;
-        CursorMoved();
-    });
+        _box.Unseen(() =>
+        {
+            _making = true;
+            Unhide();
+            _box.Select(c.Start, c.Length);
+            Insert(c.Text);
+            _box.Select(c.SelStart, c.SelLength);
+            _making = false;
+            CursorMoved();
+        });
+        LineUpColumns(Lines());      // (nothing could be measured while the box was kept from showing)
+    }
 
     // The box takes hidden characters beside a change with it, so nothing is hidden while the text is changed.
     private void Unhide()
@@ -103,7 +109,7 @@ internal sealed partial class TextEditor
         int at = _box.SelectionStart, length = _box.SelectionLength;
         if (length == 0) return;
         var data = new DataObject();
-        if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, _box.Text.Substring(at, length).Replace("\n", "\r\n"));
+        if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, Source(_box.Text.Substring(at, length)).Replace("\t|", " |").Replace("\n", "\r\n"));      // (rows copied without their table)
         else
         {
             var (html, plain) = MarkdownHtml.Of(_box.Text, at, length);
@@ -116,7 +122,12 @@ internal sealed partial class TextEditor
     private void Cut() { if (!Writable || _box.SelectionLength == 0) return; Copy(); Insert(""); }
 
     // text is pasted as text, never with a look of its own
-    private void Paste() { if (Writable && Clipboard.ContainsText()) Insert(Clipboard.GetText().Replace("\r\n", "\n")); }
+    private void Paste()
+    {
+        if (!Writable || !Clipboard.ContainsText()) return;
+        var text = Clipboard.GetText().Replace("\r\n", "\n");
+        Insert(_markdown ? MarkdownTable.ToView(text) : text);
+    }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -131,6 +142,8 @@ internal sealed partial class TextEditor
                 Make(row); return true;
             case Keys.Back or Keys.Delete when Plain && MarkdownTable.Erase(_box.Text, _box.SelectionStart, keyData == Keys.Back) is { } kept:
                 Make(kept); return true;
+            case Keys.Delete when Plain && MarkdownEdit.Delete(_box.Text, _box.SelectionStart) is { } up:
+                Make(up); return true;
             case Keys.Control | Keys.Alt | Keys.R or (Keys.Control | Keys.Alt | Keys.E) when Plain && !AltGr:      // (AltGr is typing: € is AltGr+E)
                 Table((keyData & Keys.KeyCode) == Keys.R ? TableCmd.ColumnRight : TableCmd.ColumnLeft); return true;
             case Keys.Enter when _markdown && Writable && _box.SelectionLength == 0 && MarkdownEdit.Enter(_box.Text, _box.SelectionStart) is { } next:
