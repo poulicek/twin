@@ -21,6 +21,7 @@ internal interface IThumbnailSource
 {
     Bitmap? Load(string path, int size, out bool pending);      // null = none; pending = Windows is still making it (ask again); throws when it failed
     Bitmap? Direct(string path, int size);                     // made by the handler of the kind, from the file itself (see ShellThumbnail.Direct)
+    bool Handles(string extension);                            // has Windows a thumbnail handler for this kind of file (".docx")? Fast: asked at a key press
     bool OnDisk(string path);                                  // the whole file is on this disk (not a placeholder of a cloud service)
     (int W, int H, int Orient) Shape(string path);             // the size as shown and the EXIF orientation of a local file; 0, 0 = none
 }
@@ -77,6 +78,18 @@ internal sealed class Thumbnails
 
     private static bool Readable(string path, FileAttributes a) =>
         path.Length > 3 && (a & FileAttributes.Directory) == 0 && ((a & FileAttributes.Offline) == 0 || (a & Recall) != 0);
+
+    // Is there a thumbnail to show large (F3)? Pictures and videos, else a kind Windows has a handler for; online the kinds the service has pictures of.
+    // Not a shortcut: its handler shows what it points to.
+    public bool Offers(Entry e, string path) => Can(e, path, Use.Full)
+        && (OnlinePath.Is(path) || Media.Is(e) || Path.GetExtension(path) is var x && !x.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && x.Length > 1 && _src.Handles(x));
+
+    // The large picture was asked for and there is none (for now): say so instead of waiting.
+    public bool Missing(Entry e, string path, int px)
+    {
+        string key = KeyOf(path, e, SizeFor(Use.Full, px));
+        return _late.ContainsKey(key) || _cache.TryGetValue(key, out var hit) && hit.Bmp == null;
+    }
 
     // The thumbnail if it is ready; null when there is none or it is still being loaded (Loaded is raised when it arrives).
     // px: the longer side of a tile (the card has its own fixed size).

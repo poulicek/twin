@@ -22,7 +22,7 @@ internal sealed partial class PaneView
     {
         var k = keyData & Keys.KeyCode;
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
-        if (_full && FullKey(keyData)) return true;
+        if (_viewer != null && FullKey(keyData)) return true;
         if (k == Keys.Escape && !ctrl && !alt && !shift && _qs.Length == 0 && _items.Any(x => x.Sel)) { ClearSelection(); return true; }      // Esc: deselect first
         if (_search)
         {
@@ -158,7 +158,7 @@ internal sealed partial class PaneView
     protected override void OnKeyPress(KeyPressEventArgs e)
     {
         base.OnKeyPress(e);
-        if (_full || _edit.Visible || char.IsControl(e.KeyChar)) return;      // (no quick search behind the picture)
+        if (_of == this || _edit.Visible || char.IsControl(e.KeyChar)) return;      // (no quick search behind the picture)
         if (_search) { _sbox.Focus(); _sbox.AppendText(e.KeyChar.ToString()); _sbox.SelectionStart = _sbox.Text.Length; e.Handled = true; return; }
         _qs += e.KeyChar;
         QuickFind();

@@ -13,6 +13,7 @@ internal sealed partial class PaneView
     {
         var g = e.Graphics; var p = Theme.P;
         if (Gutter != _gutter || WantedCols() != _cols) Relayout();
+        SyncFull();
         if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);
         var card = new Rectangle(0, 0, Width, Height);

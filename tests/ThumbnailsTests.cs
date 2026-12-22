@@ -20,6 +20,7 @@ public class ThumbnailsTests
 
         public Bitmap? Load(string path, int size, out bool pending) { Interlocked.Increment(ref Loads); var (b, p) = Answer(path); pending = p; return b; }
         public Bitmap? Direct(string path, int size) { Interlocked.Increment(ref Directs); return DirectAnswer; }
+        public bool Handles(string extension) => extension is ".docx" or ".lnk";
         public bool OnDisk(string path) => Disk;
         public (int W, int H, int Orient) Shape(string path) { Interlocked.Increment(ref Shapes); return ShapeAnswer; }
     }

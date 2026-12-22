@@ -264,7 +264,7 @@ internal sealed partial class PaneView : Control
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Activated?.Invoke(this); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); LeaveViewer(); Activated?.Invoke(this); Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
     private bool Active => ContainsFocus;
     private bool InBox => _sbox.Visible && _sbox.Focused;      // the address / search box has the keys: the cursor row is only outlined
@@ -372,7 +372,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        CloseFull();
+        LeaveViewer(); CloseFull();
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();

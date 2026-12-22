@@ -17,14 +17,14 @@ internal sealed partial class PaneView
     private void InitPreview()
     {
         _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
-        Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles || _full)) Invalidate(); };
+        Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles || _of != null)) Invalidate(); };
     }
 
     private void DrawPreview(Graphics g, Palette p)
     {
         _previewRect = Rectangle.Empty;
         string key = "", path = "";
-        var it = Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
+        var it = _viewer == null && Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
         if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var ip && Thumbnails.Shared.Can(it, ip, Use.Card)) { path = ip; key = path + "|" + it.Time.Ticks; }
         if (key != _previewKey)
         {

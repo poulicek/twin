@@ -36,6 +36,17 @@ internal sealed class ShellThumbnail : IThumbnailSource
         try { using var b = Load(path, 64, out _); return b == null ? (0, 0, 0) : (b.Width, b.Height, 0); } catch { return (0, 0, 0); }
     }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _handles = new(StringComparer.OrdinalIgnoreCase);
+
+    // IThumbnailProvider or the older IExtractImage (fonts) is registered for the kind.
+    public bool Handles(string extension) => _handles.GetOrAdd(extension, x => Handler(x, "{e357fccd-a995-4576-b01f-234630154e96}", out _) || Handler(x, "{BB2E617C-0920-11d1-9A0B-00C04FC2D6C1}", out _));
+
+    private static bool Handler(string extension, string kind, out Guid id)
+    {
+        var clsid = new StringBuilder(64); int len = clsid.Capacity; id = default;
+        return AssocQueryString(0, 16 /* ASSOCSTR_SHELLEXTENSION */, extension, kind, clsid, ref len) == 0 && Guid.TryParse(clsid.ToString(), out id);
+    }
+
     // Is the whole file on this disk (not a placeholder of a cloud service: reading it would download it)?
     public bool OnDisk(string path)
     {
@@ -48,8 +59,7 @@ internal sealed class ShellThumbnail : IThumbnailSource
     // the handler of the kind (the same one Explorer uses for a plain folder) gives it at once. Only for files that are wholly on this disk.
     public Bitmap? Direct(string path, int size)
     {
-        var clsid = new StringBuilder(64); int len = clsid.Capacity;
-        if (AssocQueryString(0, 16 /* ASSOCSTR_SHELLEXTENSION */, Path.GetExtension(path), "{e357fccd-a995-4576-b01f-234630154e96}", clsid, ref len) != 0 || !Guid.TryParse(clsid.ToString(), out var id)) return null;
+        if (!Handler(Path.GetExtension(path), "{e357fccd-a995-4576-b01f-234630154e96}", out var id)) return null;
         object? o = null; IStream? s = null;
         try
         {
@@ -81,18 +91,16 @@ internal sealed class ShellThumbnail : IThumbnailSource
     private static Bitmap? FromHandle(IntPtr h, bool opaque)
     {
         if (GetObject(h, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == IntPtr.Zero || bm.bmBitsPixel != 32) return null;
+        // GetDIBits and not the bits themselves: a section may keep its rows bottom-up (the thumbnail of a font does), and only asking for the rows says which.
+        var head = new BITMAPINFO { biSize = 40, biWidth = bm.bmWidth, biHeight = -bm.bmHeight /* top row first */, biPlanes = 1, biBitCount = 32 };
+        var pixels = new byte[bm.bmWidth * 4 * bm.bmHeight];
+        var dc = CreateCompatibleDC(IntPtr.Zero);
+        try { if (GetDIBits(dc, h, 0, bm.bmHeight, pixels, ref head, 0) != bm.bmHeight) return null; }
+        finally { DeleteDC(dc); }
+        if (opaque) for (int x = 3; x < pixels.Length; x += 4) pixels[x] = 255;
         var res = new Bitmap(bm.bmWidth, bm.bmHeight, PixelFormat.Format32bppPArgb);
         var data = res.LockBits(new Rectangle(0, 0, res.Width, res.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
-        try
-        {
-            var row = new byte[bm.bmWidth * 4];
-            for (int y = 0; y < bm.bmHeight; y++)
-            {
-                Marshal.Copy(bm.bmBits + y * bm.bmWidthBytes, row, 0, row.Length);
-                if (opaque) for (int x = 3; x < row.Length; x += 4) row[x] = 255;
-                Marshal.Copy(row, 0, data.Scan0 + y * data.Stride, row.Length);
-            }
-        }
+        try { for (int y = 0; y < bm.bmHeight; y++) Marshal.Copy(pixels, y * bm.bmWidth * 4, data.Scan0 + y * data.Stride, bm.bmWidth * 4); }
         finally { res.UnlockBits(data); }
         return res;
     }
@@ -115,4 +123,8 @@ internal sealed class ShellThumbnail : IThumbnailSource
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path, IntPtr ctx, ref Guid iid, out IShellItemImageFactory item);
     [DllImport("gdi32.dll")] private static extern int GetObject(IntPtr h, int cb, out BITMAP bm);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] private struct BITMAPINFO { public int biSize, biWidth, biHeight; public short biPlanes, biBitCount; public int biCompression, biSizeImage, biXPels, biYPels, biClrUsed, biClrImportant, c0, c1, c2; }
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern int GetDIBits(IntPtr dc, IntPtr bmp, int start, int lines, byte[] bits, ref BITMAPINFO info, int usage);
 }

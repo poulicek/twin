@@ -238,6 +238,7 @@ internal sealed partial class MainForm : ThemedForm
         };
         foreach (var p in new[] { _l, _r })
         {
+            p.Across = () => _maxPane ? null : p == _l ? _r : _l;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
             p.Invalidated += (_, _) => _bar.Check();      // another place, results: the bar follows
             p.MouseDown += (_, _) => MouseUsed(); p.MouseWheel += (_, _) => MouseUsed();

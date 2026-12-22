@@ -2,31 +2,56 @@ using System.Drawing.Drawing2D;
 
 namespace Twin;
 
-// PaneView: F3 over a picture: its thumbnail over the whole panel (rules: FullView, the pictures: Thumbnails.Full). The cursor is the picture shown;
-// Esc or F3 goes back, the arrows go to the neighbouring pictures. The full file is never opened or downloaded.
+// PaneView: F3 over a file with a thumbnail: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
+// (rules: FullView, the pictures: Thumbnails.Full). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go to the neighbouring
+// pictures. The full file is never opened or downloaded.
 internal sealed partial class PaneView
 {
-    private bool _full;
+    public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
+    private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
+    private PaneView? _of;               // the panel whose picture this one shows; null = none
+    private string _viewed = "";         // what the viewer was last asked to draw
+    private Rectangle _rClose;
+    private bool _hoverClose;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
     private bool Takes(Entry? e) => e != null && FullView.Takes(e, _loc, PathOf(e));
 
-    // F3. False when the cursor item is no picture (the key then does what it usually does).
+    // F3. False when the cursor item has no thumbnail to show (the key then does what it usually does).
     public bool ToggleFull()
     {
-        if (_full) { CloseFull(); return true; }
+        if (_viewer != null) { CloseFull(); return true; }
         if (!Takes(Current)) return false;
-        _full = true; _qs = ""; _tip.Hide(this); PlaceSearchBox(); Invalidate();
+        var v = Across?.Invoke() ?? this;
+        v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
+        _viewer = v; v._of = this; _qs = ""; _viewed = "";
+        _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); Invalidate(); v.Invalidate();
         return true;
     }
 
+    // Closes the view of this panel's picture, wherever it is shown.
     public void CloseFull()
     {
-        if (!_full) return;
-        _full = false;
-        Thumbnails.Shared.OnScreen(_fullOwner, []);
-        PlaceSearchBox(); EnsureVisible(); Invalidate();
+        if (_viewer is not { } v) return;
+        _viewer = null; v._of = null; v._hoverClose = false;
+        Thumbnails.Shared.OnScreen(v._fullOwner, []);
+        v._tip.Hide(v); v._tipText = "";
+        v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
+
+    // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no picture under it.
+    private void SyncFull()
+    {
+        if (_viewer is not { } v) return;
+        if (!Takes(Current) || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
+        var it = Current!;
+        string now = PathOf(it) + "|" + it.Time.Ticks;
+        if (v != this && now != _viewed) { _viewed = now; v.Invalidate(); }
+    }
+
+    // Shown in the other panel: taking that panel over (Tab, its own navigation) or hiding it ends the view.
+    private void LeaveViewer() { if (_of != this) _of?.CloseFull(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { LeaveViewer(); CloseFull(); } }
 
     private void StepFull(int by)
     {
@@ -36,7 +61,7 @@ internal sealed partial class PaneView
         Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
-    // While the picture is shown the arrows lead through the pictures and the other keys that would move the hidden cursor do nothing.
+    // While the picture is shown the arrows lead through the pictures; over this panel the other keys that would move the hidden cursor do nothing.
     private bool FullKey(Keys keyData)
     {
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
@@ -45,41 +70,66 @@ internal sealed partial class PaneView
             case Keys.Escape: if ((keyData & Keys.Shift) != 0) return false; CloseFull(); return true;
             case Keys.Up: case Keys.Left: StepFull(-1); return true;
             case Keys.Down: case Keys.Right: StepFull(1); return true;
-            case Keys.PageUp: case Keys.PageDown: case Keys.Home: case Keys.End: case Keys.Insert: case Keys.Space: return true;
+            case Keys.PageUp: case Keys.PageDown: case Keys.Home: case Keys.End: case Keys.Insert: case Keys.Space: return _viewer == this;
             default: return false;
         }
     }
 
-    // Draws the picture instead of the panel; false = there is none to draw (also: the view closed because the cursor item is none, or a name is being typed).
+    // Draws the picture of the panel `_of` instead of this panel; false = there is none to draw.
     private bool DrawFull(Graphics g, Palette p)
     {
-        if (!_full) return false;
-        if (_edit.Visible || InBox || !Takes(Current)) { CloseFull(); return false; }
-        var it = Current!; string path = PathOf(it);
+        if (_of is not { } src) return false;
+        if (!src.Takes(src.Current)) { src.CloseFull(); return false; }
+        var it = src.Current!; string path = src.PathOf(it);
         var area = new Rectangle(Px(8), Px(8), Width - Px(16), Height - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
-        string caption = it.Width > 0 && !OnlinePath.Is(path) ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
+        bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
+        string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.Inflate(room, -Px(12), 0), p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
         if (area.Width <= 0 || area.Height <= 0) return true;
 
-        bool local = !OnlinePath.Is(path);
         var near = new List<(Entry E, string Path)>();
-        foreach (int by in new[] { 1, -1 }) if (FullView.Step(_items, _cursor, by, Takes) is var n && n != _cursor) near.Add((_items[n], PathOf(_items[n])));
+        foreach (int by in new[] { 1, -1 }) if (FullView.Step(src._items, src._cursor, by, src.Takes) is var n && n != src._cursor) near.Add((src._items[n], src.PathOf(src._items[n])));
         // A local picture's own size and orientation are read before its thumbnail is asked for, the neighbours' too: a thumbnail that arrives first
         // would pass for the picture's size.
-        var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0).ToList() : new();
+        var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0 && Media.Is(t.E)).ToList() : new();
         if (unread.Count > 0) _ = Thumbnails.Shared.ReadShapes(unread);
         near.RemoveAll(t => unread.Contains(t));
-        var pic = local && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, Math.Max(area.Width, area.Height), near);
-        if (pic == null) { Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim); return true; }
+        var pic = local && media && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, Math.Max(area.Width, area.Height), near);
+        if (pic == null)
+        {
+            if (Thumbnails.Shared.Missing(it, path, Math.Max(area.Width, area.Height))) TextRenderer.DrawText(g, "No thumbnail", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            else Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim);
+            DrawClose(g, p); return true;
+        }
 
         double k = Math.Min((double)area.Width / pic.Width, (double)area.Height / pic.Height);
-        if (local && it.Width > 0) k = Math.Min(k, Math.Max(1.0, (double)it.Width / pic.Width));      // (a small picture is not blown up beyond its own size)
+        if (sized) k = Math.Min(k, Math.Max(1.0, (double)it.Width / pic.Width));      // (a small picture is not blown up beyond its own size)
         int w = Math.Max(1, (int)(pic.Width * k)), h = Math.Max(1, (int)(pic.Height * k));
         var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         DrawPicture(g, pic, new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
         g.InterpolationMode = old;
+        DrawClose(g, p);
         return true;
+    }
+
+    // The × in the top right corner, over the picture.
+    private void DrawClose(Graphics g, Palette p)
+    {
+        _rClose = new Rectangle(Width - Px(10) - _btn, Px(10), _btn, _btn);
+        Gfx.FillRound(g, _hoverClose ? Theme.Blend(p.Dialog, p.Text, 0.18) : Theme.Blend(p.Dialog, p.Text, 0.06), _rClose, Px(6));
+        Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), _rClose, Px(6));
+        Gfx.Glyph(g, "\uE8BB", _iconsSmall, _rClose, p.Text);
+    }
+
+    // The mouse over a panel that shows a picture.
+    private void HoverClose(Point at)
+    {
+        bool on = _rClose.Contains(at);
+        if (on == _hoverClose) return;
+        _hoverClose = on; _tipText = on ? "Close (Esc)" : "";
+        _tip.Hide(this); _tip.SetToolTip(this, on ? _tipText : null);
+        Invalidate();
     }
 }
