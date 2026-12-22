@@ -303,7 +303,12 @@ internal sealed partial class PaneView
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_of is { } src) { if (e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1); return; }
+        if (_of is { } src)      // over a picture the wheel goes to the next one, over a text it scrolls
+        {
+            int lines = SystemInformation.MouseWheelScrollLines is var n && n > 0 ? n : 3;
+            if (e.Delta != 0 && !ScrollText(-e.Delta * lines * Px(18) / 120)) src.StepFull(e.Delta > 0 ? -1 : 1);
+            return;
+        }
         if (Tiles) { TileWheel(e); return; }
         _view.Wheel(e.Delta, SystemInformation.MouseWheelScrollLines);
         Invalidate();

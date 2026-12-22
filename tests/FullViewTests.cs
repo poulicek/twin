@@ -28,7 +28,10 @@ public class FullViewTests
         Assert.IsTrue(Takes(E("a.mp4"), Folder));
         Assert.IsTrue(Takes(E("a.docx"), Folder));
         Assert.IsTrue(Takes(E("a.pdf"), Online));      // the service has a picture of it
-        Assert.IsFalse(Takes(E("a.txt"), Folder));
+        Assert.IsTrue(Takes(E("a.txt"), Folder));      // shown as text
+        Assert.IsTrue(Takes(E("a.md"), Folder));
+        Assert.IsFalse(Takes(E("a.txt"), Online));
+        Assert.IsFalse(Takes(E("a.exe"), Folder));
         Assert.IsFalse(Takes(E("a.lnk"), Folder));
         Assert.IsFalse(Takes(E("a.jpg", dir: true), Folder));
         Assert.IsFalse(Takes(new Entry { IsNew = true, Name = "a.jpg", Ext = "jpg" }, Folder));
@@ -45,9 +48,9 @@ public class FullViewTests
 
     [TestMethod] public void The_arrows_skip_what_is_not_shown_and_stay_at_the_last_that_is()
     {
-        var items = new List<Entry> { E("d", dir: true), E("a.jpg"), E("b.png"), E("c.txt"), E("e", dir: true), E("d.jpg"), E("f.txt") };
+        var items = new List<Entry> { E("d", dir: true), E("a.jpg"), E("b.png"), E("c.exe"), E("e", dir: true), E("d.jpg"), E("f.exe") };
         Assert.AreEqual(2, FullView.Step(items, 1, 1, Fits));
-        Assert.AreEqual(5, FullView.Step(items, 2, 1, Fits));       // over a text file and a folder
+        Assert.AreEqual(5, FullView.Step(items, 2, 1, Fits));       // over a program and a folder
         Assert.AreEqual(2, FullView.Step(items, 5, -1, Fits));
         Assert.AreEqual(5, FullView.Step(items, 5, 1, Fits));       // nothing more towards the end: stay
         Assert.AreEqual(1, FullView.Step(items, 1, -1, Fits));      // nor towards the start
