@@ -4,7 +4,7 @@ namespace Twin;
 
 // TextEditor: Markdown shown formatted (MarkdownStyle). Only the look of the characters changes, never the text. The marks are hidden, except on the line
 // the cursor is on while the editor has the focus, so that they can be edited there (what makes a list item's level never is). A divider is drawn over its
-// marks. Styling is kept out of the undo history.
+// marks, and the items of a list are joined by thin lines (MarkdownLinks). Styling is kept out of the undo history.
 internal sealed partial class TextEditor
 {
     private List<string> _looks = new();      // the key of each line as it was last styled
@@ -111,11 +111,11 @@ internal sealed partial class TextEditor
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
-    // The lines that are no text: over the hidden marks of each divider, and the grid of each table. Each is a child of the box, so that the box never
-    // paints over it (no blinking).
+    // The lines that are no text: over the hidden marks of each divider, the grid of each table and the lines of a list. Each is a child of the box, so
+    // that the box never paints over it (no blinking).
     private void PlaceRules()
     {
-        var wanted = new List<(Rectangle At, Color Color)>();
+        var wanted = new List<(Rectangle At, Color Color, bool Turn)>();
         if (_markdown)
         {
             var faint = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
@@ -125,7 +125,7 @@ internal sealed partial class TextEditor
             foreach (var at in _rules.Where(a => a < length))
             {
                 var p = _box.GetPositionFromCharIndex(at);
-                if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint));
+                if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint, false));
             }
             for (int n = 0; n < _lines.Count; n++)
             {
@@ -149,19 +149,80 @@ internal sealed partial class TextEditor
                 if (bars.Count < 2) continue;
                 int half = (_box.GetPositionFromCharIndex(bars[0] + 1).X - _box.GetPositionFromCharIndex(bars[0]).X) / 2;
                 var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half - Zoomed(Left)).ToList();
-                foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
-                wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
-                if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
+                foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid, false));
+                wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid, false));
+                if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid, false));
             }
+            ListLines(wanted, thin);
         }
-        while (_box.Controls.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
+        while (_box.Controls.Count < wanted.Count) _box.Controls.Add(new Stroke { Enabled = false });
         for (int i = 0; i < _box.Controls.Count; i++)
         {
-            var line = _box.Controls[i];
+            var line = (Stroke)_box.Controls[i];
             if (i >= wanted.Count) { line.Visible = false; continue; }
-            if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
+            line.Set(wanted[i].Color, wanted[i].Turn);
             if (line.Bounds != wanted[i].At) line.Bounds = wanted[i].At;
             line.Visible = true;
+        }
+    }
+
+    // The lines from item to item of a list: straight down to the next one of the level, down and round a corner to the first one under an item.
+    private void ListLines(List<(Rectangle At, Color Color, bool Turn)> wanted, int thin)
+    {
+        if (_linesOf.Length != _box.TextLength) return;
+        var color = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22);
+        var (from, to) = _box.InSight();
+        foreach (var link in MarkdownLinks.Of(_lines))
+        {
+            MdLine a = _lines[link.From], b = _lines[link.To];
+            if (b.Start < from || a.Start > to) continue;
+            var (top, end) = (Marked(a), Marked(b));
+            int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
+            if (!link.Child) { if (end.Y - end.Room > y) wanted.Add((new(x, y, thin, end.Y - end.Room - y), color, false)); continue; }
+            int reach = end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            if (round <= 0) continue;
+            if (end.Y - round > y) wanted.Add((new(x, y, thin, end.Y - round - y), color, false));
+            wanted.Add((new(x, end.Y - round, round, round + thin), color, true));
+            if (reach > x + round) wanted.Add((new(x + round, end.Y, reach - x - round, thin), color, false));
+        }
+    }
+
+    // Where an item's bullet, number or emoji stands: the middle of its mark, and how far from there the lines end.
+    private (int X, int Y, int Room) Marked(MdLine l)
+    {
+        int words = MarkdownStyle.Item.Match(l.Text).Length;
+        // a bullet (and an emoji for it) stands before the words, a number where its line begins
+        var at = l.Block == MdBlock.Number ? _box.GetPositionFromCharIndex(l.Start + l.Text.Length - l.Text.TrimStart().Length)
+            : _box.GetPositionFromCharIndex(l.Start + (l.Sign?.End ?? words));
+        int x = l.Block == MdBlock.Number ? at.X + Zoomed(3.5f) : at.X - (int)Math.Round(Box.BulletMiddle * DeviceDpi / 96 * Zoom / 100);
+        return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
+    }
+
+    // One of those lines: a bar of its colour, or (Turn) the rounded corner from the line above to the one on the right.
+    private sealed class Stroke : Control
+    {
+        private bool _turn;
+
+        public Stroke() => SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+
+        public void Set(Color color, bool turn)
+        {
+            var back = turn ? Twin.Theme.P.Back : color;
+            if (_turn == turn && BackColor == back && ForeColor == color) return;
+            (_turn, BackColor, ForeColor) = (turn, back, color);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (!_turn) return;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            // a quarter of an ellipse as wide and high as twice the corner, its pixels on those of the straight lines
+            int thick = Math.Max(1, Height - Width);
+            using var pen = new Pen(ForeColor, thick);
+            float half = thick / 2f;
+            e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            e.Graphics.DrawArc(pen, half, half - Width, 2 * Width - thick, 2 * Width, 90, 90);
         }
     }
 
