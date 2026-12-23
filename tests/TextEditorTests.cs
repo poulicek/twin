@@ -368,6 +368,26 @@ public class TextEditorTests
         protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x20 /* WS_EX_NOACTIVATE | WS_EX_TRANSPARENT */; return p; } }
     }
 
+    // The box keeps the scroll range of the longer text when the next one fits in the view.
+    [TestMethod] public void A_shorter_file_has_its_own_thumb_and_end() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new Size(500, 307);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.PerformLayout();
+        Assert.IsFalse(editor.Thumb().IsEmpty);
+        var shorter = path + ".md";
+        try
+        {
+            File.WriteAllText(shorter, "a\n\n# Head");
+            Wait(editor.Open(shorter));
+            Assert.IsTrue(editor.Thumb().IsEmpty, "nothing to scroll");
+            int top = Top(editor);
+            editor.Wheel(-1200);
+            Assert.AreEqual(top, Top(editor), "no scrolling into nothing");
+        }
+        finally { File.Delete(shorter); }
+    }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {

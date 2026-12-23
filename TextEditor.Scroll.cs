@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace Twin;
 
 // TextEditor: the scroll bar is a thumb alone, as in the list. Windows' own bar of the box stays (it does the scrolling) just outside the editor, unseen.
@@ -10,32 +8,23 @@ internal sealed partial class TextEditor
 
     private Rectangle Strip => new(Width - Px(12), BarHeight, Px(12), Height - BarHeight);
 
-    private ScrollInfo Info() => InfoOf(_box);
-
-    private static ScrollInfo InfoOf(Control box)
+    internal Rectangle Thumb()
     {
-        var i = new ScrollInfo { Size = Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 /* SIF_ALL */ };
-        if (box.IsHandleCreated) GetScrollInfo(box.Handle, 1 /* SB_VERT */, ref i);
-        return i;
-    }
-
-    private Rectangle Thumb()
-    {
-        var i = Info();
-        long range = (long)i.Max - i.Min + 1, page = i.Page, track = Strip.Height - Px(8);
+        if (!_box.IsHandleCreated) return Rectangle.Empty;
+        long range = _box.Whole, page = _box.ClientSize.Height, track = Strip.Height - Px(8);
         if (page <= 0 || page >= range || track <= Px(28)) return Rectangle.Empty;
         int h = (int)Math.Max(Px(28), track * page / range);
-        int y = Strip.Top + Px(4) + (int)((track - h) * Math.Clamp(i.Pos, 0, range - page) / (range - page));
+        int y = Strip.Top + Px(4) + (int)((track - h) * Math.Clamp(_box.ScrollAt.Y, 0, range - page) / (range - page));
         int w = _hoverThumb || _grab >= 0 ? Px(8) : Px(4);
         return new Rectangle(Width - Px(2) - w, y, w, h);
     }
 
     private void ScrollTo(int thumbTop)
     {
-        var i = Info(); var t = Thumb();
+        var t = Thumb();
         int room = Strip.Height - Px(8) - t.Height;
         if (t.IsEmpty || room <= 0) return;
-        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Strip.Top - Px(4), 0, room) * (i.Max - i.Min + 1 - i.Page) / room));
+        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Strip.Top - Px(4), 0, room) * (_box.Whole - _box.ClientSize.Height) / room));
         SendMessagePoint(_box.Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref p);
         Invalidate(Strip);
     }
@@ -101,8 +90,11 @@ internal sealed partial class TextEditor
         // (for the wheel's step only: the rows of a text are of many heights)
         private int Row => (int)Math.Round(20 * DeviceDpi / 96.0);
 
-        // How high the whole text is, as the box has laid it out.
-        private int Whole => InfoOf(this).Max;
+        private int _whole;
+        protected override void OnContentsResized(ContentsResizedEventArgs e) { _whole = e.NewRectangle.Height; base.OnContentsResized(e); }
+
+        // How high the whole text is, as the box has laid it out. Asked anew: its scroll range stays that of a longer text when this one fits in the view.
+        public int Whole { get { SendMessage(Handle, 0x441 /* EM_REQUESTRESIZE */, 0, null); return _whole; } }
 
         // The box does not stop at the end by itself: not further than the last line, whole, at the bottom. Stopping short of it, a click on that line
         // would make the box scroll.
@@ -138,8 +130,4 @@ internal sealed partial class TextEditor
             ScrollAt = new(at.X, Math.Clamp(at.Y + by, 0, Math.Max(Most(), far ? 0 : at.Y + by)));
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ScrollInfo { public int Size; public uint Mask; public int Min, Max, Page, Pos, TrackPos; }
-    [DllImport("user32.dll")] private static extern bool GetScrollInfo(IntPtr h, int bar, ref ScrollInfo info);
 }
