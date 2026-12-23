@@ -1,0 +1,65 @@
+using Twin;
+
+namespace Twin.Tests;
+
+// The emoji offered for bulleted items. In these strings [ ] is the selection, | the cursor.
+[TestClass]
+public class EmojiMarksTests
+{
+    private static string Put(string s, string emoji, bool markdown = true)
+    {
+        int a = s.IndexOf('«'), b = s.IndexOf('»'), at, length = 0;
+        if (a >= 0) { s = s.Remove(b, 1).Remove(a, 1); at = a; length = b - a - 1; }
+        else { at = s.IndexOf('|'); s = s.Remove(at, 1); }
+        var c = EmojiMarks.Put(s, at, length, emoji, markdown);
+        var now = s.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+        return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
+    }
+
+    [TestMethod] public void The_nine_emoji_in_their_order() =>
+        Assert.AreEqual("🔳✅⏳❌💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
+
+    [TestMethod] public void An_item_gets_the_emoji_in_place_of_its_bullet()
+    {
+        Assert.AreEqual("- ✅ |a", Put("- |a", "✅"));
+        Assert.AreEqual("- ✅ |", Put("- |", "✅"));
+        Assert.AreEqual("- ✅ ab|c", Put("- ab|c", "✅"));      // the cursor stays in its words
+        Assert.AreEqual("- ✅ |**a**", Put("- |**a**", "✅"));
+        Assert.AreEqual("- [ ] ✅ |a", Put("- [ ] |a", "✅"));      // a task stays a task
+    }
+
+    [TestMethod] public void Another_emoji_takes_its_place_and_the_same_one_goes()
+    {
+        Assert.AreEqual("- 🐞 |a", Put("- ✅ |a", "🐞"));
+        Assert.AreEqual("- 🐞 |a", Put("- |✅ a", "🐞"));
+        Assert.AreEqual("- **🐞 a|**", Put("- **✅ a|**", "🐞"));
+        Assert.AreEqual("- |a", Put("- ✅ |a", "✅"));
+        Assert.AreEqual("- a|", Put("- ✅a|", "✅"));
+    }
+
+    [TestMethod] public void A_selection_marks_every_item_it_reaches_and_loses_no_text()
+    {
+        Assert.AreEqual("- ✅ «a\n- ✅ b»\nc", Put("- «a\n- b»\nc", "✅"));
+        Assert.AreEqual("- «a\n- b»", Put("- ✅ «a\n- ✅ b»", "✅"));
+        Assert.AreEqual("- ✅ «a\n- ✅ b»", Put("- ✅ «a\n- b»", "✅"));      // not all have it: all get it
+        Assert.AreEqual("💡|word", Put("«word»", "💡"));
+    }
+
+    [TestMethod] public void Elsewhere_it_is_typed_at_the_cursor()
+    {
+        Assert.AreEqual("ab💡|c", Put("ab|c", "💡"));
+        Assert.AreEqual("1. 💡|a", Put("1. |a", "💡"));
+        Assert.AreEqual("```\n- 💡|a\n```", Put("```\n- |a\n```", "💡"));
+        Assert.AreEqual("- 💡|a", Put("- |a", "💡", markdown: false));      // a plain text: nothing means anything
+        Assert.AreEqual("💡|", Put("«word»", "💡", markdown: false));      // typed over the selection
+    }
+
+    [TestMethod]
+    [DataRow("- |a", true)] [DataRow("  * |", true)] [DataRow("- ✅ |a", true)] [DataRow("- |✅ a", true)] [DataRow("- [ ] |a", true)]
+    [DataRow("- a|", false)] [DataRow("1. |a", false)] [DataRow("plain\n|", false)] [DataRow("```\n- |a\n```", false)]
+    public void The_button_is_offered_where_an_items_words_begin(string s, bool offered)
+    {
+        int at = s.IndexOf('|');
+        Assert.AreEqual(offered, EmojiMarks.At(MarkdownStyle.Of(s.Remove(at, 1)), at) != null);
+    }
+}

@@ -419,6 +419,31 @@ public class TextEditorTests
         Assert.AreEqual(top, Top(editor));
     }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
 
+    // Ctrl+1 … 9 set an item's emoji; where its words begin the bullet is a button for them, and only there.
+    [TestMethod] public void Emoji_for_an_item_by_key_and_button() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        box.Focus();
+        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        var shown = Button();
+        Assert.IsNotNull(shown, "at the start of an item");
+        var words = box.GetPositionFromCharIndex(box.SelectionStart);
+        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet, over no words: {shown.Bounds} {words}");
+        Press(editor, Keys.Control | Keys.D2);
+        Assert.AreEqual("- ✅ one\nplain", box.Text);
+        Assert.IsNotNull(Button(), "behind the emoji");
+        Press(editor, Keys.Control | Keys.D2);
+        Assert.AreEqual("- one\nplain", box.Text);
+        box.Select(box.TextLength, 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "not in other lines");
+        Press(editor, Keys.Control | Keys.Alt | Keys.D2);
+        Assert.AreEqual("- one\n## plain", box.Text);
+    }, "- one\nplain", ".md");
+
     // Only a box in a window has the keys: this one is transparent and leaves the active window alone.
     private sealed class Unseen : Form
     {

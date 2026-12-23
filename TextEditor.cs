@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
-// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -40,7 +40,7 @@ internal sealed partial class TextEditor : Control
         _box.Zooming += ZoomWheel;
         _box.Painted += PlaceRules;
         _box.EmojiSeen = EmojiSeen;
-        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
+        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
@@ -141,6 +141,7 @@ internal sealed partial class TextEditor : Control
         _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) WidenEmoji(_seen, 0, _seen.Length); _box.Select(0, 0); _box.ClearUndo();
         KeepZoom();
         _bar?.Hide();
+        _marker?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
         _marks = new(_seen); _typedAt = -1; _worked = false;

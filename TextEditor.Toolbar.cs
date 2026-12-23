@@ -7,6 +7,7 @@ internal sealed partial class TextEditor
 
     private void UpdateBar()
     {
+        UpdateEmojiButton();
         bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
         if (!wanted) { _bar?.Hide(); return; }
         if (_bar == null) { _bar = new FormatBar(c => _ = Format(c)) { Visible = false }; Controls.Add(_bar); }

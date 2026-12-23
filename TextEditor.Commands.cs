@@ -11,9 +11,9 @@ internal sealed partial class TextEditor
         (MdCmd.Strike, "Strikethrough", Keys.Control | Keys.Shift | Keys.X, "Ctrl+Shift+X", 0),
         (MdCmd.Code, "Code", Keys.Control | Keys.E, "Ctrl+E", 0),
         (MdCmd.Link, "Link", Keys.Control | Keys.K, "Ctrl+K", 0),
-        (MdCmd.Heading1, "Heading 1", Keys.Control | Keys.D1, "Ctrl+1", 1),
-        (MdCmd.Heading2, "Heading 2", Keys.Control | Keys.D2, "Ctrl+2", 1),
-        (MdCmd.Heading3, "Heading 3", Keys.Control | Keys.D3, "Ctrl+3", 1),
+        (MdCmd.Heading1, "Heading 1", Keys.Control | Keys.Alt | Keys.D1, "Ctrl+Alt+1", 1),
+        (MdCmd.Heading2, "Heading 2", Keys.Control | Keys.Alt | Keys.D2, "Ctrl+Alt+2", 1),
+        (MdCmd.Heading3, "Heading 3", Keys.Control | Keys.Alt | Keys.D3, "Ctrl+Alt+3", 1),
         (MdCmd.Bullet, "Bulleted list", Keys.Control | Keys.Shift | Keys.D8, "Ctrl+Shift+8", 1),
         (MdCmd.Number, "Numbered list", Keys.Control | Keys.Shift | Keys.D7, "Ctrl+Shift+7", 1),
         (MdCmd.Quote, "Quote", Keys.Control | Keys.Shift | Keys.D9, "Ctrl+Shift+9", 1),
@@ -180,8 +180,9 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back) when _markdown: AsItWas(() => _box.Undo()); return true;
             case Keys.Control | Keys.Y when _markdown: AsItWas(() => _box.Redo()); return true;
         }
+        if (EmojiMarks.Of(keyData) is var mark and >= 0) { PutEmoji(mark); return true; }
         foreach (var f in Formats)
-            if (f.Keys == keyData) { _ = Format(f.Cmd); return true; }
+            if (f.Keys == keyData && !((keyData & Keys.Alt) != 0 && AltGr)) { _ = Format(f.Cmd); return true; }
         switch (keyData)      // the box's own keys for a look of the text: the look is the file's
         {
             case Keys.Control | Keys.U: case Keys.Control | Keys.L: case Keys.Control | Keys.R: case Keys.Control | Keys.J: case Keys.Control | Keys.D5:

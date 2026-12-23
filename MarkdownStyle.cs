@@ -110,9 +110,9 @@ internal static class MarkdownStyle
     }
 
     // The emoji an item's words begin with, also inside marks (- **✅ done**).
-    private static MdSign? Sign(string line, int at, List<MdRun> runs)
+    internal static MdSign? Sign(string line, int at, IReadOnlyList<MdRun> runs)
     {
-        while (runs.Find(r => r.Start == at && r.Length > 0 && r.Look == MdLook.Mark) is { Length: > 0 } mark) at += mark.Length;
+        while (runs.FirstOrDefault(r => r.Start == at && r.Length > 0 && r.Look == MdLook.Mark) is { Length: > 0 } mark) at += mark.Length;
         var emoji = EmojiText.In(line, at, at + 1).Find(e => e.Start == at);
         if (emoji.Length == 0) return null;
         int end = at + emoji.Length;

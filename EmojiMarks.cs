@@ -1,0 +1,62 @@
+namespace Twin;
+
+// The emoji offered in a text, with Ctrl+1 … 9 in this order. In Markdown one stands in place of an item's bullet (MdLine.Sign): it is set, exchanged
+// or, the same one again, taken away. Pure. Tests: tests/EmojiMarksTests.cs.
+internal static class EmojiMarks
+{
+    public static readonly (string Emoji, string Label)[] All =
+    {
+        ("🔳", "To do"), ("✅", "Done"), ("⏳", "Waiting"), ("❌", "Rejected"), ("💡", "Idea"), ("🐞", "Bug"), ("👉", "Point"), ("➕", "Plus"), ("➖", "Minus"),
+    };
+
+    // Ctrl+1 … 9: which of them (-1: none).
+    public static int Of(Keys key) => key >= (Keys.Control | Keys.D1) && key <= (Keys.Control | Keys.D9) ? key - (Keys.Control | Keys.D1) : -1;
+
+    // The cursor where the words of a bulleted item begin, before its emoji or behind it (else null). Words: that place behind the emoji.
+    public static (int Words, string? Emoji)? At(IReadOnlyList<MdLine> lines, int caret)
+    {
+        var l = lines.LastOrDefault(x => x.Start <= caret);
+        if (l == null || l.Block != MdBlock.Bullet) return null;
+        var (from, sign) = Parts(l);
+        int words = l.Start + (sign?.End ?? from);
+        bool begins = caret == words || caret == l.Start + from || caret == l.Start + MarkdownStyle.Item.Match(l.Text).Length;
+        return begins ? (words, sign is { } s ? l.Text.Substring(s.Start, s.Length) : null) : null;
+    }
+
+    // Where the words begin (behind the box of a task) and the emoji there.
+    private static (int From, MdSign? Sign) Parts(MdLine l)
+    {
+        int from = MarkdownStyle.Item.Match(l.Text).Length;
+        var rest = l.Text.AsSpan(from);
+        if (rest.StartsWith("[ ] ") || rest.StartsWith("[x] ") || rest.StartsWith("[X] ")) from += 4;
+        return (from, MarkdownStyle.Sign(l.Text, from, l.Runs));
+    }
+
+    // Every bulleted item the cursor or the selection reaches is marked; where there is none the emoji is typed. Text of a Markdown file is never lost.
+    public static MdChange Put(string text, int start, int length, string emoji, bool markdown)
+    {
+        if (!markdown) return new(start, length, emoji, start + emoji.Length, 0);
+        int last = start + Math.Max(0, length - 1);
+        var items = MarkdownStyle.Of(text).Where(l => l.Block == MdBlock.Bullet && l.Start <= last && l.Start + l.Text.Length >= start)
+            .Select(l => (Line: l, Parts: Parts(l))).ToList();
+        if (items.Count == 0) return new(start, 0, emoji, start + emoji.Length, 0);
+        bool Has((MdLine Line, (int From, MdSign? Sign) Parts) i) => i.Parts.Sign is { } s && i.Line.Text.Substring(s.Start, s.Length) == emoji;
+        bool off = items.All(Has);
+
+        var all = text;
+        int a = start, b = start + length;
+        for (int k = items.Count - 1; k >= 0; k--)      // (from the end: the places before stay)
+        {
+            var (l, (from, sign)) = items[k];
+            int at = l.Start + (sign?.Start ?? from), remove = sign is { } s ? (off ? s.End - s.Start : s.Length) : 0;
+            var insert = off ? "" : sign == null ? emoji + " " : emoji;
+            // a bare cursor before the words goes behind the emoji: what is typed next belongs to the words
+            if (length == 0 && !off && a >= l.Start && a <= l.Start + (sign?.End ?? from)) a = b = sign is { } old ? at + insert.Length + old.End - old.Start - old.Length : at + insert.Length;
+            else { a = Moved(a, at, remove, insert.Length); b = Moved(b, at, remove, insert.Length); }
+            all = all.Remove(at, remove).Insert(at, insert);
+        }
+        return MarkdownEdit.Change(text, all, a, b - a);
+    }
+
+    private static int Moved(int p, int at, int remove, int insert) => p < at ? p : p >= at + remove ? p - remove + insert : at + insert;
+}
