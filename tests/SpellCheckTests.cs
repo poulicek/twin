@@ -38,12 +38,13 @@ public class SpellCheckTests
 
     [TestMethod] public void Answers_are_remembered()
     {
-        var c = Both();
+        var own = new Language("en-US", "word");      // (the shared ones are asked by other tests meanwhile)
+        var c = new SpellCheck(() => new[] { own });
         Assert.IsNull(c.Known(W("word")));
         c.Ask(new[] { W("word") });
-        int asked = En.Asked;
+        int asked = own.Asked;
         c.Ask(new[] { W("word") });
-        Assert.AreEqual(asked, En.Asked);
+        Assert.AreEqual(asked, own.Asked);
     }
 
     [TestMethod] public void The_language_around_is_offered_first()

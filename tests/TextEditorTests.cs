@@ -256,27 +256,34 @@ public class TextEditorTests
 
     private static string Wrong(TextEditor editor) => string.Join(" ", editor.Misspelt.Select(m => editor.Input.Text[m.Start..m.End]));
 
+    // The answers come from the background: waited for, however busy the PC is.
+    private static void Expect(TextEditor editor, string wrong)
+    {
+        for (int i = 0; i < 250 && Wrong(editor) != wrong; i++) Wait(Task.Delay(20));
+        Assert.AreEqual(wrong, Wrong(editor));
+    }
+
     [TestMethod] [DataRow(".txt")] [DataRow(".md")] public void Misspelt_words_are_underlined_in_any_language(string ext) => Spelled((editor, path) =>
     {
         var box = editor.Input;
-        Assert.AreEqual("wrod slvo", Wrong(editor));
+        Expect(editor, "wrod slvo");
         int wrod = box.Text.IndexOf("wrod", StringComparison.Ordinal), slovo = box.Text.IndexOf("slovo", StringComparison.Ordinal);
         Assert.AreEqual(8, LineUnder(editor, wrod)); Assert.AreEqual(8, LineUnder(editor, wrod + 3)); Assert.AreEqual(0, LineUnder(editor, wrod + 4)); Assert.AreEqual(0, LineUnder(editor, slovo));
         Assert.IsFalse(editor.Changed, "a look is no change");
 
         editor.Correct(SpellWords.In(box.Text, wrod, wrod, null).Single(w => w.Text == "wrod"), "word");
         Wait(Task.Delay(100));
-        Assert.AreEqual("slvo", Wrong(editor)); Assert.AreEqual(0, LineUnder(editor, wrod));
+        Expect(editor, "slvo"); Assert.AreEqual(0, LineUnder(editor, wrod));
         box.Undo(); Wait(Task.Delay(100));
         Assert.AreEqual("one wrod dobré slvo slovo", box.Text, "one step back is the word, not its line");
         box.Select(0, 0); Wait(Task.Delay(100));      // (out of the word)
-        Assert.AreEqual("wrod slvo", Wrong(editor));
+        Expect(editor, "wrod slvo");
 
         // the word being typed has no line until it is left, and what comes behind it has none
         box.Select(box.TextLength, 0); box.SelectedText = " goood"; Wait(Task.Delay(100));
-        Assert.AreEqual("wrod slvo", Wrong(editor));
+        Expect(editor, "wrod slvo");
         box.SelectedText = " "; Wait(Task.Delay(100));
-        Assert.AreEqual("wrod slvo goood", Wrong(editor));
+        Expect(editor, "wrod slvo goood");
         box.SelectedText = "x"; Wait(Task.Delay(100));
         Assert.AreEqual(8, LineUnder(editor, box.TextLength - 3)); Assert.AreEqual(0, LineUnder(editor, box.TextLength - 1));
 
@@ -289,12 +296,12 @@ public class TextEditorTests
     [TestMethod] public void A_line_stays_beside_hidden_marks_and_a_link_keeps_its_own() => Spelled((editor, _) =>
     {
         var box = editor.Input;
-        Assert.AreEqual("wrod lnk", Wrong(editor));
+        Expect(editor, "wrod lnk");
         int lnk = box.Text.IndexOf("lnk", StringComparison.Ordinal), wrod = box.Text.IndexOf("wrod", StringComparison.Ordinal);
         Assert.AreEqual(8, LineUnder(editor, lnk)); Assert.AreEqual(8, LineUnder(editor, wrod));
         Assert.AreEqual(1, LineUnder(editor, box.Text.IndexOf("good link", StringComparison.Ordinal)));
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); box.SelectedText = "and "; Wait(Task.Delay(100));
-        Assert.AreEqual("wrod lnk", Wrong(editor));
+        Expect(editor, "wrod lnk");
         Assert.AreEqual(8, LineUnder(editor, box.Text.IndexOf("wrod", StringComparison.Ordinal)));
         TextEditor.CheckSpelling = false;
         Assert.AreEqual(1, LineUnder(editor, box.Text.IndexOf("lnk", StringComparison.Ordinal)));

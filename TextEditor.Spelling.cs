@@ -36,7 +36,8 @@ internal sealed partial class TextEditor
         _look.Stop();
         if (_filling || _styling || _making || !_box.IsHandleCreated || IsDisposed) return;
         // putting lines in selects words: that would break what the user is selecting
-        if (Box.Held || _box.SelectionLength > 0) return;
+        if (Box.Held) { if (_worked) _look.Start(); return; }      // (once the button is up)
+        if (_box.SelectionLength > 0) return;
         var text = _box.Text;
         _marks.Follow(text);
         if (!_worked || !CheckSpelling || _doc == null) { Underline(0, text.Length, new()); return; }
