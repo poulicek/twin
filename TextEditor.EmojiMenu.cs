@@ -6,9 +6,11 @@ internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
 
-    public void PutEmoji(int which)
+    public void PutEmoji(int which) => Mark(EmojiMarks.All[which].Emoji);
+
+    private void Mark(string emoji)
     {
-        if (Writable) Make(EmojiMarks.Put(_box.Text, _box.SelectionStart, _box.SelectionLength, EmojiMarks.All[which].Emoji, _markdown));
+        if (Writable) Make(EmojiMarks.Put(_box.Text, _box.SelectionStart, _box.SelectionLength, emoji, _markdown));
     }
 
     private void UpdateEmojiButton()
@@ -37,6 +39,9 @@ internal sealed partial class TextEditor
     {
         if (_marker == null) return;
         using var menu = new NativeMenu();
+        using var dot = Dot(Px(16), Theme.P.Text);
+        menu.Add("Bullet", () => Mark(EmojiMarks.Bullet), icon: dot);
+        menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)
         {
             var (emoji, label) = EmojiMarks.All[i];
@@ -46,6 +51,18 @@ internal sealed partial class TextEditor
         }
         _box.Focus();
         menu.Show(FindForm()?.Handle ?? Handle, _marker.PointToScreen(new Point(0, _marker.Height + Px(2))));
+    }
+
+    // The plain bullet's picture, as large as those of the emoji.
+    private static Bitmap Dot(int size, Color color)
+    {
+        var dot = new Bitmap(size, size);
+        using var g = Graphics.FromImage(dot);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using var fill = new SolidBrush(color);
+        float wide = size * 0.375f;
+        g.FillEllipse(fill, (size - wide) / 2, (size - wide) / 2, wide, wide);
+        return dot;
     }
 
     private sealed class EmojiButton : Control

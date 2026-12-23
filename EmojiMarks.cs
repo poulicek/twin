@@ -9,6 +9,8 @@ internal static class EmojiMarks
         ("🔳", "To do"), ("✅", "Done"), ("⏳", "Waiting"), ("❌", "Rejected"), ("💡", "Idea"), ("🐞", "Bug"), ("👉", "Point"), ("➕", "Plus"), ("➖", "Minus"),
     };
 
+    public const string Bullet = "";      // no emoji: the item has its plain bullet
+
     // Ctrl+1 … 9: which of them (-1: none).
     public static int Of(Keys key) => key >= (Keys.Control | Keys.D1) && key <= (Keys.Control | Keys.D9) ? key - (Keys.Control | Keys.D1) : -1;
 
@@ -41,7 +43,7 @@ internal static class EmojiMarks
             .Select(l => (Line: l, Parts: Parts(l))).ToList();
         if (items.Count == 0) return new(start, 0, emoji, start + emoji.Length, 0);
         bool Has((MdLine Line, (int From, MdSign? Sign) Parts) i) => i.Parts.Sign is { } s && i.Line.Text.Substring(s.Start, s.Length) == emoji;
-        bool off = items.All(Has);
+        bool off = emoji == Bullet || items.All(Has);
 
         var all = text;
         int a = start, b = start + length;

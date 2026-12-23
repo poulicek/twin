@@ -37,6 +37,14 @@ public class EmojiMarksTests
         Assert.AreEqual("- a|", Put("- ✅a|", "✅"));
     }
 
+    [TestMethod] public void The_bullet_takes_the_emoji_away()
+    {
+        Assert.AreEqual("- |a", Put("- ✅ |a", EmojiMarks.Bullet));
+        Assert.AreEqual("- |a", Put("- |✅ a", EmojiMarks.Bullet));
+        Assert.AreEqual("- |a", Put("- |a", EmojiMarks.Bullet));      // it has it already
+        Assert.AreEqual("- «a\n- b»", Put("- ✅ «a\n- b»", EmojiMarks.Bullet));
+    }
+
     [TestMethod] public void A_selection_marks_every_item_it_reaches_and_loses_no_text()
     {
         Assert.AreEqual("- ✅ «a\n- ✅ b»\nc", Put("- «a\n- b»\nc", "✅"));
