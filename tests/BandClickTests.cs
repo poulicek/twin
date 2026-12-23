@@ -3,8 +3,9 @@ using System.Reflection;
 namespace Twin.Tests;
 
 // These tests make a real window: they run on a thread of their own in a single-threaded apartment (as WinForms needs; MSTest ignores [STAThread]),
-// with a time limit, so a window that never answers fails the test instead of stopping the whole run.
-[TestClass]
+// with a time limit, so a window that never answers fails the test instead of stopping the whole run. Not beside each other: two windows on two threads would draw
+// the same cached icon, which GDI+ refuses, and the error box WinForms then shows waits for somebody to close it (Twin itself has one such thread).
+[TestClass, DoNotParallelize]
 public class BandClickTests
 {
     private static void OnUiThread(Action test)
