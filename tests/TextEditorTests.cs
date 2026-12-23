@@ -421,6 +421,28 @@ public class TextEditorTests
         Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
     }, "a 🟡 words", ".md");
 
+    // The box takes short ones (one character) from a narrower font of its own.
+    [TestMethod]
+    [DataRow(".txt")] [DataRow(".md")]
+    public void Short_emoji_are_as_wide_as_the_others(string ext) => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int Wide(string of) { int at = box.Text.IndexOf(of, StringComparison.Ordinal); return box.GetPositionFromCharIndex(at + of.Length).X - box.GetPositionFromCharIndex(at).X; }
+        int wide = Wide("💪");
+        Assert.AreEqual(wide, Wide("✅")); Assert.AreEqual(wide, Wide("⏳"));
+        box.Select(box.TextLength, 0); box.SelectedText = "⭐"; box.SelectedText = "x"; box.SelectedText = "y";
+        Assert.AreEqual(wide, Wide("⭐"));
+        Assert.AreEqual((box.TextLength, 0), (box.SelectionStart, box.SelectionLength));
+        box.Select(box.TextLength - 1, 1); Assert.AreEqual(Ui.Text, box.SelectionFont!.Name);      // (not the emoji's)
+        box.Select(box.TextLength, 0);
+        while (box.CanUndo) box.Undo();
+        Assert.AreEqual("a 💪✅⏳👍 b", box.Text);
+        Assert.AreEqual(wide, Wide("✅"));
+    }, "a 💪✅⏳👍 b", ext);
+
     // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
     [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
     {

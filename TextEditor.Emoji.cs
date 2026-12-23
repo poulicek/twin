@@ -18,6 +18,30 @@ internal sealed partial class TextEditor
         return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length)));
     }
 
+    private const string EmojiFont = "Segoe UI Emoji";
+
+    // Short emoji (✅ ⏳: one character, without U+FE0F) the box takes from its symbol font, where they are narrower: they get the emoji font, so that their
+    // pictures are as large as the others. Moves the selection: only inside Quietly or while filling.
+    private void WidenEmoji(string text, int from, int to)
+    {
+        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length == 1)) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
+    }
+
+    // The same in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such an emoji does not keep its font.
+    private void WidenTyped(string before, string now)
+    {
+        if (_markdown) return;
+        var c = MarkdownEdit.Change(before, now, 0, 0);
+        int from = c.Start > 0 ? now.LastIndexOf('\n', c.Start - 1) + 1 : 0, to = now.IndexOf('\n', c.Start + c.Text.Length);
+        if (to < 0) to = now.Length;
+        if (!EmojiText.In(now, from, to).Any(e => e.Length == 1)) return;
+        Painting(() => _box.Quietly(() =>
+        {
+            _box.Select(from, to - from); _box.Format(Ui.Text, 0, null, null, MdLook.None);
+            WidenEmoji(now, from, to);
+        }));
+    }
+
     private sealed partial class Box
     {
         public Func<List<(int Start, int Length, string Text)>>? EmojiSeen;      // (set by the editor)

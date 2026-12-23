@@ -40,6 +40,7 @@ internal sealed partial class TextEditor
         Painting(() => _box.Quietly(() =>
         {
             for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2));
+            WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
         }));
         LineUpColumns(lines);
@@ -205,7 +206,8 @@ internal sealed partial class TextEditor
         public void Format(string? face, float px, Color? color, Color? back, MdLook look)
         {
             var f = new CharFormat { Size = Marshal.SizeOf<CharFormat>(), Face = face ?? "" };
-            if (face != null) { f.Mask |= 0x20000000; }
+            // (the emoji font only as one of symbols: else the box puts its own choice in its place)
+            if (face != null) { f.Mask |= 0x20000000 | 0x08000000 /* CFM_CHARSET */; f.Charset = (byte)(face == EmojiFont ? 2 : 1); }
             if (px > 0) { f.Mask |= 0x80000000; f.Height = (int)Math.Round(px * 15); }      // (pixels at 96 DPI to twips; Windows scales them)
             if (color is { } c) { f.Mask |= 0x40000000; f.Color = ColorTranslator.ToWin32(c); }
             if (back is { } b) { f.Mask |= 0x04000000; f.Back = ColorTranslator.ToWin32(b); }

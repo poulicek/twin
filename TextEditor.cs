@@ -134,7 +134,7 @@ internal sealed partial class TextEditor : Control
         {
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
-        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
+        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) WidenEmoji(_seen, 0, _seen.Length); _box.Select(0, 0); _box.ClearUndo();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
@@ -167,9 +167,11 @@ internal sealed partial class TextEditor : Control
     {
         if (_filling || _styling || _doc == null) return;
         if (_box.Text == _seen) return;      // (a new font or colour is no typing)
+        var before = _seen;
         _seen = _box.Text;
         _doc.Edit(Source(_seen));
         _typedAt = _box.SelectionStart;
+        WidenTyped(before, _seen);
         Restyle();
         CountHits();
         Spell();
