@@ -9,8 +9,8 @@ public class AddressRowTests
 
     [TestMethod] public void A_bar_too_short_for_a_path_is_narrow()      // (54 px beside the bar)
     {
-        Assert.AreEqual(new AddressRow(false, true, 46, 226), Place(234));
-        Assert.AreEqual(new AddressRow(true, true, 46, 225), Place(233));
+        Assert.AreEqual(new AddressRow(false, true, 46, 296), Place(304));
+        Assert.AreEqual(new AddressRow(true, true, 46, 295), Place(303));
     }
 
     [TestMethod] public void The_forward_button_goes_when_the_name_needs_its_room()
@@ -28,10 +28,10 @@ public class AddressRowTests
 
     [TestMethod] public void It_gets_wider_again_a_little_later()
     {
-        Assert.IsTrue(Place(243, before: Place(233)).Narrow); Assert.IsFalse(Place(244, before: Place(233)).Narrow);
+        Assert.IsTrue(Place(313, before: Place(303)).Narrow); Assert.IsFalse(Place(314, before: Place(303)).Narrow);
         var without = Place(173, forward: true);
         Assert.IsFalse(Place(183, forward: true, before: without).Forward); Assert.IsTrue(Place(184, forward: true, before: without).Forward);
     }
 
-    [TestMethod] public void The_widths_follow_the_scale() { Assert.IsTrue(Place(467, scale: 2).Narrow); Assert.IsFalse(Place(468, scale: 2).Narrow); }
+    [TestMethod] public void The_widths_follow_the_scale() { Assert.IsTrue(Place(607, scale: 2).Narrow); Assert.IsFalse(Place(608, scale: 2).Narrow); }
 }

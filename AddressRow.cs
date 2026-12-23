@@ -6,7 +6,7 @@ internal readonly record struct AddressRow(bool Narrow, bool Forward, int X, int
 {
     public static readonly AddressRow Start = new(false, true, 0, 0);
     public const int Button = 30, Edge = 8, Gap = 6;
-    private const int NarrowUnder = 180, ForwardUnder = 90, Margin = 10;      // (what became narrower gets wider again only this much later: no flicker while the splitter is dragged)
+    private const int NarrowUnder = 250, ForwardUnder = 90, Margin = 10;      // (what became narrower gets wider again only this much later: no flicker while the splitter is dragged)
 
     // px: 96-dpi pixels to real ones. forward / view = the button is wanted (decides), forwardIn / viewIn = how far it has slid in (0..1, places).
     // The forward button goes when it would leave the bar less than ForwardUnder.
