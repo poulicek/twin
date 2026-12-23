@@ -4,14 +4,14 @@ namespace Twin;
 
 // PaneView: F3 over a file with a thumbnail, or a text or Markdown file: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
 // (rules: FullView, the pictures: Thumbnails.Full, the text: PaneView.TextEdit). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows and the other keys of the list go
-// from item to item as usual; a folder or a file with nothing to show leaves the view empty. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
+// from item to item as usual (activated, for the zoom: PaneView.Zoom); a folder or a file with nothing to show leaves the view empty. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
 internal sealed partial class PaneView
 {
     public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private enum ViewButton { None, Close, Find, Discard }
+    private enum ViewButton { None, Close, Find, Discard, ZoomOut, ZoomReset, ZoomIn }
     private Rectangle _rClose, _rFind;   // the buttons of the view's header (find: over a text)
     private ViewButton _hoverView;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
@@ -33,7 +33,10 @@ internal sealed partial class PaneView
     public void CloseFull()
     {
         if (_viewer is not { } v) return;
-        _viewer = null; v._of = null; v._hoverView = ViewButton.None;
+        _viewer = null; v._hoverView = ViewButton.None;
+        bool keys = v != this && v.Focused;
+        v._keyed = false; v._of = null; v.ResetPicture();
+        if (keys) Focus();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
         v._tip.Hide(v); v._tipText = "";
@@ -53,6 +56,7 @@ internal sealed partial class PaneView
         string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
         if (now == _viewed) return;
         _viewed = now;
+        v.ResetPicture();
         BeginInvoke(v.Follow);      // (files are opened and saved after the paint, not inside it)
         if (v != this) v.Invalidate();
     }
@@ -61,7 +65,9 @@ internal sealed partial class PaneView
     private void Follow()
     {
         if (_of is not { } src || src.Current is not { } it) return;
-        if (src.KindOf(it) == FullKind.Text) ShowText(src.PathOf(it), StampOf(it));
+        var kind = src.KindOf(it);
+        if (kind != FullKind.Picture) GiveKeysBack();      // (there the keys would have nothing to do, or a text would take the arrows)
+        if (kind == FullKind.Text) ShowText(src.PathOf(it), StampOf(it));
         else _ = EndEdit();
         Invalidate();
     }
@@ -113,12 +119,13 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) PlaceText();
-            DrawTextFoot(g, p, room, _editor?.Status ?? "", _editor?.Changed == true);
+            DrawTextFoot(g, p, DrawZoom(g, p, room), _editor?.Status ?? "", _editor?.Changed == true);
             return true;
         }
-        _rDiscard = Rectangle.Empty;
+        _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         if (sized) TextRenderer.DrawText(g, $"{it.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
+        _picFit = Size.Empty;
         if (area.Width <= 0 || area.Height <= 0) return true;
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
@@ -135,20 +142,26 @@ internal sealed partial class PaneView
         var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0 && Media.Is(t.E)).ToList() : new();
         if (unread.Count > 0) _ = Thumbnails.Shared.ReadShapes(unread);
         near.RemoveAll(t => unread.Contains(t));
-        var pic = local && media && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, Math.Max(area.Width, area.Height), near);
+        int px = Math.Max(area.Width, area.Height) * _picZoom / 100;      // (enlarged, a larger thumbnail is asked for, up to the largest there is)
+        if (_picZoom != ViewZoom.Normal) near.Clear();
+        var pic = local && media && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, px, near);
         if (pic == null)
         {
-            if (Thumbnails.Shared.Missing(it, path, Math.Max(area.Width, area.Height))) DrawNothing(g, p, area);
+            if (Thumbnails.Shared.Missing(it, path, px)) DrawNothing(g, p, area);
             else Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim);
             return true;
         }
 
         double k = Math.Min((double)area.Width / pic.Width, (double)area.Height / pic.Height);
         if (sized) k = Math.Min(k, Math.Max(1.0, (double)it.Width / pic.Width));      // (a small picture is not blown up beyond its own size)
-        int w = Math.Max(1, (int)(pic.Width * k)), h = Math.Max(1, (int)(pic.Height * k));
+        (_picFit, _picView) = (new(Math.Max(1, (int)(pic.Width * k)), Math.Max(1, (int)(pic.Height * k))), area);
+        DrawZoom(g, p, room);
+        var clip = g.Save();
+        g.SetClip(area, CombineMode.Intersect);
         var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        DrawPicture(g, pic, new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+        DrawPicture(g, pic, ViewZoom.Place(area, _picFit, _picZoom, _picAt));
         g.InterpolationMode = old;
+        g.Restore(clip);
         return true;
     }
 
@@ -173,7 +186,7 @@ internal sealed partial class PaneView
         Gfx.Glyph(g, "\uE8BB", _iconsSmall, _rClose, p.Text);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -185,8 +198,11 @@ internal sealed partial class PaneView
             case ViewButton.Close: _of!.CloseFull(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
+            case ViewButton.ZoomOut or ViewButton.ZoomIn or ViewButton.ZoomReset: ClickZoom(b); break;
             default: return false;
         }
+        HoverView(at);      // (at an end, or at 100%, it is no button any more)
+        return true;
     }
 
     // The mouse over a panel that shows a view.
@@ -197,9 +213,12 @@ internal sealed partial class PaneView
         _hoverView = on;
         _tipText = on switch
         {
-            ViewButton.Close => EditorFocused ? "Close preview" : "Close preview (Esc)",      // (from the text Esc goes back to the list first)
+            ViewButton.Close => ViewActive ? "Close preview" : "Close preview (Esc)",      // (once activated Esc goes back to the list first)
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
+            ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
+            ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
+            ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",
             _ => "",
         };
         _tip.Hide(this); _tip.SetToolTip(this, _tipText.Length > 0 ? _tipText : null);

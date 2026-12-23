@@ -21,11 +21,11 @@ internal sealed partial class PaneView
         _editor.Bounds = new(Px(8), top, Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - top - Px(4)));
     }
 
-    // Tab while the view is open: it, not the other panel. A picture cannot be activated, and Tab does nothing.
+    // Tab while the view is open: it, not the other panel. With nothing to show Tab does nothing.
     public bool ActivateView()
     {
-        if (_viewer == null) return false;
-        EditText(toEnd: false);
+        if (_viewer is not { } v) return false;
+        if (KindOf(Current) == FullKind.Picture) v.TakeKeys(); else EditText(toEnd: false);
         return true;
     }
 
@@ -48,6 +48,7 @@ internal sealed partial class PaneView
             _editor.StatusChanged += Invalidate;
             _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
             _editor.Converted += Converted;
+            _editor.CtrlWheel += () => base.OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0));      // (told as the wheel over this panel)
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }

@@ -151,6 +151,7 @@ internal sealed partial class TextEditor
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (ZoomKey(keyData)) return true;
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
         _wentLeft = keyData == Keys.Left;
         _keyed = true;

@@ -7,6 +7,58 @@ namespace Twin.Tests;
 [DoNotParallelize]
 public class TextEditorTests
 {
+    private static int X(TextEditor e, string word) => e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal)).X;
+
+    // The size is only how the text is seen: the source stays, columns stand under each other, and the next file is as large.
+    [TestMethod] public void Zoom_keeps_text_and_columns_and_goes_back_to_100() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new(900, 500);
+        var text = editor.Input.Text;
+        editor.ZoomTo(110); editor.ZoomTo(100);      // (opened before it had a size: the columns are measured now)
+        int at100 = X(editor, "two"), told = 0;
+        editor.StatusChanged += () => told++;
+        editor.ZoomTo(200);
+        Assert.AreEqual(2f, editor.Input.ZoomFactor, 0.01f);
+        Assert.IsTrue(told > 0, "the host is told");
+        Assert.AreEqual(X(editor, "two"), X(editor, "four"));
+        Assert.IsTrue(Math.Abs(X(editor, "two") - 2 * at100) < 20, $"{at100} -> {X(editor, "two")}");
+        Assert.AreEqual(text, editor.Input.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(editor.Input.CanUndo);
+        Wait(editor.Open(path));
+        Assert.AreEqual(200, editor.Zoom);
+        Assert.AreEqual(2f, editor.Input.ZoomFactor, 0.01f);
+        Assert.AreEqual(X(editor, "two"), X(editor, "four"));
+        editor.ZoomWheel(-120);
+        Assert.AreEqual(200, editor.Zoom, "not while it does not have the keys");
+        editor.Turn(-120);
+        Assert.AreEqual(190, editor.Zoom);
+        editor.ZoomTo(100);
+        Assert.AreEqual(1f, editor.Input.ZoomFactor, 0.01f);
+        Assert.AreEqual(at100, X(editor, "two"));
+    }, "| a longer cell | two |\n|---|---|\n| three | four |\n", ".md");
+
+    [TestMethod] public void Emoji_grow_with_the_text() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(900, 300);
+        int Wide(string emoji) { int at = editor.Input.Text.IndexOf(emoji, StringComparison.Ordinal); return editor.Input.GetPositionFromCharIndex(at + emoji.Length).X - editor.Input.GetPositionFromCharIndex(at).X; }
+        var (one, two) = (Wide("✅"), Wide("😀"));
+        editor.ZoomTo(200);
+        Assert.AreEqual(2.0 * one, Wide("✅"), 3); Assert.AreEqual(2.0 * two, Wide("😀"), 3);
+    }, "a ✅ b 😀 c");
+
+    [TestMethod] public void Zoom_leaves_the_top_line_in_place() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(500, 300);
+        for (int i = 0; i < 10; i++) editor.Page(1);
+        int Top() => editor.Input.GetLineFromCharIndex(editor.Input.GetCharIndexFromPosition(new(1, 1)));
+        int top = Top();
+        Assert.IsTrue(top > 20);
+        editor.ZoomTo(150);
+        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
+        editor.ZoomTo(100);
+        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
+    }, string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n")));
+
     // The box wants a single-threaded apartment with a message loop, as in the window: the test pumps it while it waits.
     private static void Wait(Task task)
     {
@@ -445,22 +497,27 @@ public class TextEditorTests
     }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
 
     // The picture stands where the bullet would, with a space behind it and without.
-    [TestMethod] public void An_emoji_for_a_bullet_stands_in_the_bullets_middle() => OnItsThread((editor, _) =>
+    [TestMethod]
+    [DataRow(100)] [DataRow(150)] [DataRow(200)]
+    public void An_emoji_for_a_bullet_stands_in_the_bullets_middle(int zoom) => OnItsThread((editor, _) =>
     {
         var box = editor.Input;
         editor.Size = new Size(300, 307);
         using var window = new Unseen { ClientSize = editor.Size };
         window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        editor.ZoomTo(zoom); Wait(Task.Delay(50));
+        int column = box.GetPositionFromCharIndex(box.Text.IndexOf("plain", StringComparison.Ordinal)).X;
         using var picture = new Bitmap(box.Width, box.Height);
         box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
-        foreach (var words in new[] { "plain", "tight" })
+        foreach (var words in new[] { "loose", "tight" })
         {
             var at = box.GetPositionFromCharIndex(box.Text.IndexOf(words, StringComparison.Ordinal));
-            var yellow = (from x in Enumerable.Range(0, at.X) from y in Enumerable.Range(at.Y, 18) where picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 } select x).ToList();
+            var yellow = (from x in Enumerable.Range(0, at.X) from y in Enumerable.Range(at.Y, 18 * zoom / 100) where picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 } select x).ToList();
             Assert.IsTrue(yellow.Count > 30, words);
-            Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96, (yellow.Min() + yellow.Max()) / 2.0, 1.6, words);
+            Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96 * zoom / 100, (yellow.Min() + yellow.Max()) / 2.0, 1.6, words);
+            Assert.AreEqual(column, at.X, 1.01 * zoom / 100, words);
         }
-    }, "- 🟡 plain\n- 🟡tight", ".md");
+    }, "- plain\n- 🟡 loose\n- 🟡tight", ".md");
 
     // The box takes short ones (one character) from a narrower font of its own.
     [TestMethod]

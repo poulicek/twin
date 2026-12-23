@@ -264,13 +264,13 @@ internal sealed partial class PaneView : Control
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); LeaveViewer(); Activated?.Invoke(this); Invalidate(); }
-    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (_keyed && _of != null && _of != this) { Invalidate(); return; } LeaveViewer(); Activated?.Invoke(this); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); if (_keyed) WhenLeft(this, () => _keyed = false); }
     private bool Active => ContainsFocus;
     private bool InBox => _sbox.Visible && _sbox.Focused;      // the address / search box has the keys: the cursor row is only outlined
 
     // The user went on from this box to something else in the window. Another window in front does not count: what was typed waits for the way back.
-    private void WhenLeft(TextBox box, Action then)
+    private void WhenLeft(Control box, Action then)
     {
         if (IsHandleCreated) BeginInvoke(() => { if (!IsDisposed && box.Visible && !box.Focused && FindForm()?.ContainsFocus == true) then(); });      // (only now the focus is where it goes)
     }

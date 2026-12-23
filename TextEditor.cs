@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
-// TextEditor.Commands, find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// TextEditor.Commands, find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -38,6 +38,7 @@ internal sealed partial class TextEditor : Control
         _box.SelectionChanged += (_, _) => CursorMoved();
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
+        _box.Zooming += ZoomWheel;
         _box.Painted += PlaceRules;
         _box.EmojiSeen = EmojiSeen;
         _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
@@ -135,6 +136,7 @@ internal sealed partial class TextEditor : Control
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
         _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) WidenEmoji(_seen, 0, _seen.Length); _box.Select(0, 0); _box.ClearUndo();
+        KeepZoom();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
@@ -292,12 +294,18 @@ internal sealed partial class TextEditor : Control
 
         public event Action? Released, Painted, Scrolled;
         public event Action<Point>? MenuAsked;
+        public event Action<int>? Zooming;      // Ctrl + wheel
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
 
         protected override void WndProc(ref Message m)
         {
-            // the box would glide there, late: the wheel moves it at once (with Ctrl it keeps its own zoom)
-            if (m.Msg == 0x20A /* WM_MOUSEWHEEL */ && ((long)m.WParam & 8 /* MK_CONTROL */) == 0) { Wheel((short)((long)m.WParam >> 16)); return; }
+            // the box would glide there, late: the wheel moves it at once (with Ctrl: TextEditor.Zoom)
+            if (m.Msg == 0x20A /* WM_MOUSEWHEEL */)
+            {
+                int delta = (short)((long)m.WParam >> 16);
+                if (((long)m.WParam & 8 /* MK_CONTROL */) != 0) Zooming?.Invoke(delta); else Wheel(delta);
+                return;
+            }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
             // getting the keys after its look has changed the box scrolls to the cursor, before the click that gave it the keys is looked at
             if (m.Msg == 0x07 /* WM_SETFOCUS */)

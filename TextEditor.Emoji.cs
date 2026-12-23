@@ -162,7 +162,7 @@ internal sealed partial class TextEditor
                     // in place of a bullet: its picture stands where the bullet would, whether a space follows or not (the box has it right before the words)
                     if (words >= 0 && GetPositionFromCharIndex(words) is var first && first.Y == from.Y)
                     {
-                        int by = first.X - (int)Math.Round(BulletMiddle * DeviceDpi / 96) - middle;
+                        int by = first.X - (int)Math.Round(BulletMiddle * DeviceDpi / 96 * ZoomFactor) - middle;
                         middle += by; at = Rectangle.Union(at, at with { X = at.X + by });      // (the outline is covered, too)
                     }
                     places.Add(new(start, from, at, middle, baseline, glyph));
