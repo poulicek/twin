@@ -222,6 +222,51 @@ public class TextEditorTests
         Assert.AreEqual("- a\nb\nx", box.Text);
     }, "- a\n  - b\n|  |  |\n|---|---|\nx", ".md");
 
+    private static IEnumerable<Control> Under(Control c) => c.Controls.Cast<Control>().SelectMany(k => Under(k).Prepend(k));
+
+    // The bar as it is used: its fields, then a button.
+    private static void Replace(TextEditor editor, string what, string with, string button)
+    {
+        editor.Size = new Size(500, 300);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.OpenFind(true);
+        var fields = Under(editor).OfType<FieldBox>().ToList();
+        (fields[0].Text, fields[1].Text) = (what, with);
+        Under(editor).OfType<RoundButton>().Single(b => b.Text == button).PerformClick();
+        Wait(Task.Delay(40));
+    }
+
+    [TestMethod] public void Replacing_all_is_one_step_and_is_saved() => OnItsThread((editor, path) =>
+    {
+        Replace(editor, "one", "three", "Replace all");
+        Assert.AreEqual("three two\nthree\n", editor.Input.Text);
+        Wait(editor.Save());
+        Assert.AreEqual("three two\r\nthree\r\n", File.ReadAllText(path));
+        editor.Input.Undo();
+        Assert.AreEqual("one two\nOne\n", editor.Input.Text);
+    }, "one two\r\nOne\r\n");
+
+    [TestMethod] public void Replacing_one_goes_on_to_the_next() => OnItsThread((editor, _) =>
+    {
+        Replace(editor, "one", "x", "Replace");
+        Assert.AreEqual("x two one", editor.Input.Text);
+        Assert.AreEqual((6, 3), (editor.Input.SelectionStart, editor.Input.SelectionLength));
+    }, "one two one");
+
+    // Words in hidden marks, in a list, a heading and a table: only they change, and the look stays.
+    [TestMethod] public void Replacing_in_markdown_keeps_what_is_around() => OnItsThread((editor, path) =>
+    {
+        Replace(editor, "word", "a|b", "Replace all");
+        Wait(editor.Save());
+        Assert.AreEqual("# a|b\n\n- a|b **a|b** [x](http://a|b)\n  - a|b\n\n| a\\|b | c   |\n|------|-----|\n| 1    | 2   |\n", File.ReadAllText(path));
+        editor.Input.Select(2, 3);
+        Assert.IsTrue(editor.Input.SelectionFont!.Bold);
+        editor.Input.Undo();
+        Wait(editor.Save());
+        Assert.AreEqual(Words, File.ReadAllText(path));
+    }, Words, ".md");
+    private const string Words = "# word\n\n- word **word** [x](http://word)\n  - word\n\n| word | c   |\n|------|-----|\n| 1    | 2   |\n";
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);

@@ -8,7 +8,7 @@ internal sealed partial class TextEditor
     private bool _hoverThumb;
     private int _grab = -1;      // where in the thumb it is held (-1 = it is not)
 
-    private Rectangle Strip => new(Width - Px(12), 0, Px(12), Height);
+    private Rectangle Strip => new(Width - Px(12), BarHeight, Px(12), Height - BarHeight);
 
     private ScrollInfo Info()
     {
@@ -20,10 +20,10 @@ internal sealed partial class TextEditor
     private Rectangle Thumb()
     {
         var i = Info();
-        long range = (long)i.Max - i.Min + 1, page = i.Page, track = Height - Px(8);
+        long range = (long)i.Max - i.Min + 1, page = i.Page, track = Strip.Height - Px(8);
         if (page <= 0 || page >= range || track <= Px(28)) return Rectangle.Empty;
         int h = (int)Math.Max(Px(28), track * page / range);
-        int y = Px(4) + (int)((track - h) * Math.Clamp(i.Pos, 0, range - page) / (range - page));
+        int y = Strip.Top + Px(4) + (int)((track - h) * Math.Clamp(i.Pos, 0, range - page) / (range - page));
         int w = _hoverThumb || _grab >= 0 ? Px(8) : Px(4);
         return new Rectangle(Width - Px(2) - w, y, w, h);
     }
@@ -31,9 +31,9 @@ internal sealed partial class TextEditor
     private void ScrollTo(int thumbTop)
     {
         var i = Info(); var t = Thumb();
-        int room = Height - Px(8) - t.Height;
+        int room = Strip.Height - Px(8) - t.Height;
         if (t.IsEmpty || room <= 0) return;
-        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Px(4), 0, room) * (i.Max - i.Min + 1 - i.Page) / room));
+        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Strip.Top - Px(4), 0, room) * (i.Max - i.Min + 1 - i.Page) / room));
         SendMessagePoint(_box.Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref p);
         Invalidate(Strip);
     }

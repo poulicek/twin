@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
-// TextEditor.Commands, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// TextEditor.Commands, find and replace: TextEditor.Find, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -49,7 +49,7 @@ internal sealed partial class TextEditor : Control
             if (!char.IsControl(e.KeyChar)) ClearCells();
             if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
         };
-        _box.LostFocus += (_, _) => { Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
+        _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
         Theme.Changed += Colors;
@@ -72,11 +72,13 @@ internal sealed partial class TextEditor : Control
         }
         Restyle();
         UpdateBar();
+        CountHits();
     }
 
     // Shows the file from its top. The task ends when it is there.
     public async Task Open(string path)
     {
+        if (path != _path) CloseFind();      // (read again, the same file keeps it)
         Tell(Finish());
         int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
@@ -105,6 +107,7 @@ internal sealed partial class TextEditor : Control
         }
         finally { _box.Hold(false); }
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
+        CountHits();
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
     }
@@ -158,6 +161,7 @@ internal sealed partial class TextEditor : Control
         _seen = _box.Text;
         _doc.Edit(Source(_seen));
         Restyle();
+        CountHits();
         Invalidate(Strip);
         if (_markdown && !_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
         _auto.Stop(); _auto.Interval = OnlinePath.Is(_path) ? 2000 : 700; _auto.Start();      // (every save online is an upload)
@@ -240,8 +244,9 @@ internal sealed partial class TextEditor : Control
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), height = Math.Max(0, Height - Px(8));
-        _box.Bounds = new Rectangle(Px(8), Px(4), width + bar, height);
+        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = BarHeight, height = Math.Max(0, Height - top - Px(8));
+        _find?.SetBounds(0, 0, Width, _find.Height);
+        _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
         var seen = new Rectangle(0, 0, width, height);
         var old = _box.Region;
         _box.Region = new Region(seen);

@@ -21,7 +21,8 @@ internal sealed partial class TextEditor
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
         var lines = Lines();
         int reveal = _revealed;      // kept while something is being selected: over several lines, or with the mouse
-        if (!_box.Focused || _box.ReadOnly) reveal = -1;
+        if (_showing >= 0) reveal = LineAt(lines, _showing);
+        else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = -1;
         else if (!Box.Held && !_box.SelectedText.Contains('\n')) reveal = LineAt(lines, _box.SelectionStart);
         var keys = lines.Select((l, i) => (i == reveal ? "*" : "") + l.Key).ToList();
         // the lines between the same beginning and the same end as before have changed

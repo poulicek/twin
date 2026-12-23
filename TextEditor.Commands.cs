@@ -95,6 +95,7 @@ internal sealed partial class TextEditor
             finally { _making = false; }
             CursorMoved();
         });
+        if (!_markdown) return;
         _stops = "";      // (rows may be new)
         LineUpColumns(Lines());      // (nothing could be measured while the box was kept from showing)
     }
@@ -152,6 +153,7 @@ internal sealed partial class TextEditor
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
@@ -166,6 +168,9 @@ internal sealed partial class TextEditor
             case Keys.Shift | Keys.Enter when Writable: Insert("\n"); return true;      // (plain text: a line end like any other)
             case Keys.Escape: Done?.Invoke(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
+            case Keys.Control | Keys.F: OpenFind(false); return true;
+            case Keys.Control | Keys.H: OpenFind(true); return true;
+            case Keys.F3 or (Keys.Shift | Keys.F3): FindNext(keyData != Keys.F3); return true;
             case Keys.Control | Keys.Shift | Keys.Z: Discard(); return true;
             case Keys.Control | Keys.C: case Keys.Control | Keys.Insert: Copy(); return true;
             case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
@@ -257,6 +262,8 @@ internal sealed partial class TextEditor
             t.Add("Delete table", () => Table(TableCmd.DeleteTable));
         }
         m.AddSeparator();
+        m.Add("Find\tCtrl+F", () => OpenFind(false));
+        if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));
         m.Add("Select all\tCtrl+A", _box.SelectAll);
         if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
         m.Show(FindForm()?.Handle ?? Handle, screen);
