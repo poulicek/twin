@@ -194,6 +194,8 @@ internal sealed partial class MainForm : ThemedForm
         if (!_ready) { var ft = new System.Windows.Forms.Timer { Interval = 2500 }; ft.Tick += (_, _) => { ft.Stop(); ShowWhenReady(); }; ft.Start(); }      // safety: never stay hidden
 
         Theme.Mode = _s.Theme;
+        TextEditor.CheckSpelling = _s.CheckSpelling;
+        TextEditor.SpellingSwitched += () => _s.Change(s => s.CheckSpelling = TextEditor.CheckSpelling);
         Theme.Init(SynchronizationContext.Current);
         Text = "Twin";
         try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")!); } catch { }

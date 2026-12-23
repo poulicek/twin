@@ -229,6 +229,7 @@ internal sealed partial class TextEditor
         _box.Focus();
         bool some = _box.SelectionLength > 0;
         using var m = new NativeMenu();
+        AddSpelling(m);
         m.Add("Cut\tCtrl+X", Cut, some && Writable);
         m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
         if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
@@ -258,6 +259,7 @@ internal sealed partial class TextEditor
         }
         m.AddSeparator();
         m.Add("Select all\tCtrl+A", _box.SelectAll);
+        if (Writable) m.Add("Check spelling", SwitchSpelling, isChecked: CheckSpelling);
         if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
         m.Show(FindForm()?.Handle ?? Handle, screen);
     }
