@@ -75,7 +75,7 @@ internal sealed partial class PaneView : Control
     private const int SlideMs = 230;
     private void SlideFrom(PaneLocation from, PaneLocation to)
     {
-        if (!IsHandleCreated || !Visible || _search || (_edit.Visible && !_renaming) || PaneLocation.Same(from.Path, to.Path)) return;
+        if (!IsHandleCreated || !Visible || Narrow || _search || (_edit.Visible && !_renaming) || PaneLocation.Same(from.Path, to.Path)) return;
         _slideFrom = from;
         var a = from.Crumbs(); var b = to.Crumbs(); _slideCommon = 0;
         while (_slideCommon < a.Count && _slideCommon < b.Count && PaneLocation.Same(a[_slideCommon].Path, b[_slideCommon].Path)) _slideCommon++;
@@ -246,17 +246,7 @@ internal sealed partial class PaneView : Control
         _statusShown = ShowStatus; _xStatus = _statusShown ? x - _wStatus : x; if (_statusShown) x = _xStatus;
         _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
-        int by = (_barH - _btn) / 2, bx = Px(8);
-        _rBack = new Rectangle(bx, by, _btn, _btn);
-        _rFwd = new Rectangle(bx + _btn + Px(2), by, _btn, _btn);
-        int ax = _rFwd.X + (int)Math.Round(_btn * _fwdT) + Px(6);      // the address bar slides as the forward button appears / disappears
-        _rView = new Rectangle(Width - Px(8) - _btn, by, _btn, _btn);      // the view button, right of the address bar: it slides in the same way (the bar makes room)
-        int right = Width - Px(8) - (int)Math.Round((_btn + Px(6)) * _viewT);
-        _rAddr = new Rectangle(ax, by, Math.Max(Px(40), right - ax), _btn);
-        _rPlaces = new Rectangle(_rAddr.X + Px(3), _rAddr.Y + Px(3), _icon + Px(12), _rAddr.Height - Px(6));     // the folder icon doubles as the places button
-        _rCopy = new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height);      // copy-path button, hover only
-        for (int i = 0; i < _rOpt.Length; i++) _rOpt[i] = new Rectangle(_rAddr.Right - Px(2) - Px(28) * (_rOpt.Length - i), _rCopy.Y, Px(28), _rCopy.Height);      // at the right end of the box
-        PlaceSearchBox();
+        PlaceAddress();
     }
 
     private int RowsTop => _barH + _hdrH;

@@ -161,7 +161,7 @@ internal sealed partial class PaneView
         base.OnKeyPress(e);
         if (PictureActive && _of != this) { _of!.OnKeyPress(e); return; }      // (quick search in the list)
         if (_of == this || _edit.Visible || char.IsControl(e.KeyChar)) return;      // (no quick search behind the picture)
-        if (_search) { _sbox.Focus(); _sbox.AppendText(e.KeyChar.ToString()); _sbox.SelectionStart = _sbox.Text.Length; e.Handled = true; return; }
+        if (_search) { FocusBox(); _sbox.AppendText(e.KeyChar.ToString()); _sbox.SelectionStart = _sbox.Text.Length; e.Handled = true; return; }
         _qs += e.KeyChar;
         QuickFind();
         e.Handled = true;

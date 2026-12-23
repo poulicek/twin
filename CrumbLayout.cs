@@ -9,13 +9,14 @@ internal static class CrumbLayout
 {
     // widths: of each crumb with its padding. The first crumbs are hidden behind the "..." button (cutW wide) until the rest fits between left and limit;
     // the last crumb is always shown, cut short at the limit when it alone is too wide (never narrower than minW).
-    public static CrumbRow Fit(IReadOnlyList<int> widths, int left, int limit, int sep, int cutW, int minW)
+    // lastOnly (a narrow bar): the last crumb alone, without the button.
+    public static CrumbRow Fit(IReadOnlyList<int> widths, int left, int limit, int sep, int cutW, int minW, bool lastOnly = false)
     {
         int n = widths.Count, avail = limit - left, start = 0;
         int Total() { int t = 0; for (int i = start; i < n; i++) t += widths[i] + (i > start ? sep : 0); return t + (start > 0 ? cutW : 0); }
-        while (start < n - 1 && Total() > avail) start++;
+        if (lastOnly) start = Math.Max(0, n - 1); else while (start < n - 1 && Total() > avail) start++;
         int x = left, cutX = -1;
-        if (start > 0) { cutX = x; x += cutW; }
+        if (start > 0 && !lastOnly) { cutX = x; x += cutW; }
         var xs = new int[n]; var ws = new int[n];
         for (int i = start; i < n; i++)
         {
