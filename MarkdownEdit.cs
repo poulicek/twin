@@ -28,14 +28,14 @@ internal static class MarkdownEdit
     private static bool Takes(string text, int start, int length, MdCmd cmd)
     {
         var lines = MarkdownStyle.Of(text);
-        int a = LineIndex(text, start), b = LineIndex(text, start + Math.Max(0, length - 1));
+        int a = MarkdownStyle.LineIndex(text, start), b = MarkdownStyle.LineIndex(text, start + Math.Max(0, length - 1));
         var touched = lines.GetRange(a, b - a + 1);
         if (touched.Any(l => MarkdownStyle.IsCode(l.Block))) return false;
         if (!touched.Any(l => l.Block == MdBlock.Table && l.Depth > 0)) return true;
         return cmd is MdCmd.Bold or MdCmd.Italic or MdCmd.Strike or MdCmd.Code or MdCmd.Link && !MarkdownStyle.Bar.IsMatch(text.Substring(start, length)) && a == b;
     }
 
-    private static bool InCode(string text, int at) => MarkdownStyle.IsCode(MarkdownStyle.Of(text)[LineIndex(text, at)].Block);
+    private static bool InCode(string text, int at) => MarkdownStyle.IsCode(MarkdownStyle.Of(text)[MarkdownStyle.LineIndex(text, at)].Block);
 
     private static int LineStart(string t, int at) => at <= 0 ? 0 : t.LastIndexOf('\n', at - 1) + 1;
     private static int LineEnd(string t, int at) { int i = t.IndexOf('\n', at); return i < 0 ? t.Length : i; }
@@ -145,7 +145,7 @@ internal static class MarkdownEdit
     private static MdChange? Under(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret);
+        int i = MarkdownStyle.LineIndex(text, caret);
         var mine = Item.Match(lines[i]);
         if (!mine.Success) return null;
         for (int k = i - 1; k >= 0 && (lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2); k--)
@@ -163,7 +163,7 @@ internal static class MarkdownEdit
     public static MdChange? Nest(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), line = Offset(lines, i);
+        int i = MarkdownStyle.LineIndex(text, caret), line = MarkdownStyle.Offset(lines, i);
         var m = Typed.Match(lines[i]);
         if (!m.Success || caret != line + lines[i].Length || InCode(text, caret)) return null;
         var all = text;
@@ -250,15 +250,13 @@ internal static class MarkdownEdit
         return -1;
     }
 
-    private static int LineIndex(string text, int at) => text.AsSpan(0, at).Count('\n');
-    private static int Offset(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
 
     // Tab / Shift+Tab: an item (with what belongs under it) goes under the item before it, or back beside its parent. Markdown nests at the column where
     // the parent's text starts, which is why the step depends on the parent: 2 under a bullet, 3 under "1. ". Lists of both kinds nest in each other.
     private static MdChange? Level(string text, int start, int length, bool deeper)
     {
         var lines = text.Split('\n');
-        int a = LineIndex(text, start), b = LineIndex(text, start + Math.Max(0, length - 1));
+        int a = MarkdownStyle.LineIndex(text, start), b = MarkdownStyle.LineIndex(text, start + Math.Max(0, length - 1));
         int first = Owner(lines, a);
         if (first < 0) return null;
         int indent = Indent(lines[first]), now = -1;
@@ -273,25 +271,25 @@ internal static class MarkdownEdit
         if (!deeper && now < 0 && indent > 0) now = 0;
         if (!deeper && indent == 0)      // out of the list: the bullet or number goes
         {
-            int begin = Offset(lines, first), length1 = Item.Match(lines[first]).Length;
+            int begin = MarkdownStyle.Offset(lines, first), length1 = Item.Match(lines[first]).Length;
             var plain = text.Remove(begin, length1);
             return Change(text, plain, length == 0 ? begin : Math.Max(begin, start - length1), 0);      // (a bare cursor goes to the start)
         }
         if (now < 0 || now == indent) return null;
         int by = now - indent, last = Math.Max(b, first);
         while (last + 1 < lines.Length && lines[last + 1].Trim().Length > 0 && Indent(lines[last + 1]) > indent) last++;      // (its sub-items move along)
-        int caretLine = a, column = start - Offset(lines, a);
+        int caretLine = a, column = start - MarkdownStyle.Offset(lines, a);
         for (int k = first; k <= last; k++)
             if (lines[k].Trim().Length > 0) lines[k] = by > 0 ? new string(' ', by) + lines[k] : lines[k][Math.Min(-by, Indent(lines[k]))..];
         lines[first] = Numbered.Replace(lines[first], "${1}0", 1);
-        var all = Renumbered(string.Join("\n", lines), Offset(lines, first));
+        var all = Renumbered(string.Join("\n", lines), MarkdownStyle.Offset(lines, first));
         var made = all.Split('\n');
         if (length > 0 && a != b)
         {
-            int from = Offset(made, a);
-            return Change(text, all, from, Offset(made, b) + made[b].Length - from);
+            int from = MarkdownStyle.Offset(made, a);
+            return Change(text, all, from, MarkdownStyle.Offset(made, b) + made[b].Length - from);
         }
-        int caret = Offset(made, caretLine) + Math.Clamp(column + by, 0, made[caretLine].Length);
+        int caret = MarkdownStyle.Offset(made, caretLine) + Math.Clamp(column + by, 0, made[caretLine].Length);
         return Change(text, all, caret, length);
     }
 
@@ -302,7 +300,7 @@ internal static class MarkdownEdit
         var lines = text.Split('\n');
         bool Part(int k) => lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2;
         var kinds = MarkdownStyle.Of(text);
-        int i = LineIndex(text, at), from = i;
+        int i = MarkdownStyle.LineIndex(text, at), from = i;
         while (from > 0 && Part(from - 1)) from--;
         var open = new List<(int Indent, int Was, int Now)>();      // Was < 0: a bullet
         for (int k = from; k < lines.Length && (k <= i || Part(k)); k++)
@@ -327,10 +325,10 @@ internal static class MarkdownEdit
     public static MdChange? Enter(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), owner = Owner(lines, i);
+        int i = MarkdownStyle.LineIndex(text, caret), owner = Owner(lines, i);
         if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
-        int line = Offset(lines, i), task = lines[owner][m.Length..] is var rest && (rest.StartsWith("[ ]") || rest.StartsWith("[x]") || rest.StartsWith("[X]")) ? Math.Min(4, rest.Length) : 0;
+        int line = MarkdownStyle.Offset(lines, i), task = lines[owner][m.Length..] is var rest && (rest.StartsWith("[ ]") || rest.StartsWith("[x]") || rest.StartsWith("[X]")) ? Math.Min(4, rest.Length) : 0;
         if (owner == i)
         {
             if (caret < line + m.Length) return null;
@@ -355,7 +353,7 @@ internal static class MarkdownEdit
     public static MdChange NewLine(string text, int caret)
     {
         var lines = text.Split('\n');
-        int owner = Owner(lines, LineIndex(text, caret));
+        int owner = Owner(lines, MarkdownStyle.LineIndex(text, caret));
         var s = "\n" + (owner < 0 ? "" : new string(' ', Item.Match(lines[owner]).Length));
         return new(caret, 0, s, caret + s.Length, 0);
     }
@@ -374,7 +372,7 @@ internal static class MarkdownEdit
     public static MdChange Home(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), line = Offset(lines, i);
+        int i = MarkdownStyle.LineIndex(text, caret), line = MarkdownStyle.Offset(lines, i);
         return new(line, lines[i].Length - lines[i].TrimStart().Length, "", line, 0);
     }
 
@@ -383,7 +381,7 @@ internal static class MarkdownEdit
     public static MdChange? Backspace(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), line = Offset(lines, i);
+        int i = MarkdownStyle.LineIndex(text, caret), line = MarkdownStyle.Offset(lines, i);
         var m = Item.Match(lines[i]);
         if (InCode(text, caret)) return null;
         if (!m.Success)
@@ -392,8 +390,7 @@ internal static class MarkdownEdit
         bool empty = m.Length == lines[i].Length;
         if (i == 0) return Change(text, empty ? text[Math.Min(text.Length, lines[0].Length + 1)..] : text[m.Length..], 0, 0);
         // nothing is written onto a table, a divider or a fence
-        var before = lines[i - 1].TrimStart();
-        if (!empty && (before.StartsWith('|') || before.StartsWith("```", StringComparison.Ordinal) || before.TrimEnd() is "---" or "***")) return Change(text, text[..line] + text[caret..], line, 0);
+        if (!empty && MarkdownStyle.Of(text)[i - 1].Block is MdBlock.Table or MdBlock.Rule or MdBlock.Fence) return Change(text, text[..line] + text[caret..], line, 0);
         var all = text[..(line - 1)] + text[caret..];
         return Change(text, Renumbered(all, line - 1), line - 1, 0);
     }
@@ -402,7 +399,7 @@ internal static class MarkdownEdit
     public static MdChange? Delete(string text, int caret)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), line = Offset(lines, i);
+        int i = MarkdownStyle.LineIndex(text, caret), line = MarkdownStyle.Offset(lines, i);
         if (caret != line + lines[i].Length || i + 1 >= lines.Length || InCode(text, caret) || InCode(text, caret + 1)) return null;
         var m = Item.Match(lines[i + 1]);
         if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;

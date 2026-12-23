@@ -84,15 +84,13 @@ internal sealed partial class TextEditor
     {
         _box.Unseen(() =>
         {
-            _making = true;
-            try
+            During(Own.Making, () =>
             {
                 Unhide();      // (before the selection: the box moves one that ends beside hidden text)
                 _box.Select(c.Start, c.Length);
                 Insert(c.Text);
                 _box.Select(c.SelStart, c.SelLength);
-            }
-            finally { _making = false; }
+            });
             CursorMoved();
         });
         if (!_markdown) return;

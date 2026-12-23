@@ -37,12 +37,21 @@ internal sealed class Viewport(Func<int> count, Func<int> rows, Func<int> cursor
     }
 
     // ---- the scrollbar: track = its length in pixels, min = the shortest thumb ----
-    public (int Y, int Height) Thumb(int track, int min)      // Height 0 = everything is visible
+    public (int Y, int Height) Thumb(int track, int min) => ScrollThumb.Of(count(), Rows, Top, track, min);
+
+    public void Drag(int from, int by, int track, int min) => ScrollTo(from + (int)ScrollThumb.PosAt(by, track - Thumb(track, min).Height, Last, clamp: false));
+}
+
+// The thumb of a scrollbar, for the list, the tiles and the text: `content`, `page` and `pos` in any one unit, the rest in pixels.
+internal static class ScrollThumb
+{
+    public static (int Y, int Height) Of(long content, long page, long pos, int track, int min)      // Height 0 = everything is visible
     {
-        if (count() <= Rows) return (0, 0);
-        int h = Math.Max(min, (int)((long)track * Rows / count()));
-        return ((int)((long)Math.Max(0, track - h) * Top / Last), h);
+        if (content <= page) return (0, 0);
+        int h = Math.Max(min, (int)(track * page / content));
+        return ((int)(Math.Max(0, track - h) * Math.Clamp(pos, 0, content - page) / (content - page)), h);
     }
 
-    public void Drag(int from, int by, int track, int min) => ScrollTo(from + (int)((long)by * Last / Math.Max(1, track - Thumb(track, min).Height)));
+    // The thumb moved `by` pixels of the `room` it has: that much of `most`, the furthest position.
+    public static long PosAt(int by, int room, long most, bool clamp = true) => (clamp ? Math.Clamp(by, 0, Math.Max(1, room)) : by) * most / Math.Max(1, room);
 }

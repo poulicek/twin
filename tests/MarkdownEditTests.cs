@@ -6,6 +6,15 @@ namespace Twin.Tests;
 [TestClass]
 public class MarkdownEditTests
 {
+    // Every way a divider or a fence is written: nothing is joined onto it.
+    [TestMethod] [DataRow("___")] [DataRow("* * *")] [DataRow("~~~")] [DataRow("----")]
+    public void Backspace_at_an_item_under_a_divider_or_fence_keeps_its_line(string above)
+    {
+        var text = (above == "~~~" ? "~~~\ncode\n" : "") + above + "\n- x";
+        var c = MarkdownEdit.Backspace(text, text.Length - 1)!.Value;
+        Assert.AreEqual(text.Replace("- x", "x"), text[..c.Start] + c.Text + text[(c.Start + c.Length)..]);
+    }
+
     private static (string Text, int Start, int Length) Read(string s)
     {
         int a = s.IndexOf('['), b = s.IndexOf(']');

@@ -43,13 +43,11 @@ internal static class MarkdownTable
         return (a, b - a + 1);
     }
 
-    private static int LineStart(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
-    private static int LineIndex(string text, int at) => text.AsSpan(0, at).Count('\n');
 
     private static Grid? Find(string text, int caret)
     {
         var lines = text.Split('\n');
-        int line = LineIndex(text, caret);
+        int line = MarkdownStyle.LineIndex(text, caret);
         if (Block(lines, line) is not var (first, count)) return null;
         var rows = new List<List<string>>();
         for (int i = first; i < first + count; i++) if (i != first + 1) rows.Add(Split(lines[i]));
@@ -57,7 +55,7 @@ internal static class MarkdownTable
         int columns = Math.Max(aligns.Count, rows.Max(r => r.Count));
         while (aligns.Count < columns) aligns.Add("---");
 
-        int row = Math.Max(0, line - first - (line > first ? 1 : 0)), column = caret - LineStart(lines, line);
+        int row = Math.Max(0, line - first - (line > first ? 1 : 0)), column = caret - MarkdownStyle.Offset(lines, line);
         var pipes = Pipes(lines[line]);
         int col = Math.Clamp(pipes.Count(p => p < column) - 1, 0, columns - 1);
         int from = col < pipes.Count ? pipes[col] + 1 : 0;
@@ -77,7 +75,7 @@ internal static class MarkdownTable
             }
         }
         at = Math.Min(at, rows[row][col].Length);
-        int start = LineStart(lines, first), end = LineStart(lines, first + count) - 1;
+        int start = MarkdownStyle.Offset(lines, first), end = MarkdownStyle.Offset(lines, first + count) - 1;
         return new(start, end - start, rows, aligns, row, col, at, lines[first][..(lines[first].Length - lines[first].TrimStart().Length)]);
     }
 
@@ -120,7 +118,7 @@ internal static class MarkdownTable
             var old = string.Join("\n", lines, first, count);
             int nth = met.GetValueOrDefault(old);
             met[old] = nth + 1;
-            var now = known != null && known.TryGetValue(old, out var was) ? was[Math.Min(nth, was.Count - 1)] : string.Join("\n", write(Find(text, LineStart(lines, i))!));
+            var now = known != null && known.TryGetValue(old, out var was) ? was[Math.Min(nth, was.Count - 1)] : string.Join("\n", write(Find(text, MarkdownStyle.Offset(lines, i))!));
             seen?.Invoke(now, old);
             res.Add(now);
             i += count - 1;
@@ -180,7 +178,7 @@ internal static class MarkdownTable
             var c = Write(text, g, 0, 0, 0);
             var all = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
             var lines = all.Split('\n');
-            int first = LineIndex(all, g.Start), end = LineStart(lines, first + g.Rows.Count + 1) - 1;
+            int first = MarkdownStyle.LineIndex(all, g.Start), end = MarkdownStyle.Offset(lines, first + g.Rows.Count + 1) - 1;
             var now = all[..end] + "\n" + all[end..];
             return MarkdownEdit.Change(text, now, end + 1, 0);
         }
@@ -210,11 +208,11 @@ internal static class MarkdownTable
     private static MdChange? Beside(string text, int caret, bool backspace)
     {
         var lines = text.Split('\n');
-        int i = LineIndex(text, caret), start = LineStart(lines, i), other = backspace ? i - 1 : i + 1;
+        int i = MarkdownStyle.LineIndex(text, caret), start = MarkdownStyle.Offset(lines, i), other = backspace ? i - 1 : i + 1;
         if (caret != (backspace ? start : start + lines[i].Length) || other < 0 || other >= lines.Length || Block(lines, other) == null) return null;
         if (lines[i].Trim().Length == 0) return null;      // an empty line just goes
         // Delete before a table with nothing in it: it goes, as an empty line would
-        if (!backspace && Find(text, LineStart(lines, other)) is { } g && g.Start == LineStart(lines, other) && g.Rows.All(r => r.All(c => c.Length == 0)))
+        if (!backspace && Find(text, MarkdownStyle.Offset(lines, other)) is { } g && g.Start == MarkdownStyle.Offset(lines, other) && g.Rows.All(r => r.All(c => c.Length == 0)))
             return new(caret, g.Start + g.Length - caret, "", caret, 0);
         return new(caret, 0, "", backspace ? caret - 1 : caret, 0);
     }
@@ -229,7 +227,7 @@ internal static class MarkdownTable
         for (int i = 0; i < lines.Length; i++)
         {
             if (Block(lines, i) is not var (first, count) || first != i) continue;
-            int from = LineStart(lines, first), to = LineStart(lines, first + count) - 1;
+            int from = MarkdownStyle.Offset(lines, first), to = MarkdownStyle.Offset(lines, first + count) - 1;
             i += count - 1;
             if (start >= to + 1 || start + length <= from - 1 || start <= from && start + length >= to) continue;
             any = true;
@@ -237,7 +235,7 @@ internal static class MarkdownTable
             if (to < text.Length) kept[to] = true;
             for (int k = first; k < first + count; k++)
             {
-                int at = LineStart(lines, k);
+                int at = MarkdownStyle.Offset(lines, k);
                 var line = lines[k];
                 var pipes = Pipes(line);
                 for (int c = 0; c < line.Length; c++)
@@ -294,14 +292,14 @@ internal static class MarkdownTable
     public static int Snap(string text, int caret, int from)
     {
         var lines = text.Split('\n');
-        int line = LineIndex(text, caret);
+        int line = MarkdownStyle.LineIndex(text, caret);
         if (Block(lines, line) is not var (first, count)) return caret;
-        int start = LineStart(lines, line), column = caret - start;
+        int start = MarkdownStyle.Offset(lines, line), column = caret - start;
         if (line == first + 1)
         {
             int next = from >= 0 && from > caret ? first : first + 2;
             if (next >= first + count) next = first;
-            return Snap(text, LineStart(lines, next) + Math.Min(column, lines[next].Length), -1);
+            return Snap(text, MarkdownStyle.Offset(lines, next) + Math.Min(column, lines[next].Length), -1);
         }
         var pipes = Pipes(lines[line]);
         var cells = Enumerable.Range(0, pipes.Count - 1).Select(i => (A: Math.Min(pipes[i] + 2, pipes[i + 1]), B: Math.Max(Math.Min(pipes[i] + 2, pipes[i + 1]), pipes[i + 1] - 1))).ToList();

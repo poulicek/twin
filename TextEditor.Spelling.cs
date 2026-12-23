@@ -21,13 +21,11 @@ internal sealed partial class TextEditor
 
     internal IReadOnlyList<(int Start, int End)> Misspelt => _marks.Marked;
 
-    private (int From, int To) Seen() => (_box.GetCharIndexFromPosition(new Point(1, 1)), _box.GetCharIndexFromPosition(new Point(1, Math.Max(1, _box.ClientSize.Height - 1))) + 200);
-
     // After scrolling: only when something not checked yet came in sight.
     private void SpellSeen()
     {
         if (!_worked || !CheckSpelling || _filling || _styling || _look.Enabled) return;
-        var (from, to) = Seen();
+        var (from, to) = _box.InSight();
         if (from < _from || Math.Min(to, _box.TextLength) > _to) _look.Start();
     }
 
@@ -42,7 +40,7 @@ internal sealed partial class TextEditor
         _marks.Follow(text);
         if (!_worked || !CheckSpelling || _doc == null) { Underline(0, text.Length, new()); return; }
 
-        var (from, to) = Seen();
+        var (from, to) = _box.InSight();
         (_from, _to) = (Math.Max(0, from - Around), Math.Min(text.Length, to + Around));
         var words = SpellWords.In(text, _from, _to, _markdown ? Lines() : null).Where(w => _typedAt < w.Start || _typedAt > w.End).ToList();
         Underline(_from, _to, words.Where(w => Spelling.Known(w) == false).Select(w => (w.Start, w.End)).ToList());
@@ -129,7 +127,7 @@ internal sealed partial class TextEditor
     {
         Point from = _box.GetPositionFromCharIndex(word.Start), to = _box.GetPositionFromCharIndex(word.End);
         if (from.Y != to.Y) return true;      // (broken over two lines)
-        return click.X >= from.X - Px(3) && click.X <= to.X + Px(3) && click.Y <= from.Y + Px(40);
+        return click.X >= from.X - Px(3) && click.X <= to.X + Px(3) && click.Y <= _box.Below(word.Start);
     }
 
     internal void Correct(SpellWord word, string by)

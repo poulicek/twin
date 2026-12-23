@@ -18,7 +18,7 @@ internal sealed partial class TextEditor
         if (!_finds && !_lit || _filling || _making || _styling || Box.Held || !_box.IsHandleCreated) return;
         if (_box.TextLength != _seen.Length) return;      // (typing: Typed comes)
         var now = (Text: _seen, What: _find!.What.Text, Case: _find.MatchCase, On: _finds);
-        var (seen, end) = InSight();
+        var (seen, end) = _box.InSight();
         if (now == _litOf && !_relight && (!_finds || seen >= _litFrom && end <= _litTo)) return;
 
         // to be cleaned: what was coloured, and what changed since (new text takes the look of its surroundings, undo brings old looks back)
@@ -43,14 +43,11 @@ internal sealed partial class TextEditor
     private void LightSeen()
     {
         if (!_finds || _lightAsked || !IsHandleCreated) return;
-        var (from, to) = InSight();
+        var (from, to) = _box.InSight();
         if (from >= _litFrom && to <= _litTo) return;
         _lightAsked = true;
         BeginInvoke(() => { _lightAsked = false; Light(); });
     }
-
-    private (int From, int To) InSight() =>
-        (_box.GetCharIndexFromPosition(new Point(1, 1)), Math.Min(_box.TextLength, _box.GetCharIndexFromPosition(new Point(Math.Max(1, _box.ClientSize.Width - 1), Math.Max(1, _box.ClientSize.Height - 1))) + 1));
 
     // In a table hidden marks keep their room and are painted in the colour of the paper: on another colour they would be seen.
     private bool PaintedOut(int at, int length)

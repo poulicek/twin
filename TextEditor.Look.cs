@@ -60,13 +60,7 @@ internal sealed partial class TextEditor
     private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? 24 + 20 * (l.In - 1) : 0);
 
     // While the look is put on, what the box reports is neither typing nor the cursor moving.
-    private void Painting(Action paint)
-    {
-        bool was = _styling;
-        _styling = true;
-        try { paint(); }
-        finally { _styling = was; }
-    }
+    private void Painting(Action paint) => During(Own.Styling, paint);
 
     // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
     private void LineUpColumns(List<MdLine> lines)
@@ -146,7 +140,8 @@ internal sealed partial class TextEditor
                 // that they stand in the middle of their cells.
                 int margin = l.Depth == 3 ? Px(Margin) : 0;
                 int above = top.Y + margin - Px(2);
-                int under = !more ? top.Y + margin + Px(20 + 2 * Pad - 2) : _box.GetPositionFromCharIndex(_lines[next].Start).Y - Px(last ? Margin + 2 : 2);
+                // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
+                int under = (more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Px(last ? Margin + 2 : 2);
                 if (under < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
@@ -228,30 +223,6 @@ internal sealed partial class TextEditor
         {
             var f = new CharFormat { Size = Marshal.SizeOf<CharFormat>(), Face = "", Mask = 0x100 /* CFM_HIDDEN */ };
             SendMessageFormat(Handle, 0x444, 1, ref f);
-        }
-
-        // Runs `paint` (which moves the selection) without the screen, the scroll position, the selection or the undo history showing it.
-        // `frozen` false: for what changes where the text stands (tab stops). The box does not lay it out anew when told while frozen.
-        public void Quietly(Action paint, bool frozen = true)
-        {
-            int at = SelectionStart, length = SelectionLength;
-            var scroll = ScrollAt;
-            int anchor = Anchor(), y = GetPositionFromCharIndex(anchor).Y;
-            var doc = Document();
-            Hold(true);
-            if (frozen) doc?.Freeze(IntPtr.Zero);
-            doc?.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
-            try { paint(); }
-            finally
-            {
-                Select(at, length);
-                doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero);
-                if (frozen) doc?.Unfreeze(IntPtr.Zero);
-                PutBack(scroll, anchor, y);      // (last: thawing, the box scrolls to the cursor)
-                Hold(false);
-                if (doc != null) Marshal.ReleaseComObject(doc);
-            }
-            Invalidate();
         }
 
         private ITextDocument? Document()

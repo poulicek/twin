@@ -407,6 +407,48 @@ public class TextEditorTests
         Assert.AreEqual(top, Top(editor));
     }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", ".md");
 
+    // End, PageDown and the Edit key stop where the wheel does: the box's own scroll range is that of the longer file before.
+    [TestMethod] public void The_keys_do_not_scroll_a_shorter_file_into_nothing() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new Size(500, 307);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.PerformLayout();
+        var shorter = path + ".txt";
+        try
+        {
+            File.WriteAllText(shorter, "a\nb");
+            Wait(editor.Open(shorter));
+            int top = Top(editor);
+            editor.Page(1); Assert.AreEqual(top, Top(editor), "PageDown");
+            editor.ScrollToEnd(true); Assert.AreEqual(top, Top(editor), "End");
+            editor.ToEnd(); Assert.AreEqual(top, Top(editor), "Edit key");
+        }
+        finally { File.Delete(shorter); }
+    }, string.Concat(Enumerable.Repeat("words\n", 200)));
+
+    [TestMethod] public void Discarding_leaves_the_cursor_and_the_view() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 307);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.PerformLayout();
+        editor.Input.Select(3, 0); editor.Input.SelectedText = "x";
+        int top = Top(editor);
+        editor.Discard();
+        Assert.AreEqual(4, editor.Input.SelectionStart);
+        Assert.AreEqual(top, Top(editor));
+    }, string.Concat(Enumerable.Repeat("words\n", 200)));
+
+    // The last row of a table that ends the file is broken in two: the grid closes under both.
+    [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(300, 400);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        int last = editor.Input.GetPositionFromCharIndex(editor.Input.TextLength - 1).Y;
+        int under = Under(editor.Input).Where(c => c.Visible && c.Height < 5).Max(c => c.Top);
+        Assert.IsTrue(under > last + 10, $"bottom line {under}, last words at {last}");
+    }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {

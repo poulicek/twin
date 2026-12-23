@@ -19,6 +19,10 @@ internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, 
 // links. Nothing is added, removed or rewritten, so saving cannot change what was not typed. Pure; TextEditor paints it. Tests: tests/MarkdownStyleTests.cs.
 internal static class MarkdownStyle
 {
+    public static int LineIndex(string text, int at) => text.AsSpan(0, at).Count('\n');
+
+    public static int Offset(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
+
     public static bool IsCode(MdBlock b) => b is MdBlock.Code or MdBlock.Fence or MdBlock.Comment;
 
     // text: with "\n" line ends

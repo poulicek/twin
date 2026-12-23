@@ -4,6 +4,11 @@ namespace Twin;
 // Tests: tests/MarkdownKeysTests.cs.
 internal static class MarkdownKeys
 {
+    // Where a cursor put at `at` really goes: not into the unseen beginning of a list item or between the cells of a table. `from`: where a key took it
+    // from (-1: a click, or nothing), `left`: the key was Left.
+    public static int Place(string text, IReadOnlyList<MdLine> lines, int at, int from = -1, bool left = false) =>
+        MarkdownTable.Snap(text, MarkdownEdit.Snap(lines as List<MdLine> ?? lines.ToList(), at, left ? from : -1), from);
+
     // False: not taken here. True with no change: the key ends here and nothing happens. altGr: Ctrl+Alt is typing (€ is AltGr+E).
     public static bool TryPress(string text, int start, int length, Keys key, bool altGr, out MdChange? change)
     {

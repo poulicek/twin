@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
-    private bool _markdown, _filling, _styling, _loading, _wantEnd, _wentLeft, _keyed, _making, _converting, _undoing;
+    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 
@@ -44,7 +44,7 @@ internal sealed partial class TextEditor : Control
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         _box.GotFocus += (_, _) => { Restyle(); _worked = true; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
-        _box.MouseDown += (_, _) => _keyed = false;
+        _box.MouseDown += (_, _) => _keyed = _wentLeft = false;
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
         {
@@ -67,8 +67,7 @@ internal sealed partial class TextEditor : Control
         if (Box.Held) { _bar?.Hide(); return; }
         if (_markdown && _box.SelectionLength == 0)
         {
-            int at = _box.SelectionStart, to = MarkdownEdit.Snap(Lines(), at, _wentLeft ? _at : -1);
-            to = MarkdownTable.Snap(_box.Text, to, _keyed ? _at : -1);
+            int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -106,12 +105,12 @@ internal sealed partial class TextEditor : Control
             _doc = doc; _box.ReadOnly = doc == null;
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
-            if (_markdown) _box.Select(_at = MarkdownTable.Snap(_box.Text, MarkdownEdit.Snap(Lines(), 0, -1), -1), 0);
-            if (_wantEnd) ToEnd();
-            _wantEnd = false;
+            if (_markdown) _box.Select(_at = MarkdownKeys.Place(_box.Text, Lines(), 0), 0);
         }
         finally { _box.Hold(false); }
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
+        if (_wantEnd) ToEnd();      // (after the columns: they change the height)
+        _wantEnd = false;
         if (_finds) _find!.CanReplace = Writable;
         CountHits();
         _worked = _box.Focused;
@@ -130,8 +129,7 @@ internal sealed partial class TextEditor : Control
 
     private void Fill(string text)
     {
-        _filling = true;
-        try
+        During(Own.Filling, () =>
         {
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
@@ -140,8 +138,7 @@ internal sealed partial class TextEditor : Control
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
         _marks = new(_seen); _typedAt = -1; _worked = false;
-        }
-        finally { _filling = false; }
+        });
     }
 
     // Takes the keys (Tab), with `toEnd` the cursor behind the last character (the Edit key); else cursor and text stay where they are. A click puts the
@@ -156,12 +153,11 @@ internal sealed partial class TextEditor : Control
     public void ToEnd()
     {
         _box.Select(_box.TextLength, 0);
-        Scroll(7 /* SB_BOTTOM */);
+        _box.ToEnd();
     }
 
-    public void Page(int by) => Scroll(by < 0 ? 2 /* SB_PAGEUP */ : 3);
-    public void ScrollToEnd(bool end) => Scroll(end ? 7 : 6 /* SB_TOP */);
-    private void Scroll(int how) => SendMessage(_box.Handle, 0x115 /* WM_VSCROLL */, how, null);
+    public void Page(int by) => _box.Page(by);
+    public void ScrollToEnd(bool end) => _box.ToEnd(end);
 
     // Four figures wide: a tab.
     private double Four() => TextRenderer.MeasureText(new string('0', 40), Prose(), Size.Empty, TextFormatFlags.NoPadding).Width / 10.0;
@@ -203,8 +199,11 @@ internal sealed partial class TextEditor : Control
     public void Discard()
     {
         if (_doc == null) return;
+        int at = _box.SelectionStart, top = _box.ScrollAt.Y;
         _box.SelectAll();
-        AsItWas(() => { Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText); ToEnd(); });
+        AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
+        _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
+        _box.ScrollAt = new(0, top);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
         _ = Save();
     }
@@ -357,25 +356,6 @@ internal sealed partial class TextEditor : Control
             var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 5 /* in twentieths of a line */, LineSpacing = 24 };
             SelectAll();
             SendMessagePara(Handle, 0x447 /* EM_SETPARAFORMAT */, 0, ref f);
-        }
-
-        // Runs `change`, which moves the selection about, without it or anything half done being seen.
-        public void Unseen(Action change)
-        {
-            var doc = Document();
-            var scroll = ScrollAt;
-            Hold(true);
-            doc?.Freeze(IntPtr.Zero);
-            try { change(); }
-            finally
-            {
-                doc?.Unfreeze(IntPtr.Zero);
-                ScrollAt = scroll;      // (thawing, the box scrolls about)
-                BringInSight(far: false);
-                Hold(false);
-                if (doc != null) Marshal.ReleaseComObject(doc);
-                Invalidate();
-            }
         }
 
         // while the mouse is down in a box the box itself may be dragging some of its text about

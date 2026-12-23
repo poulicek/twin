@@ -77,15 +77,17 @@ internal sealed partial class TextEditor
         if (hit < 0) _box.Select(_box.SelectionStart, 0);
         else
         {
-            _making = true;      // (nothing on the way is a place of the cursor)
             try
             {
-                _showing = Hits()[hit];
-                Restyle();      // (first: the box moves a selection beside hidden text)
-                _box.Select(_showing, _find!.What.Text.Length);
-                _box.BringInSight();
+                During(Own.Making, () =>      // (nothing on the way is a place of the cursor)
+                {
+                    _showing = Hits()[hit];
+                    Restyle();      // (first: the box moves a selection beside hidden text)
+                    _box.Select(_showing, _find!.What.Text.Length);
+                    _box.BringInSight();
+                });
             }
-            finally { _showing = -1; _making = false; }
+            finally { _showing = -1; }
             Invalidate(Strip); UpdateBar(); PlaceRules();
         }
         CountHits();

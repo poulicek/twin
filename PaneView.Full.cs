@@ -39,11 +39,15 @@ internal sealed partial class PaneView
         v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
 
+    // Nothing to show any more, or the inline editor wants the place.
+    private bool ViewOver => _viewer is { } v && (Current == null || v == this && (_edit.Visible || InBox));
+
     // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no item under it.
     private void SyncFull()
     {
         if (_viewer is not { } v) return;
-        if (Current == null || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
+        if (ViewOver) { BeginInvoke(() => { if (ViewOver) CloseFull(); }); return; }      // (closing saves and moves the keys: after the paint)
+        if (Current == null) return;
         var it = Current!;
         string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
         if (now == _viewed) return;

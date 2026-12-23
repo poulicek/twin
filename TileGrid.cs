@@ -186,10 +186,8 @@ internal sealed class TileGrid
     // ---- the scrollbar ----
     public (int Y, int Height) Thumb(int track, int min)      // Height 0 = everything is visible
     {
-        if (MaxScroll == 0) return (0, 0);
-        int h = Math.Max(min, (int)((long)track * Height / Content));
-        return ((int)((long)Math.Max(0, track - h) * _scroll / MaxScroll), h);
+        return MaxScroll == 0 ? (0, 0) : ScrollThumb.Of(Content, Height, _scroll, track, min);
     }
 
-    public void Drag(int from, int by, int track, int min) => Scroll = from + (int)((long)by * MaxScroll / Math.Max(1, track - Thumb(track, min).Height));
+    public void Drag(int from, int by, int track, int min) => Scroll = from + (int)ScrollThumb.PosAt(by, track - Thumb(track, min).Height, MaxScroll, clamp: false);
 }

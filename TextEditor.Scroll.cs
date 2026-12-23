@@ -11,10 +11,11 @@ internal sealed partial class TextEditor
     internal Rectangle Thumb()
     {
         if (!_box.IsHandleCreated) return Rectangle.Empty;
-        long range = _box.Whole, page = _box.ClientSize.Height, track = Strip.Height - Px(8);
-        if (page <= 0 || page >= range || track <= Px(28)) return Rectangle.Empty;
-        int h = (int)Math.Max(Px(28), track * page / range);
-        int y = Strip.Top + Px(4) + (int)((track - h) * Math.Clamp(_box.ScrollAt.Y, 0, range - page) / (range - page));
+        int page = _box.ClientSize.Height, track = Strip.Height - Px(8);
+        if (page <= 0 || track <= Px(28)) return Rectangle.Empty;
+        var (at, h) = ScrollThumb.Of(_box.Whole, page, _box.ScrollAt.Y, track, Px(28));
+        if (h == 0) return Rectangle.Empty;
+        int y = Strip.Top + Px(4) + at;
         int w = _hoverThumb || _grab >= 0 ? Px(8) : Px(4);
         return new Rectangle(Width - Px(2) - w, y, w, h);
     }
@@ -24,9 +25,7 @@ internal sealed partial class TextEditor
         var t = Thumb();
         int room = Strip.Height - Px(8) - t.Height;
         if (t.IsEmpty || room <= 0) return;
-        var p = new Point(0, (int)((long)Math.Clamp(thumbTop - Strip.Top - Px(4), 0, room) * (_box.Whole - _box.ClientSize.Height) / room));
-        SendMessagePoint(_box.Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref p);
-        Invalidate(Strip);
+        _box.GoTo((int)ScrollThumb.PosAt(thumbTop - Strip.Top - Px(4), room, _box.Whole - _box.ClientSize.Height));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -60,6 +59,8 @@ internal sealed partial class TextEditor
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hoverThumb = false; Invalidate(Strip); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); SendMessage(_box.Handle, 0x20A /* WM_MOUSEWHEEL */, (nint)(e.Delta << 16), null); }
 
+    // Where the view stands is told and changed here alone: nothing else sends the box a scroll message, and none of them goes by the box's own scroll range
+    // (which stays that of a longer text when the next one fits in the view).
     private sealed partial class Box
     {
         private int _wheel;      // what of the wheel's turning has not moved the text yet (a touchpad turns it in small steps)
@@ -72,12 +73,31 @@ internal sealed partial class TextEditor
             _wheel += delta * notch;
             int by = _wheel / 120;
             _wheel -= by * 120;
-            if (by == 0) return;
+            if (by != 0) GoTo(ScrollAt.Y - by);
+        }
+
+        // To this many pixels from the top of the text, within its ends. (Past the end already, after a change: going up does not jump back to it.)
+        public void GoTo(int y)
+        {
             var at = ScrollAt;
-            int to = Math.Clamp(at.Y - by, 0, Math.Max(Most(), by > 0 ? at.Y : 0));
+            int to = Math.Clamp(y, 0, Math.Max(Most(), y < at.Y ? at.Y : 0));
             if (to == at.Y) return;
             ScrollAt = new(at.X, to);
             Scrolled?.Invoke();
+        }
+
+        public void Page(int by) => GoTo(ScrollAt.Y + by * Math.Max(Row, ClientSize.Height - Row));
+        public void ToEnd(bool end = true) => GoTo(end ? Most() : 0);
+
+        // The characters in sight, the first and the one behind the last.
+        public (int From, int To) InSight() => (GetCharIndexFromPosition(new Point(1, 1)),
+            Math.Min(TextLength, GetCharIndexFromPosition(new Point(Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1))) + 1));
+
+        // Under the row the character is on: the top of the next one, at the last the end of the text.
+        public int Below(int at)
+        {
+            int next = GetFirstCharIndexFromLine(GetLineFromCharIndex(at) + 1);
+            return next > at ? GetPositionFromCharIndex(next).Y : Whole - ScrollAt.Y;
         }
 
         // Where the shown part begins in the whole text, in pixels.
@@ -93,7 +113,7 @@ internal sealed partial class TextEditor
         private int _whole;
         protected override void OnContentsResized(ContentsResizedEventArgs e) { _whole = e.NewRectangle.Height; base.OnContentsResized(e); }
 
-        // How high the whole text is, as the box has laid it out. Asked anew: its scroll range stays that of a longer text when this one fits in the view.
+        // How high the whole text is, as the box has laid it out (asked anew).
         public int Whole { get { SendMessage(Handle, 0x441 /* EM_REQUESTRESIZE */, 0, null); return _whole; } }
 
         // The box does not stop at the end by itself: not further than the last line, whole, at the bottom. Stopping short of it, a click on that line
@@ -122,8 +142,7 @@ internal sealed partial class TextEditor
         public void BringInSight(bool far = true)
         {
             int from = SelectionStart, to = from + SelectionLength;
-            int next = GetFirstCharIndexFromLine(GetLineFromCharIndex(to) + 1);
-            int top = GetPositionFromCharIndex(from).Y, bottom = next > to ? GetPositionFromCharIndex(next).Y : Whole - ScrollAt.Y;
+            int top = GetPositionFromCharIndex(from).Y, bottom = Below(to);
             if (top >= 0 && bottom <= ClientSize.Height) return;
             var at = ScrollAt;
             int by = far ? top - ClientSize.Height / 3 : top < 0 || bottom - top > ClientSize.Height ? top : bottom - ClientSize.Height;
