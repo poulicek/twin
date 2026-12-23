@@ -253,6 +253,74 @@ public class TextEditorTests
         Assert.AreEqual((6, 3), (editor.Input.SelectionStart, editor.Input.SelectionLength));
     }, "one two one");
 
+    private static Color Back(TextEditor e, int at) { e.Input.Select(at, 1); return e.Input.SelectionBackColor; }
+
+    // All hits are coloured, also after typing, replacing and undoing, and nothing of it stays when the bar is closed.
+    [TestMethod] public void All_hits_are_coloured_while_the_bar_is_open() => OnItsThread((editor, _) =>
+    {
+        Replace(editor, "one", "x", "Aa");
+        Lit("one two one\nOne", 0, 1, 2, 8, 9, 10);
+        editor.Input.Select(3, 0); editor.Input.SelectedText = "s";
+        Lit("ones two one\nOne", 0, 1, 2, 9, 10, 11);
+        Replace(editor, "one", "x", "Replace all");
+        Lit("xs two x\nOne");
+        editor.Input.Undo();
+        Lit("ones two one\nOne", 0, 1, 2, 9, 10, 11);
+        Replace(editor, "one", "x", "Replace all");
+        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        Lit("xs two x\nOne");
+        editor.Input.Undo();
+        Lit("ones two one\nOne");
+
+        void Lit(string text, params int[] wanted)
+        {
+            Assert.AreEqual(text, editor.Input.Text);
+            CollectionAssert.AreEqual(wanted, Enumerable.Range(0, text.Length).Where(i => Back(editor, i).ToArgb() == TextEditor.HitColor.ToArgb()).ToArray(), text);
+        }
+    }, "one two one\nOne");
+
+    [TestMethod] public void Code_has_its_background_back_after_the_search() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        Color inline = Back(editor, 3), block = Back(editor, 15), paper = Back(editor, 0);
+        Assert.AreNotEqual(paper, inline);
+        Replace(editor, "code", "", "Aa");
+        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 3).ToArgb());
+        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 15).ToArgb());
+        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        Assert.AreEqual((inline.ToArgb(), block.ToArgb(), paper.ToArgb()), (Back(editor, 3).ToArgb(), Back(editor, 15).ToArgb(), Back(editor, 0).ToArgb()));
+    }, "a `code`\n\n```\ncode x\n```\n", ".md");
+
+    // Hits that come in sight by scrolling are coloured where the text then stands: it does not go back to the cursor.
+    [TestMethod] public void Scrolling_colours_what_comes_in_sight_and_stays_there() => OnItsThread((editor, _) =>
+    {
+        Replace(editor, "word", "", "Aa");
+        editor.Input.Focus(); editor.Input.Select(3, 0);
+        editor.ScrollToEnd(true);
+        int First() => editor.Input.GetCharIndexFromPosition(new Point(1, 1));
+        int seen = First();
+        Assert.IsTrue(seen > 10000);
+        editor.OpenFind(false); Wait(Task.Delay(100));
+        Assert.AreEqual(seen, First());
+        Assert.AreEqual((3, 0), (editor.Input.SelectionStart, editor.Input.SelectionLength));
+        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, editor.Input.TextLength - 5).ToArgb());
+    }, string.Concat(Enumerable.Repeat("a word\n", 3000)));
+
+    // Ctrl+F, then Ctrl+H: the same bar goes on with the same words, however the hit is written.
+    [TestMethod] public void Find_goes_over_to_replace_with_the_same_words() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.OpenFind(false);
+        var fields = Under(editor).OfType<FieldBox>().ToList();
+        fields[0].Text = "one";
+        Assert.AreEqual("One", editor.Input.SelectedText);
+        editor.OpenFind(true);
+        Assert.AreEqual("one", fields[0].Text);
+        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        editor.OpenFind(true);
+        Assert.AreEqual("one", fields[0].Text);
+    }, "One two one");
+
     // Words in hidden marks, in a list, a heading and a table: only they change, and the look stays.
     [TestMethod] public void Replacing_in_markdown_keeps_what_is_around() => OnItsThread((editor, path) =>
     {

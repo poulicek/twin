@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
-// TextEditor.Commands, find and replace: TextEditor.Find, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// TextEditor.Commands, find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -39,7 +39,7 @@ internal sealed partial class TextEditor : Control
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
         _box.Painted += PlaceRules;
-        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); };
+        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); LightSeen(); };
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
         _box.GotFocus += (_, _) => { Restyle(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => _keyed = false;
@@ -107,6 +107,7 @@ internal sealed partial class TextEditor : Control
         }
         finally { _box.Hold(false); }
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
+        if (_finds) _find!.Replacing = Writable;
         CountHits();
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
@@ -130,6 +131,7 @@ internal sealed partial class TextEditor : Control
         _box.Text = text; _seen = _box.Text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
+        if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
         }
         finally { _filling = false; }
     }
@@ -236,7 +238,7 @@ internal sealed partial class TextEditor : Control
         var p = Theme.P;
         BackColor = _box.BackColor = p.Back;
         if (_box.IsHandleCreated) _box.Theme();
-        if (_markdown) Restyle(true); else _box.ForeColor = p.Text;
+        if (_markdown) Restyle(true); else { _box.ForeColor = p.Text; _relight = _lit; Light(); }
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Colors(); }

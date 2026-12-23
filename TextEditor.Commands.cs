@@ -262,8 +262,7 @@ internal sealed partial class TextEditor
             t.Add("Delete table", () => Table(TableCmd.DeleteTable));
         }
         m.AddSeparator();
-        m.Add("Find\tCtrl+F", () => OpenFind(false));
-        if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));
+        m.Add(Writable ? "Find and replace\tCtrl+F" : "Find\tCtrl+F", () => OpenFind(false));
         m.Add("Select all\tCtrl+A", _box.SelectAll);
         if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
         m.Show(FindForm()?.Handle ?? Handle, screen);

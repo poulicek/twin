@@ -1,7 +1,7 @@
 namespace Twin;
 
-// TextEditor: finding and replacing (TextFind) in a bar above the text. Ctrl+F opens it, Ctrl+H with the replacing row; Enter / F3 the next hit, with Shift
-// the one before, Esc closes the bar. The hit is the box's selection; hidden marks of its line are shown, as on the cursor's line.
+// TextEditor: finding and replacing (TextFind) in a bar above the text. Ctrl+F opens it, Ctrl+H the same one with the cursor in the lower field; Enter / F3 the next hit, with Shift
+// the one before, Esc closes the bar. All hits are coloured (TextEditor.Hits). The hit is the box's selection; hidden marks of its line are shown, as on the cursor's line.
 internal sealed partial class TextEditor
 {
     private FindBar? _find;
@@ -26,12 +26,11 @@ internal sealed partial class TextEditor
             _find.Entered += () => { Restyle(); StatusChanged?.Invoke(); };
             Controls.Add(_find);
         }
-        bool open = _finds;
-        if (!_find.ContainsFocus && _box.SelectedText is { Length: > 0 } words && !words.Contains('\n') && !words.Contains('\t')) _find.What.Text = words;
-        if (!open || replace) _find.Replacing = replace && Writable;
+        if (!_find.ContainsFocus && _box.SelectedText is { Length: > 0 } words && !words.Contains('\n') && !words.Contains('\t') && HitAt() < 0) _find.What.Text = words;
+        _find.Replacing = Writable;
         _find.Visible = _finds = true;
         PerformLayout(); Invalidate();
-        var field = open && _find.Replacing && replace && _find.What.Text.Length > 0 ? _find.With : _find.What;
+        var field = replace && _find.Replacing && _find.What.Text.Length > 0 ? _find.With : _find.What;
         field.Input.Focus(); field.Input.SelectAll();
         CountHits();
     }
@@ -42,7 +41,7 @@ internal sealed partial class TextEditor
         var f = _find!;
         if (f.ContainsFocus) _box.Focus();      // (first: a hidden control would hand the keys to anybody)
         f.Visible = _finds = false;
-        PerformLayout(); Invalidate(); Restyle(); PlaceRules();
+        PerformLayout(); Invalidate(); Restyle(); Light(); PlaceRules();
     }
 
     private List<int> Hits()
@@ -57,6 +56,7 @@ internal sealed partial class TextEditor
 
     private void CountHits(string? done = null)
     {
+        Light();
         if (!_finds || _filling || _making) return;
         var f = _find!;
         int n = Hits().Count, at = HitAt();

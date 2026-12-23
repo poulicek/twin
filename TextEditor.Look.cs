@@ -37,6 +37,7 @@ internal sealed partial class TextEditor
         if (head >= keys.Count - tail) return;
         Painting(() => _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2)); }));
         LineUpColumns(lines);
+        _relight = _lit; Light();
     }
 
     private List<MdLine> Lines()
@@ -174,9 +175,8 @@ internal sealed partial class TextEditor
         float size = rule ? 1f : l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence || l.Block == MdBlock.Table && !table;
-        var rest = Theme.Blend(p.Back, p.Text, 0.08);
         var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
-        var back = l.Block == MdBlock.Code ? rest : p.Back;
+        var back = l.Block == MdBlock.Code ? CodeBack : p.Back;
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
@@ -193,7 +193,7 @@ internal sealed partial class TextEditor
             // in a table nothing may take less room than it has in the source, or the columns would not line up: what is not seen is painted out
             if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
-            else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, Theme.Blend(p.Back, p.Text, 0.08), MdLook.None);
+            else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
     }
@@ -275,6 +275,8 @@ internal sealed partial class TextEditor
         [PreserveSig] int Freeze(IntPtr count); [PreserveSig] int Unfreeze(IntPtr count);
         void BeginEditCollection(); void EndEditCollection();
         [PreserveSig] int Undo(int count, IntPtr done);
+        void Redo();
+        [PreserveSig] int Range(int from, int to, out ITextRange range);
     }
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageFormat(IntPtr h, int msg, nint w, ref CharFormat f);
