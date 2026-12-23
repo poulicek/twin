@@ -107,6 +107,11 @@ internal sealed partial class TextEditor
         void GetText(); void SetText(); void GetChar(); void SetChar(); void GetDuplicate(); void GetFormattedText(); void SetFormattedText();
         void GetStart(); void SetStart(); void GetEnd(); void SetEnd();
         [PreserveSig] int GetFont(out ITextFont font);
+        void SetFont(); void GetPara(); void SetPara(); void GetStoryLength(); void GetStoryType(); void Collapse(); void Expand(); void GetIndex(); void SetIndex(); void SetRange();
+        void InRange(); void InStory(); void IsEqual(); void Select(); void StartOf(); void EndOf(); void Move(); void MoveStart(); void MoveEnd();
+        void MoveWhile(); void MoveStartWhile(); void MoveEndWhile(); void MoveUntil(); void MoveStartUntil(); void MoveEndUntil();
+        void FindText(); void FindTextStart(); void FindTextEnd(); void Delete(); void Cut(); void Copy(); void Paste(); void CanPaste(); void CanEdit(); void ChangeCase();
+        [PreserveSig] int GetPoint(int what, out int x, out int y);
     }
 
     [ComImport, Guid("8CC497C3-A1DF-11CE-8098-00AA0047BE5D"), InterfaceType(ComInterfaceType.InterfaceIsDual)]

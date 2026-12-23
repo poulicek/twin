@@ -40,6 +40,7 @@ internal sealed partial class TextEditor : Control
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
         _box.Painted += PlaceRules;
+        _box.EmojiSeen = EmojiSeen;
         _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
@@ -134,7 +135,7 @@ internal sealed partial class TextEditor : Control
         {
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
-        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); _box.Select(0, 0); _box.ClearUndo();
+        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) WidenEmoji(_seen, 0, _seen.Length); _box.Select(0, 0); _box.ClearUndo();
         KeepZoom();
         _bar?.Hide();
         _looks = new(); _revealed = -1;
@@ -168,9 +169,11 @@ internal sealed partial class TextEditor : Control
     {
         if (_filling || _styling || _doc == null) return;
         if (_box.Text == _seen) return;      // (a new font or colour is no typing)
+        var before = _seen;
         _seen = _box.Text;
         _doc.Edit(Source(_seen));
         _typedAt = _box.SelectionStart;
+        WidenTyped(before, _seen);
         Restyle();
         CountHits();
         Spell();
@@ -281,6 +284,7 @@ internal sealed partial class TextEditor : Control
         {
             Text = ""; ClearUndo();
             SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 2 | 8 /* rich, many steps of undo */, null);
+            EmojiWidths();
             Font = Ui.Font(13f * DeviceDpi / 96f);      // the font of the file list
             ForeColor = Twin.Theme.P.Text;
             SelectionBullet = false; SelectionIndent = 0;
@@ -314,12 +318,13 @@ internal sealed partial class TextEditor : Control
             }
             bool held = Held;
             if (held) Dragging++;
-            try { base.WndProc(ref m); }
+            try { if (m.Msg == 0x0F /* WM_PAINT */) PaintWithEmoji(ref m); else base.WndProc(ref m); }
             finally { if (held) Dragging--; }
             switch (m.Msg)
             {
                 case 0x202 /* button up */: Released?.Invoke(); break;
                 case 0x201 or 0x203 when !Held: Released?.Invoke(); break;      // (the box took the release itself)
+                case 0x318 /* WM_PRINTCLIENT */: OverlayEmoji(m.WParam); break;
                 case 0x0F /* WM_PAINT */: Painted?.Invoke(); Scrolled?.Invoke(); break;
                 case 0x115: Scrolled?.Invoke(); break;
             }

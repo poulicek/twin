@@ -37,6 +37,15 @@ public class TextEditorTests
         Assert.AreEqual(at100, X(editor, "two"));
     }, "| a longer cell | two |\n|---|---|\n| three | four |\n", ".md");
 
+    [TestMethod] public void Emoji_grow_with_the_text() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(900, 300);
+        int Wide(string emoji) { int at = editor.Input.Text.IndexOf(emoji, StringComparison.Ordinal); return editor.Input.GetPositionFromCharIndex(at + emoji.Length).X - editor.Input.GetPositionFromCharIndex(at).X; }
+        var (one, two) = (Wide("✅"), Wide("😀"));
+        editor.ZoomTo(200);
+        Assert.AreEqual(2.0 * one, Wide("✅"), 3); Assert.AreEqual(2.0 * two, Wide("😀"), 3);
+    }, "a ✅ b 😀 c");
+
     [TestMethod] public void Zoom_leaves_the_top_line_in_place() => OnItsThread((editor, _) =>
     {
         editor.Size = new(500, 300);
@@ -435,6 +444,56 @@ public class TextEditorTests
         }
         finally { File.Delete(shorter); }
     }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
+
+    // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
+    [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int Yellow(string of)
+        {
+            int at = box.Text.IndexOf(of, StringComparison.Ordinal);
+            var start = box.GetPositionFromCharIndex(at); var end = box.GetPositionFromCharIndex(at + of.Length);
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            bool Is(int x, int y) => picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 };
+            // (three side by side: the edges of letters have colours, too)
+            return (from x in Enumerable.Range(start.X + 1, end.X - start.X - 2) from y in Enumerable.Range(start.Y, 20) where Is(x - 1, y) && Is(x, y) && Is(x + 1, y) select x).Count();
+        }
+        Assert.IsTrue(Yellow("🟡") > 30);
+        Assert.AreEqual(0, Yellow("words"));
+        box.Select(0, 5); Assert.IsTrue(Yellow("🟡") > 30);
+        box.Select(box.TextLength, 0); box.SelectedText = "💛";
+        Assert.IsTrue(Yellow("💛") > 30);
+        box.Undo();
+        Assert.AreEqual("a 🟡 words", box.Text);
+        Wait(editor.Save());
+        Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
+    }, "a 🟡 words", ".md");
+
+    // The box takes short ones (one character) from a narrower font of its own.
+    [TestMethod]
+    [DataRow(".txt")] [DataRow(".md")]
+    public void Short_emoji_are_as_wide_as_the_others(string ext) => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int Wide(string of) { int at = box.Text.IndexOf(of, StringComparison.Ordinal); return box.GetPositionFromCharIndex(at + of.Length).X - box.GetPositionFromCharIndex(at).X; }
+        int wide = Wide("💪");
+        Assert.AreEqual(wide, Wide("✅")); Assert.AreEqual(wide, Wide("⏳"));
+        box.Select(box.TextLength, 0); box.SelectedText = "⭐"; box.SelectedText = "x"; box.SelectedText = "y";
+        Assert.AreEqual(wide, Wide("⭐"));
+        Assert.AreEqual((box.TextLength, 0), (box.SelectionStart, box.SelectionLength));
+        box.Select(box.TextLength - 1, 1); Assert.AreEqual(Ui.Text, box.SelectionFont!.Name);      // (not the emoji's)
+        box.Select(box.TextLength, 0);
+        while (box.CanUndo) box.Undo();
+        Assert.AreEqual("a 💪✅⏳👍 b", box.Text);
+        Assert.AreEqual(wide, Wide("✅"));
+    }, "a 💪✅⏳👍 b", ext);
 
     // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
     [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
