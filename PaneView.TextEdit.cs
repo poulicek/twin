@@ -1,8 +1,8 @@
 namespace Twin;
 
 // PaneView: the F3 view of a text or Markdown file is the editor itself (TextEditor, a child control in the picture's place), so activating it moves
-// nothing. A click in it starts where it was clicked, the key of Cmd.Edit at the end, Tab only gives it the keys; Esc saves and goes back to the list. The arrows in the list
-// lead on to the next file, which finishes this one.
+// nothing. It is only read until F2 (TextEditor.Reading), the header's button or the key of Cmd.Edit (cursor at the end); Esc ends that, the next one closes the view. The arrows in the
+// list, Left and Right in the text lead on to the next file, which finishes this one. Active (_inView) is the view after F3, a click in it or Tab; over a picture the keys then still go to the list.
 internal sealed partial class PaneView
 {
     private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
@@ -11,30 +11,50 @@ internal sealed partial class PaneView
     private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
     private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
 
+    private bool _inView;                 // the view of this panel's item is the active one, not the list
+
     private bool EditorFocused => _editor?.ContainsFocus == true;
     private bool TextShown => _editor is { Visible: true };
     // The editor reaches over the header, where its find bar opens (TextEditor.Head).
     private void PlaceText()
     {
         int top = (_barH - _btn) / 2;
-        _editor!.Head(_barH - top, new Size(2 * _btn + Px(8), _btn));
+        PlaceViewButtons(true);
+        _editor!.Head(_barH - top, new Size(Width - Px(8) - ViewButtonsLeft + Px(6), _btn));
         _editor.Bounds = new(Px(8), top, Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - top - Px(4)));
     }
 
-    // Tab while the view is open: it, not the other panel. A picture cannot be activated, and Tab does nothing.
-    public bool ActivateView()
+    // Tab while the view is open goes between it and the list, not to the other panel.
+    public bool SwitchView()
     {
         if (_viewer == null) return false;
-        EditText(toEnd: false);
+        if (_inView && _viewer != this) LeaveView(); else EnterView();
         return true;
     }
 
+    private void EnterView()
+    {
+        if (_viewer is not { } v) return;
+        _inView = true;
+        if (KindOf(Current) == FullKind.Text) { v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
+        else Focus();
+        Invalidate(); v.Invalidate();
+    }
+
+    // The list has the keys.
+    private void LeaveView()
+    {
+        if (_viewer is { } v && v != this) { _inView = false; v.Invalidate(); Invalidate(); }
+        Focus();
+    }
+
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
-    public bool EditText(bool toEnd = true)
+    public bool EditText()
     {
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
         v.ShowText(PathOf(Current!), StampOf(Current!));
-        v._editor!.Activate(toEnd);
+        _inView = true;
+        v._editor!.BeginEdit(toEnd: true);
         return true;
     }
 
@@ -46,7 +66,7 @@ internal sealed partial class PaneView
         {
             _editor = new TextEditor { Visible = false };
             _editor.StatusChanged += Invalidate;
-            _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
+            _editor.Enter += (_, _) => { if (_of is { } src) { src._inView = true; src.Invalidate(); } };      // (a click in it)
             _editor.Converted += Converted;
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
@@ -74,8 +94,8 @@ internal sealed partial class PaneView
         var src = _of; bool focused = EditorFocused;
         _editing = "";
         var last = _editor.Finish();
+        if (focused) (src ?? this).Focus();      // (first: hidden, it would hand the keys to this panel, which would close the view)
         _editor.Visible = false;
-        if (focused) (src ?? this).Focus();
         var problem = await last;
         if (problem.Length > 0 && !IsDisposed) (src ?? this).ShowMessage(problem, keep: true);
         return problem;

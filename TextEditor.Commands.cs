@@ -62,7 +62,7 @@ internal sealed partial class TextEditor
             if (doc != _doc) return;
             if (made == null) { Say(why); return; }
             (_doc, _path, _markdown) = (made, to, true);
-            _box.ReadOnly = false;
+            Lock();
             Converted?.Invoke(path, to);
             _box.Focus();
             Restyle(true);
@@ -74,7 +74,7 @@ internal sealed partial class TextEditor
         finally
         {
             _converting = false;
-            if (doc == _doc) _box.ReadOnly = false;      // (not converted: the same text goes on)
+            if (doc == _doc) Lock();      // (not converted: the same text goes on)
         }
     }
 
@@ -152,6 +152,7 @@ internal sealed partial class TextEditor
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+        if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
@@ -164,7 +165,7 @@ internal sealed partial class TextEditor
         {
             case Keys.Back or Keys.Delete or Keys.Enter or (Keys.Control | Keys.Enter) when ClearCells(): return true;
             case Keys.Shift | Keys.Enter when Writable: Insert("\n"); return true;      // (plain text: a line end like any other)
-            case Keys.Escape: Done?.Invoke(); return true;
+            case Keys.Escape: EndEditing(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.F: OpenFind(false); return true;
             case Keys.Control | Keys.H: OpenFind(true); return true;
@@ -241,6 +242,7 @@ internal sealed partial class TextEditor
     private void AddEditing(NativeMenu m)
     {
         bool some = _box.SelectionLength > 0;
+        if (!Edits && CanEdit) { m.Add("Edit\tF2", () => BeginEdit()); m.AddSeparator(); }
         m.Add("Cut\tCtrl+X", Cut, some && Writable);
         m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
         if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);

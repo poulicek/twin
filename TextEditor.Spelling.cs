@@ -1,7 +1,7 @@
 namespace Twin;
 
 // TextEditor: misspelt words get the box's own red wavy line, and a right click on one offers better ones. Checked is what is in sight and a little
-// around it, from the moment the text is first clicked into (a text only looked at has no lines), but not the word being typed. Which words: SpellWords, what is right:
+// around it, while the text is edited (one only read has no lines), but not the word being typed. Which words: SpellWords, what is right:
 // SpellCheck. The lines are a look only, kept out of the text and of the undo history.
 internal sealed partial class TextEditor
 {
@@ -15,7 +15,7 @@ internal sealed partial class TextEditor
     private const int Around = 3000;      // characters checked before and after what is in sight
     private readonly System.Windows.Forms.Timer _look = new() { Interval = 60 };
     private SpellMarks _marks = new("");
-    private bool _worked, _asking;        // clicked into since it was opened; the languages are being asked
+    private bool _worked, _asking;        // it is edited, with the keys here; the languages are being asked
     private int _typedAt = -1;            // where the last typing ended, while the cursor is there
     private int _from, _to;               // what was checked last
 

@@ -1,0 +1,96 @@
+using System.Runtime.InteropServices;
+using Twin;
+
+namespace Twin.Tests;
+
+// F3 over two panels: which one is active, and what the keys do there.
+[TestClass]
+[DoNotParallelize]
+public class ViewFocusTests
+{
+    [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+
+    internal static void Pump(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) Application.DoEvents(); }
+    internal static void Until(Func<bool> done, string what) { for (int i = 0; i < 100 && !done(); i++) Pump(50); Assert.IsTrue(done(), what); }
+
+    // As the message loop does it: to the control that has the keys, then up to the window.
+    internal static bool Press(Keys key)
+    {
+        var to = Control.FromHandle(GetFocus())!;
+        var m = Message.Create(to.Handle, 0x100 /* WM_KEYDOWN */, (nint)key, 0);
+        bool done = to.PreProcessMessage(ref m);
+        Pump(60);
+        return done;
+    }
+
+    private static void WithPanels(Action<PaneView, PaneView, string> test)
+    {
+        Exception? error = null;
+        var t = new Thread(() =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "vf" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                WindowsFormsSynchronizationContext.AutoInstall = false;
+                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "a.txt"), "first"); File.WriteAllText(Path.Combine(dir, "b.txt"), "second");
+                using (var picture = new Bitmap(40, 30)) picture.Save(Path.Combine(dir, "c.png"));
+                using var f = new Form { Width = 900, Height = 500 };
+                var l = new PaneView { Bounds = new(0, 0, 440, 450) }; var r = new PaneView { Bounds = new(445, 0, 440, 450) };
+                l.Across = () => r; r.Across = () => l;
+                f.Controls.Add(l); f.Controls.Add(r); f.Show();
+                l.Navigate(dir, "a.txt"); r.Navigate(Path.GetTempPath());
+                Until(() => l.Current?.Name == "a.txt", "listed");
+                l.Focus(); Pump(50);
+                test(l, r, dir);
+                l.CloseFull(); Pump(200);
+            }
+            catch (Exception ex) { error = ex; }
+            finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+        }) { IsBackground = true };
+        t.SetApartmentState(ApartmentState.STA); t.Start();
+        if (!t.Join(TimeSpan.FromSeconds(60))) Assert.Fail("The window did not answer within 60 s");
+        if (error != null) Assert.Fail(error.ToString());
+    }
+
+    private static TextEditor Editor(PaneView p) => p.Controls.OfType<TextEditor>().Single();
+
+    [TestMethod] public void F3_activates_the_text_without_editing_F2_edits_and_Esc_goes_back_step_by_step() => WithPanels((l, r, dir) =>
+    {
+        Assert.IsTrue(l.ToggleFull());
+        Until(() => r.ContainsFocus, "the view has the keys");
+        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        Assert.IsFalse(e.Edits); Assert.IsFalse(r.Editing, "the window's keys still work");
+        Press(Keys.X); Assert.AreEqual("first", e.Input.Text);
+        Press(Keys.F2);
+        Assert.IsTrue(e.Edits); Assert.IsTrue(r.Editing);
+        Press(Keys.Escape);
+        Assert.IsFalse(e.Edits); Assert.IsTrue(r.ContainsFocus); Assert.IsTrue(r.ShowsOther);
+        Press(Keys.Escape);
+        Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused, "the list has the keys again");
+    });
+
+    // The view stays the active one from file to file, whatever it shows.
+    [TestMethod] public void Right_goes_on_to_the_next_file_and_the_view_stays_active() => WithPanels((l, r, _) =>
+    {
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        var e = Editor(r);
+        Press(Keys.F2); Press(Keys.Escape);
+        Press(Keys.Right); Until(() => e.Input.Text == "second", "the next text");
+        Assert.IsTrue(r.ContainsFocus); Assert.IsFalse(e.Edits);
+        Press(Keys.Right); Until(() => !e.Visible, "the picture");
+        Assert.IsTrue(r.ShowsOther); Assert.AreEqual("c.png", l.Current!.Name); Assert.IsTrue(l.Focused);
+        Press(Keys.Left); Until(() => r.ContainsFocus, "the text takes the keys again");
+        Assert.AreEqual("b.txt", l.Current!.Name);
+    });
+
+    [TestMethod] public void Switching_goes_between_the_view_and_the_list() => WithPanels((l, r, _) =>
+    {
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        l.SwitchView(); Pump(60); Assert.IsTrue(l.Focused); Assert.IsTrue(r.ShowsOther);
+        Press(Keys.Down); Until(() => Editor(r).Input.Text == "second", "the arrows go on in the list");
+        Assert.IsTrue(l.Focused, "and the list keeps the keys");
+        l.SwitchView(); Pump(60); Assert.IsTrue(r.ContainsFocus); Assert.IsFalse(Editor(r).Edits);
+    });
+}

@@ -1,0 +1,54 @@
+namespace Twin;
+
+// The bar between the two panels: dragged (only once the mouse has really moved, so a double click is no drag) and double clicked.
+internal sealed class SplitBar : Control
+{
+    private int _from; private bool _drags;
+    public event Action<int>? Dragged;       // x in parent coordinates
+    public event Action? DoubleClicked;
+    public SplitBar() { Cursor = Cursors.SizeWE; SetStyle(ControlStyles.Selectable, false); TabStop = false; }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); _from = Left + e.X; _drags = false; }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (e.Button != MouseButtons.Left) return;
+        _drags |= Math.Abs(Left + e.X - _from) >= SystemInformation.DragSize.Width;
+        if (_drags) Dragged?.Invoke(Left + e.X);
+    }
+    protected override void OnDoubleClick(EventArgs e) { base.OnDoubleClick(e); DoubleClicked?.Invoke(); }
+    protected override void OnPaint(PaintEventArgs e) => e.Graphics.Clear(Theme.P.Surround);
+}
+
+// How the width is shared: the left panel's part. While one panel shows the F3 view of the other's item it can be enlarged, as far as dragging goes; the user's own
+// division comes back when that is switched off or the view closes, and it is the one that is saved. Pure. Tests: tests/SplitRatioTests.cs.
+internal sealed class SplitRatio(double saved)
+{
+    private const double Least = 0.15, Most = 1 - Least;
+    private bool? _left;      // the enlarged panel is the left one; null = none is
+
+    public double Own { get; private set; } = Math.Clamp(saved, Least, Most);
+    public double Now => _left is { } left ? Limit(left) : Own;
+    private static double Limit(bool left) => left ? Most : Least;
+
+    // Also when it was dragged that far.
+    public bool Enlarged(bool left) => Now == Limit(left);
+
+    public void Drag(double to)
+    {
+        _left = null;
+        Own = Math.Clamp(to, Least, Most);
+        if (Math.Abs(Own - 0.5) < 0.012) Own = 0.5;      // sticky centre
+    }
+
+    // On the bar. viewLeft: the panel with the view is the left one; null = no view is open: both the same.
+    public void DoubleClick(bool? viewLeft) { if (viewLeft is { } left) Toggle(left); else { _left = null; Own = 0.5; } }
+
+    public void Toggle(bool left)
+    {
+        if (!Enlarged(left)) { _left = left; return; }
+        _left = null;
+        if (Enlarged(left)) Own = 0.5;      // (dragged there: there is nothing else to go back to)
+    }
+
+    public void ViewClosed() => _left = null;
+}

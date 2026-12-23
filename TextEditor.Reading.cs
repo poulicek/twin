@@ -1,0 +1,109 @@
+using System.Runtime.InteropServices;
+
+namespace Twin;
+
+// TextEditor: a text is read until it is asked to be edited (F2, the host's button), and again after Esc. While it is read the box is locked, shows no
+// cursor, no marks and no wavy lines, and the keys are those of ReadKeys.
+internal sealed partial class TextEditor
+{
+    private bool _edits;
+
+    public bool Edits => _edits && CanEdit;
+    public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
+    public bool Typing => ContainsFocus && (_edits && !_box.ReadOnly || Finding);      // the keys are text
+
+    private void Lock() => _box.ReadOnly = _doc == null || !_edits;
+
+    // Edits the text and takes the keys. The cursor stays where it was (out of sight: it goes to what is seen), or goes `toEnd`. A text that cannot be edited only takes the keys.
+    public void BeginEdit(bool toEnd = false)
+    {
+        if (!CanEdit) { Activate(false); return; }
+        bool was = Edits;
+        _edits = true;
+        if (!_loading) Lock();
+        if (!was && !toEnd && !_loading) CursorInSight();
+        Activate(toEnd);
+        ModeChanged();
+    }
+
+    // Back to reading; what was typed is saved.
+    public void EndEditing()
+    {
+        if (!_edits || _converting) return;
+        _box.Focus();      // (first: the replacing row goes)
+        _edits = false;
+        if (!_loading) Lock();
+        _ = Save();
+        ModeChanged();
+    }
+
+    private void ModeChanged()
+    {
+        _worked = Edits;
+        if (_find != null) _find.CanReplace = Writable;
+        Restyle(); UpdateBar(); Spell(); CountHits();
+        StatusChanged?.Invoke();
+    }
+
+    private void CursorInSight()
+    {
+        if (!_box.IsHandleCreated || _box.SelectionLength > 0) return;
+        int y = _box.GetPositionFromCharIndex(_box.SelectionStart).Y;
+        if (y >= 0 && y < _box.ClientSize.Height) return;
+        int at = _box.InSight().From;
+        if (_box.GetPositionFromCharIndex(at).Y < 0 && _box.GetFirstCharIndexFromLine(_box.GetLineFromCharIndex(at) + 1) is var next && next > at) at = next;      // (the first whole row)
+        var top = _box.ScrollAt;
+        _box.Select(at, 0);
+        _box.ScrollAt = top;
+    }
+
+    // False = the key is not for this control, null = the box does with it what it does.
+    private bool? Read(Keys keyData)
+    {
+        switch (ReadKeys.Of(keyData, _finds))
+        {
+            case ReadKey.Host: return false;
+            case ReadKey.Box: return null;
+            case ReadKey.LineUp: _box.Rows(-2); break;
+            case ReadKey.LineDown: _box.Rows(2); break;
+            case ReadKey.PageUp: Page(-1); break;
+            case ReadKey.PageDown: Page(1); break;
+            case ReadKey.Top: ScrollToEnd(false); break;
+            case ReadKey.End: ScrollToEnd(true); break;
+            case ReadKey.Edit: BeginEdit(); break;
+            case ReadKey.Find: OpenFind(false); break;
+            case ReadKey.Replace: BeginEdit(); OpenFind(true); break;
+            case ReadKey.CloseFind: CloseFind(); break;
+            case ReadKey.Next: FindNext(false); break;
+            case ReadKey.Previous: FindNext(true); break;
+            case ReadKey.Copy: Copy(); break;
+            case ReadKey.CopySource: Copy(asSource: true); break;
+            case ReadKey.SelectAll: _box.SelectAll(); break;
+            case ReadKey.Discard: if (Changed) Discard(); break;
+        }
+        return true;
+    }
+
+    // The box shows its cursor in a locked text, too: it is hidden there, once each time the box makes it.
+    private sealed partial class Box
+    {
+        private bool _caretHid;
+
+        public void Rows(int by) => GoTo(ScrollAt.Y + by * Row);
+
+        protected override void OnReadOnlyChanged(EventArgs e) { base.OnReadOnlyChanged(e); Caret(); }
+        protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); _caretHid = false; }      // (it is gone)
+
+        private void Caret()
+        {
+            if (!IsHandleCreated || !Focused) return;
+            if (!ReadOnly) { if (_caretHid) ShowCaret(Handle); _caretHid = false; return; }
+            var i = new ThreadInfo { Size = Marshal.SizeOf<ThreadInfo>() };
+            if (GetGUIThreadInfo(GetCurrentThreadId(), ref i) && i.Caret == Handle && (i.Flags & 1 /* GUI_CARETBLINKING */) != 0 && HideCaret(Handle)) _caretHid = true;
+        }
+
+        [StructLayout(LayoutKind.Sequential)] private struct ThreadInfo { public int Size, Flags; public IntPtr Active, Focus, Capture, Menu, Move, Caret; public int L, T, R, B; }
+        [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref ThreadInfo info);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    }
+}

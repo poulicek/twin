@@ -14,6 +14,7 @@ internal sealed partial class PaneView
         if (_edit.Visible && keyData is Keys.Tab or (Keys.Shift | Keys.Tab)) { if (_ses != null) { _ses.Key(EditSession.EditKey.Tab); ShowSession(); } return true; }      // Tab confirms the suggestion, it does not leave the editor
         if (Editing) return base.ProcessCmdKey(ref msg, keyData);
         if (Intercept?.Invoke(keyData) == true) return true;
+        if (_of is { } src && src != this) return src.HandleKey(keyData) || base.ProcessCmdKey(ref msg, keyData);      // (a text that is read has the focus: the files are the list's)
         if (HandleKey(keyData)) return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
