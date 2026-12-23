@@ -67,6 +67,7 @@ internal sealed class Updater : IDisposable
     public async Task CheckAsync(bool manual)
     {
         if (_busy) return;
+        if (TestBuild.Name is { } test) { if (manual) Result?.Invoke($"This is the test build \"{test}\": it does not update itself."); return; }
         _busy = true;
         try
         {

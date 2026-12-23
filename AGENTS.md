@@ -15,6 +15,7 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - Do not repeat a rule in a second place; ask the module that owns it (`OnlineServices`, `PaneLocation`, `FileRoute`, `ItemPlaces`).
 - No packages in the app. Use what Windows offers before drawing something new.
 - **Docs are part of the change.** When you add, move, split or remove a module or a behaviour, update its line in ARCHITECTURE.md / PROJECT_CONTEXT.md in the same commit. State what is true now; no history.
+- **Every worktree is tried on its own.** Test builds are made with `tools\Test-Build.ps1` from that worktree's branch alone: never merge or combine branches for a build. Merge into `main` only when the user explicitly asks for it.
 - Commit after each round; push and release only when asked. Nothing personal in the repo (names, employer, local paths).
 
 ## Stack and commands
@@ -23,7 +24,8 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); one test or class: add `--filter "FullyQualifiedName~Variables_are_filled_in"`. There is no linter.
 - A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
 - Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
-- Local install: `powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1`. In a tool shell of the Claude desktop app, writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 goes around it through the admin share.
+- Build to try: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Build.ps1 -Name <short session name> -Launch`. It goes to `bin\test\<name>\` and shows `[<name>]` in the window title; the installed Twin stays as it is.
+- Local install (only when asked to install): `powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1`. In a tool shell of the Claude desktop app, writes to %LOCALAPPDATA% land in a per-package copy; Publish.ps1 goes around it through the admin share.
 - Data in `%LOCALAPPDATA%\Twin`: `settings.json`, `online.dat` (OneDrive sign-in, DPAPI), `google.dat` (Google Drive sign-in, DPAPI), `update.log`, `error.log` (unhandled UI errors), `recovered\` (edited texts that could not be saved).
 - Use what Windows offers (dialogs, menus, progress window, file operations) before drawing something new.
 

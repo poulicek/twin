@@ -34,6 +34,8 @@
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
     <Compile Remove="tools/**;tests/**;.claude/**" />
     <InternalsVisibleTo Include="Twin.Tests" />
+    <!-- a test build of one branch: tools\Test-Build.ps1 -->
+    <AssemblyMetadata Include="TestName" Value="$(TestName)" Condition="'$(TestName)' != ''" />
   </ItemGroup>
 
 </Project>

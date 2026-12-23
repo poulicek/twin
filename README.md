@@ -100,6 +100,7 @@ local folders, Drive and OneDrive, rename, new folders and files, delete, drag a
 dotnet build Twin.csproj -c Release
 dotnet test tests/Twin.Tests.csproj -c Release
 powershell -NoProfile -ExecutionPolicy Bypass -File Publish.ps1   # installs to %LOCALAPPDATA%\Twin
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Build.ps1 -Launch   # tries this branch without installing
 ```
 
 Releases are built by GitHub Actions when a `vX.Y.Z` tag is pushed (published as a pre-release; promoting it to

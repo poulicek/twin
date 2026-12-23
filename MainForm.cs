@@ -195,7 +195,7 @@ internal sealed partial class MainForm : ThemedForm
 
         Theme.Mode = _s.Theme;
         Theme.Init(SynchronizationContext.Current);
-        Text = "Twin";
+        Text = TestBuild.Title("", TestBuild.Name);
         try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")!); } catch { }
         MinimumSize = new Size(Px(360), Px(400));
         BackColor = Theme.P.Surround;
@@ -407,7 +407,7 @@ internal sealed partial class MainForm : ThemedForm
 
     private void UpdateTitle()
     {
-        Text = PaneLocation.TitleOf(_active.Path) + " - Twin";
+        Text = TestBuild.Title(PaneLocation.TitleOf(_active.Path), TestBuild.Name);
     }
 
     // ---- closing while file work is running -----------------------------------------------------------------------
