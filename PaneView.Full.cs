@@ -3,8 +3,8 @@ using System.Drawing.Drawing2D;
 namespace Twin;
 
 // PaneView: F3 over a file with a thumbnail, or a text or Markdown file: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
-// (rules: FullView, the pictures: Thumbnails.Full, the text: PaneView.TextEdit). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from one such file to the next,
-// over the others. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
+// (rules: FullView, the pictures: Thumbnails.Full, the text: PaneView.TextEdit). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from file to file, over the folders;
+// a file with nothing to show leaves the view empty. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
 internal sealed partial class PaneView
 {
     public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
@@ -16,12 +16,12 @@ internal sealed partial class PaneView
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
     private FullKind KindOf(Entry? e) => e == null ? FullKind.None : FullView.KindOf(e, _loc, PathOf(e));
-    private bool Takes(Entry? e) => KindOf(e) != FullKind.None;
-    // F3. False when the cursor item has no thumbnail to show (the key then does what it usually does).
+    private bool Takes(Entry? e) => FullView.Takes(KindOf(e));
+    // F3. False when the cursor item has nothing to show (the key then does what it usually does).
     public bool ToggleFull()
     {
         if (_viewer != null) { CloseFull(); return true; }
-        if (!Takes(Current)) return false;
+        if (!FullView.Opens(KindOf(Current))) return false;
         var v = Across?.Invoke() ?? this;
         v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
         _viewer = v; v._of = this; _qs = ""; _viewed = "";
@@ -40,7 +40,7 @@ internal sealed partial class PaneView
         v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
 
-    // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no picture under it.
+    // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no file under it.
     private void SyncFull()
     {
         if (_viewer is not { } v) return;
@@ -75,7 +75,7 @@ internal sealed partial class PaneView
         if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
-    // While the picture is shown the arrows lead through the pictures; over this panel the other keys that would move the hidden cursor do nothing.
+    // While the picture is shown the arrows lead through the files; over this panel the other keys that would move the hidden cursor do nothing.
     private bool FullKey(Keys keyData)
     {
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
@@ -106,7 +106,8 @@ internal sealed partial class PaneView
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         PlaceClose(room);
-        if (src.KindOf(it) == FullKind.Text)
+        var kind = src.KindOf(it);
+        if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) _editor.Bounds = TextBounds;
@@ -119,10 +120,16 @@ internal sealed partial class PaneView
         string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
         TextRenderer.DrawText(g, caption, _small, Rectangle.FromLTRB(Px(12), room.Y, _rClose.Left - Px(6), room.Bottom), p.Dim, Gfx.Cell);
         if (area.Width <= 0 || area.Height <= 0) return true;
+        if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
+        {
+            Thumbnails.Shared.OnScreen(_fullOwner, []);
+            DrawNothing(g, p, area);
+            DrawClose(g, p); return true;
+        }
 
         var near = new List<(Entry E, string Path)>();
         foreach (int by in new[] { 1, -1 }) if (FullView.Step(src._items, src._cursor, by, src.Takes) is var n && n != src._cursor) near.Add((src._items[n], src.PathOf(src._items[n])));
-        near.RemoveAll(t => src.KindOf(t.E) == FullKind.Text);      // (a text has no picture to have ready)
+        near.RemoveAll(t => src.KindOf(t.E) != FullKind.Picture);      // (only a picture is to be had ready)
         // A local picture's own size and orientation are read before its thumbnail is asked for, the neighbours' too: a thumbnail that arrives first
         // would pass for the picture's size.
         var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0 && Media.Is(t.E)).ToList() : new();
@@ -131,7 +138,7 @@ internal sealed partial class PaneView
         var pic = local && media && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, Math.Max(area.Width, area.Height), near);
         if (pic == null)
         {
-            if (Thumbnails.Shared.Missing(it, path, Math.Max(area.Width, area.Height))) TextRenderer.DrawText(g, "No thumbnail", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (Thumbnails.Shared.Missing(it, path, Math.Max(area.Width, area.Height))) DrawNothing(g, p, area);
             else Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim);
             DrawClose(g, p); return true;
         }
@@ -145,6 +152,8 @@ internal sealed partial class PaneView
         DrawClose(g, p);
         return true;
     }
+
+    private void DrawNothing(Graphics g, Palette p, Rectangle area) => TextRenderer.DrawText(g, "No thumbnail", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
     // The × at the right end of the status line, out of the way of the picture and of a text's scroll bar.
     private void PlaceClose(Rectangle room) => _rClose = new Rectangle(room.Right - Px(8) - (room.Height - Px(6)), room.Y + Px(3), room.Height - Px(6), room.Height - Px(6));
