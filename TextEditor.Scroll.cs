@@ -90,8 +90,11 @@ internal sealed partial class TextEditor
         public void ToEnd(bool end = true) => GoTo(end ? Most() : 0);
 
         // The characters in sight, the first and the one behind the last.
-        public (int From, int To) InSight() => (GetCharIndexFromPosition(new Point(1, 1)),
-            Math.Min(TextLength, GetCharIndexFromPosition(new Point(Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1))) + 1));
+        // (asked of the box itself: GetCharIndexFromPosition copies the whole text at every call)
+        public (int From, int To) InSight() => (CharAt(new Point(1, 1)),
+            Math.Min(TextLength, CharAt(new Point(Math.Max(1, ClientSize.Width - 1), Math.Max(1, ClientSize.Height - 1))) + 1));
+
+        private int CharAt(Point p) => (int)SendMessagePoint(Handle, 0xD7 /* EM_CHARFROMPOS */, 0, ref p);
 
         // Under the row the character is on: the top of the next one, at the last the end of the text.
         public int Below(int at)

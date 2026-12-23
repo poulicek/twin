@@ -601,6 +601,20 @@ public class TextEditorTests
         Assert.IsTrue(under > last + 10, $"bottom line {under}, last words at {last}");
     }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", ".md");
 
+    // The lines of a list are one child over the text, taller than the view: the box takes it along when it scrolls, and it goes on covering the view.
+    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(400, 300);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        for (int i = 0; i < 20; i++)
+        {
+            var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
+            Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
+            editor.Wheel(-240); Wait(Task.Delay(100));
+        }
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {
