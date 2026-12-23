@@ -15,7 +15,7 @@ internal sealed partial class TextEditor
         var from = _box.GetPositionFromCharIndex(_box.SelectionStart);
         var to = _box.GetPositionFromCharIndex(_box.SelectionStart + _box.SelectionLength);
         int y = _box.Top + from.Y - _bar.Height - Px(4);
-        if (y < BarHeight) y = _box.Top + Math.Max(to.Y, 0) + Px(28);
+        if (y < BarHeight) y = _box.Top + Math.Max(to.Y, 0) + Zoomed(28);
         _bar.Location = new Point(Math.Clamp(_box.Left + from.X - Px(8), Px(4), Math.Max(Px(4), Width - _bar.Width - Px(12))), Math.Clamp(y, BarHeight, Math.Max(BarHeight, Height - _bar.Height)));
         _bar.Show();
         _bar.BringToFront();

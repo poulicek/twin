@@ -11,7 +11,7 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private enum ViewButton { None, Close, Find, Discard }
+    private enum ViewButton { None, Close, Find, Discard, ZoomOut, ZoomReset, ZoomIn }
     private Rectangle _rClose, _rFind;   // the buttons of the view's header (find: over a text)
     private ViewButton _hoverView;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
@@ -113,10 +113,10 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) PlaceText();
-            DrawTextFoot(g, p, room, _editor?.Status ?? "", _editor?.Changed == true);
+            DrawTextFoot(g, p, DrawZoom(g, p, room), _editor?.Status ?? "", _editor?.Changed == true);
             return true;
         }
-        _rDiscard = Rectangle.Empty;
+        _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
         if (sized) TextRenderer.DrawText(g, $"{it.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         if (area.Width <= 0 || area.Height <= 0) return true;
@@ -173,7 +173,7 @@ internal sealed partial class PaneView
         Gfx.Glyph(g, "\uE8BB", _iconsSmall, _rClose, p.Text);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -185,8 +185,13 @@ internal sealed partial class PaneView
             case ViewButton.Close: _of!.CloseFull(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
+            case ViewButton.ZoomOut: _editor?.ZoomBy(-1); break;
+            case ViewButton.ZoomIn: _editor?.ZoomBy(1); break;
+            case ViewButton.ZoomReset: _editor?.ZoomTo(TextZoom.Normal); break;
             default: return false;
         }
+        HoverView(at);      // (at an end, or at 100%, it is no button any more)
+        return true;
     }
 
     // The mouse over a panel that shows a view.
@@ -200,6 +205,9 @@ internal sealed partial class PaneView
             ViewButton.Close => EditorFocused ? "Close preview" : "Close preview (Esc)",      // (from the text Esc goes back to the list first)
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
+            ViewButton.ZoomOut => EditorFocused ? "Zoom out (Ctrl+−)" : "Zoom out (Ctrl + wheel)",      // (in the list the keys have other meanings)
+            ViewButton.ZoomIn => EditorFocused ? "Zoom in (Ctrl++)" : "Zoom in (Ctrl + wheel)",
+            ViewButton.ZoomReset => EditorFocused ? "Back to 100% (Ctrl+0)" : "Back to 100%",
             _ => "",
         };
         _tip.Hide(this); _tip.SetToolTip(this, _tipText.Length > 0 ? _tipText : null);

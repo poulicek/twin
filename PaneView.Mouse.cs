@@ -292,7 +292,8 @@ internal sealed partial class PaneView
         base.OnMouseWheel(e);
         if (_of is { } src)      // over a picture the wheel goes to the next one, over a text it scrolls
         {
-            if (!TextShown && e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1);
+            if (TextShown) { if ((ModifierKeys & Keys.Control) != 0) _editor!.ZoomWheel(e.Delta); }
+            else if (e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1);
             return;
         }
         if (Tiles) { TileWheel(e); return; }

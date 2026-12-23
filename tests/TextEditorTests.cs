@@ -7,6 +7,47 @@ namespace Twin.Tests;
 [DoNotParallelize]
 public class TextEditorTests
 {
+    private static int X(TextEditor e, string word) => e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal)).X;
+
+    // The size is only how the text is seen: the source stays, columns stand under each other, and the next file is as large.
+    [TestMethod] public void Zoom_keeps_text_and_columns_and_goes_back_to_100() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new(900, 500);
+        var text = editor.Input.Text;
+        editor.ZoomTo(110); editor.ZoomTo(100);      // (opened before it had a size: the columns are measured now)
+        int at100 = X(editor, "two"), told = 0;
+        editor.StatusChanged += () => told++;
+        editor.ZoomTo(200);
+        Assert.AreEqual(2f, editor.Input.ZoomFactor, 0.01f);
+        Assert.IsTrue(told > 0, "the host is told");
+        Assert.AreEqual(X(editor, "two"), X(editor, "four"));
+        Assert.IsTrue(Math.Abs(X(editor, "two") - 2 * at100) < 20, $"{at100} -> {X(editor, "two")}");
+        Assert.AreEqual(text, editor.Input.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(editor.Input.CanUndo);
+        Wait(editor.Open(path));
+        Assert.AreEqual(200, editor.Zoom);
+        Assert.AreEqual(2f, editor.Input.ZoomFactor, 0.01f);
+        Assert.AreEqual(X(editor, "two"), X(editor, "four"));
+        editor.ZoomWheel(-120);
+        Assert.AreEqual(190, editor.Zoom);
+        editor.ZoomTo(100);
+        Assert.AreEqual(1f, editor.Input.ZoomFactor, 0.01f);
+        Assert.AreEqual(at100, X(editor, "two"));
+    }, "| a longer cell | two |\n|---|---|\n| three | four |\n", ".md");
+
+    [TestMethod] public void Zoom_leaves_the_top_line_in_place() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(500, 300);
+        for (int i = 0; i < 10; i++) editor.Page(1);
+        int Top() => editor.Input.GetLineFromCharIndex(editor.Input.GetCharIndexFromPosition(new(1, 1)));
+        int top = Top();
+        Assert.IsTrue(top > 20);
+        editor.ZoomTo(150);
+        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
+        editor.ZoomTo(100);
+        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
+    }, string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n")));
+
     // The box wants a single-threaded apartment with a message loop, as in the window: the test pumps it while it waits.
     private static void Wait(Task task)
     {
