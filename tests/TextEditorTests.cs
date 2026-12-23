@@ -270,7 +270,8 @@ public class TextEditorTests
         editor.Input.Undo();
         Lit("ones two one\nOne", 0, 1, 2, 9, 10, 11);
         Replace(editor, "one", "x", "Replace all");
-        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        editor.ToggleFind();
+        Assert.IsFalse(editor.Finds);
         Lit("xs two x\nOne");
         editor.Input.Undo();
         Lit("ones two one\nOne");
@@ -290,7 +291,8 @@ public class TextEditorTests
         Replace(editor, "code", "", "Aa");
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 3).ToArgb());
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 15).ToArgb());
-        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        editor.ToggleFind();
+        Assert.IsFalse(editor.Finds);
         Assert.AreEqual((inline.ToArgb(), block.ToArgb(), paper.ToArgb()), (Back(editor, 3).ToArgb(), Back(editor, 15).ToArgb(), Back(editor, 0).ToArgb()));
     }, "a `code`\n\n```\ncode x\n```\n", ".md");
 
@@ -501,9 +503,29 @@ public class TextEditorTests
         editor.OpenFind(true);
         Assert.IsTrue(Shown(fields[1]));
         Assert.AreEqual("one", fields[0].Text);
-        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
+        editor.ToggleFind();
+        Assert.IsFalse(editor.Finds);
         editor.OpenFind(true);
         Assert.AreEqual("one", fields[0].Text);
+    }, "One two one");
+
+    // The find bar takes the place of the host's header: the text stays where it is, and the host's buttons stay free.
+    [TestMethod] public void Find_opens_in_the_header_and_leaves_its_corner() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        int row = 38 * editor.DeviceDpi / 96;
+        editor.Head(row, new Size(70, 30));
+        int top = editor.Input.Top;
+        Assert.IsFalse(editor.Region!.IsVisible(10, 10), "the header is the host's");
+        Assert.IsTrue(editor.Region.IsVisible(10, row + 5));
+        editor.ToggleFind();
+        Assert.AreEqual(top, editor.Input.Top, 1);
+        Assert.IsTrue(editor.Region!.IsVisible(10, 10), "the bar");
+        Assert.IsFalse(editor.Region.IsVisible(490, 10), "the host's buttons");
+        Assert.IsLessThanOrEqualTo(430, Under(editor).OfType<FieldBox>().First().Right);
+        editor.ToggleFind();
+        Assert.IsFalse(editor.Region!.IsVisible(10, 10));
+        Assert.AreEqual(top, editor.Input.Top);
     }, "One two one");
 
     // Words in hidden marks, in a list, a heading and a table: only they change, and the look stays.

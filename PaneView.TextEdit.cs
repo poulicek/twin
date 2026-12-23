@@ -9,11 +9,17 @@ internal sealed partial class PaneView
     private string _editing = "";         // the file shown in it ("" = none)
     private string _stamp = "";           // the version of it that was seen last
     private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
-    private Rectangle _rDiscard;          // the button under an edited text that was changed
+    private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
 
     private bool EditorFocused => _editor?.ContainsFocus == true;
     private bool TextShown => _editor is { Visible: true };
-    private Rectangle TextBounds => new(Px(8), Px(8), Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - Px(12)));
+    // The editor reaches over the header, where its find bar opens (TextEditor.Head).
+    private void PlaceText()
+    {
+        int top = (_barH - _btn) / 2;
+        _editor!.Head(_barH - top, new Size(2 * _btn + Px(8), _btn));
+        _editor.Bounds = new(Px(8), top, Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - top - Px(4)));
+    }
 
     // Tab while the view is open: it, not the other panel. A picture cannot be activated, and Tab does nothing.
     public bool ActivateView()
@@ -45,7 +51,7 @@ internal sealed partial class PaneView
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }
-        _editor.Bounds = TextBounds;
+        PlaceText();
         _editor.Visible = true;
         if (path == _was) return;      // (the list still has the text file that became the one shown)
         _was = "";
@@ -75,16 +81,18 @@ internal sealed partial class PaneView
         return problem;
     }
 
-    // Under a text: the state of the file, left of the × the button that goes back.
-    private void DrawTextFoot(Graphics g, Palette p, Rectangle room, string caption, string action)
+    // Under a text: the state of the file, and behind it what takes the changes back.
+    private void DrawTextFoot(Graphics g, Palette p, Rectangle room, string state, bool changed)
     {
-        int right = _rClose.Left - Px(6);
-        int w = action.Length == 0 ? 0 : TextRenderer.MeasureText(g, action, _small).Width + Px(16);
-        _rDiscard = w == 0 ? Rectangle.Empty : new Rectangle(right - w, _rClose.Y, w, _rClose.Height);
-        TextRenderer.DrawText(g, caption, _small, new Rectangle(Px(12), room.Y, Math.Max(0, right - w - Px(18)), room.Height), p.Dim, Gfx.Cell);
-        if (w == 0) return;
-        Gfx.FillRound(g, Theme.Blend(p.Dialog, p.Text, 0.06), _rDiscard, Px(5));
-        Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), _rDiscard, Px(5));
-        TextRenderer.DrawText(g, action, _small, _rDiscard, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        const string action = "Discard changes", dot = "   ·   ";
+        int Wide(string s) => TextRenderer.MeasureText(g, s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
+        int left = Px(16), right = Width - Px(12), pad = Px(6), w = changed ? Wide(action) + 2 * pad : 0, between = changed ? Wide(dot) : 0;
+        int wide = Math.Max(0, Math.Min(Wide(state) + Px(2), right - left - w - between));      // (a long reason is cut, the button stays)
+        TextRenderer.DrawText(g, state, _small, new Rectangle(left, room.Y, wide, room.Height), p.Dim, Gfx.Cell);
+        _rDiscard = changed ? new Rectangle(left + wide + between - pad, room.Y + Px(3), w, room.Height - Px(6)) : Rectangle.Empty;
+        if (!changed) return;
+        TextRenderer.DrawText(g, dot, _small, new Rectangle(left + wide, room.Y, between, room.Height), p.Dim, Gfx.Cell);
+        if (_hoverView == ViewButton.Discard) Gfx.FillRound(g, p.Hover, _rDiscard, Px(4));
+        TextRenderer.DrawText(g, action, _small, _rDiscard, _hoverView == ViewButton.Discard ? p.Text : p.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 }

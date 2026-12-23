@@ -1,7 +1,7 @@
 namespace Twin;
 
-// TextEditor: finding and replacing (TextFind) in a bar above the text. Ctrl+F opens it, Ctrl+H (or its button) adds the replacing row; Enter / F3 the next hit, with Shift
-// the one before, Esc closes the bar. All hits are coloured (TextEditor.Hits). The hit is the box's selection; hidden marks of its line are shown, as on the cursor's line.
+// TextEditor: finding and replacing (TextFind) in a bar above the text, which takes the place of the host's header (Head). Ctrl+F opens it, Ctrl+H (or its button) adds
+// the replacing row; Enter / F3 the next hit, with Shift the one before, Esc closes the bar. All hits are coloured (TextEditor.Hits). The hit is the box's selection; hidden marks of its line are shown, as on the cursor's line.
 internal sealed partial class TextEditor
 {
     private FindBar? _find;
@@ -11,7 +11,33 @@ internal sealed partial class TextEditor
     private bool _replaced;         // Ctrl+Z in the bar means the replacing, not the typing in its field
     private int _showing = -1;      // the hit about to be selected: its line shows its marks first
 
-    private int BarHeight => _finds ? _find!.Height : 0;
+    private int _head;              // the height of the host's header, over which this control lies
+    private Size _corner;           // the host's buttons at its right end
+
+    private int BarHeight => _finds ? _find!.Height : _head;
+    public bool Finds => _finds;
+
+    // The host draws its header in the top of this control: all of it is left out, while the bar is open only the corner with the host's buttons. The text does
+    // not move when the bar opens.
+    public void Head(int height, Size corner)
+    {
+        if ((height, corner) == (_head, _corner)) return;
+        (_head, _corner) = (height, corner);
+        PerformLayout();
+    }
+
+    private void CutHead()
+    {
+        var old = Region;
+        if (_head == 0) { if (old != null) { Region = null; old.Dispose(); } return; }
+        var seen = new Region(new Rectangle(0, 0, Width, Height));
+        seen.Exclude(_finds ? new Rectangle(Width - _corner.Width, 0, _corner.Width, _corner.Height) : new Rectangle(0, 0, Width, _head));
+        Region = seen;
+        old?.Dispose();
+    }
+
+    public void ToggleFind() { if (_finds) CloseFind(); else OpenFind(false); }
+
     private bool Finding => _finds && _find!.ContainsFocus;
 
     public void OpenFind(bool replace)
@@ -22,7 +48,6 @@ internal sealed partial class TextEditor
             _find.Typed += () => { _replaced = false; ShowHit(TextFind.Next(Hits(), _box.SelectionStart, false)); };
             _find.Next += FindNext;
             _find.Replace += ReplaceHit;
-            _find.Closed += CloseFind;
             _find.Switched += () => OpenFind(!_find.Replacing);
             _find.Entered += () => { Restyle(); StatusChanged?.Invoke(); };
             Controls.Add(_find);
@@ -36,6 +61,7 @@ internal sealed partial class TextEditor
         var field = replace && _find.Replacing && _find.What.Text.Length > 0 ? _find.With : _find.What;
         field.Input.Focus(); field.Input.SelectAll();
         CountHits();
+        StatusChanged?.Invoke();
     }
 
     private void CloseFind()
@@ -45,6 +71,7 @@ internal sealed partial class TextEditor
         if (f.ContainsFocus) _box.Focus();      // (first: a hidden control would hand the keys to anybody)
         f.Visible = _finds = false;
         PerformLayout(); Invalidate(); Restyle(); Light(); PlaceRules();
+        StatusChanged?.Invoke();
     }
 
     private List<int> Hits()
@@ -132,15 +159,16 @@ internal sealed partial class TextEditor
     private sealed class FindBar : Control
     {
         public readonly FieldBox What = new(), With = new();
-        public event Action? Typed, Closed, Entered, Switched;
+        public event Action? Typed, Entered, Switched;
         public event Action<bool>? Next, Replace;      // back; all
 
-        private readonly RoundButton _case = new() { Text = "Aa" }, _prev = new() { Text = "\uE70E" }, _next = new() { Text = "\uE70D" }, _close = new() { Text = "\uE8BB" }, _switch = new() { Text = "\uE8AB" };
+        private readonly RoundButton _case = new() { Text = "Aa", Flat = true }, _prev = new() { Text = "\uE70E", Flat = true }, _next = new() { Text = "\uE70D", Flat = true }, _switch = new() { Text = "\uE8AB", Flat = true };
         private readonly RoundButton _one = new() { Text = "Replace" }, _all = new() { Text = "Replace all" };
         private readonly ToolTip _tip = new() { InitialDelay = 300, ReshowDelay = 100 };
-        private Rectangle _rCount;
-        private string _count = "";
         private bool _replacing, _canReplace;
+        private int _corner;
+
+        public int Corner { set { if (_corner == value) return; _corner = value; PerformLayout(); } }      // left free at the right end of the upper row
 
         public bool MatchCase => _case.On;
         public bool Replacing { get => _replacing; set { _replacing = value; With.Visible = _one.Visible = _all.Visible = _switch.On = value; Fit(); } }
@@ -151,7 +179,8 @@ internal sealed partial class TextEditor
             SetStyle(ControlStyles.Selectable, false);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Default;
-            Controls.AddRange([What, With, _switch, _case, _prev, _next, _close, _one, _all]);
+            Controls.AddRange([What, With, _one, _all]);
+            What.Controls.AddRange([_case, _switch, _prev, _next]);
             What.Input.TextChanged += (_, _) => Typed?.Invoke();
             Cue(What, "Find"); Cue(With, "Replace with");
             foreach (var f in new[] { What, With }) { f.Input.GotFocus += (_, _) => Entered?.Invoke(); f.Input.LostFocus += (_, _) => { if (IsHandleCreated) BeginInvoke(() => Entered?.Invoke()); }; }      // (once it is known who has the keys)
@@ -159,7 +188,6 @@ internal sealed partial class TextEditor
             On(_switch, "Replace (Ctrl+H)", () => Switched?.Invoke());
             On(_prev, "Previous (Shift+Enter)", () => Next?.Invoke(true));
             On(_next, "Next (Enter)", () => Next?.Invoke(false));
-            On(_close, "Close (Esc)", () => Closed?.Invoke());
             On(_one, "Replace this one, go to the next (Enter in the lower field)", () => Replace?.Invoke(false));
             On(_all, "Replace every one (Ctrl+Enter)", () => Replace?.Invoke(true));
             Gfx.StyleTip(_tip, () => Ui.Font(Px(12)), Px);
@@ -177,12 +205,12 @@ internal sealed partial class TextEditor
         {
             b.TabStop = false;
             _tip.SetToolTip(b, tip);
-            b.Click += (_, _) => { if (b != _close) What.Input.Focus(); run(); };
+            b.Click += (_, _) => { What.Input.Focus(); run(); };
         }
 
         public void Say(string count, bool some, bool writable)
         {
-            if (_count != count) { _count = count; Invalidate(_rCount); }
+            What.Note = count;
             _prev.Enabled = _next.Enabled = some;
             _one.Enabled = _all.Enabled = writable;
         }
@@ -201,34 +229,32 @@ internal sealed partial class TextEditor
         {
             Font text = Ui.Font(13f * DeviceDpi / 96f), icons = Ui.IconFont(Px(11));
             foreach (var c in new Control[] { What, With, _case, _one, _all }) c.Font = text;
-            foreach (var c in new Control[] { _switch, _prev, _next, _close }) c.Font = icons;
+            foreach (var c in new Control[] { _switch, _prev, _next }) c.Font = icons;
             Fit();
         }
 
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int h = Px(28), gap = Px(4), top = Px(3), x = Width - Px(4);
-            foreach (var b in new[] { _close, _next, _prev, _case, _switch })
+            int h = Px(30), gap = Px(6), size = Px(28);      // (as the address box and the options in it)
+            What.SetBounds(0, 0, Math.Max(Px(40), Width - _corner), h);
+            int x = What.Width - Px(2);
+            foreach (var b in new[] { _next, _prev, _switch, _case })
             {
                 if (b == _switch && !_canReplace) continue;
-                x -= h; b.SetBounds(x, top, h, h); x -= gap;
+                x -= size; b.SetBounds(x + Px(1), Px(4), size - Px(2), h - Px(8));
             }
-            int count = Math.Min(Px(84), Math.Max(0, x - Px(120)));
-            _rCount = new Rectangle(x - count, top, count, h);
-            What.SetBounds(Px(4), top, Math.Max(Px(40), _rCount.X - gap - Px(4)), h);
-            int all = Px(88), one = Px(68), low = top + h + Px(6);
-            _all.SetBounds(Width - Px(4) - all, low, all, h);
+            What.Reserve(What.Width - x, Math.Min(Px(84), Math.Max(0, x - Px(100))));
+            int all = Px(88), one = Px(68), low = h + Px(6);
+            _all.SetBounds(Width - all, low, all, h);
             _one.SetBounds(_all.Left - gap - one, low, one, h);
-            With.SetBounds(Px(4), low, Math.Max(Px(40), Math.Min(What.Width, _one.Left - gap - Px(4))), h);
+            With.SetBounds(0, low, Math.Max(Px(40), _one.Left - gap), h);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var p = Twin.Theme.P;
             e.Graphics.Clear(BackColor);
-            TextRenderer.DrawText(e.Graphics, _count, What.Font, _rCount, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
-            Gfx.Line(e.Graphics, p.Stroke, Px(4), Height - 1, Width - Px(4), Height - 1);
+            Gfx.Line(e.Graphics, Twin.Theme.P.Stroke, 0, Height - 1, Width, Height - 1);
         }
     }
 }

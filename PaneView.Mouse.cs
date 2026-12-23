@@ -81,10 +81,9 @@ internal sealed partial class PaneView
         var hit = _edit.Visible && e.Y >= RowsTop && RowAt(e.Y) is var at and >= 0 && at < _items.Count ? _items[at] : null;
         if (_of != null)      // (a picture is shown here: the × closes it; over the other panel's picture the keys stay where they are)
         {
+            if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
             if (_of == this) Focus();
-            if (e.Button == MouseButtons.Left && _rClose.Contains(e.Location)) _of.CloseFull();
-            else if (e.Button == MouseButtons.Left && _rDiscard.Contains(e.Location)) { _editor?.Discard(); _editor?.Focus(); }
-            else if (e.Button == MouseButtons.Left && TextShown) _editor!.Input.Focus();      // (beside the text; a picture cannot be activated)
+            if (e.Button == MouseButtons.Left && TextShown) _editor!.Input.Focus();      // (beside the text; a picture cannot be activated)
             return;
         }
         Focus();
@@ -245,7 +244,7 @@ internal sealed partial class PaneView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_of != null) { HoverClose(e.Location); return; }
+        if (_of != null) { HoverView(e.Location); return; }
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
         if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }
@@ -281,7 +280,7 @@ internal sealed partial class PaneView
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_of != null) HoverClose(new Point(-1, -1));
+        if (_of != null) HoverView(new Point(-1, -1));
         if (_hoverProps) { _hoverProps = false; Invalidate(); }
         if (_hoverHdr.Length > 0) { _hoverHdr = ""; Invalidate(); }
         if (_tileHover != -1) { _tileHover = -1; Invalidate(); }

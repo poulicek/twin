@@ -258,7 +258,8 @@ internal sealed partial class TextEditor : Control
     {
         base.OnLayout(e);
         int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = BarHeight, height = Math.Max(0, Height - top - Px(8));
-        _find?.SetBounds(0, 0, Width, _find.Height);
+        if (_find != null) { _find.Corner = _corner.Width; _find.SetBounds(0, 0, Width, _find.Height); }
+        CutHead();
         _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
         var seen = new Rectangle(0, 0, width, height);
         var old = _box.Region;

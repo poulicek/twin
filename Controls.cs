@@ -57,6 +57,13 @@ internal sealed class FieldBox : Control
         Theme.Changed += Restyle;
     }
 
+    private int _room, _noteRoom;
+    private string _note = "";
+    public string Note { get => _note; set { if (_note == value) return; _note = value; Invalidate(); } }      // a dim text behind what is typed
+
+    // Room at the right end for the owner's flat buttons, and before it for the note.
+    public void Reserve(int buttons, int note) { if ((_room, _noteRoom) == (buttons, note)) return; (_room, _noteRoom) = (buttons, note); PerformLayout(); Invalidate(); }
+
     protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= Restyle; base.Dispose(disposing); }
 
     private void Restyle() { Input.BackColor = Theme.P.Field; Input.ForeColor = Theme.P.Text; Invalidate(); }
@@ -69,7 +76,7 @@ internal sealed class FieldBox : Control
     {
         base.OnLayout(e);
         int h = Input.PreferredHeight;
-        Input.SetBounds(Pad, (Height - h) / 2, Math.Max(10, Width - 2 * Pad), h);
+        Input.SetBounds(Pad, (Height - h) / 2, Math.Max(10, Width - 2 * Pad - _room - _noteRoom), h);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -80,6 +87,7 @@ internal sealed class FieldBox : Control
         var r = new Rectangle(0, 0, Width, Height);
         Gfx.FillRound(g, p.Field, r, rad);
         Gfx.StrokeRound(g, p.Stroke, r, rad);
+        if (_note.Length > 0) TextRenderer.DrawText(g, _note, Font, new Rectangle(Width - _room - _noteRoom, 0, _noteRoom - Pad / 2, Height), p.Dim, TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
         if (Input.Focused)
         {
             var st = g.Save();
@@ -96,6 +104,7 @@ internal sealed class RoundButton : Control, IButtonControl
     public bool Primary { get; set; }
     public bool Danger { get; set; }
     public bool Box { get; set; }      // drawn as a check box with its text, no button around it
+    public bool Flat { get; set; }      // only its sign, inside a FieldBox (as the options in the search box)
     public bool On { get => _on; set { _on = value; Invalidate(); } }      // a choice that stays set (a toggle: the owner flips it on Click)
     private bool _on;
     public DialogResult DialogResult { get; set; }
@@ -125,6 +134,15 @@ internal sealed class RoundButton : Control, IButtonControl
         if (Focused && ShowFocusCues) Gfx.StrokeRound(g, p.AccentText, new Rectangle(0, 0, Width, Height), rad, 1.5f);
     }
 
+    private void PaintFlat(Graphics g, Palette p)
+    {
+        g.Clear(p.Field);
+        var r = new Rectangle(0, 0, Width, Height);
+        bool lit = _hover && Enabled;
+        if (_on || lit) Gfx.FillRound(g, _on ? Theme.Blend(p.Field, p.Accent, 0.25) : p.Hover, r, (int)Math.Round(4 * DeviceDpi / 96f));
+        TextRenderer.DrawText(g, Text, Font, r, !Enabled ? Theme.Blend(p.Dim, p.Field, 0.55) : _on ? p.AccentText : lit ? p.Text : p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+    }
+
     public void NotifyDefault(bool value) { _default = value; Invalidate(); }
     public void PerformClick() { if (Enabled) OnClick(EventArgs.Empty); }
 
@@ -148,6 +166,7 @@ internal sealed class RoundButton : Control, IButtonControl
         var p = Theme.P; var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? p.Dialog);
         if (Box) { PaintBox(g, p); return; }
+        if (Flat) { PaintFlat(g, p); return; }
         Color back, fore;
         if (Danger) { back = Theme.Blend(p.Danger, Color.Black, _down ? .2 : 0); if (_hover && !_down) back = Theme.Blend(p.Danger, Color.White, .12); fore = Color.White; }
         else if (Primary || _default) { back = _down ? Theme.Blend(p.Accent, Color.Black, .25) : _hover ? Theme.Blend(p.Accent, Color.White, .12) : p.Accent; fore = Color.White; }

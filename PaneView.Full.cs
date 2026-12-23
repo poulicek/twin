@@ -11,8 +11,9 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private Rectangle _rClose;
-    private bool _hoverClose;
+    private enum ViewButton { None, Close, Find, Discard }
+    private Rectangle _rClose, _rFind;   // the buttons of the view's header (find: over a text)
+    private ViewButton _hoverView;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
     private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc, PathOf(e));
@@ -32,7 +33,7 @@ internal sealed partial class PaneView
     public void CloseFull()
     {
         if (_viewer is not { } v) return;
-        _viewer = null; v._of = null; v._hoverClose = false;
+        _viewer = null; v._of = null; v._hoverView = ViewButton.None;
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
         v._tip.Hide(v); v._tipText = "";
@@ -103,29 +104,27 @@ internal sealed partial class PaneView
         if (_of is not { } src) return false;
         if (src.Current is not { } it) { src.Invalidate(); return false; }      // (its next paint closes the view)
         string path = src.PathOf(it);
-        var area = new Rectangle(Px(8), Px(8), Width - Px(16), Height - _statH - Px(16));
+        var area = new Rectangle(Px(8), _barH + Px(8), Width - Px(16), Height - _barH - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
-        PlaceClose(room);
         var kind = src.KindOf(it);
+        DrawViewHead(g, p, it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            if (_editor != null) _editor.Bounds = TextBounds;
-            DrawTextFoot(g, p, room, $"{it.Name}   ·   {_editor?.Status}", _editor?.Changed == true ? "Discard changes (Ctrl+Shift+Z)" : "");
-            DrawClose(g, p);
+            if (_editor != null) PlaceText();
+            DrawTextFoot(g, p, room, _editor?.Status ?? "", _editor?.Changed == true);
             return true;
         }
         _rDiscard = Rectangle.Empty;
         bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
-        string caption = sized ? $"{it.Name}   ·   {it.Width} × {it.Height}" : it.Name;
-        TextRenderer.DrawText(g, caption, _small, Rectangle.FromLTRB(Px(12), room.Y, _rClose.Left - Px(6), room.Bottom), p.Dim, Gfx.Cell);
+        if (sized) TextRenderer.DrawText(g, $"{it.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         if (area.Width <= 0 || area.Height <= 0) return true;
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             DrawNothing(g, p, area);
-            DrawClose(g, p); return true;
+            return true;
         }
 
         var near = new List<(Entry E, string Path)>();
@@ -141,7 +140,7 @@ internal sealed partial class PaneView
         {
             if (Thumbnails.Shared.Missing(it, path, Math.Max(area.Width, area.Height))) DrawNothing(g, p, area);
             else Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim);
-            DrawClose(g, p); return true;
+            return true;
         }
 
         double k = Math.Min((double)area.Width / pic.Width, (double)area.Height / pic.Height);
@@ -150,29 +149,60 @@ internal sealed partial class PaneView
         var old = g.InterpolationMode; g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         DrawPicture(g, pic, new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
         g.InterpolationMode = old;
-        DrawClose(g, p);
         return true;
     }
 
     private void DrawNothing(Graphics g, Palette p, Rectangle area) => TextRenderer.DrawText(g, "No thumbnail", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
-    // The × at the right end of the status line, out of the way of the picture and of a text's scroll bar.
-    private void PlaceClose(Rectangle room) => _rClose = new Rectangle(room.Right - Px(8) - (room.Height - Px(6)), room.Y + Px(3), room.Height - Px(6), room.Height - Px(6));
-
-    private void DrawClose(Graphics g, Palette p)
+    // The header, in the place of the list's address row: the item's name (the find bar lies over it while it is open), find and the ×, which always closes the view.
+    private void DrawViewHead(Graphics g, Palette p, string name, bool text)
     {
-        Gfx.FillRound(g, _hoverClose ? Theme.Blend(p.Dialog, p.Text, 0.18) : Theme.Blend(p.Dialog, p.Text, 0.06), _rClose, Px(6));
-        Gfx.StrokeRound(g, Theme.Blend(p.Stroke, p.Text, 0.14), _rClose, Px(6));
+        int top = (_barH - _btn) / 2;
+        _rClose = new Rectangle(Width - Px(8) - _btn, top, _btn, _btn);
+        _rFind = text ? new Rectangle(_rClose.X - Px(2) - _btn, top, _btn, _btn) : Rectangle.Empty;
+        TextRenderer.DrawText(g, name, _font, Rectangle.FromLTRB(Px(16), top, (text ? _rFind : _rClose).Left - Px(6), top + _btn), p.Text, Gfx.Cell);
+        Gfx.Line(g, p.Stroke, Px(8), _barH - 1, Width - Px(8), _barH - 1);
+        if (text)
+        {
+            bool on = _editor?.Finds == true;
+            if (on) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), _rFind, Px(5));
+            else if (_hoverView == ViewButton.Find) Gfx.FillRound(g, p.Hover, _rFind, Px(5));
+            Gfx.Glyph(g, "\uE721", _icons, _rFind, on ? p.AccentText : p.Text);
+        }
+        if (_hoverView == ViewButton.Close) Gfx.FillRound(g, p.Hover, _rClose, Px(5));
         Gfx.Glyph(g, "\uE8BB", _iconsSmall, _rClose, p.Text);
     }
 
-    // The mouse over a panel that shows a picture.
-    private void HoverClose(Point at)
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ViewButton.None;
+
+    // A click on a button of the view; false = there is none.
+    private bool ClickView(Point at)
     {
-        bool on = _rClose.Contains(at);
-        if (on == _hoverClose) return;
-        _hoverClose = on; _tipText = on ? "Close (Esc)" : "";
-        _tip.Hide(this); _tip.SetToolTip(this, on ? _tipText : null);
+        var b = ViewButtonAt(at);
+        if (b != ViewButton.None) _tip.Hide(this);
+        switch (b)
+        {
+            case ViewButton.Close: _of!.CloseFull(); return true;
+            case ViewButton.Find: _editor?.ToggleFind(); return true;
+            case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
+            default: return false;
+        }
+    }
+
+    // The mouse over a panel that shows a view.
+    private void HoverView(Point at)
+    {
+        var on = ViewButtonAt(at);
+        if (on == _hoverView) return;
+        _hoverView = on;
+        _tipText = on switch
+        {
+            ViewButton.Close => EditorFocused ? "Close preview" : "Close preview (Esc)",      // (from the text Esc goes back to the list first)
+            ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
+            ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
+            _ => "",
+        };
+        _tip.Hide(this); _tip.SetToolTip(this, _tipText.Length > 0 ? _tipText : null);
         Invalidate();
     }
 }
