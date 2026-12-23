@@ -11,7 +11,7 @@ internal sealed partial class PaneView
 
     private void PlaceAddress()
     {
-        _row = AddressRow.Place(Width, v => Px(v), _nav.Forward.Count > 0, _fwdT, _canTiles, _viewT, _row);
+        _row = AddressRow.Place(Width, v => Px(v), _nameOnly, _nav.Forward.Count > 0, _fwdT, _canTiles, _viewT, _row);
         int by = (_barH - _btn) / 2, bx = Px(AddressRow.Edge);
         _rBack = new Rectangle(bx, by, _btn, _btn);
         _rFwd = new Rectangle(bx + _btn + Px(2), by, _btn, _btn);

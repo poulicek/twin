@@ -215,6 +215,7 @@ internal sealed partial class PaneView : Control
     private bool ShowPath => (_cols & Cols.Path) != 0;
     private bool ShowGit => (_cols & Cols.Git) != 0;
 
+    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
     private Cols WantedCols()
     {
         bool results = InResults;
@@ -222,6 +223,7 @@ internal sealed partial class PaneView : Control
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - Gutter - Px(26) - Px(260);
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
+        _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
         int used = 0; var res = (Cols)0;
         foreach (var (c, w) in order)
         {
