@@ -7,24 +7,33 @@ namespace Twin;
 // picture in memory. Text, look and undo history know nothing of it.
 internal sealed partial class TextEditor
 {
-    // The emoji in sight, but not those painted out in a table.
-    private List<(int Start, int Length, string Text)> EmojiSeen()
+    // The emoji in sight, but not those painted out in a table. Words: of one in place of a bullet, where the item's words begin (else -1).
+    private List<(int Start, int Length, string Text, int Words)> EmojiSeen()
     {
         if (_filling || _making) return new();
         var text = _seen.Length == _box.TextLength ? _seen : _box.Text;      // (while typing the box paints before it tells)
         var (from, to) = _box.InSight();
         var found = EmojiText.In(text, from, to);
         if (found.Count > 0 && _markdown && text == _linesOf) found.RemoveAll(e => PaintedOut(e.Start, e.Length));
-        return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length)));
+        bool known = _markdown && text == _linesOf;
+        return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length), known ? WordsBehind(e.Start) : -1));
+    }
+
+    private int WordsBehind(int at)
+    {
+        int n = LineAt(_lines, at);
+        // (marks seen before the emoji, on the cursor's line, take the bullet's place)
+        return _lines[n] is { Sign: { } sign } l && l.Start + sign.Start == at && (n != _revealed || sign.Start == MarkdownStyle.Item.Match(l.Text).Length) ? l.Start + sign.End : -1;
     }
 
     private const string EmojiFont = "Segoe UI Emoji";
 
     // Short emoji (✅ ⏳: one character, without U+FE0F) the box takes from its symbol font, where they are narrower: they get the emoji font, so that their
-    // pictures are as large as the others. Moves the selection: only inside Quietly or while filling.
+    // pictures are as large as the others. In Markdown those of two (🟡) get it, too: the box
+    // does the same to them in bold. Never longer ones: a joined emoji (👨‍👩‍👧) would fall apart. Moves the selection: only inside Quietly or while filling.
     private void WidenEmoji(string text, int from, int to)
     {
-        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length == 1)) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
+        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length <= (_markdown ? 2 : 1))) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
     }
 
     // The same in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such an emoji does not keep its font.
@@ -44,10 +53,12 @@ internal sealed partial class TextEditor
 
     private sealed partial class Box
     {
-        public Func<List<(int Start, int Length, string Text)>>? EmojiSeen;      // (set by the editor)
+        public Func<List<(int Start, int Length, string Text, int Words)>>? EmojiSeen;      // (set by the editor)
 
-        // One emoji in the window: its place, the line its picture stands on, and the picture.
-        private readonly record struct Emoji(int Start, Point From, Rectangle At, int Baseline, ColorEmoji.Glyph Glyph);
+        private const float BulletMiddle = 13.3f;      // of the drawn bullet, before the item's words
+
+        // One emoji in the window: its place, the middle and the line its picture stands on, and the picture.
+        private readonly record struct Emoji(int Start, Point From, Rectangle At, int Middle, int Baseline, ColorEmoji.Glyph Glyph);
 
         // Emoji get the width of their own font, not that of an outline in another one. (An option Windows does not document; without it the pictures
         // are only smaller.)
@@ -108,10 +119,10 @@ internal sealed partial class TextEditor
             using var g = Graphics.FromHdc(dc);
             for (int i = 0; i < emoji.Count; i++)
             {
-                var (_, _, at, baseline, glyph) = emoji[i];
+                var (_, _, at, middle, baseline, glyph) = emoji[i];
                 using (var paper = new SolidBrush(under[i])) g.FillRectangle(paper, at);
                 g.SetClip(at);
-                g.DrawImageUnscaled(glyph.Picture, at.Left + (at.Width - glyph.Picture.Width) / 2, baseline - glyph.Baseline);
+                g.DrawImageUnscaled(glyph.Picture, middle - glyph.Picture.Width / 2, baseline - glyph.Baseline);
                 g.ResetClip();
             }
         }
@@ -129,7 +140,7 @@ internal sealed partial class TextEditor
                 var corner = PointToScreen(Point.Empty);
                 int behind = -1, line = int.MinValue, baseline = 0;      // where the last one ended, and its line: they often stand side by side
                 var to = Point.Empty;
-                foreach (var (start, length, text) in seen)
+                foreach (var (start, length, text, words) in seen)
                 {
                     var from = start == behind ? to : GetPositionFromCharIndex(start);
                     to = GetPositionFromCharIndex(behind = start + length);
@@ -147,7 +158,14 @@ internal sealed partial class TextEditor
                     int width = to.Y == from.Y && to.X > from.X ? to.X - from.X : most * 5 / 4;      // (the last one before a wrap)
                     if (ColorEmoji.Get(text, width, most, Twin.Theme.P.Text) is not { } glyph) continue;
                     var at = new Rectangle(from.X, baseline - glyph.Baseline, width, glyph.Picture.Height);
-                    places.Add(new(start, from, at, baseline, glyph));
+                    int middle = at.Left + width / 2;
+                    // in place of a bullet: its picture stands where the bullet would, whether a space follows or not (the box has it right before the words)
+                    if (words >= 0 && GetPositionFromCharIndex(words) is var first && first.Y == from.Y)
+                    {
+                        int by = first.X - (int)Math.Round(BulletMiddle * DeviceDpi / 96 * ZoomFactor) - middle;
+                        middle += by; at = Rectangle.Union(at, at with { X = at.X + by });      // (the outline is covered, too)
+                    }
+                    places.Add(new(start, from, at, middle, baseline, glyph));
                 }
             }
             finally { Marshal.ReleaseComObject(doc); }

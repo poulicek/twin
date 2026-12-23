@@ -264,8 +264,8 @@ internal sealed partial class PaneView : Control
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); LeaveViewer(); Activated?.Invoke(this); Invalidate(); }
-    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); LeaveViewer(); Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); _viewer?.Invalidate(); }
     // (over a picture the keys stay with the list, though the view is the active one)
     private bool Active => _viewer is { } v && v != this && _inView && Focused ? false : ContainsFocus || _of is { _inView: true, Focused: true };
     private bool InBox => _sbox.Visible && _sbox.Focused;      // the address / search box has the keys: the cursor row is only outlined

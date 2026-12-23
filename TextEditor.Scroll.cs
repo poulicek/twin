@@ -57,7 +57,7 @@ internal sealed partial class TextEditor
 
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hoverThumb = false; Invalidate(Strip); }
-    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); SendMessage(_box.Handle, 0x20A /* WM_MOUSEWHEEL */, (nint)(e.Delta << 16), null); }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if ((ModifierKeys & Keys.Control) != 0) ZoomWheel(e.Delta); else _box.Wheel(e.Delta); }
 
     // Where the view stands is told and changed here alone: nothing else sends the box a scroll message, and none of them goes by the box's own scroll range
     // (which stays that of a longer text when the next one fits in the view).
@@ -108,7 +108,7 @@ internal sealed partial class TextEditor
         }
 
         // (for the wheel's step only: the rows of a text are of many heights)
-        private int Row => (int)Math.Round(20 * DeviceDpi / 96.0);
+        private int Row => Math.Max(1, (int)Math.Round(20 * DeviceDpi / 96.0 * ZoomFactor));
 
         private int _whole;
         protected override void OnContentsResized(ContentsResizedEventArgs e) { _whole = e.NewRectangle.Height; base.OnContentsResized(e); }

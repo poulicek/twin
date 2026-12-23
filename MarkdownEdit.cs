@@ -321,7 +321,7 @@ internal static class MarkdownEdit
         return string.Join("\n", lines);
     }
 
-    // Enter in a list: the next item (a task stays a task), from an empty one too. Null: an ordinary Enter.
+    // Enter in a list: the next item (a task stays a task, an emoji in place of the bullet comes again), from an empty one too. Null: an ordinary Enter.
     public static MdChange? Enter(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -329,20 +329,21 @@ internal static class MarkdownEdit
         if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
         int line = MarkdownStyle.Offset(lines, i), task = lines[owner][m.Length..] is var rest && (rest.StartsWith("[ ]") || rest.StartsWith("[x]") || rest.StartsWith("[X]")) ? Math.Min(4, rest.Length) : 0;
-        if (owner == i)
-        {
-            if (caret < line + m.Length) return null;
-        }
+        if (owner == i && caret < line + m.Length) return null;
+        // (of the spaces behind the emoji only those before the cursor: the others come along)
+        int column = owner == i ? caret - line : int.MaxValue;
+        var emoji = MarkdownStyle.Of(text)[owner].Sign is { } sign && column >= sign.Start + sign.Length ? lines[owner][sign.Start..Math.Min(sign.End, column)] : "";
         // behind an item that has sub-items the new one is the first of them
         if (owner == i && caret == line + lines[i].Length && i + 1 < lines.Length && Item.Match(lines[i + 1]) is { Success: true } child && child.Groups[1].Length > m.Groups[1].Length)
             (m, task) = (child, 0);
         var mark = m.Groups[2].Value;
         if (char.IsDigit(mark[0]))
         {
+            emoji = "";
             bool Ones(int k) => k >= 0 && k < lines.Length && Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Value == m.Groups[1].Value && o.Groups[2].Value.StartsWith("1", StringComparison.Ordinal) && o.Groups[2].Length == 2;
             mark = (Ones(owner) && (Ones(owner - 1) || Ones(owner + 1)) ? "1" : "0") + mark[^1..];
         }
-        var begin = m.Groups[1].Value + mark + m.Groups[3].Value + (task > 0 ? "[ ] " : "");
+        var begin = m.Groups[1].Value + mark + m.Groups[3].Value + (task > 0 ? "[ ] " : emoji);
         var all = text[..caret] + "\n" + begin + text[caret..];
         var done = Renumbered(all, caret + 1);
         int at = caret + 1 + begin.Length;

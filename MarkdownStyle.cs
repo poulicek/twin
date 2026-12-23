@@ -9,7 +9,9 @@ internal enum MdBlock { Text, Heading1, Heading2, Heading3, Bullet, Number, Quot
 
 internal readonly record struct MdRun(int Start, int Length, MdLook Look);      // Start counts from the line's beginning
 
-internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs, int In = 0)      // In: a table inside so many list items
+internal readonly record struct MdSign(int Start, int Length, int End);      // the emoji a bulleted item begins with, shown in place of the bullet; End: behind the spaces after it
+
+internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs, int In = 0, MdSign? Sign = null)      // In: a table inside so many list items
 {
     // Lines that look alike have equal keys (where they are does not matter).
     public string Key => $"{(int)Block}:{Depth}:{In}:{Text}";
@@ -37,7 +39,7 @@ internal static class MarkdownStyle
         {
             var t = line.TrimStart();
             var runs = new List<MdRun>();
-            var block = MdBlock.Text; int depth = 0, inside = 0;
+            var block = MdBlock.Text; int depth = 0, inside = 0; MdSign? sign = null;
             if (fence.Length > 0)
             {
                 if (t.StartsWith(fence, StringComparison.Ordinal)) { fence = ""; block = MdBlock.Fence; runs.Add(new(0, line.Length, MdLook.Mark)); }
@@ -65,6 +67,7 @@ internal static class MarkdownStyle
                 if (bullet) runs.Add(new(0, i.Length, MdLook.Mark | MdLook.Stays));
                 else if (i.Groups[1].Length > 0) runs.Add(new(0, i.Groups[1].Length, MdLook.Mark | MdLook.Stays));
                 Inline(line, i.Length, runs);
+                if (bullet) sign = Sign(line, i.Length, runs);
             }
             else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs); }
             else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && (res[^1].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation || res[^1].In > 0))
@@ -75,7 +78,7 @@ internal static class MarkdownStyle
             }
             else Inline(line, 0, runs);
             if (t.Length > 0 && inside == 0 && block is not (MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)) levels.Clear();
-            res.Add(new(start, line, block, depth, runs.ToArray(), inside));
+            res.Add(new(start, line, block, depth, runs.ToArray(), inside, sign));
             start += line.Length + 1;
         }
         Tables(res);
@@ -104,6 +107,17 @@ internal static class MarkdownStyle
             }
             while (i + 1 < res.Count && res[i + 1].Block == MdBlock.Table) i++;
         }
+    }
+
+    // The emoji an item's words begin with, also inside marks (- **✅ done**).
+    private static MdSign? Sign(string line, int at, List<MdRun> runs)
+    {
+        while (runs.Find(r => r.Start == at && r.Length > 0 && r.Look == MdLook.Mark) is { Length: > 0 } mark) at += mark.Length;
+        var emoji = EmojiText.In(line, at, at + 1).Find(e => e.Start == at);
+        if (emoji.Length == 0) return null;
+        int end = at + emoji.Length;
+        while (end < line.Length && line[end] == ' ') end++;
+        return new(at, emoji.Length, end);
     }
 
     // Code first (nothing inside it counts), then links, then bold, italic and struck text.

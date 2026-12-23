@@ -87,10 +87,11 @@ internal sealed partial class PaneView
         {
             _editor = new TextEditor { Visible = false };
             _editor.StatusChanged += Invalidate;
-            _editor.Enter += (_, _) => { if (_of is { } src) { src._inView = true; src.Invalidate(); } };      // (a click in it)
+            _editor.Enter += (_, _) => { if (_of is { } src) { src._inView = true; src.Invalidate(); Invalidate(); } };      // (a click in it)
             _editor.Converted += Converted;
             _editor.EditLargeAsked += () => _of?.EditLarge();
             _editor.EditingEnded += EditingOver;
+            _editor.CtrlWheel += () => base.OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0));      // (told as the wheel over this panel)
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }

@@ -81,7 +81,8 @@ internal sealed partial class TextEditor
                 {
                     // from the pipe to the tab that ends the cell
                     int from = row.Start + bars[c], to = row.Start + Math.Max(bars[c] + 1, bars[c + 1] - 1);
-                    int wide = _box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X + Px(18);
+                    // (tab stops are set for the ordinary size of the text)
+                    int wide = (int)Math.Ceiling((_box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X) * 100.0 / Zoom) + Px(18);
                     while (widths.Count <= c) widths.Add(Px(40));
                     widths[c] = Math.Max(widths[c], wide);
                 }
@@ -124,7 +125,7 @@ internal sealed partial class TextEditor
             foreach (var at in _rules.Where(a => a < length))
             {
                 var p = _box.GetPositionFromCharIndex(at);
-                if (p.Y > -Px(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Px(9), Math.Max(0, width - p.X), thin), faint));
+                if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint));
             }
             for (int n = 0; n < _lines.Count; n++)
             {
@@ -139,15 +140,15 @@ internal sealed partial class TextEditor
                 bool last = next >= _lines.Count || _lines[next] is not { Block: MdBlock.Table, Depth: 1 };
                 // A position is the top of a row with its padding. The box puts the room of the line spacing under the words: the grid sits a little higher, so
                 // that they stand in the middle of their cells.
-                int margin = l.Depth == 3 ? Px(Margin) : 0;
-                int above = top.Y + margin - Px(2);
+                int margin = l.Depth == 3 ? Zoomed(Margin) : 0;
+                int above = top.Y + margin - Zoomed(2);
                 // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
-                int under = (more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Px(last ? Margin + 2 : 2);
+                int under = (more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? Margin + 2 : 2);
                 if (under < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
                 int half = (_box.GetPositionFromCharIndex(bars[0] + 1).X - _box.GetPositionFromCharIndex(bars[0]).X) / 2;
-                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half - Px(Left)).ToList();
+                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half - Zoomed(Left)).ToList();
                 foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
                 wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
                 if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
@@ -182,11 +183,17 @@ internal sealed partial class TextEditor
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
-        bool dot = l.Block == MdBlock.Bullet;
+        bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
         _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         _box.SelectionIndent = Px(table ? TableIndent(l) :l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
+        if (l.Sign is { } sign)
+        {
+            // the emoji hangs before the column where the words of every item of this level begin, those of its further lines too
+            int column = Px(24 + 20 * l.Depth), first = Math.Max(0, column - SignWidth(l, sign, reveal));
+            _box.SelectionIndent = first; _box.SelectionHangingIndent = column - first;
+        }
 
         foreach (var r in l.Runs)
         {
@@ -198,6 +205,19 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
+    }
+
+    // From the start of an item to its words: the emoji, the spaces behind it and, on the cursor's line, the marks before it.
+    private int SignWidth(MdLine l, MdSign sign, bool reveal)
+    {
+        int Wide(string text, string face)
+        {
+            if (text.Length == 0) return 0;
+            using var font = new Font(face, 13f * DeviceDpi / 96, GraphicsUnit.Pixel);
+            return TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+        }
+        int item = MarkdownStyle.Item.Match(l.Text).Length;
+        return Wide(l.Text.Substring(sign.Start, sign.Length), EmojiFont) + Wide(l.Text[(sign.Start + sign.Length)..sign.End], Ui.Text) + (reveal ? Wide(l.Text[item..sign.Start], Ui.Text) : 0);
     }
 
     private sealed partial class Box

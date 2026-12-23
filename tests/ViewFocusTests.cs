@@ -10,13 +10,20 @@ public class ViewFocusTests
 {
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
     [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
+    [DllImport("user32.dll")] private static extern IntPtr SetActiveWindow(IntPtr window);
 
-    internal static void Pump(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) Application.DoEvents(); }
+    // It has the keys of its own thread without ever coming to the front: another window that does cannot take them, and the user keeps theirs.
+    private sealed class Behind : Form { protected override bool ShowWithoutActivation => true; }
+    [ThreadStatic] private static Form? _window;
+    private static void KeepKeys() { if (_window is { IsDisposed: false } w && GetFocus() == 0) SetActiveWindow(w.Handle); }      // (the first window of a program may come to the front all the same)
+
+    internal static void Pump(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) { Application.DoEvents(); KeepKeys(); } }
     internal static void Until(Func<bool> done, string what) { for (int i = 0; i < 100 && !done(); i++) Pump(50); Assert.IsTrue(done(), what); }
 
     // As the message loop does it: to the control that has the keys, then up to the window.
     internal static bool Press(Keys key)
     {
+        KeepKeys();
         var to = Control.FromHandle(GetFocus())!;
         var held = new byte[256];
         if ((key & Keys.Control) != 0) held[(int)Keys.ControlKey] = 0x80;
@@ -38,13 +45,14 @@ public class ViewFocusTests
             {
                 WindowsFormsSynchronizationContext.AutoInstall = false;
                 SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                typeof(Thumbnails).GetField("_ui", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(Thumbnails.Shared, SynchronizationContext.Current);      // (that of the test before has ended)
                 Directory.CreateDirectory(dir);
                 File.WriteAllText(Path.Combine(dir, "a.txt"), "first"); File.WriteAllText(Path.Combine(dir, "b.txt"), "second");
                 using (var picture = new Bitmap(40, 30)) picture.Save(Path.Combine(dir, "c.png"));
-                using var f = new Form { Width = 900, Height = 500 };
+                using var f = new Behind { Width = 900, Height = 500 };
                 var l = new PaneView { Bounds = new(0, 0, 440, 450) }; var r = new PaneView { Bounds = new(445, 0, 440, 450) };
                 l.Across = () => r; r.Across = () => l;
-                f.Controls.Add(l); f.Controls.Add(r); f.Show();
+                f.Controls.Add(l); f.Controls.Add(r); f.Show(); _window = f; KeepKeys();
                 l.Navigate(dir, "a.txt"); r.Navigate(Path.GetTempPath());
                 Until(() => l.Current?.Name == "a.txt", "listed");
                 l.Focus(); Pump(50);
@@ -56,6 +64,7 @@ public class ViewFocusTests
         }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA); t.Start();
         if (!t.Join(TimeSpan.FromSeconds(60))) Assert.Fail("The window did not answer within 60 s");
+        if (error is AssertInconclusiveException) Assert.Inconclusive(error.Message);
         if (error != null) Assert.Fail(error.ToString());
     }
 
@@ -117,6 +126,33 @@ public class ViewFocusTests
         l.SwitchView(); Pump(60); Press(Keys.End); Until(() => !e.Visible, "the picture");
         Assert.IsFalse(Big()); Assert.IsFalse(e.Edits);
         Press(Large); Assert.IsFalse(Big(), "a picture is not edited");
+    });
+
+    // The zoom works from F3 on; over a picture the list has the keys, so its own meanings come back with it.
+    [TestMethod] public void A_picture_is_zoomed_while_its_view_is_active() => WithPanels((l, r, dir) =>
+    {
+        const string Pictures = @"C:\Windows\Web\Wallpaper\Windows";
+        if (!File.Exists(Path.Combine(Pictures, "img0.jpg"))) Assert.Inconclusive("no picture of Windows here");
+        l.Navigate(Pictures, "img0.jpg"); Until(() => l.Current?.Name == "img0.jpg", "listed"); l.Focus();
+        l.ToggleFull();
+        const Keys Larger = Keys.Control | Keys.Add, Whole = Keys.Control | Keys.D0;
+        Until(() => { Press(Larger); return r.Zoom > 100; }, "zoomed once the picture is there");
+        Assert.IsTrue(l.Focused); Assert.IsTrue(r.ShowsOther);
+        Press(Keys.Down); Assert.AreEqual("img0.jpg", l.Current!.Name, "an enlarged picture is pushed");
+        Press(Whole); Assert.AreEqual(100, r.Zoom);
+        l.SwitchView(); Press(Larger); Assert.AreEqual(100, r.Zoom, "not from the list");
+        l.SwitchView(); Press(Larger); Assert.AreEqual(110, r.Zoom);
+        Press(Keys.Escape); Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused);
+    });
+
+    [TestMethod] public void A_text_is_zoomed_while_it_is_only_read() => WithPanels((l, r, _) =>
+    {
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        Press(Keys.Control | Keys.Add); Assert.AreEqual(110, r.Zoom); Assert.IsFalse(Editor(r).Edits);
+        Press(Keys.F2); Assert.AreEqual(110, r.Zoom); Assert.IsTrue(Editor(r).Edits);
+        Press(Keys.F2); Press(Keys.Down); Until(() => Editor(r).Input.Text == "second", "the next text");
+        Assert.AreEqual(110, r.Zoom); Assert.AreEqual(1.1f, Editor(r).Input.ZoomFactor, 0.01f);
+        Press(Keys.Control | Keys.D0); Assert.AreEqual(100, r.Zoom);
     });
 
     [TestMethod] public void Switching_goes_between_the_view_and_the_list() => WithPanels((l, r, _) =>

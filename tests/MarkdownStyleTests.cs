@@ -21,6 +21,18 @@ public class MarkdownStyleTests
         Assert.AreEqual(MdBlock.Table, One("| a |").Block);
     }
 
+    [TestMethod]
+    [DataRow("- ✅ done", "✅", "done")] [DataRow("  * ❤️  a ✅", "❤️", "a ✅")] [DataRow("- **⏳ wait** x", "⏳", "wait** x")] [DataRow("- 👍🏽no space", "👍🏽", "no space")] [DataRow("- 🟡", "🟡", "")]
+    public void An_emoji_an_item_begins_with_is_its_bullet(string line, string emoji, string words)
+    {
+        var sign = One(line).Sign!.Value;
+        Assert.AreEqual((emoji, words), (line.Substring(sign.Start, sign.Length), line[sign.End..]));
+    }
+
+    [TestMethod]
+    [DataRow("- a ✅")] [DataRow("1. ✅ a")] [DataRow("✅ a")] [DataRow("- © a")] [DataRow("- ")]
+    public void Other_lines_have_no_emoji_for_a_bullet(string line) => Assert.IsNull(One(line).Sign);
+
     [TestMethod] public void Inline_marks_and_what_they_mark()
     {
         var l = One("a **bold** _it_ `co*de*` [words](http://x) ***both*** snake_case 2 * 3");

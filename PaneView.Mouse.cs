@@ -82,7 +82,9 @@ internal sealed partial class PaneView
         if (_of != null)      // (a view is shown here: its buttons, and a click anywhere else activates it)
         {
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
-            if (e.Button == MouseButtons.Left) _of.EnterView();
+            if (e.Button != MouseButtons.Left) return;
+            _of.EnterView();
+            if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
         }
         LeaveView();
@@ -147,7 +149,7 @@ internal sealed partial class PaneView
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        _dragItem = null;
+        _dragItem = null; _push = null;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
@@ -243,6 +245,11 @@ internal sealed partial class PaneView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_push is { } from && _of != null)
+        {
+            if (e.Button != MouseButtons.Left) _push = null;
+            else { Push(e.X - from.X, e.Y - from.Y); _push = e.Location; return; }
+        }
         if (_of != null) { HoverView(e.Location); return; }
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
@@ -289,9 +296,9 @@ internal sealed partial class PaneView
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_of is { } src)      // over a picture the wheel goes to the next one, over a text it scrolls
+        if (_of != null)
         {
-            if (!TextShown && e.Delta != 0) src.StepFull(e.Delta > 0 ? -1 : 1);
+            ViewWheel(e);
             return;
         }
         if (Tiles) { TileWheel(e); return; }

@@ -15,6 +15,7 @@ internal sealed partial class PaneView
         if (Editing) return base.ProcessCmdKey(ref msg, keyData);
         if (Intercept?.Invoke(keyData) == true) return true;
         if (_of is { } src && src != this) return src.HandleKey(keyData) || base.ProcessCmdKey(ref msg, keyData);      // (a text that is read has the focus: the files are the list's)
+        if (_viewer is { PictureActive: true } v && v.PictureKey(keyData)) return true;
         if (HandleKey(keyData)) return true;
         return base.ProcessCmdKey(ref msg, keyData);
     }
@@ -159,6 +160,7 @@ internal sealed partial class PaneView
     protected override void OnKeyPress(KeyPressEventArgs e)
     {
         base.OnKeyPress(e);
+        if (PictureActive && _of != this) { _of!.OnKeyPress(e); return; }      // (quick search in the list)
         if (_of == this || _edit.Visible || char.IsControl(e.KeyChar)) return;      // (no quick search behind the picture)
         if (_search) { _sbox.Focus(); _sbox.AppendText(e.KeyChar.ToString()); _sbox.SelectionStart = _sbox.Text.Length; e.Handled = true; return; }
         _qs += e.KeyChar;
