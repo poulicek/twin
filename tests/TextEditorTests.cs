@@ -306,6 +306,8 @@ public class TextEditorTests
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, editor.Input.TextLength - 5).ToArgb());
     }, string.Concat(Enumerable.Repeat("a word\n", 3000)));
 
+    private static bool Shown(Control field) => field.Bottom <= field.Parent!.Height;      // (the bar has room for it)
+
     // Ctrl+F, then Ctrl+H: the same bar goes on with the same words, however the hit is written.
     [TestMethod] public void Find_goes_over_to_replace_with_the_same_words() => OnItsThread((editor, _) =>
     {
@@ -314,7 +316,14 @@ public class TextEditorTests
         var fields = Under(editor).OfType<FieldBox>().ToList();
         fields[0].Text = "one";
         Assert.AreEqual("One", editor.Input.SelectedText);
+        Assert.IsFalse(Shown(fields[1]), "find alone");
+        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8AB").PerformClick();
+        Assert.IsTrue(Shown(fields[1]), "the button shows it");
+        Assert.AreEqual("one", fields[0].Text);
+        editor.OpenFind(false);
+        Assert.IsFalse(Shown(fields[1]));
         editor.OpenFind(true);
+        Assert.IsTrue(Shown(fields[1]));
         Assert.AreEqual("one", fields[0].Text);
         Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8BB").PerformClick();
         editor.OpenFind(true);

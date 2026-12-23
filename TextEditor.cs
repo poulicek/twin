@@ -107,7 +107,7 @@ internal sealed partial class TextEditor : Control
         }
         finally { _box.Hold(false); }
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
-        if (_finds) _find!.Replacing = Writable;
+        if (_finds) _find!.CanReplace = Writable;
         CountHits();
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
