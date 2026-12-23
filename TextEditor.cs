@@ -39,6 +39,7 @@ internal sealed partial class TextEditor : Control
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
         _box.Painted += PlaceRules;
+        _box.EmojiSeen = EmojiSeen;
         _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
@@ -279,6 +280,7 @@ internal sealed partial class TextEditor : Control
         {
             Text = ""; ClearUndo();
             SendMessage(Handle, 0x459 /* EM_SETTEXTMODE */, 2 | 8 /* rich, many steps of undo */, null);
+            EmojiWidths();
             Font = Ui.Font(13f * DeviceDpi / 96f);      // the font of the file list
             ForeColor = Twin.Theme.P.Text;
             SelectionBullet = false; SelectionIndent = 0;
@@ -306,12 +308,13 @@ internal sealed partial class TextEditor : Control
             }
             bool held = Held;
             if (held) Dragging++;
-            try { base.WndProc(ref m); }
+            try { if (m.Msg == 0x0F /* WM_PAINT */) PaintWithEmoji(ref m); else base.WndProc(ref m); }
             finally { if (held) Dragging--; }
             switch (m.Msg)
             {
                 case 0x202 /* button up */: Released?.Invoke(); break;
                 case 0x201 or 0x203 when !Held: Released?.Invoke(); break;      // (the box took the release itself)
+                case 0x318 /* WM_PRINTCLIENT */: OverlayEmoji(m.WParam); break;
                 case 0x0F /* WM_PAINT */: Painted?.Invoke(); Scrolled?.Invoke(); break;
                 case 0x115: Scrolled?.Invoke(); break;
             }

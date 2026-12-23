@@ -393,6 +393,34 @@ public class TextEditorTests
         finally { File.Delete(shorter); }
     }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
 
+    // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
+    [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int Yellow(string of)
+        {
+            int at = box.Text.IndexOf(of, StringComparison.Ordinal);
+            var start = box.GetPositionFromCharIndex(at); var end = box.GetPositionFromCharIndex(at + of.Length);
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            bool Is(int x, int y) => picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 };
+            // (three side by side: the edges of letters have colours, too)
+            return (from x in Enumerable.Range(start.X + 1, end.X - start.X - 2) from y in Enumerable.Range(start.Y, 20) where Is(x - 1, y) && Is(x, y) && Is(x + 1, y) select x).Count();
+        }
+        Assert.IsTrue(Yellow("🟡") > 30);
+        Assert.AreEqual(0, Yellow("words"));
+        box.Select(0, 5); Assert.IsTrue(Yellow("🟡") > 30);
+        box.Select(box.TextLength, 0); box.SelectedText = "💛";
+        Assert.IsTrue(Yellow("💛") > 30);
+        box.Undo();
+        Assert.AreEqual("a 🟡 words", box.Text);
+        Wait(editor.Save());
+        Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
+    }, "a 🟡 words", ".md");
+
     // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
     [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
     {

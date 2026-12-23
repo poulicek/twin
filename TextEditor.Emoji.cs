@@ -1,0 +1,158 @@
+using System.Runtime.InteropServices;
+
+namespace Twin;
+
+// TextEditor: emoji in colour. The box itself draws only their outlines (GDI); in the same places the coloured pictures (ColorEmoji) are put. The box
+// never gets to draw an outline on the screen, so nothing flashes: its emoji are taken out of what it has to paint, and each place comes ready from a
+// picture in memory. Text, look and undo history know nothing of it.
+internal sealed partial class TextEditor
+{
+    // The emoji in sight, but not those painted out in a table.
+    private List<(int Start, int Length, string Text)> EmojiSeen()
+    {
+        if (_filling || _making) return new();
+        var text = _seen.Length == _box.TextLength ? _seen : _box.Text;      // (while typing the box paints before it tells)
+        var (from, to) = _box.InSight();
+        var found = EmojiText.In(text, from, to);
+        if (found.Count > 0 && _markdown && text == _linesOf) found.RemoveAll(e => PaintedOut(e.Start, e.Length));
+        return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length)));
+    }
+
+    private sealed partial class Box
+    {
+        public Func<List<(int Start, int Length, string Text)>>? EmojiSeen;      // (set by the editor)
+
+        // One emoji in the window: its place, the line its picture stands on, and the picture.
+        private readonly record struct Emoji(int Start, Point From, Rectangle At, int Baseline, ColorEmoji.Glyph Glyph);
+
+        // Emoji get the width of their own font, not that of an outline in another one. (An option Windows does not document; without it the pictures
+        // are only smaller.)
+        private void EmojiWidths() => SendMessageNumber(Handle, 0x4CA /* EM_SETTYPOGRAPHYOPTIONS */, 0x1000, 0x1000);
+
+        private void PaintWithEmoji(ref Message m)
+        {
+            var before = Emojis();
+            if (before.Count == 0) { base.WndProc(ref m); before = Emojis(); if (before.Count > 0) DrawEmoji(before); return; }
+            var due = CreateRectRgn(0, 0, 0, 0);
+            GetUpdateRgn(Handle, due, false);
+            var asked = before.FindAll(e => { Rect r = e.At; return RectInRegion(due, ref r); });
+            DeleteObject(due);
+            foreach (var e in asked) { Rect r = e.At; ValidateRect(Handle, ref r); }
+            base.WndProc(ref m);
+            // painting may have laid the text out anew: then the first or the last one stands elsewhere
+            if (Stands(before[0]) && Stands(before[^1])) DrawEmoji(asked);
+            else { DrawEmoji(Emojis()); Invalidate(); }
+        }
+
+        private List<Emoji>? _due;      // being drawn: their places are known already
+
+        private bool Stands(Emoji e) => GetPositionFromCharIndex(e.Start) == e.From;
+
+        // The box paints into a picture (WM_PRINTCLIENT, where WndProc lays the emoji over it), of which only the emoji's places go to the screen.
+        private void DrawEmoji(List<Emoji> emoji)
+        {
+            if (emoji.Count == 0) return;
+            _due = emoji;
+            var screen = GetDC(Handle);
+            var dc = CreateCompatibleDC(screen);
+            var bitmap = CreateCompatibleBitmap(screen, Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
+            var old = SelectObject(dc, bitmap);
+            var places = CreateRectRgn(0, 0, 0, 0);
+            foreach (var e in emoji)
+            {
+                var one = CreateRectRgn(e.At.Left, e.At.Top, e.At.Right, e.At.Bottom);
+                CombineRgn(places, places, one, 2 /* both */);
+                DeleteObject(one);
+            }
+            SelectClipRgn(dc, places);
+            SendMessageNumber(Handle, 0x318 /* WM_PRINTCLIENT */, dc, 4 | 8 /* the client area with its background */);
+            _due = null;
+            SelectClipRgn(dc, 0);
+            HideCaret(Handle);
+            foreach (var e in emoji) BitBlt(screen, e.At.Left, e.At.Top, e.At.Width, e.At.Height, dc, e.At.Left, e.At.Top, 0xCC0020 /* SRCCOPY */);
+            ShowCaret(Handle);
+            SelectObject(dc, old);
+            DeleteObject(bitmap); DeleteObject(places); DeleteDC(dc); ReleaseDC(Handle, screen);
+        }
+
+        // Over what the box has painted into `dc`: each outline goes under the colour it stands on (paper, selection, hit, code), then comes the picture.
+        private void OverlayEmoji(nint dc)
+        {
+            var emoji = _due ?? Emojis();
+            if (emoji.Count == 0) return;
+            var under = emoji.ConvertAll(e => Under(dc, e.At));
+            using var g = Graphics.FromHdc(dc);
+            for (int i = 0; i < emoji.Count; i++)
+            {
+                var (_, _, at, baseline, glyph) = emoji[i];
+                using (var paper = new SolidBrush(under[i])) g.FillRectangle(paper, at);
+                g.SetClip(at);
+                g.DrawImageUnscaled(glyph.Picture, at.Left + (at.Width - glyph.Picture.Width) / 2, baseline - glyph.Baseline);
+                g.ResetClip();
+            }
+        }
+
+        // The colour most of the place's top row has (seven looks at it): above the outline.
+        private static Color Under(nint dc, Rectangle at) =>
+            ColorTranslator.FromWin32(Enumerable.Range(0, 7).Select(i => GetPixel(dc, at.Left + i * (at.Width - 1) / 6, Math.Max(0, at.Top))).Where(c => c != -1).GroupBy(c => c).MaxBy(c => c.Count())?.Key ?? ColorTranslator.ToWin32(Twin.Theme.P.Back));
+
+        private List<Emoji> Emojis()
+        {
+            var places = new List<Emoji>();
+            if (EmojiSeen?.Invoke() is not { Count: > 0 } seen || Document() is not { } doc) return places;
+            try
+            {
+                var corner = PointToScreen(Point.Empty);
+                int behind = -1, line = int.MinValue, baseline = 0;      // where the last one ended, and its line: they often stand side by side
+                var to = Point.Empty;
+                foreach (var (start, length, text) in seen)
+                {
+                    var from = start == behind ? to : GetPositionFromCharIndex(start);
+                    to = GetPositionFromCharIndex(behind = start + length);
+                    if (from == to || from.Y >= ClientSize.Height) continue;      // (hidden)
+                    if (from.Y != line)
+                    {
+                        if (doc.Range(start, start + length, out var range) != 0) continue;
+                        int told = range.GetPoint(32 | 24 | 512 /* the start, on the baseline, also out of sight */, out _, out int y);
+                        Marshal.ReleaseComObject(range);
+                        if (told != 0) continue;
+                        (line, baseline) = (from.Y, y - corner.Y);
+                    }
+                    int most = baseline - from.Y;      // (a line is at least as high as its letters)
+                    if (most <= 0) continue;
+                    int width = to.Y == from.Y && to.X > from.X ? to.X - from.X : most * 5 / 4;      // (the last one before a wrap)
+                    if (ColorEmoji.Get(text, width, most, Twin.Theme.P.Text) is not { } glyph) continue;
+                    var at = new Rectangle(from.X, baseline - glyph.Baseline, width, glyph.Picture.Height);
+                    places.Add(new(start, from, at, baseline, glyph));
+                }
+            }
+            finally { Marshal.ReleaseComObject(doc); }
+            return places;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Rect
+        {
+            public int Left, Top, Right, Bottom;
+            public static implicit operator Rect(Rectangle r) => new() { Left = r.Left, Top = r.Top, Right = r.Right, Bottom = r.Bottom };
+        }
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint SendMessageNumber(nint h, int msg, nint w, nint l);
+        [DllImport("user32.dll")] private static extern int GetUpdateRgn(nint h, nint region, bool erase);
+        [DllImport("user32.dll")] private static extern bool ValidateRect(nint h, ref Rect r);
+        [DllImport("user32.dll")] private static extern nint GetDC(nint h);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(nint h, nint dc);
+        [DllImport("user32.dll")] private static extern bool HideCaret(nint h);
+        [DllImport("user32.dll")] private static extern bool ShowCaret(nint h);
+        [DllImport("gdi32.dll")] private static extern bool RectInRegion(nint region, ref Rect r);
+        [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int l, int t, int r, int b);
+        [DllImport("gdi32.dll")] private static extern int CombineRgn(nint to, nint a, nint b, int how);
+        [DllImport("gdi32.dll")] private static extern int SelectClipRgn(nint dc, nint region);
+        [DllImport("gdi32.dll")] private static extern nint CreateCompatibleDC(nint dc);
+        [DllImport("gdi32.dll")] private static extern nint CreateCompatibleBitmap(nint dc, int w, int h);
+        [DllImport("gdi32.dll")] private static extern nint SelectObject(nint dc, nint o);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint o);
+        [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
+        [DllImport("gdi32.dll")] private static extern bool BitBlt(nint to, int x, int y, int w, int h, nint from, int fx, int fy, int how);
+        [DllImport("gdi32.dll")] private static extern int GetPixel(nint dc, int x, int y);
+    }
+}
