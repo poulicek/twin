@@ -21,6 +21,9 @@ public class TextEditorTests
         Exception? failed = null;
         var thread = new Thread(() =>
         {
+            // as under Application.Run: what is awaited goes on on this thread, also after DoEvents (which takes the context it installed away again)
+            System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall = false;
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
             var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ext);
             try
             {
