@@ -21,10 +21,11 @@ internal sealed partial class TextEditor
     private const string EmojiFont = "Segoe UI Emoji";
 
     // Short emoji (✅ ⏳: one character, without U+FE0F) the box takes from its symbol font, where they are narrower: they get the emoji font, so that their
-    // pictures are as large as the others. Moves the selection: only inside Quietly or while filling.
+    // pictures are as large as the others. In Markdown those of two (🟡) get it, too: the box
+    // does the same to them in bold. Never longer ones: a joined emoji (👨‍👩‍👧) would fall apart. Moves the selection: only inside Quietly or while filling.
     private void WidenEmoji(string text, int from, int to)
     {
-        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length == 1)) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
+        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length <= (_markdown ? 2 : 1))) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
     }
 
     // The same in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such an emoji does not keep its font.

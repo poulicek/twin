@@ -421,6 +421,29 @@ public class TextEditorTests
         Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
     }, "a 🟡 words", ".md");
 
+    // An item that begins with an emoji has no bullet, and its words, wrapped ones too, begin where those of the other items do.
+    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(300, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int X(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal)).X;
+        foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further" }), ("under", new[] { "deep" }) })
+            foreach (var other in others) Assert.AreEqual(X(plain), X(other), 1.01, other);
+        int check = box.Text.IndexOf("check", StringComparison.Ordinal), wrapped = check;
+        while (box.GetPositionFromCharIndex(wrapped).Y == box.GetPositionFromCharIndex(check).Y) wrapped++;
+        Assert.IsTrue(wrapped < box.Text.IndexOf('\n', check), "the item wraps");
+        Assert.AreEqual(X("plain"), box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
+        box.Select(check, 0); Assert.IsFalse(box.SelectionBullet);
+        box.Select(box.Text.IndexOf("plain", StringComparison.Ordinal), 0); Assert.IsTrue(box.SelectionBullet);
+        // the emoji gone, the bullet is back
+        int mark = box.Text.IndexOf("✅ ", StringComparison.Ordinal);
+        box.Select(mark, 2); box.SelectedText = "";
+        box.Select(mark, 0); Assert.IsTrue(box.SelectionBullet);
+        Assert.AreEqual(X("plain"), X("check"), 1.01);
+    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
+
     // The box takes short ones (one character) from a narrower font of its own.
     [TestMethod]
     [DataRow(".txt")] [DataRow(".md")]

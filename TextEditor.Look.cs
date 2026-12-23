@@ -182,11 +182,17 @@ internal sealed partial class TextEditor
 
         _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
-        bool dot = l.Block == MdBlock.Bullet;
+        bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
         _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         _box.SelectionIndent = Px(table ? TableIndent(l) :l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
+        if (l.Sign is { } sign)
+        {
+            // the emoji hangs before the column where the words of every item of this level begin, those of its further lines too
+            int column = Px(24 + 20 * l.Depth), first = Math.Max(0, column - SignWidth(l, sign, reveal));
+            _box.SelectionIndent = first; _box.SelectionHangingIndent = column - first;
+        }
 
         foreach (var r in l.Runs)
         {
@@ -198,6 +204,19 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
+    }
+
+    // From the start of an item to its words: the emoji, the spaces behind it and, on the cursor's line, the marks before it.
+    private int SignWidth(MdLine l, MdSign sign, bool reveal)
+    {
+        int Wide(string text, string face)
+        {
+            if (text.Length == 0) return 0;
+            using var font = new Font(face, 13f * DeviceDpi / 96, GraphicsUnit.Pixel);
+            return TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
+        }
+        int item = MarkdownStyle.Item.Match(l.Text).Length;
+        return Wide(l.Text.Substring(sign.Start, sign.Length), EmojiFont) + Wide(l.Text[(sign.Start + sign.Length)..sign.End], Ui.Text) + (reveal ? Wide(l.Text[item..sign.Start], Ui.Text) : 0);
     }
 
     private sealed partial class Box
