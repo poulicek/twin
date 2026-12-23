@@ -17,9 +17,9 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.AllKeys(Cmd.ChangeDir), "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ($"{Commands.Key(Cmd.PlacesLeft)} · {Commands.Key(Cmd.PlacesRight)} · {Commands.Key(Cmd.Places)}", "Places menu"),
                 (Commands.JumpKey(Jump.HotGo), "Preset folders (Ctrl+Alt+Shift+n sets one)"), (Commands.JumpKey(Jump.Favorite), "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
             }),
-            new Sec("Text shown by F3", new[]
+            new Sec("Shown by F3, once activated (Tab, click)", new[]
             {
-                ("Ctrl + wheel", "Size of the text"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "In the text: back to 100% · larger · smaller"),
+                ("Ctrl + wheel", "Zoom"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"), ("Esc", "Back to the list"),
             }),
         },
         new[]

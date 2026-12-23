@@ -10,7 +10,6 @@ internal sealed partial class PaneView
     private string _stamp = "";           // the version of it that was seen last
     private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
     private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
-    private Rectangle _rZoomOut, _rZoom, _rZoomIn;      // at the right end of the same line: smaller, the size (a click: 100%), larger
 
     private bool EditorFocused => _editor?.ContainsFocus == true;
     private bool TextShown => _editor is { Visible: true };
@@ -22,11 +21,11 @@ internal sealed partial class PaneView
         _editor.Bounds = new(Px(8), top, Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - top - Px(4)));
     }
 
-    // Tab while the view is open: it, not the other panel. A picture cannot be activated, and Tab does nothing.
+    // Tab while the view is open: it, not the other panel. With nothing to show Tab does nothing.
     public bool ActivateView()
     {
-        if (_viewer == null) return false;
-        EditText(toEnd: false);
+        if (_viewer is not { } v) return false;
+        if (KindOf(Current) == FullKind.Picture) v.TakeKeys(); else EditText(toEnd: false);
         return true;
     }
 
@@ -49,6 +48,7 @@ internal sealed partial class PaneView
             _editor.StatusChanged += Invalidate;
             _editor.Done += () => { _ = _editor.Save(); (_of ?? this).Focus(); };
             _editor.Converted += Converted;
+            _editor.CtrlWheel += () => base.OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0));      // (told as the wheel over this panel)
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }
@@ -80,35 +80,6 @@ internal sealed partial class PaneView
         var problem = await last;
         if (problem.Length > 0 && !IsDisposed) (src ?? this).ShowMessage(problem, keep: true);
         return problem;
-    }
-
-    private ViewButton ZoomButtonAt(Point at)
-    {
-        int now = _editor?.Zoom ?? TextZoom.Normal;
-        return _rZoomOut.Contains(at) && now > TextZoom.Least ? ViewButton.ZoomOut : _rZoomIn.Contains(at) && now < TextZoom.Most ? ViewButton.ZoomIn
-            : _rZoom.Contains(at) && now != TextZoom.Normal ? ViewButton.ZoomReset : ViewButton.None;
-    }
-
-    // The size of the text at the right end of the status line. Returns the room left for the rest.
-    private Rectangle DrawZoom(Graphics g, Palette p, Rectangle room)
-    {
-        const TextFormatFlags middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
-        int now = _editor?.Zoom ?? TextZoom.Normal;
-        int top = room.Y + Px(3), h = room.Height - Px(6), wide = TextRenderer.MeasureText(g, $"{TextZoom.Most}%", _small, Size.Empty, TextFormatFlags.NoPadding).Width + 2 * Px(6);
-        _rZoomIn = new(room.Right - Px(8) - h, top, h, h);
-        _rZoom = new(_rZoomIn.X - wide, top, wide, h);
-        _rZoomOut = new(_rZoom.X - h, top, h, h);
-        Color Of(ViewButton b, Rectangle r, bool can, Color idle)
-        {
-            if (!can) return p.Dim;
-            if (_hoverView != b) return idle;
-            Gfx.FillRound(g, p.Hover, r, Px(4));
-            return p.Text;
-        }
-        Gfx.Glyph(g, "\uE738", _iconsSmall, _rZoomOut, Of(ViewButton.ZoomOut, _rZoomOut, now > TextZoom.Least, p.Text));
-        TextRenderer.DrawText(g, $"{now}%", _small, _rZoom, Of(ViewButton.ZoomReset, _rZoom, now != TextZoom.Normal, p.AccentText), middle);
-        Gfx.Glyph(g, "\uE710", _iconsSmall, _rZoomIn, Of(ViewButton.ZoomIn, _rZoomIn, now < TextZoom.Most, p.Text));
-        return Rectangle.FromLTRB(room.X, room.Y, _rZoomOut.X, room.Bottom);
     }
 
     // Under a text: the state of the file, and behind it what takes the changes back.

@@ -29,6 +29,8 @@ public class TextEditorTests
         Assert.AreEqual(2f, editor.Input.ZoomFactor, 0.01f);
         Assert.AreEqual(X(editor, "two"), X(editor, "four"));
         editor.ZoomWheel(-120);
+        Assert.AreEqual(200, editor.Zoom, "not while it does not have the keys");
+        editor.Turn(-120);
         Assert.AreEqual(190, editor.Zoom);
         editor.ZoomTo(100);
         Assert.AreEqual(1f, editor.Input.ZoomFactor, 0.01f);
