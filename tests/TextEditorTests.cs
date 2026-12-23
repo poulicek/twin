@@ -338,6 +338,54 @@ public class TextEditorTests
         Assert.AreEqual(before, Top(editor), "bold");
     }, "# Title\n\n" + string.Concat(Enumerable.Repeat("## Part\n\nSome **bold** words\n\n- item\n\n", 20)) + "The **last** one", ".md");
 
+    private static void Click(TextEditor editor, int y)
+    {
+        SendMessage(editor.Input.Handle, 0x201 /* WM_LBUTTONDOWN */, 1, y << 16 | 40); SendMessage(editor.Input.Handle, 0x202, 0, y << 16 | 40);
+        Wait(Task.Delay(30));
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, nint l);
+
+    // The wheel goes to the very end, whatever the height of the last line: a click on it has nothing to bring in sight.
+    [TestMethod] [DataRow("The end")] [DataRow("# Heading")] [DataRow("---")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |\n")]
+    public void A_click_on_the_last_line_does_not_scroll(string end) => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 307);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.Input.Focus(); Wait(Task.Delay(30));
+        for (int i = 0; i < 300; i++) editor.Wheel(-120);
+        int top = Top(editor);
+        Assert.IsTrue(top < -1000);
+        Click(editor, editor.Input.ClientSize.Height - 8);
+        Assert.IsTrue(editor.Input.SelectionStart > editor.Input.TextLength - 12, "the last line was clicked");
+        Assert.AreEqual(top, Top(editor));
+    }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
+
+    // Only a box in a window has the keys: this one is transparent and leaves the active window alone.
+    private sealed class Unseen : Form
+    {
+        public Unseen() { ShowInTaskbar = false; FormBorderStyle = FormBorderStyle.None; Opacity = 0; }
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x20 /* WS_EX_NOACTIVATE | WS_EX_TRANSPARENT */; return p; } }
+    }
+
+    // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
+    [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show();
+        int first = box.Text.IndexOf("[some", 1500, StringComparison.Ordinal), below = box.Text.IndexOf("below", first, StringComparison.Ordinal);
+        int plain = box.GetPositionFromCharIndex(below).Y - box.GetPositionFromCharIndex(first).Y;
+        box.Focus(); box.Select(first, 0); box.ScrollToCaret(); Wait(Task.Delay(30));
+        int y = box.GetPositionFromCharIndex(below).Y;
+        Assert.IsTrue(y - box.GetPositionFromCharIndex(first).Y > plain, "the marks take a row more");
+        Assert.IsTrue(y > 0 && y + 20 < box.ClientSize.Height, $"in sight: {y}");
+        Click(editor, y + 8);
+        Assert.AreEqual(y, box.GetPositionFromCharIndex(below).Y);
+        Assert.AreEqual(below, box.GetFirstCharIndexOfCurrentLine());
+    }, string.Concat(Enumerable.Repeat(string.Concat(Enumerable.Repeat("[some](http://an.address/of/some/length) words ", 6)) + "\n\nbelow\n\n", 30)), ".md");
+
     // Hits that come in sight by scrolling are coloured where the text then stands: it does not go back to the cursor.
     [TestMethod] public void Scrolling_colours_what_comes_in_sight_and_stays_there() => OnItsThread((editor, _) =>
     {

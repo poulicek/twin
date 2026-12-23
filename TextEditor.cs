@@ -337,7 +337,7 @@ internal sealed partial class TextEditor : Control
             else
             {
                 HideSelected(false);
-                if (--_held == 0) { SendMessage(Handle, 0x0B, 1, null); Invalidate(); }
+                if (--_held == 0) { SendMessage(Handle, 0x0B, 1, null); Invalidate(true); }      // (with the dividers in it: they are wiped, too)
             }
         }
 

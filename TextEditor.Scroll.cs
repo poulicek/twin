@@ -10,10 +10,12 @@ internal sealed partial class TextEditor
 
     private Rectangle Strip => new(Width - Px(12), BarHeight, Px(12), Height - BarHeight);
 
-    private ScrollInfo Info()
+    private ScrollInfo Info() => InfoOf(_box);
+
+    private static ScrollInfo InfoOf(Control box)
     {
         var i = new ScrollInfo { Size = Marshal.SizeOf<ScrollInfo>(), Mask = 0x17 /* SIF_ALL */ };
-        if (_box.IsHandleCreated) GetScrollInfo(_box.Handle, 1 /* SB_VERT */, ref i);
+        if (box.IsHandleCreated) GetScrollInfo(box.Handle, 1 /* SB_VERT */, ref i);
         return i;
     }
 
@@ -96,10 +98,32 @@ internal sealed partial class TextEditor
             set { if (value != ScrollAt) SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref value); }
         }
 
+        // (for the wheel's step only: the rows of a text are of many heights)
         private int Row => (int)Math.Round(20 * DeviceDpi / 96.0);
 
-        // The box does not stop at the end by itself: not further than the last line at the bottom.
-        private int Most() => Math.Max(0, ScrollAt.Y + GetPositionFromCharIndex(TextLength).Y + Row - ClientSize.Height);
+        // How high the whole text is, as the box has laid it out.
+        private int Whole => InfoOf(this).Max;
+
+        // The box does not stop at the end by itself: not further than the last line, whole, at the bottom. Stopping short of it, a click on that line
+        // would make the box scroll.
+        private int Most() => Math.Max(0, Whole - ClientSize.Height);
+
+        // What stays where it is seen when the look changes the height of lines: the beginning of the cursor's line (it may be broken into several rows),
+        // or what is at the top when the cursor is out of sight.
+        private int Anchor()
+        {
+            int at = SelectionStart, y = GetPositionFromCharIndex(at).Y;
+            if (y < 0 || y >= ClientSize.Height) return GetCharIndexFromPosition(new Point(1, 1));
+            return at == 0 ? 0 : Text.LastIndexOf('\n', at - 1) + 1;
+        }
+
+        // The text is scrolled so that the character stands `y` pixels below the top again.
+        private void PutBack(Point scroll, int anchor, int y)
+        {
+            ScrollAt = scroll;
+            int moved = GetPositionFromCharIndex(anchor).Y - y;
+            if (moved != 0) ScrollAt = new(scroll.X, Math.Clamp(scroll.Y + moved, 0, Most()));
+        }
 
         // The selection's rows are seen whole; where they are already, nothing moves (the box's own ScrollToCaret goes to and fro near the end).
         // `far`: what was out of sight comes to the upper third, with something around it; else only as far as it has to.
@@ -107,7 +131,7 @@ internal sealed partial class TextEditor
         {
             int from = SelectionStart, to = from + SelectionLength;
             int next = GetFirstCharIndexFromLine(GetLineFromCharIndex(to) + 1);
-            int top = GetPositionFromCharIndex(from).Y, bottom = next > to ? GetPositionFromCharIndex(next).Y : GetPositionFromCharIndex(to).Y + Row;
+            int top = GetPositionFromCharIndex(from).Y, bottom = next > to ? GetPositionFromCharIndex(next).Y : Whole - ScrollAt.Y;
             if (top >= 0 && bottom <= ClientSize.Height) return;
             var at = ScrollAt;
             int by = far ? top - ClientSize.Height / 3 : top < 0 || bottom - top > ClientSize.Height ? top : bottom - ClientSize.Height;

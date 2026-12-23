@@ -236,6 +236,7 @@ internal sealed partial class TextEditor
         {
             int at = SelectionStart, length = SelectionLength;
             var scroll = ScrollAt;
+            int anchor = Anchor(), y = GetPositionFromCharIndex(anchor).Y;
             var doc = Document();
             Hold(true);
             if (frozen) doc?.Freeze(IntPtr.Zero);
@@ -246,7 +247,7 @@ internal sealed partial class TextEditor
                 Select(at, length);
                 doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero);
                 if (frozen) doc?.Unfreeze(IntPtr.Zero);
-                ScrollAt = scroll;      // (last: thawing, the box scrolls to the cursor)
+                PutBack(scroll, anchor, y);      // (last: thawing, the box scrolls to the cursor)
                 Hold(false);
                 if (doc != null) Marshal.ReleaseComObject(doc);
             }
