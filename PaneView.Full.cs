@@ -47,17 +47,15 @@ internal sealed partial class PaneView
         ViewClosed?.Invoke();
     }
 
-    // Nothing to show any more, or the inline editor wants the place.
-    private bool ViewOver => _viewer is { } v && (Current == null || v == this && (_edit.Visible || InBox));
+    // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
+    private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
 
     // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no item under it.
     private void SyncFull()
     {
         if (_viewer is not { } v) return;
         if (ViewOver) { BeginInvoke(() => { if (ViewOver) CloseFull(); }); return; }      // (closing saves and moves the keys: after the paint)
-        if (Current == null) return;
-        var it = Current!;
-        string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
+        string now = Current is { } it ? PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size : "-";      // ("-": an empty list)
         if (now == _viewed) return;
         _viewed = now;
         v.ResetPicture();
@@ -68,8 +66,8 @@ internal sealed partial class PaneView
     // The viewer takes on the item under the cursor of the panel it shows: a text goes into the editor, anything else ends the one there.
     private void Follow()
     {
-        if (_of is not { } src || src.Current is not { } it) return;
-        if (src.KindOf(it) != FullKind.Text) _ = EndEdit();
+        if (_of is not { } src) return;
+        if (src.Current is not { } it || src.KindOf(it) != FullKind.Text) _ = EndEdit();
         else
         {
             ShowText(src.PathOf(it), StampOf(it));
@@ -78,9 +76,16 @@ internal sealed partial class PaneView
         Invalidate();
     }
 
-    // Shown in the other panel: taking that panel over (Tab, its own navigation) or hiding it ends the view.
-    private void LeaveViewer() { if (_of != this) _of?.CloseFull(); }
-    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { LeaveViewer(); CloseFull(); } }
+    // The covered panel does not take the keys (a menu of it was open): they go back to the list whose item is shown.
+    private bool HandBack()
+    {
+        if (_of is not { } src || src == this) return false;
+        BeginInvoke(() => { if (_of == src && Focused) src.Focus(); });
+        return true;
+    }
+
+    // Hiding a panel ends the view shown on it and its own.
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { _of?.CloseFull(); CloseFull(); } }
 
     private void StepFull(int by)
     {
@@ -115,13 +120,13 @@ internal sealed partial class PaneView
     private bool DrawFull(Graphics g, Palette p)
     {
         if (_of is not { } src) return false;
-        if (src.Current is not { } it) { src.Invalidate(); return false; }      // (its next paint closes the view)
-        string path = src.PathOf(it);
+        var it = src.Current;      // (null: an empty list, the view is empty too)
+        string path = it == null ? "" : src.PathOf(it);
         var area = new Rectangle(Px(8), _barH + Px(8), Width - Px(16), Height - _barH - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.KindOf(it);
-        DrawViewHead(g, p, it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, it?.Name ?? "", kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -130,8 +135,8 @@ internal sealed partial class PaneView
             return true;
         }
         _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;
-        bool local = !OnlinePath.Is(path), media = Media.Is(it), sized = local && media && it.Width > 0;      // (a document has no size in pixels)
-        if (sized) TextRenderer.DrawText(g, $"{it.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
+        bool local = !OnlinePath.Is(path), media = it != null && Media.Is(it), sized = local && media && it!.Width > 0;      // (a document has no size in pixels)
+        if (sized) TextRenderer.DrawText(g, $"{it!.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         _picFit = Size.Empty;
         if (area.Width <= 0 || area.Height <= 0) return true;
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
@@ -141,6 +146,7 @@ internal sealed partial class PaneView
             return true;
         }
 
+        if (it == null) return true;      // (never: nothing to show is FullKind.Empty)
         var near = new List<(Entry E, string Path)>();
         foreach (int n in new[] { src._cursor + 1, src._cursor - 1 }) if (n >= 0 && n < src._items.Count) near.Add((src._items[n], src.PathOf(src._items[n])));
         near.RemoveAll(t => src.KindOf(t.E) != FullKind.Picture);      // (only a picture is to be had ready)

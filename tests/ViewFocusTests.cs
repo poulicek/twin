@@ -155,6 +155,23 @@ public class ViewFocusTests
         Press(Keys.Control | Keys.D0); Assert.AreEqual(100, r.Zoom);
     });
 
+    [TestMethod] public void The_view_stays_when_either_panel_goes_elsewhere_or_the_covered_one_gets_the_keys() => WithPanels((l, r, dir) =>
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(dir, "sub")).FullName;
+        File.WriteAllText(Path.Combine(sub, "d.txt"), "deeper");
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        var e = Editor(r); l.SwitchView(); Pump(60);
+
+        r.Navigate(sub); Until(() => r.Current != null && r.Path == sub, "the covered panel went there");
+        Assert.IsTrue(r.ShowsOther); Assert.AreEqual("first", e.Input.Text);
+
+        r.Focus(); Pump(100);      // (a places menu of that panel does this)
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(l.Focused, "the covered panel does not take the keys");
+
+        l.Navigate(sub, "d.txt"); Until(() => e.Input.Text == "deeper", "the view follows the cursor to the new folder");
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(l.Focused);
+    });
+
     [TestMethod] public void Switching_goes_between_the_view_and_the_list() => WithPanels((l, r, _) =>
     {
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");

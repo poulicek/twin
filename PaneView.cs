@@ -264,7 +264,7 @@ internal sealed partial class PaneView : Control
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
-    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); LeaveViewer(); Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (HandBack()) return; Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); _viewer?.Invalidate(); }
     // (over a picture the keys stay with the list, though the view is the active one)
     private bool Active => _viewer is { } v && v != this && _inView && Focused ? false : ContainsFocus || _of is { _inView: true, Focused: true };
@@ -373,7 +373,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        LeaveViewer(); CloseFull();
+        if (_viewer == this) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays)
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
