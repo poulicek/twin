@@ -103,6 +103,20 @@ public class MarkdownEditTests
         Assert.AreEqual("- a\n  1. |\n  2. b", Enter("- a|\n  1. b"));      // the first of its sub-items
     }
 
+    [TestMethod] public void Enter_repeats_the_emoji_that_stands_for_the_bullet()
+    {
+        Assert.AreEqual("- 💡 a\n- 💡 |", Enter("- 💡 a|"));
+        Assert.AreEqual("- 💡a\n- 💡|b", Enter("- 💡a|b"));      // no space, as there
+        Assert.AreEqual("- 💡 \n- 💡 |", Enter("- 💡 |"));
+        Assert.AreEqual("- **💡 a**\n- 💡 |", Enter("- **💡 a**|"));
+        Assert.AreEqual("- 💡 a\n  b\n- 💡 |", Enter("- 💡 a\n  b|"));
+        Assert.AreEqual("- 💡 a\n  - 💡 |\n  - b", Enter("- 💡 a|\n  - b"));
+        Assert.AreEqual("- 💡 a\n  1. |\n  2. b", Enter("- 💡 a|\n  1. b"));
+        Assert.AreEqual("- \n- |💡 a", Enter("- |💡 a"));      // it goes along, not twice
+        Assert.AreEqual("- 💡\n- 💡| a", Enter("- 💡| a"));
+        Assert.AreEqual("1. 💡 a\n2. |", Enter("1. 💡 a|"));
+    }
+
     [TestMethod] public void Shift_Enter_stays_in_the_item()
     {
         Assert.AreEqual(new MdChange(3, 0, "\n  ", 6, 0), MarkdownEdit.NewLine("- a", 3));

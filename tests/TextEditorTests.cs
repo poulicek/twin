@@ -444,6 +444,24 @@ public class TextEditorTests
         Assert.AreEqual(X("plain"), X("check"), 1.01);
     }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
 
+    // The picture stands where the bullet would, with a space behind it and without.
+    [TestMethod] public void An_emoji_for_a_bullet_stands_in_the_bullets_middle() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(300, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        using var picture = new Bitmap(box.Width, box.Height);
+        box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+        foreach (var words in new[] { "plain", "tight" })
+        {
+            var at = box.GetPositionFromCharIndex(box.Text.IndexOf(words, StringComparison.Ordinal));
+            var yellow = (from x in Enumerable.Range(0, at.X) from y in Enumerable.Range(at.Y, 18) where picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 } select x).ToList();
+            Assert.IsTrue(yellow.Count > 30, words);
+            Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96, (yellow.Min() + yellow.Max()) / 2.0, 1.6, words);
+        }
+    }, "- 🟡 plain\n- 🟡tight", ".md");
+
     // The box takes short ones (one character) from a narrower font of its own.
     [TestMethod]
     [DataRow(".txt")] [DataRow(".md")]
