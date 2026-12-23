@@ -3,8 +3,8 @@ using System.Drawing.Drawing2D;
 namespace Twin;
 
 // PaneView: F3 over a file with a thumbnail, or a text or Markdown file: it, large, over the other panel, so the list with the cursor stays in sight; with one panel over this one
-// (rules: FullView, the pictures: Thumbnails.Full, the text: PaneView.TextEdit). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows go from file to file, over the folders;
-// a file with nothing to show leaves the view empty. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
+// (rules: FullView, the pictures: Thumbnails.Full, the text: PaneView.TextEdit). The cursor is the picture shown; Esc, F3 or the × goes back, the arrows and the other keys of the list go
+// from item to item as usual; a folder or a file with nothing to show leaves the view empty. For a thumbnail the file is never opened or downloaded; a text is read, and can be edited (PaneView.TextEdit).
 internal sealed partial class PaneView
 {
     public Func<PaneView?>? Across;      // the other panel when both are shown (set by the window)
@@ -15,8 +15,7 @@ internal sealed partial class PaneView
     private bool _hoverClose;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
-    private FullKind KindOf(Entry? e) => e == null ? FullKind.None : FullView.KindOf(e, _loc, PathOf(e));
-    private bool Takes(Entry? e) => FullView.Takes(KindOf(e));
+    private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc, PathOf(e));
     // F3. False when the cursor item has nothing to show (the key then does what it usually does).
     public bool ToggleFull()
     {
@@ -40,11 +39,11 @@ internal sealed partial class PaneView
         v.PlaceSearchBox(); v.Invalidate(); Invalidate();
     }
 
-    // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no file under it.
+    // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no item under it.
     private void SyncFull()
     {
         if (_viewer is not { } v) return;
-        if (!Takes(Current) || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
+        if (Current == null || v == this && (_edit.Visible || InBox)) { CloseFull(); return; }
         var it = Current!;
         string now = PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size;
         if (now == _viewed) return;
@@ -56,8 +55,7 @@ internal sealed partial class PaneView
     // The viewer takes on the item under the cursor of the panel it shows: a text goes into the editor, anything else ends the one there.
     private void Follow()
     {
-        if (_of is not { } src || !src.Takes(src.Current)) return;
-        var it = src.Current!;
+        if (_of is not { } src || src.Current is not { } it) return;
         if (src.KindOf(it) == FullKind.Text) ShowText(src.PathOf(it), StampOf(it));
         else _ = EndEdit();
         Invalidate();
@@ -69,16 +67,15 @@ internal sealed partial class PaneView
 
     private void StepFull(int by)
     {
-        int to = FullView.Step(_items, _cursor, by, Takes);
-        if (to == _cursor) return;
-        MoveTo(to);
+        MoveTo(_cursor + by);
         if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
-    // While the picture is shown the arrows lead through the files; over this panel the other keys that would move the hidden cursor do nothing.
+    // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
     private bool FullKey(Keys keyData)
     {
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
+        if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
         switch (keyData & Keys.KeyCode)
         {
             case Keys.Escape: if ((keyData & Keys.Shift) != 0) return false; CloseFull(); return true;
@@ -100,8 +97,8 @@ internal sealed partial class PaneView
     private bool DrawFull(Graphics g, Palette p)
     {
         if (_of is not { } src) return false;
-        if (!src.Takes(src.Current)) { src.Invalidate(); return false; }      // (its next paint closes the view)
-        var it = src.Current!; string path = src.PathOf(it);
+        if (src.Current is not { } it) { src.Invalidate(); return false; }      // (its next paint closes the view)
+        string path = src.PathOf(it);
         var area = new Rectangle(Px(8), Px(8), Width - Px(16), Height - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
@@ -128,7 +125,7 @@ internal sealed partial class PaneView
         }
 
         var near = new List<(Entry E, string Path)>();
-        foreach (int by in new[] { 1, -1 }) if (FullView.Step(src._items, src._cursor, by, src.Takes) is var n && n != src._cursor) near.Add((src._items[n], src.PathOf(src._items[n])));
+        foreach (int n in new[] { src._cursor + 1, src._cursor - 1 }) if (n >= 0 && n < src._items.Count) near.Add((src._items[n], src.PathOf(src._items[n])));
         near.RemoveAll(t => src.KindOf(t.E) != FullKind.Picture);      // (only a picture is to be had ready)
         // A local picture's own size and orientation are read before its thumbnail is asked for, the neighbours' too: a thumbnail that arrives first
         // would pass for the picture's size.
