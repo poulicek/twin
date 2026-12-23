@@ -3,7 +3,7 @@ namespace Twin;
 // TextEditor: what the keys and the right-click menu do with the text. The formatting commands are one table (MarkdownEdit does them).
 internal sealed partial class TextEditor
 {
-    // shown in the menu in this order; a line between the groups
+    // shown in the bar in this order; a gap between the groups
     private static readonly (MdCmd Cmd, string Label, Keys Keys, string Shown, int Group)[] Formats =
     {
         (MdCmd.Bold, "Bold", Keys.Control | Keys.B, "Ctrl+B", 0),
@@ -224,30 +224,29 @@ internal sealed partial class TextEditor
 
     private void ShowMenu(Point screen)
     {
+        Point? click = null;
         if (screen.X == -1 && screen.Y == -1) screen = _box.PointToScreen(_box.GetPositionFromCharIndex(_box.SelectionStart));      // (the Menu key)
         else
         {
             // a right click beside the selection moves the cursor there first
-            int at = _box.GetCharIndexFromPosition(_box.PointToClient(screen));
+            click = _box.PointToClient(screen);
+            int at = _box.GetCharIndexFromPosition(click.Value);
             if (at < _box.SelectionStart || at > _box.SelectionStart + _box.SelectionLength) _box.Select(at, 0);
         }
         _box.Focus();
-        bool some = _box.SelectionLength > 0;
         using var m = new NativeMenu();
+        if (!AddSpelling(m, click)) AddEditing(m);
+        m.Show(FindForm()?.Handle ?? Handle, screen);
+    }
+
+    // Formatting is not here: the bar over a selection and the keys have it.
+    private void AddEditing(NativeMenu m)
+    {
+        bool some = _box.SelectionLength > 0;
         m.Add("Cut\tCtrl+X", Cut, some && Writable);
         m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
         if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
         m.Add("Paste\tCtrl+V", Paste, Writable);
-        if (Writable)
-        {
-            int group = -1;
-            foreach (var f in Formats)
-            {
-                if (f.Group != group) { m.AddSeparator(); group = f.Group; }
-                var cmd = f.Cmd;
-                m.Add($"{f.Label}\t{f.Shown}", () => _ = Format(cmd));
-            }
-        }
         m.AddSeparator();
         if (_markdown && Writable && InTable())
         {
@@ -265,7 +264,7 @@ internal sealed partial class TextEditor
         m.Add("Find\tCtrl+F", () => OpenFind(false));
         if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));
         m.Add("Select all\tCtrl+A", _box.SelectAll);
+        if (Writable) m.Add("Check spelling", SwitchSpelling, isChecked: CheckSpelling);
         if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
-        m.Show(FindForm()?.Handle ?? Handle, screen);
     }
 }

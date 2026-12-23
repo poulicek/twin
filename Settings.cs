@@ -25,6 +25,7 @@ internal sealed class Settings
     public bool ShowHidden { get; set; } = true;
     public bool ShowKeyBar { get; set; }
     public bool ShowPreviews { get; set; } = true;         // the thumbnail card beside the cursor row (Ctrl+Q)
+    public bool CheckSpelling { get; set; } = true;        // misspelt words underlined in an edited text (its right-click menu)
     public bool SinglePane { get; set; }                   // one panel instead of two (Ctrl+P)
     public bool AutoUpdate { get; set; } = true;           // install promoted GitHub releases in the background (restart to use)
     public string Columns { get; set; } = "ext,size,date,time";

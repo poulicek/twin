@@ -39,9 +39,11 @@ internal sealed partial class TextEditor : Control
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
         _box.Painted += PlaceRules;
-        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); LightSeen(); };
+        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
+        _look.Tick += (_, _) => Spell();
+        SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.GotFocus += (_, _) => { Restyle(); _worked = true; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => _keyed = false;
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
@@ -55,7 +57,7 @@ internal sealed partial class TextEditor : Control
         Theme.Changed += Colors;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; _auto.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
 
     // The cursor is kept out of the unseen beginning of a list item, and its line shows its marks. Not while the mouse button is held: that would
     // break what is being selected.
@@ -71,6 +73,7 @@ internal sealed partial class TextEditor : Control
             _at = at;
         }
         Restyle();
+        SpellMoved();
         UpdateBar();
         CountHits();
     }
@@ -109,6 +112,8 @@ internal sealed partial class TextEditor : Control
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
         if (_finds) _find!.CanReplace = Writable;
         CountHits();
+        _worked = _box.Focused;
+        Spell();
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
     }
@@ -132,6 +137,7 @@ internal sealed partial class TextEditor : Control
         _bar?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
+        _marks = new(_seen); _typedAt = -1; _worked = false;
         }
         finally { _filling = false; }
     }
@@ -162,8 +168,10 @@ internal sealed partial class TextEditor : Control
         if (_box.Text == _seen) return;      // (a new font or colour is no typing)
         _seen = _box.Text;
         _doc.Edit(Source(_seen));
+        _typedAt = _box.SelectionStart;
         Restyle();
         CountHits();
+        Spell();
         Invalidate(Strip);
         if (_markdown && !_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
         _auto.Stop(); _auto.Interval = OnlinePath.Is(_path) ? 2000 : 700; _auto.Start();      // (every save online is an upload)

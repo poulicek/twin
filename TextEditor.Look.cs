@@ -20,6 +20,7 @@ internal sealed partial class TextEditor
         if (all) _stops = "";
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
         var lines = Lines();
+        _marks.Follow(_linesOf);
         int reveal = _revealed;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) reveal = LineAt(lines, _showing);
         else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = -1;
@@ -35,7 +36,12 @@ internal sealed partial class TextEditor
         _looks = keys; _revealed = reveal;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
-        Painting(() => _box.Quietly(() => { for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2)); }));
+        int from = lines[head].Start, to = lines[keys.Count - tail - 1].Start + lines[keys.Count - tail - 1].Text.Length;
+        Painting(() => _box.Quietly(() =>
+        {
+            for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2));
+            Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
+        }));
         LineUpColumns(lines);
         _relight = _lit; Light();
     }
