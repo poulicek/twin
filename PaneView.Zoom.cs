@@ -1,11 +1,9 @@
 namespace Twin;
 
-// PaneView: the F3 view activated, and its zoom (ViewZoom). A text is activated by its editor having the keys, a picture by this panel having them while
-// _keyed is set: Tab in the list or a click, Esc or Tab goes back. Only then does the zoom work; a click on its buttons activates the view first.
-// The other keys go on to the list. A picture's zoom lasts until the next item, a text's (TextEditor.Zoom) for all texts.
+// PaneView: the zoom of the F3 view (ViewZoom). It works only while the view is the active one (_inView, PaneView.TextEdit); a click on its buttons activates it
+// first. Over a picture the list has the keys and gives those of the zoom to the view (PictureKey). A picture's zoom lasts until the next item, a text's (TextEditor.Zoom) for all texts.
 internal sealed partial class PaneView
 {
-    private bool _keyed;                 // the picture shown here has the keys
     private int _picZoom = ViewZoom.Normal, _turned;
     private PointF _picAt = ViewZoom.Middle;
     private Size _picFit;                // the picture at 100%, as it was last drawn (empty = none)
@@ -13,28 +11,10 @@ internal sealed partial class PaneView
     private Point? _push;                // the mouse holds the picture here
     private Rectangle _rZoomOut, _rZoom, _rZoomIn;      // at the right end of the status line: smaller, the size (a click: 100%), larger
 
-    private bool PictureActive => _of != null && _keyed && Focused && !TextShown;
+    private bool PictureActive => _of is { _inView: true, Focused: true } src && src.KindOf(src.Current) == FullKind.Picture;
     private bool ViewActive => TextShown ? EditorFocused : PictureActive;
-    private int Zoom => TextShown ? _editor!.Zoom : _picZoom;
+    internal int Zoom => TextShown ? _editor!.Zoom : _picZoom;
     private bool PictureCut => !_picFit.IsEmpty && ViewZoom.Cut(_picView.Size, _picFit, _picZoom);
-
-    // The keys go to what is shown here. (_keyed first: getting the keys ends a view that is not activated.)
-    private void TakeKeys()
-    {
-        if (_of == null) return;
-        if (TextShown) { if (!EditorFocused) _editor!.Activate(toEnd: false); return; }
-        _keyed = true;
-        Focus(); Invalidate();
-    }
-
-    private void GiveKeysBack()
-    {
-        if (!_keyed) return;
-        bool focused = Focused;
-        _keyed = false; _push = null;
-        if (focused) _of?.Focus();
-        Invalidate();
-    }
 
     private void ResetPicture() { _picZoom = ViewZoom.Normal; _picAt = ViewZoom.Middle; _picFit = Size.Empty; _push = null; _turned = 0; }
 
@@ -50,10 +30,9 @@ internal sealed partial class PaneView
 
     private void Push(int dx, int dy) { _picAt = ViewZoom.Moved(_picView.Size, _picFit, _picZoom, _picAt, dx, dy); Invalidate(); }
 
-    // A key while the picture is activated; false = the list's.
+    // A key of the list while the picture is the active one; false = the list's.
     private bool PictureKey(Keys key)
     {
-        if (key is Keys.Escape or Keys.Tab or (Keys.Shift | Keys.Tab)) { GiveKeysBack(); return true; }
         if (ViewZoom.Press(key, _picZoom) is { } to) { ZoomTo(to); return true; }
         if (!PictureCut) return false;
         int by = Px(60);
@@ -89,7 +68,7 @@ internal sealed partial class PaneView
 
     private void ClickZoom(ViewButton b)
     {
-        TakeKeys();
+        if (!ViewActive) _of!.EnterView();
         ZoomTo(b == ViewButton.ZoomReset ? ViewZoom.Normal : ViewZoom.Step(Zoom, b == ViewButton.ZoomIn ? 1 : -1));
     }
 

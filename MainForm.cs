@@ -4,16 +4,6 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-internal sealed class SplitBar : Control
-{
-    public event Action<int>? Dragged;       // x in parent coordinates
-    public SplitBar() { Cursor = Cursors.SizeWE; SetStyle(ControlStyles.Selectable, false); TabStop = false; }
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (e.Button == MouseButtons.Left) Dragged?.Invoke(Left + e.X); }
-    public event Action? Reset;
-    protected override void OnDoubleClick(EventArgs e) { base.OnDoubleClick(e); Reset?.Invoke(); }
-    protected override void OnPaint(PaintEventArgs e) => e.Graphics.Clear(Theme.P.Surround);
-}
-
 internal sealed partial class MainForm : ThemedForm
 {
     private readonly Settings _s = Settings.Load();
@@ -25,7 +15,7 @@ internal sealed partial class MainForm : ThemedForm
     private PaneView _active;
     private readonly FileCommands _files;
     private readonly RunningWork _work = new();
-    private double _ratio;
+    private readonly SplitRatio _ratio;
     private bool _maxPane;
     private Point? _testClick;
     private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
@@ -201,7 +191,7 @@ internal sealed partial class MainForm : ThemedForm
         try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")!); } catch { }
         MinimumSize = new Size(Px(360), Px(400));
         BackColor = Theme.P.Surround;
-        _ratio = Math.Clamp(_s.Split, 0.15, 0.85);
+        _ratio = new(_s.Split);
 
         var want = new Rectangle(_s.X, _s.Y, _s.W, _s.H);
         if (_s.X != int.MinValue && Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(want)))
@@ -240,6 +230,9 @@ internal sealed partial class MainForm : ThemedForm
         };
         foreach (var p in new[] { _l, _r })
         {
+            p.IsEnlarged = pane => _ratio.Enlarged(pane == _l);
+            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); PerformLayout(); };
+            p.ViewClosed += () => { _ratio.ViewClosed(); PerformLayout(); };
             p.Across = () => _maxPane ? null : p == _l ? _r : _l;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
             p.Invalidated += (_, _) => _bar.Check();      // another place, results: the bar follows
@@ -266,11 +259,10 @@ internal sealed partial class MainForm : ThemedForm
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
         _split.Dragged += x =>
         {
-            _ratio = Math.Clamp((double)(x - Px(8) - Px(5)) / Math.Max(1, ClientSize.Width - Px(16) - Px(10)), 0.15, 0.85);
-            if (Math.Abs(_ratio - 0.5) < 0.012) _ratio = 0.5;      // sticky centre
+            _ratio.Drag((double)(x - Px(8) - Px(5)) / Math.Max(1, ClientSize.Width - Px(16) - Px(10)));
             PerformLayout();
         };
-        _split.Reset += () => { _ratio = 0.5; PerformLayout(); };
+        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null); PerformLayout(); };
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
@@ -389,7 +381,7 @@ internal sealed partial class MainForm : ThemedForm
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        if (_bar == null) return;
+        if (_ratio == null) return;      // (the base constructor lays out before there is anything)
         _bar.Visible = _barWanted && _bar.FitsFully(ClientSize.Width - Px(16));
         int w = ClientSize.Width, h = ClientSize.Height, m = Px(8), bh = _bar.Visible ? Px(34) : Px(6), gap = Px(10), top = Px(2);
         int ph = Math.Max(10, h - bh - top - Px(2));
@@ -401,7 +393,7 @@ internal sealed partial class MainForm : ThemedForm
             return;
         }
         _l.Visible = _r.Visible = _split.Visible = true; _l.Away = _r.Away = false;
-        int lw = (int)((w - 2 * m - gap) * _ratio);
+        int lw = (int)((w - 2 * m - gap) * _ratio.Now);
         _l.SetBounds(m, top, lw, ph);
         _split.SetBounds(m + lw, top, gap, ph);
         _r.SetBounds(m + lw + gap, top, w - 2 * m - lw - gap, ph);
@@ -447,7 +439,7 @@ internal sealed partial class MainForm : ThemedForm
         {
             s.Left = _l.Path; s.Right = _r.Path;
             s.LeftSort = _l.SortKey; s.LeftDesc = _l.SortDesc; s.RightSort = _r.SortKey; s.RightDesc = _r.SortDesc;
-            s.ActivePane = _active == _r ? 1 : 0; s.Split = _ratio; s.Maximized = max;
+            s.ActivePane = _active == _r ? 1 : 0; s.Split = _ratio.Own; s.Maximized = max;
             s.X = b.X; s.Y = b.Y; s.W = b.Width; s.H = b.Height;
         });
     }
@@ -555,7 +547,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (c == Cmd.Paste && _files.PastePath()) return;
         if (c == Cmd.OpenWith && _active.ToggleFull()) return;      // F3 over a picture shows it, also where there is no "Open with" (online drives)
-        if (c == Cmd.SwitchPanel && _active.ActivateView()) return;      // Tab goes into the F3 view, not to the other panel
+        if (c == Cmd.SwitchPanel && _active.SwitchView()) return;      // Tab goes between the F3 view and the list, not to the other panel
         if (c == Cmd.Edit && _active.EditText()) return;      // over a text that is shown: edited there, online drives too
         if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)

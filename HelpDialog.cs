@@ -17,9 +17,9 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.AllKeys(Cmd.ChangeDir), "Address bar: path, or text to search"), ("Shift+A … Z", "Go to drive"), ($"{Commands.Key(Cmd.PlacesLeft)} · {Commands.Key(Cmd.PlacesRight)} · {Commands.Key(Cmd.Places)}", "Places menu"),
                 (Commands.JumpKey(Jump.HotGo), "Preset folders (Ctrl+Alt+Shift+n sets one)"), (Commands.JumpKey(Jump.Favorite), "Favorite folders"), ("Ctrl+D", "Favorite on / off"),
             }),
-            new Sec("Shown by F3, once activated (Tab, click)", new[]
+            new Sec("Shown by F3, while it is active (Tab, click)", new[]
             {
-                ("Ctrl + wheel", "Zoom"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"), ("Esc", "Back to the list"),
+                ("Ctrl + wheel", "Zoom"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"), ("Tab", "To the list and back"), ("Esc", "Close"),
             }),
         },
         new[]
@@ -32,7 +32,7 @@ internal sealed class HelpDialog : ThemedForm
             }),
             new Sec("Files", new[]
             {
-                (Commands.AllKeys(Cmd.Rename), "Rename (variables [Name] [C] [D]…, the names used most are offered, several marked items at once)"), (Commands.Key(Cmd.OpenWith), "Thumbnail or txt / md text: show it over the other panel (arrows: next, Esc: back) · other file: Open with… · folder: File Explorer"), (Commands.Key(Cmd.Share), "Share"), (Commands.Key(Cmd.Edit), "Text shown by F3 (also Tab, click): edit it there (saves itself) · else the program Windows edits that type with"), (Commands.Key(Cmd.Reveal), "Show the item in File Explorer"), (Commands.Key(Cmd.NewFile), "New file"),
+                (Commands.AllKeys(Cmd.Rename), "Rename (variables [Name] [C] [D]…, the names used most are offered, several marked items at once)"), (Commands.Key(Cmd.OpenWith), "Thumbnail or txt / md text: show it over the other panel (arrows: next, F2: edit the text and back, Ctrl+F2: also enlarged, Tab: preview / list, double-click the divider: enlarge, Esc: back) · other file: Open with… · folder: File Explorer"), (Commands.Key(Cmd.Share), "Share"), (Commands.Key(Cmd.Edit), "Text shown by F3 (there also F2): edit it there (saves itself) · else the program Windows edits that type with"), (Commands.Key(Cmd.Reveal), "Show the item in File Explorer"), (Commands.Key(Cmd.NewFile), "New file"),
                 (Commands.Key(Cmd.Copy), "Copy (to a folder and name typed below the other panel's, with variables)"), (Commands.Key(Cmd.Move), "Move (the same)"), (Commands.Key(Cmd.New), "New folder / file / ZIP from selection (variables [Name] [D] [C] [F]…; the names used most are offered first, Shift+Del forgets one)"), (Commands.AllKeys(Cmd.Delete), "Recycle"), (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
                 ("Ctrl+C · X · V", "Clipboard (paste in the same folder makes a copy)"), ("Alt+Enter", "Properties"),
                 ("Alt+Ins · Alt+Shift+Ins", "Copy full name · name"),

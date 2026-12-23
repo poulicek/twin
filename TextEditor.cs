@@ -4,8 +4,8 @@ namespace Twin;
 
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
 // shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
-// Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too), Esc asks the host to leave (keys and menu:
-// TextEditor.Commands, find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -25,7 +25,6 @@ internal sealed partial class TextEditor : Control
     private int _load;                        // counts the files asked for: a late one is dropped
 
     public event Action? StatusChanged;
-    public event Action? Done;                          // Esc
     public event Action<string>? Lost;                  // what has to be told about the file that was left (where its text was kept)
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
@@ -45,7 +44,7 @@ internal sealed partial class TextEditor : Control
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); _worked = true; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => _keyed = _wentLeft = false;
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
@@ -82,7 +81,11 @@ internal sealed partial class TextEditor : Control
     // Shows the file from its top. The task ends when it is there.
     public async Task Open(string path)
     {
-        if (path != _path) CloseFind();      // (read again, the same file keeps it)
+        if (path != _path)
+        {
+            CloseFind();
+            if (_edits) { _edits = false; EditingEnded?.Invoke(); }
+        }      // (read again, the same file keeps it)
         Tell(Finish());
         int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
@@ -104,7 +107,7 @@ internal sealed partial class TextEditor : Control
         {
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
-            _doc = doc; _box.ReadOnly = doc == null;
+            _doc = doc; _edits &= doc != null; Lock();
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
             if (_markdown) _box.Select(_at = MarkdownKeys.Place(_box.Text, Lines(), 0), 0);
@@ -115,7 +118,7 @@ internal sealed partial class TextEditor : Control
         _wantEnd = false;
         if (_finds) _find!.CanReplace = Writable;
         CountHits();
-        _worked = _box.Focused;
+        _worked = _box.Focused && Edits;
         Spell();
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
@@ -206,7 +209,9 @@ internal sealed partial class TextEditor : Control
         if (_doc == null) return;
         int at = _box.SelectionStart, top = _box.ScrollAt.Y;
         _box.SelectAll();
+        _box.ReadOnly = false;      // (also while it is only read)
         AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
+        Lock();
         _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
         _box.ScrollAt = new(0, top);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
@@ -314,6 +319,7 @@ internal sealed partial class TextEditor : Control
                 Hold(true);
                 try { base.WndProc(ref m); }
                 finally { ScrollAt = at; Hold(false); }
+                Caret();
                 return;
             }
             bool held = Held;
@@ -328,6 +334,7 @@ internal sealed partial class TextEditor : Control
                 case 0x0F /* WM_PAINT */: Painted?.Invoke(); Scrolled?.Invoke(); break;
                 case 0x115: Scrolled?.Invoke(); break;
             }
+            if (ReadOnly && m.Msg is 0x0F or 0x07 or 0x101 or 0x201 or 0x202 or 0x203) Caret();
         }
 
         // Lines 1.2 apart, the whole text.

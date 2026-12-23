@@ -80,15 +80,15 @@ internal sealed partial class PaneView
         base.OnMouseDown(e);
         _dragItem = null;
         var hit = _edit.Visible && e.Y >= RowsTop && RowAt(e.Y) is var at and >= 0 && at < _items.Count ? _items[at] : null;
-        if (_of != null)      // (a view is shown here: its buttons, else the click activates it)
+        if (_of != null)      // (a view is shown here: its buttons, and a click anywhere else activates it)
         {
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
-            if (_of == this) Focus();
-            if (e.Button == MouseButtons.Left && TextShown) _editor!.Input.Focus();      // (beside the text)
-            else if (e.Button == MouseButtons.Left && !_picFit.IsEmpty) { TakeKeys(); if (PictureCut && _picView.Contains(e.Location)) _push = e.Location; }
+            if (e.Button != MouseButtons.Left) return;
+            _of.EnterView();
+            if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
         }
-        Focus();
+        LeaveView();
         if (e.Button == MouseButtons.XButton1) { GoBack(); return; }
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
         if (_edit.Visible) CancelEdit(true);

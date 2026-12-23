@@ -82,6 +82,8 @@ public class TextEditorTests
                 File.WriteAllText(path, content);
                 using var editor = new TextEditor();
                 Wait(editor.Open(path));
+                Assert.IsTrue(editor.Input.ReadOnly, "only read at first");
+                editor.BeginEdit();
                 try { test(editor, path); } catch (Exception ex) { failed = ex; }
             }
             catch (Exception ex) { failed ??= ex; }      // (the first one says why)
@@ -690,9 +692,37 @@ public class TextEditorTests
     }, Words, ".md");
     private const string Words = "# word\n\n- word **word** [x](http://word)\n  - word\n\n| word | c   |\n|------|-----|\n| 1    | 2   |\n";
 
+    // F3 shows the text to be read; F2 edits it, Esc ends that and saves. Another file is read again.
+    [TestMethod] public void A_text_is_read_until_it_is_edited() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show();
+        editor.Activate(false);
+        Assert.IsTrue(editor.Edits); Assert.IsTrue(editor.Typing);
+        editor.Input.Select(0, 0); editor.Input.SelectedText = "x";
+        editor.EndEditing();
+        Assert.IsFalse(editor.Edits); Assert.IsFalse(editor.Typing); Assert.IsTrue(editor.Input.ReadOnly); Assert.IsTrue(editor.Input.Focused);
+        for (int i = 0; i < 250 && editor.Status != "Saved"; i++) Wait(Task.Delay(20));
+        StringAssert.StartsWith(File.ReadAllText(path), "xa line");
+        editor.Discard();      // its button is there while reading, too
+        StringAssert.StartsWith(editor.Input.Text, "a line");
+        Assert.IsTrue(editor.Input.ReadOnly);
+        // read far down, then edited: the cursor is where the eyes are, and nothing moves
+        editor.ScrollToEnd(true); int top = Top(editor);
+        editor.BeginEdit(); Wait(Task.Delay(30));
+        Assert.AreEqual(top, Top(editor));
+        Assert.IsGreaterThan(1000, editor.Input.SelectionStart);
+        Wait(editor.Save());
+        Wait(editor.Open(path)); Assert.IsTrue(editor.Edits, "read again it goes on");
+        Wait(editor.Finish());
+        Wait(editor.Open(path)); Assert.IsFalse(editor.Edits, "shown anew");
+    }, string.Concat(Enumerable.Repeat("a line\n", 300)));
+
     [TestMethod] public void A_file_that_cannot_be_edited_is_shown_read_only_with_the_reason() => OnItsThread((editor, _) =>
     {
         Assert.IsTrue(editor.Input.ReadOnly);
+        Assert.IsFalse(editor.CanEdit); Assert.IsFalse(editor.Edits);
         Assert.AreEqual("Not a text file", editor.Status);
     }, "a\0b");
 
@@ -714,8 +744,9 @@ public class TextEditorTests
         {
             editor.Size = new Size(500, 300);
             Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-            Assert.AreEqual(0, editor.Misspelt.Count, "a text only looked at");
-            typeof(TextEditor).GetField("_worked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(editor, true);
+            editor.EndEditing(); Wait(Task.Delay(100));
+            Assert.AreEqual(0, editor.Misspelt.Count, "a text only read");
+            editor.BeginEdit();
             editor.Input.Select(1, 0); Wait(Task.Delay(200));
             test(editor, path);
         }
