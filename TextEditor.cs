@@ -283,6 +283,15 @@ internal sealed partial class TextEditor : Control
             // the box would glide there, late: the wheel moves it at once (with Ctrl it keeps its own zoom)
             if (m.Msg == 0x20A /* WM_MOUSEWHEEL */ && ((long)m.WParam & 8 /* MK_CONTROL */) == 0) { Wheel((short)((long)m.WParam >> 16)); return; }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
+            // getting the keys after its look has changed the box scrolls to the cursor, before the click that gave it the keys is looked at
+            if (m.Msg == 0x07 /* WM_SETFOCUS */)
+            {
+                var at = ScrollAt;
+                Hold(true);
+                try { base.WndProc(ref m); }
+                finally { ScrollAt = at; Hold(false); }
+                return;
+            }
             bool held = Held;
             if (held) Dragging++;
             try { base.WndProc(ref m); }
@@ -342,13 +351,16 @@ internal sealed partial class TextEditor : Control
         public void Unseen(Action change)
         {
             var doc = Document();
+            var scroll = ScrollAt;
+            Hold(true);
             doc?.Freeze(IntPtr.Zero);
-            HideSelected(true);
             try { change(); }
             finally
             {
-                HideSelected(false);
                 doc?.Unfreeze(IntPtr.Zero);
+                ScrollAt = scroll;      // (thawing, the box scrolls about)
+                BringInSight(far: false);
+                Hold(false);
                 if (doc != null) Marshal.ReleaseComObject(doc);
                 Invalidate();
             }

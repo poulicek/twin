@@ -83,7 +83,7 @@ internal sealed partial class TextEditor
                 _showing = Hits()[hit];
                 Restyle();      // (first: the box moves a selection beside hidden text)
                 _box.Select(_showing, _find!.What.Text.Length);
-                _box.ScrollToCaret();
+                _box.BringInSight();
             }
             finally { _showing = -1; _making = false; }
             Invalidate(Strip); UpdateBar(); PlaceRules();
@@ -100,7 +100,7 @@ internal sealed partial class TextEditor
         if (TextFind.Replace(_box.Text, all ? hits : new() { hits[at] }, f.What.Text.Length, f.With.Text, _markdown ? Lines() : null) is not { } c) return;
         Make(c);
         _replaced = true;
-        if (all) { _box.ScrollToCaret(); CountHits($"{count} replaced"); }
+        if (all) { _box.BringInSight(); CountHits($"{count} replaced"); }
         else ShowHit(TextFind.Next(Hits(), c.SelStart, false));
     }
 

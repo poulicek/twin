@@ -76,21 +76,42 @@ internal sealed partial class TextEditor
         // As many lines per notch as Windows is set to (or a page), without gliding.
         public void Wheel(int delta)
         {
-            int line = (int)Math.Round(20 * DeviceDpi / 96.0), lines = SystemInformation.MouseWheelScrollLines;
+            int line = Row, lines = SystemInformation.MouseWheelScrollLines;
             int notch = lines < 0 ? Math.Max(line, ClientSize.Height - line) : lines * line;
             _wheel += delta * notch;
             int by = _wheel / 120;
             _wheel -= by * 120;
             if (by == 0) return;
-            var at = new Point();
-            SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref at);
-            // the box does not stop at the end by itself: not further than the last line at the bottom
-            var last = GetPositionFromCharIndex(TextLength);
-            int most = Math.Max(0, at.Y + last.Y + line - ClientSize.Height);
-            var to = new Point(at.X, Math.Clamp(at.Y - by, 0, Math.Max(most, by > 0 ? at.Y : 0)));
-            if (to.Y == at.Y) return;
-            SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref to);
+            var at = ScrollAt;
+            int to = Math.Clamp(at.Y - by, 0, Math.Max(Most(), by > 0 ? at.Y : 0));
+            if (to == at.Y) return;
+            ScrollAt = new(at.X, to);
             Scrolled?.Invoke();
+        }
+
+        // Where the shown part begins in the whole text, in pixels.
+        public Point ScrollAt
+        {
+            get { var p = new Point(); SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref p); return p; }
+            set { if (value != ScrollAt) SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref value); }
+        }
+
+        private int Row => (int)Math.Round(20 * DeviceDpi / 96.0);
+
+        // The box does not stop at the end by itself: not further than the last line at the bottom.
+        private int Most() => Math.Max(0, ScrollAt.Y + GetPositionFromCharIndex(TextLength).Y + Row - ClientSize.Height);
+
+        // The selection's rows are seen whole; where they are already, nothing moves (the box's own ScrollToCaret goes to and fro near the end).
+        // `far`: what was out of sight comes to the upper third, with something around it; else only as far as it has to.
+        public void BringInSight(bool far = true)
+        {
+            int from = SelectionStart, to = from + SelectionLength;
+            int next = GetFirstCharIndexFromLine(GetLineFromCharIndex(to) + 1);
+            int top = GetPositionFromCharIndex(from).Y, bottom = next > to ? GetPositionFromCharIndex(next).Y : GetPositionFromCharIndex(to).Y + Row;
+            if (top >= 0 && bottom <= ClientSize.Height) return;
+            var at = ScrollAt;
+            int by = far ? top - ClientSize.Height / 3 : top < 0 || bottom - top > ClientSize.Height ? top : bottom - ClientSize.Height;
+            ScrollAt = new(at.X, Math.Clamp(at.Y + by, 0, Math.Max(Most(), far ? 0 : at.Y + by)));
         }
     }
 

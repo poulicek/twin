@@ -291,6 +291,53 @@ public class TextEditorTests
         Assert.AreEqual((inline.ToArgb(), block.ToArgb(), paper.ToArgb()), (Back(editor, 3).ToArgb(), Back(editor, 15).ToArgb(), Back(editor, 0).ToArgb()));
     }, "a `code`\n\n```\ncode x\n```\n", ".md");
 
+    private static int Top(TextEditor e) => e.Input.GetPositionFromCharIndex(0).Y;
+
+    // Near the end the box has two places for a line and would go to the other one at every "next".
+    [TestMethod] public void Going_to_a_hit_in_sight_does_not_scroll() => OnItsThread((editor, _) =>
+    {
+        Replace(editor, "needle", "", "Aa");
+        var next = Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE70D");
+        for (int height = 300; height < 320; height += 5)
+        {
+            editor.Height = height;
+            editor.ScrollToEnd(true);
+            int top = Top(editor);
+            for (int i = 0; i < 3; i++)
+            {
+                next.PerformClick();
+                Assert.AreEqual("needle", editor.Input.SelectedText);
+                Assert.AreEqual(top, Top(editor), $"height {height}");
+            }
+        }
+        editor.ScrollToEnd(false);
+        next.PerformClick();
+        int y = editor.Input.GetPositionFromCharIndex(editor.Input.SelectionStart).Y;
+        Assert.IsTrue(y >= 0 && y + 20 <= editor.Input.Region!.GetBounds(Graphics.FromHwnd(0)).Height, $"from far away it comes in sight: {y}");
+    }, string.Concat(Enumerable.Repeat("a line\n", 80)) + "the needle\nlast\nlines");
+
+    // Putting on the look (the marks of the cursor's line come and go with the keys, formatting) leaves the text where it stands, cursor in sight or not.
+    [TestMethod] public void Styling_does_not_scroll() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 307);
+        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.OpenFind(false);
+        var field = Under(editor).OfType<FieldBox>().First().Input;
+        int last = editor.Input.TextLength - 4;
+        foreach (var (cursor, end) in new[] { (5, true), (last, false), (last, true) })
+        {
+            editor.Input.Focus(); editor.Input.Select(cursor, 0); editor.ScrollToEnd(end);
+            int top = Top(editor);
+            field.Focus(); Wait(Task.Delay(30));
+            Assert.AreEqual(top, Top(editor), $"the keys go, cursor {cursor}, end {end}");
+            editor.Input.Focus(); Wait(Task.Delay(30));
+            Assert.AreEqual(top, Top(editor), $"the keys come back, cursor {cursor}, end {end}");
+        }
+        int before = Top(editor);
+        editor.Format(MdCmd.Bold); Wait(Task.Delay(30));
+        Assert.AreEqual(before, Top(editor), "bold");
+    }, "# Title\n\n" + string.Concat(Enumerable.Repeat("## Part\n\nSome **bold** words\n\n- item\n\n", 20)) + "The **last** one", ".md");
+
     // Hits that come in sight by scrolling are coloured where the text then stands: it does not go back to the cursor.
     [TestMethod] public void Scrolling_colours_what_comes_in_sight_and_stays_there() => OnItsThread((editor, _) =>
     {

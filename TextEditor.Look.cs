@@ -229,19 +229,19 @@ internal sealed partial class TextEditor
         public void Quietly(Action paint, bool frozen = true)
         {
             int at = SelectionStart, length = SelectionLength;
-            var scroll = new Point();
-            SendMessagePoint(Handle, 0x4DD /* EM_GETSCROLLPOS */, 0, ref scroll);
+            var scroll = ScrollAt;
             var doc = Document();
-            if (frozen) doc?.Freeze(IntPtr.Zero); else Hold(true);
+            Hold(true);
+            if (frozen) doc?.Freeze(IntPtr.Zero);
             doc?.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
             try { paint(); }
             finally
             {
                 Select(at, length);
-                SendMessagePoint(Handle, 0x4DE /* EM_SETSCROLLPOS */, 0, ref scroll);
                 doc?.Undo(-9999994 /* tomResume */, IntPtr.Zero);
                 if (frozen) doc?.Unfreeze(IntPtr.Zero);
-                else Hold(false);
+                ScrollAt = scroll;      // (last: thawing, the box scrolls to the cursor)
+                Hold(false);
                 if (doc != null) Marshal.ReleaseComObject(doc);
             }
             Invalidate();
