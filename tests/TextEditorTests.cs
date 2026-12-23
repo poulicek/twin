@@ -293,6 +293,23 @@ public class TextEditorTests
         Assert.AreEqual("one wrod dobré slvo slovo goood x", File.ReadAllText(path));
     }, "one wrod dobré slvo slovo", ext);
 
+    [TestMethod] public void An_ignored_word_loses_its_line_everywhere() => Spelled((editor, _) =>
+    {
+        Expect(editor, "wrod slvo wrod");
+        var words = SpellWords.In(editor.Input.Text, 0, editor.Input.TextLength, null);
+        editor.Accept(() => TextEditor.Spelling.Ignore(words[1], words));
+        Expect(editor, "slvo");
+    }, "one wrod slvo wrod", ".txt");
+
+    [TestMethod] public void A_click_beside_or_below_a_word_is_not_on_it() => Spelled((editor, _) =>
+    {
+        var word = SpellWords.In(editor.Input.Text, 0, editor.Input.TextLength, null)[1];
+        var from = editor.Input.GetPositionFromCharIndex(word.Start); var to = editor.Input.GetPositionFromCharIndex(word.End);
+        Assert.IsTrue(editor.On(word, new Point((from.X + to.X) / 2, from.Y + 5)));
+        Assert.IsFalse(editor.On(word, new Point(to.X + 60, from.Y + 5)));
+        Assert.IsFalse(editor.On(word, new Point((from.X + to.X) / 2, from.Y + 150)));
+    }, "one wrod", ".txt");
+
     [TestMethod] public void A_line_stays_beside_hidden_marks_and_a_link_keeps_its_own() => Spelled((editor, _) =>
     {
         var box = editor.Input;

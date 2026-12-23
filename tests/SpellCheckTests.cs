@@ -13,6 +13,7 @@ public class SpellCheckTests
         public bool Knows(string word) { Asked++; return _words.Contains(word); }
         public IReadOnlyList<string> Suggest(string word) => _words.Where(w => w[0] == word[0]).ToList();
         public void Add(string word) => _words.Add(word);
+        public void Ignore(string word) => _words.Add(word);
     }
 
     private static readonly Language En = new("en-US", "word well this is don't known"), Cs = new("cs-CZ", "slovo to je např. wagon");
@@ -53,11 +54,11 @@ public class SpellCheckTests
         Assert.AreEqual("word", Both().Suggest(W("wrod"), new[] { W("this"), W("is"), W("je") })[0]);
     }
 
-    [TestMethod] public void An_added_word_is_right_from_then_on()
+    [TestMethod] [DataRow(false)] [DataRow(true)] public void An_added_or_ignored_word_is_right_from_then_on(bool ignored)
     {
         var c = new SpellCheck(() => new[] { new Language("en-US", "word") });
         c.Ask(new[] { W("twin") }); Assert.IsFalse(c.Known(W("twin")));
-        c.Add(W("twin"), Array.Empty<SpellWord>());
+        if (ignored) c.Ignore(W("twin"), Array.Empty<SpellWord>()); else c.Add(W("twin"), Array.Empty<SpellWord>());
         c.Ask(new[] { W("twin") }); Assert.IsTrue(c.Known(W("twin")));
     }
 }

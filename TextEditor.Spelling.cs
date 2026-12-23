@@ -1,6 +1,6 @@
 namespace Twin;
 
-// TextEditor: misspelt words get the box's own red wavy line, and the right-click menu offers better ones. Checked is what is in sight and a little
+// TextEditor: misspelt words get the box's own red wavy line, and a right click on one offers better ones. Checked is what is in sight and a little
 // around it, from the moment the text is first clicked into (a text only looked at has no lines), but not the word being typed. Which words: SpellWords, what is right:
 // SpellCheck. The lines are a look only, kept out of the text and of the undo history.
 internal sealed partial class TextEditor
@@ -102,23 +102,34 @@ internal sealed partial class TextEditor
 
     private void SwitchSpelling() { CheckSpelling = !CheckSpelling; SpellingSwitched?.Invoke(); }
 
-    // The first rows of the menu: better words for the misspelt one at the cursor.
-    private void AddSpelling(NativeMenu m)
+    // The whole menu on a misspelt word: better ones and what to do with it. False: not on one.
+    private bool AddSpelling(NativeMenu m, Point? click)
     {
-        if (!CheckSpelling || !Writable || _box.SelectionLength > 0) return;
+        if (!CheckSpelling || !Writable || _box.SelectionLength > 0) return false;
         var text = _box.Text; int at = _box.SelectionStart;
         var words = SpellWords.In(text, at - 300, at + 300, _markdown ? Lines() : null);
         var word = words.Find(w => w.Start <= at && at <= w.End);
-        if (word.Text == null || Spelling.Known(word) == true) return;
+        if (word.Text == null || Spelling.Known(word) == true || click is { } p && !On(word, p)) return false;
         words = SpellWords.Near(words, word);
         var with = Spelling;
         var task = Task.Run(() => { with.Ask(new[] { word }); return with.Known(word) == false ? with.Suggest(word, words) : null; });
-        if (!task.Wait(1000) || task.Result is not { } better) return;      // (the menu does not wait for a slow dictionary)
+        if (!task.Wait(1000) || task.Result is not { } better) return false;      // (the menu does not wait for a slow dictionary)
         foreach (var b in better) m.Add(b, () => Correct(word, b));
         if (better.Count == 0) m.Add("No suggestions", () => { }, enabled: false);
         m.AddSeparator();
-        m.Add("Add to dictionary", () => Learn(word, words));
+        m.Add("Ignore", () => Accept(() => with.Ignore(word, words)));
+        m.Add("Add to dictionary", () => Accept(() => with.Add(word, words)));
         m.AddSeparator();
+        m.Add("Check spelling", SwitchSpelling, isChecked: true);
+        return true;
+    }
+
+    // The box takes a click beside or below a line for its nearest character: that is not on the word.
+    internal bool On(SpellWord word, Point click)
+    {
+        Point from = _box.GetPositionFromCharIndex(word.Start), to = _box.GetPositionFromCharIndex(word.End);
+        if (from.Y != to.Y) return true;      // (broken over two lines)
+        return click.X >= from.X - Px(3) && click.X <= to.X + Px(3) && click.Y <= from.Y + Px(40);
     }
 
     internal void Correct(SpellWord word, string by)
@@ -131,10 +142,10 @@ internal sealed partial class TextEditor
         Spell();
     }
 
-    private async void Learn(SpellWord word, List<SpellWord> around)
+    // The word counts as right from now on, wherever it is.
+    internal async void Accept(Action how)
     {
-        var with = Spelling;
-        await Task.Run(() => with.Add(word, around));
+        await Task.Run(how);
         SpellAgain();
     }
 

@@ -62,7 +62,10 @@ internal static class WindowsSpelling
             return res;
         }
 
-        public void Add(string word) { lock (checker) try { checker.Add(word); } catch (Exception ex) when (ex is COMException or ArgumentException or UnauthorizedAccessException) { } }
+        public void Add(string word) => Try(() => checker.Add(word));
+        public void Ignore(string word) => Try(() => checker.Ignore(word));
+
+        private void Try(Action change) { lock (checker) try { change(); } catch (Exception ex) when (ex is COMException or ArgumentException or UnauthorizedAccessException) { } }
     }
 
     // As far as they are used (the order of the methods is the interface).
@@ -81,6 +84,7 @@ internal static class WindowsSpelling
         void Check([MarshalAs(UnmanagedType.LPWStr)] string text, out IErrors errors);
         void Suggest([MarshalAs(UnmanagedType.LPWStr)] string word, out IEnumString words);
         void Add([MarshalAs(UnmanagedType.LPWStr)] string word);
+        void Ignore([MarshalAs(UnmanagedType.LPWStr)] string word);
     }
 
     [ComImport, Guid("803E3BD4-2828-4410-8290-418D1D73C762"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

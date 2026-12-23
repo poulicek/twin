@@ -11,6 +11,7 @@ internal interface ISpellLanguage
     bool Knows(string word);
     IReadOnlyList<string> Suggest(string word);
     void Add(string word);      // to the user's dictionary
+    void Ignore(string word);   // until Twin is closed
 }
 
 // All languages of the user at once: a word is right when any of them knows it, so nobody has to say which one is being written. A word in a script none
@@ -61,9 +62,12 @@ internal sealed class SpellCheck
         return res.Distinct().Take(6).Select(s => word.Text.Contains('’') ? s.Replace('\'', '’') : s).ToList();
     }
 
-    public void Add(SpellWord word, IEnumerable<SpellWord> around)
+    public void Add(SpellWord word, IEnumerable<SpellWord> around) => Accept(around, l => l.Add(Plain(word.Text)));
+    public void Ignore(SpellWord word, IEnumerable<SpellWord> around) => Accept(around, l => l.Ignore(Plain(word.Text)));
+
+    private void Accept(IEnumerable<SpellWord> around, Action<ISpellLanguage> how)
     {
-        ByUse(around).FirstOrDefault()?.Add(Plain(word.Text));
+        if (ByUse(around).FirstOrDefault() is { } l) how(l);
         _known.Clear();      // (its other forms may be right now, too)
     }
 
