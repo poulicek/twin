@@ -96,7 +96,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        _sbox.Visible = _of == null && (_boxOpen || _row.Form != AddressForm.Icon);      // (a child control would lie over a picture shown here)
+        _sbox.Visible = _of == null && (_boxOpen || _rAddr.Width >= Px(70));      // (a child control would lie over a picture shown here)
         int h = _sbox.PreferredHeight, left = Px(36), right = _rOpt[0].IsEmpty ? Px(6) : Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
@@ -222,7 +222,7 @@ internal sealed partial class PaneView
             else if (_hoverIcon == 11 + i) Gfx.FillRound(g, p.Hover, r, Px(4));
             Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], on[i] ? p.AccentText : _hoverIcon == 11 + i ? p.Text : p.Dim);
         }
-        Gfx.Glyph(g, "\uE721", _icons, _row.Form == AddressForm.Icon && !Covered ? box : new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
+        Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
 
     private string SearchStatus(Search s)

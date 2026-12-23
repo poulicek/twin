@@ -62,7 +62,7 @@ internal sealed partial class PaneView
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
     }
 
-    private int ButtonAt(Point p) => Covered ? -1 : _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) && !(_search && Narrow) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
+    private int ButtonAt(Point p) => Covered ? -1 : _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : (Narrow ? !_search && _rAddr.Contains(p) : _rPlaces.Contains(p)) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }

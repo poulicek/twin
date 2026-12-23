@@ -111,8 +111,7 @@ internal sealed partial class PaneView
         var parts = loc.Crumbs();
         const TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int sep = Px(16), pad = Px(7), ch = Px(22);
-        bool iconOnly = _row.Form == AddressForm.Icon;
-        int left = box.X + (iconOnly ? (box.Width - _icon) / 2 : Px(9)), iconX = left;
+        int left = box.X + Px(9), iconX = left;
         left += _icon + Px(6);
         int limit = _crumbEnd - Px(2);
         var widths = parts.Select(t => TextRenderer.MeasureText(g, t.Label, _font, Size.Empty, mf).Width + 2 * pad).ToList();
@@ -148,7 +147,7 @@ internal sealed partial class PaneView
             else if (path.Length == 0 || online) TextRenderer.DrawText(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
             g.Restore(sti);
         }
-        if (iconOnly) return;
+        if (Narrow && limit - left < Px(24)) return;      // (beside the view button in the narrowest panel: no room for a letter)
         if (row.CutX >= 0 && mode != 2)
         {
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, cut, Px(4));
