@@ -89,6 +89,7 @@ internal sealed partial class PaneView
     // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
     private bool FullKey(Keys keyData)
     {
+        if (keyData == (Keys.Control | Keys.F2)) return EditLarge();
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
         if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
         switch (keyData & Keys.KeyCode)
@@ -206,7 +207,7 @@ internal sealed partial class PaneView
         switch (b)
         {
             case ViewButton.Close: _of!.CloseFull(); return true;
-            case ViewButton.Enlarge: EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
+            case ViewButton.Enlarge: _largeEdit = false; EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
@@ -224,7 +225,7 @@ internal sealed partial class PaneView
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
             ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before (double-click the divider)" : "Enlarge preview (double-click the divider)",
-            ViewButton.Edit => _editor?.Edits == true ? "Stop editing (Esc)" : "Edit (F2)",
+            ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
             _ => "",

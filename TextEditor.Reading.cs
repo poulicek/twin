@@ -2,11 +2,14 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// TextEditor: a text is read until it is asked to be edited (F2, the host's button), and again after Esc. While it is read the box is locked, shows no
+// TextEditor: a text is read until it is asked to be edited (F2, the host's button), and again after F2 or Esc. While it is read the box is locked, shows no
 // cursor, no marks and no wavy lines, and the keys are those of ReadKeys.
 internal sealed partial class TextEditor
 {
     private bool _edits;
+
+    public event Action? EditLargeAsked;      // Ctrl+F2: the host gives the text more room and edits it, or takes both back
+    public event Action? EditingEnded;        // in whatever way
 
     public bool Edits => _edits && CanEdit;
     public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
@@ -35,6 +38,7 @@ internal sealed partial class TextEditor
         if (!_loading) Lock();
         _ = Save();
         ModeChanged();
+        EditingEnded?.Invoke();
     }
 
     private void ModeChanged()
@@ -57,6 +61,15 @@ internal sealed partial class TextEditor
         _box.ScrollAt = top;
     }
 
+    // The keys that start and end the editing, wherever in this control the cursor is.
+    private bool SwitchKey(Keys keyData)
+    {
+        if (keyData == Keys.F2) { if (Edits) EndEditing(); else BeginEdit(); return true; }
+        if (keyData != (Keys.Control | Keys.F2)) return false;
+        EditLargeAsked?.Invoke();
+        return true;
+    }
+
     // False = the key is not for this control, null = the box does with it what it does.
     private bool? Read(Keys keyData)
     {
@@ -64,13 +77,10 @@ internal sealed partial class TextEditor
         {
             case ReadKey.Host: return false;
             case ReadKey.Box: return null;
-            case ReadKey.LineUp: _box.Rows(-2); break;
-            case ReadKey.LineDown: _box.Rows(2); break;
             case ReadKey.PageUp: Page(-1); break;
             case ReadKey.PageDown: Page(1); break;
             case ReadKey.Top: ScrollToEnd(false); break;
             case ReadKey.End: ScrollToEnd(true); break;
-            case ReadKey.Edit: BeginEdit(); break;
             case ReadKey.Find: OpenFind(false); break;
             case ReadKey.Replace: BeginEdit(); OpenFind(true); break;
             case ReadKey.CloseFind: CloseFind(); break;
@@ -88,8 +98,6 @@ internal sealed partial class TextEditor
     private sealed partial class Box
     {
         private bool _caretHid;
-
-        public void Rows(int by) => GoTo(ScrollAt.Y + by * Row);
 
         protected override void OnReadOnlyChanged(EventArgs e) { base.OnReadOnlyChanged(e); Caret(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); _caretHid = false; }      // (it is gone)

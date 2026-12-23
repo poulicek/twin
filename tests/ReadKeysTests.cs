@@ -8,10 +8,8 @@ public class ReadKeysTests
 {
     private const Keys C = Keys.Control, S = Keys.Shift, A = Keys.Alt;
 
-    [TestMethod] public void F2_edits_and_the_arrows_scroll()
+    [TestMethod] public void The_page_keys_scroll()
     {
-        Assert.AreEqual(ReadKey.Edit, ReadKeys.Of(Keys.F2, false));
-        Assert.AreEqual(ReadKey.LineDown, ReadKeys.Of(Keys.Down, false));
         Assert.AreEqual(ReadKey.PageDown, ReadKeys.Of(Keys.Space, false));
         Assert.AreEqual(ReadKey.Top, ReadKeys.Of(Keys.Home, false));
     }
@@ -21,7 +19,8 @@ public class ReadKeysTests
     [DataRow(Keys.A)] [DataRow(S | Keys.D)] [DataRow(Keys.Multiply)] [DataRow(C | Keys.Z)]
     public void What_would_change_a_text_does_nothing(Keys key) => Assert.AreEqual(ReadKey.Nothing, ReadKeys.Of(key, false));
 
-    [TestMethod] [DataRow(Keys.Left)] [DataRow(Keys.Right)] [DataRow(Keys.Tab)] [DataRow(Keys.Escape)] [DataRow(Keys.F3)] [DataRow(Keys.F5)] [DataRow(Keys.F8)] [DataRow(S | Keys.F6)]
+    // (the arrows: the next file, as over a picture)
+    [TestMethod] [DataRow(Keys.Up)] [DataRow(Keys.Down)] [DataRow(Keys.Left)] [DataRow(Keys.Right)] [DataRow(Keys.Tab)] [DataRow(Keys.Escape)] [DataRow(Keys.F3)] [DataRow(Keys.F5)] [DataRow(Keys.F8)] [DataRow(S | Keys.F6)]
     [DataRow(C | S | Keys.E)] [DataRow(A | Keys.F1)] [DataRow(C | Keys.P)]
     public void The_rest_is_for_the_list_and_the_window(Keys key) => Assert.AreEqual(ReadKey.Host, ReadKeys.Of(key, false));
 

@@ -9,6 +9,7 @@ namespace Twin.Tests;
 public class ViewFocusTests
 {
     [DllImport("user32.dll")] private static extern IntPtr GetFocus();
+    [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
 
     internal static void Pump(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) Application.DoEvents(); }
     internal static void Until(Func<bool> done, string what) { for (int i = 0; i < 100 && !done(); i++) Pump(50); Assert.IsTrue(done(), what); }
@@ -17,8 +18,12 @@ public class ViewFocusTests
     internal static bool Press(Keys key)
     {
         var to = Control.FromHandle(GetFocus())!;
-        var m = Message.Create(to.Handle, 0x100 /* WM_KEYDOWN */, (nint)key, 0);
+        var held = new byte[256];
+        if ((key & Keys.Control) != 0) held[(int)Keys.ControlKey] = 0x80;
+        SetKeyboardState(held);      // (of this thread only)
+        var m = Message.Create(to.Handle, 0x100 /* WM_KEYDOWN */, (nint)(key & Keys.KeyCode), 0);
         bool done = to.PreProcessMessage(ref m);
+        SetKeyboardState(new byte[256]);
         Pump(60);
         return done;
     }
@@ -65,24 +70,53 @@ public class ViewFocusTests
         Press(Keys.X); Assert.AreEqual("first", e.Input.Text);
         Press(Keys.F2);
         Assert.IsTrue(e.Edits); Assert.IsTrue(r.Editing);
-        Press(Keys.Escape);
+        Press(Keys.F2);
+        Assert.IsFalse(e.Edits, "F2 again ends it"); Assert.IsTrue(r.ContainsFocus);
+        Press(Keys.F2); Press(Keys.Escape);
         Assert.IsFalse(e.Edits); Assert.IsTrue(r.ContainsFocus); Assert.IsTrue(r.ShowsOther);
         Press(Keys.Escape);
         Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused, "the list has the keys again");
     });
 
     // The view stays the active one from file to file, whatever it shows.
-    [TestMethod] public void Right_goes_on_to_the_next_file_and_the_view_stays_active() => WithPanels((l, r, _) =>
+    [TestMethod] [DataRow(Keys.Right, Keys.Left)] [DataRow(Keys.Down, Keys.Up)] public void The_arrows_go_from_file_to_file_and_the_view_stays_active(Keys on, Keys back) => WithPanels((l, r, _) =>
     {
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");
         var e = Editor(r);
         Press(Keys.F2); Press(Keys.Escape);
-        Press(Keys.Right); Until(() => e.Input.Text == "second", "the next text");
+        Press(on); Until(() => e.Input.Text == "second", "the next text");
         Assert.IsTrue(r.ContainsFocus); Assert.IsFalse(e.Edits);
-        Press(Keys.Right); Until(() => !e.Visible, "the picture");
+        Press(on); Until(() => !e.Visible, "the picture");
         Assert.IsTrue(r.ShowsOther); Assert.AreEqual("c.png", l.Current!.Name); Assert.IsTrue(l.Focused);
-        Press(Keys.Left); Until(() => r.ContainsFocus, "the text takes the keys again");
+        Press(back); Until(() => r.ContainsFocus, "the text takes the keys again");
         Assert.AreEqual("b.txt", l.Current!.Name);
+    });
+
+    // Ctrl+F2: editing and enlarging in one. What it enlarged goes back however the editing ends, what was large before does not.
+    [TestMethod] public void Ctrl_F2_edits_enlarged_and_takes_both_back() => WithPanels((l, r, _) =>
+    {
+        const Keys Large = Keys.Control | Keys.F2;
+        var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
+        r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false);
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        Press(Large); Assert.IsTrue(e.Edits); Assert.IsTrue(Big());
+        Press(Large); Assert.IsFalse(e.Edits); Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
+        foreach (var leave in new[] { Keys.F2, Keys.Escape })
+        {
+            Press(Large); Assert.IsTrue(Big());
+            Press(leave); Assert.IsFalse(e.Edits); Assert.IsFalse(Big(), "left by " + leave);
+        }
+        split.Toggle(false);
+        Press(Keys.F2); Press(Keys.F2); Assert.IsTrue(Big(), "enlarged by hand it stays");
+        Press(Large); Press(Keys.Escape); Assert.IsTrue(Big(), "also after Ctrl+F2 and Esc");
+        Press(Large); Press(Large); Assert.IsFalse(Big(), "Ctrl+F2 ends both");
+        // from the list, then on to a picture
+        l.SwitchView(); Pump(60); Assert.IsTrue(l.Focused);
+        Press(Large); Assert.IsTrue(e.Edits); Assert.IsTrue(e.Typing); Assert.IsTrue(Big());
+        l.SwitchView(); Pump(60); Press(Keys.End); Until(() => !e.Visible, "the picture");
+        Assert.IsFalse(Big()); Assert.IsFalse(e.Edits);
+        Press(Large); Assert.IsFalse(Big(), "a picture is not edited");
     });
 
     [TestMethod] public void Switching_goes_between_the_view_and_the_list() => WithPanels((l, r, _) =>

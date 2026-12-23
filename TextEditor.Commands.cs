@@ -151,6 +151,7 @@ internal sealed partial class TextEditor
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (SwitchKey(keyData)) return true;
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
         if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;

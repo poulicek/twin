@@ -1,10 +1,10 @@
 namespace Twin;
 
-// What a key does in the F3 text while it is only read. Host = the key is the list's or the window's (the next file, F5, Tab…), Box = the rich edit box's own (selecting).
-internal enum ReadKey { Host, Box, Nothing, LineUp, LineDown, PageUp, PageDown, Top, End, Edit, Find, CloseFind, Next, Previous, Replace, Copy, CopySource, SelectAll, Discard }
+// What a key does in the F3 text while it is only read. Host = the key is the list's or the window's (the arrows: the next file, as over a picture; F5, Tab…), Box = the rich edit box's own (selecting).
+internal enum ReadKey { Host, Box, Nothing, PageUp, PageDown, Top, End, Find, CloseFind, Next, Previous, Replace, Copy, CopySource, SelectAll, Discard }
 
 // The keys of the text view before it is edited. A key that would change a text while editing does nothing here: it must not reach the files of the list instead
-// (Delete, Ctrl+X, Ctrl+V). Pure. Tests: tests/ReadKeysTests.cs.
+// (Delete, Ctrl+X, Ctrl+V). F2 is before all this (TextEditor.SwitchKey). Pure. Tests: tests/ReadKeysTests.cs.
 internal static class ReadKeys
 {
     // finding: the find bar is open
@@ -16,10 +16,10 @@ internal static class ReadKeys
         {
             Keys.None => k switch
             {
-                Keys.Up => ReadKey.LineUp, Keys.Down => ReadKey.LineDown, Keys.PageUp => ReadKey.PageUp, Keys.PageDown or Keys.Space => ReadKey.PageDown,
-                Keys.Home => ReadKey.Top, Keys.End => ReadKey.End, Keys.F2 => ReadKey.Edit,
+                Keys.PageUp => ReadKey.PageUp, Keys.PageDown or Keys.Space => ReadKey.PageDown,
+                Keys.Home => ReadKey.Top, Keys.End => ReadKey.End,
                 Keys.F3 when finding => ReadKey.Next, Keys.Escape when finding => ReadKey.CloseFind,
-                Keys.Left or Keys.Right or Keys.Insert or Keys.Tab or Keys.Escape => ReadKey.Host,
+                Keys.Up or Keys.Down or Keys.Left or Keys.Right or Keys.Insert or Keys.Tab or Keys.Escape => ReadKey.Host,
                 Keys.Apps => ReadKey.Box,
                 _ => Function(k),
             },

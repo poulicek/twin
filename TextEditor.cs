@@ -80,7 +80,11 @@ internal sealed partial class TextEditor : Control
     // Shows the file from its top. The task ends when it is there.
     public async Task Open(string path)
     {
-        if (path != _path) { _edits = false; CloseFind(); }      // (read again, the same file keeps it)
+        if (path != _path)
+        {
+            CloseFind();
+            if (_edits) { _edits = false; EditingEnded?.Invoke(); }
+        }      // (read again, the same file keeps it)
         Tell(Finish());
         int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
