@@ -105,6 +105,8 @@ internal sealed partial class TextEditor : Control
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _box.ReadOnly = doc == null;
             Restyle(true);
+            // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
+            if (_markdown) _box.Select(_at = MarkdownTable.Snap(_box.Text, MarkdownEdit.Snap(Lines(), 0, -1), -1), 0);
             if (_wantEnd) ToEnd();
             _wantEnd = false;
         }
@@ -142,10 +144,12 @@ internal sealed partial class TextEditor : Control
         finally { _filling = false; }
     }
 
-    // Takes the keys, the cursor behind the last character (Tab); a click puts it where it was clicked by itself.
-    public void Activate()
+    // Takes the keys (Tab), with `toEnd` the cursor behind the last character (the Edit key); else cursor and text stay where they are. A click puts the
+    // cursor where it was clicked by itself.
+    public void Activate(bool toEnd = true)
     {
         _box.Focus();
+        if (!toEnd) return;
         if (_loading) _wantEnd = true; else ToEnd();
     }
 

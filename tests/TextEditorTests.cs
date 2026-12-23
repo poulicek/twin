@@ -391,6 +391,22 @@ public class TextEditorTests
         finally { File.Delete(shorter); }
     }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
 
+    // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
+    [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show();
+        int start = box.Text.IndexOf("first", StringComparison.Ordinal);
+        for (int i = 0; i < 300; i++) editor.Wheel(-120);
+        int top = Top(editor);
+        editor.Activate(toEnd: false); Wait(Task.Delay(30));
+        Assert.IsTrue(box.Focused);
+        Assert.AreEqual((start, 0), (box.SelectionStart, box.SelectionLength));
+        Assert.AreEqual(top, Top(editor));
+    }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {

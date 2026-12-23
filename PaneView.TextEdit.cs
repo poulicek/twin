@@ -1,7 +1,7 @@
 namespace Twin;
 
 // PaneView: the F3 view of a text or Markdown file is the editor itself (TextEditor, a child control in the picture's place), so activating it moves
-// nothing. A click in it starts where it was clicked, Tab and the key of Cmd.Edit at the end; Esc saves and goes back to the list. The arrows in the list
+// nothing. A click in it starts where it was clicked, the key of Cmd.Edit at the end, Tab only gives it the keys; Esc saves and goes back to the list. The arrows in the list
 // lead on to the next file, which finishes this one.
 internal sealed partial class PaneView
 {
@@ -19,16 +19,16 @@ internal sealed partial class PaneView
     public bool ActivateView()
     {
         if (_viewer == null) return false;
-        EditText();
+        EditText(toEnd: false);
         return true;
     }
 
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
-    public bool EditText()
+    public bool EditText(bool toEnd = true)
     {
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
         v.ShowText(PathOf(Current!), StampOf(Current!));
-        v._editor!.Activate();
+        v._editor!.Activate(toEnd);
         return true;
     }
 
