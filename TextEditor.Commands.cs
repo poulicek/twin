@@ -92,6 +92,7 @@ internal sealed partial class TextEditor
                 _box.Select(c.Start, c.Length);
                 Insert(c.Text);
                 _box.Select(c.SelStart, c.SelLength);
+                if (Unfold(c.SelStart)) { Restyle(); _box.Select(c.SelStart, c.SelLength); }      // (the box had put it beside what was hidden)
             });
             CursorMoved();
         });
@@ -160,6 +161,7 @@ internal sealed partial class TextEditor
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
         if (keyData == Keys.Down && MenuByDown() || keyData == (Keys.Control | Keys.Down) && MenuByCtrlDown()) return true;
+        if (FoldKey(keyData)) return true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {
@@ -266,6 +268,7 @@ internal sealed partial class TextEditor
             t.Add("Delete row", () => Table(TableCmd.DeleteRow));
             t.Add("Delete table", () => Table(TableCmd.DeleteTable));
         }
+        AddFolding(m);
         m.AddSeparator();
         m.Add("Find\tCtrl+F", () => OpenFind(false));
         if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));

@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
     private void UpdateEmojiButton()
     {
         if (Marker() is not var (at, mark, number)) { _marker?.Hide(); return; }
-        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); }
+        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
         if (_marker.Visible) return;
@@ -75,6 +75,13 @@ internal sealed partial class TextEditor
         using var dot = Dot(Px(16), Theme.P.Text);
         using var one = Letters(Px(16), Theme.P.Text, "1.");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
+        if (item != null)
+        {
+            menu.Add("New item", () => NewItem(under: false));
+            menu.Add("New sub-item", () => NewItem(under: true));
+            AddSelectBranch(menu);
+            menu.AddSeparator();
+        }
         menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         if (item != null)

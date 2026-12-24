@@ -5,7 +5,7 @@ namespace Twin.Tests;
 // The editor on its own, with Windows' rich edit box: what it shows is what it saves.
 [TestClass]
 [DoNotParallelize]
-public class TextEditorTests
+public partial class TextEditorTests
 {
     private static int X(TextEditor e, string word) => e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal)).X;
 

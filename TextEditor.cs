@@ -35,20 +35,24 @@ internal sealed partial class TextEditor : Control
     {
         _box.TextChanged += (_, _) => Typed();
         _box.SelectionChanged += (_, _) => CursorMoved();
-        _box.Released += CursorMoved;
+        _box.Released += () => { CursorMoved(); MenuByClick(); };
+        _box.Pressed = Pressed;
+        _box.Hand = p => PartAt(p) != null;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
         _box.EmojiSeen = EmojiSeen;
-        _box.Scrolled += () => { MoveThumb(); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
+        _box.MouseMove += (_, e) => Hover(e.Location);
+        _box.MouseLeave += (_, _) => Hover();      // (onto the button over an item's mark it stays the same line)
+        _box.Scrolled += () => { MoveThumb(); if (_hover >= 0) Hovers(_box.PointToClient(MousePosition)); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
-        _box.MouseDown += (_, _) => _keyed = _wentLeft = false;
+        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); MarkActive(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.MouseDown += (_, _) => { _keyed = _wentLeft = false; _clicked = true; };
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
         {
-            if (!char.IsControl(e.KeyChar)) ClearCells();
+            if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
             if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
         };
         _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
@@ -68,6 +72,7 @@ internal sealed partial class TextEditor : Control
         if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
+            if (_folds.Any) { if (_undoing) Unfold(to); else to = OutOfFolds(to, _keyed && to > _at); }
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -86,9 +91,10 @@ internal sealed partial class TextEditor : Control
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
         Tell(Finish());
+        var folds = path == _path ? _folds : new();
         int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
-        Fill(""); _box.ReadOnly = true; Say("Opening…");
+        Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
         var before = Pending(path);
         var (doc, why, shown) = await Task.Run(async () =>
         {
@@ -107,6 +113,7 @@ internal sealed partial class TextEditor : Control
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
+            _folds = folds;
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
             if (_markdown) _box.Select(_at = MarkdownKeys.Place(_box.Text, Lines(), 0), 0);
@@ -143,7 +150,7 @@ internal sealed partial class TextEditor : Control
         _marker?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
-        _marks = new(_seen); _typedAt = -1; _worked = false;
+        _marks = new(_seen); _typedAt = -1; _worked = _clicked = false; _active = -1;
         });
     }
 
@@ -158,7 +165,7 @@ internal sealed partial class TextEditor : Control
 
     public void ToEnd()
     {
-        _box.Select(_box.TextLength, 0);
+        _box.Select(_markdown && _folds.Any ? OutOfFolds(_box.TextLength, false) : _box.TextLength, 0);
         _box.ToEnd();
     }
 
@@ -335,6 +342,7 @@ internal sealed partial class TextEditor : Control
 
         public event Action? Released, Scrolled;      // Scrolled: also after every paint
         public event Action<Point>? MenuAsked;
+        public Func<Point, bool>? Pressed, Hand;      // the left button went down there: true = the box does not hear of it; there it can be pressed
         public event Action<int>? Zooming;      // Ctrl + wheel
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
 
@@ -348,6 +356,13 @@ internal sealed partial class TextEditor : Control
                 return;
             }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
+            if (m.Msg is 0x201 or 0x203 /* the left button down, twice */ && Pressed?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true) return;
+            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 /* HTCLIENT */ && !Held && Hand?.Invoke(PointToClient(MousePosition)) == true)
+            {
+                Cursor.Current = Cursors.Hand;
+                m.Result = 1;
+                return;
+            }
             // getting the keys after its look has changed the box scrolls to the cursor, before the click that gave it the keys is looked at
             if (m.Msg == 0x07 /* WM_SETFOCUS */)
             {
