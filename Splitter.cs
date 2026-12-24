@@ -40,18 +40,18 @@ internal sealed class SplitRatio(double saved)
         if (Math.Abs(Own - 0.5) < 0.012) Own = 0.5;      // sticky centre
     }
 
-    // On the bar. viewLeft: the panel with the view is the left one; null = no view is open. Then open() opens one (and says where it is) and it is enlarged; null from it =
-    // there is nothing to view: both the same. An enlarged view goes back to the size before and close() ends it.
+    // On the bar. Unequal widths become equal; an enlarged view ends with that (close()). Equal ones: the view is enlarged. viewLeft: the panel with the view is the left one;
+    // null = no view is open. Then open() opens one (and says where it is) and it is enlarged; null from it = there is nothing to view.
     public void DoubleClick(bool? viewLeft, Func<bool?> open, Action close)
     {
-        if (viewLeft is { } left)
+        if (Now != 0.5)
         {
-            bool back = Enlarged(left);
-            Toggle(left);      // (first: what closing ends must not find it enlarged and toggle it again)
-            if (back) close();
+            bool enlarged = viewLeft is { } side && Enlarged(side);
+            _left = null; Own = 0.5;      // (first: what closing ends must not find it enlarged and toggle it again)
+            if (enlarged) close();
         }
+        else if (viewLeft is { } left) _left = left;
         else if (open() is { } opened) _left = opened;
-        else { _left = null; Own = 0.5; }
     }
 
     public void Toggle(bool left)
