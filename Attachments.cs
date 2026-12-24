@@ -2,32 +2,34 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
+// What is known of the file a link leads to. File: null for a folder, or where nobody could tell. Missing: it is certain that nothing is there.
+internal readonly record struct Found(Entry? File, bool Missing = false);
+
 // Something to be attached: a file (local or online) or, without a path, the bytes of a picture that is no file yet.
 internal sealed record Attachment(string Name, string Path = "", byte[]? Bytes = null)
 {
     public static Attachment File(string path) => new(OnlinePath.Leaf(path), path);
 }
 
-// Files pasted into a Markdown text: stored in the folder "Attachments" beside it (uploaded, where the text is online), and the links to them.
+// Files pasted into a Markdown text: stored in its folder (uploaded, where the text is online), and the links to them.
 // Links is pure, the rest blocks (pool threads). Tests: tests/AttachmentsTests.cs.
 internal static class Attachments
 {
-    public const string Folder = "Attachments";
-
     // The names they got (one already there is never written over), and what could not be stored.
     public static (List<string> Names, string Problem) Store(string note, IReadOnlyList<Attachment> items)
     {
         var names = new List<string>();
         var problems = new List<string>();
         bool online = OnlinePath.Is(note);
-        var dir = online ? OnlinePath.Join(OnlinePath.Parent(note), Folder) : Path.Combine(Path.GetDirectoryName(note)!, Folder);
-        HashSet<string>? there = null;      // (the folder is made only once there is something for it)
+        var dir = online ? OnlinePath.Parent(note) : Path.GetDirectoryName(note)!;
+        HashSet<string>? there = null;      // the names in the folder
         foreach (var item in items)
             try
             {
-                if (item.Path.Length > 0 && FileRoute.AlreadyIn(item.Path, dir)) { names.Add(item.Name); continue; }
                 if (item.Bytes == null && !OnlinePath.Is(item.Path) && Directory.Exists(item.Path)) throw new IOException("a folder cannot be attached");
-                there ??= Prepare(dir);
+                if (item.Bytes == null && !OnlinePath.Is(item.Path) && !File.Exists(item.Path)) throw new IOException("the file is not there any more");
+                if (item.Path.Length > 0 && FileRoute.AlreadyIn(item.Path, dir)) { names.Add(item.Name); continue; }
+                there ??= Names(dir);
                 if (!online && Same(item.Path, Path.Combine(dir, item.Name))) { names.Add(item.Name); continue; }
                 var name = Transfer.FreeName(item.Name, false, there.Contains, first: true);
                 if (online) Upload(item, dir, name); else Save(item, Path.Combine(dir, name));
@@ -38,17 +40,16 @@ internal static class Attachments
         return (names, problems.Count == 0 ? "" : "Not attached: " + problems[0] + (problems.Count > 1 ? $" (and {problems.Count - 1} more)" : ""));
     }
 
-    private static HashSet<string> Prepare(string dir)
+    private static HashSet<string> Names(string dir)
     {
         IEnumerable<string> names;
         if (OnlinePath.Is(dir))
         {
             var service = OnlineServices.Of(dir);
             if (!service.Ready(dir)) throw new OnlineException("Not signed in");
-            service.EnsureFolders(OnlinePath.Parent(dir), [Folder]);
             names = service.Read(dir, null).Select(e => e.Name);
         }
-        else names = Directory.CreateDirectory(dir).EnumerateFileSystemInfos().Select(f => f.Name);
+        else names = new DirectoryInfo(dir).EnumerateFileSystemInfos().Select(f => f.Name);
         return names.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -92,23 +93,30 @@ internal static class Attachments
         finally { try { Directory.Delete(folder, true); } catch { } }
     }
 
-    // What is known of these files; null: there is none (or it is a folder). An online drive is only asked where that opens no sign-in.
-    public static Dictionary<string, Entry?> Find(IEnumerable<string> paths)
+    // An online drive is only asked where that opens no sign-in; without an answer nothing is called missing.
+    public static Dictionary<string, Found> Find(IEnumerable<string> paths)
     {
-        var found = new Dictionary<string, Entry?>(StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, Found>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in paths.GroupBy(p => OnlinePath.Is(p) ? OnlinePath.Parent(p) : "", StringComparer.OrdinalIgnoreCase))
         {
-            List<Entry>? listed = null;
-            if (folder.Key.Length > 0) try { if (OnlineServices.Of(folder.Key) is var s && s.Ready(folder.Key)) listed = s.Read(folder.Key, null); } catch { }
+            List<Entry>? listed = null; bool gone = false;
+            if (folder.Key.Length > 0) try { if (OnlineServices.Of(folder.Key) is var s && s.Ready(folder.Key)) listed = s.Read(folder.Key, null); } catch (OnlineException ex) when (ex.Data["status"] is 404) { gone = true; } catch { }
             foreach (var p in folder)
                 try
                 {
-                    if (folder.Key.Length > 0) { found[p] = listed?.Find(e => !e.IsDir && e.Name.Equals(OnlinePath.Leaf(p), StringComparison.OrdinalIgnoreCase)); continue; }
+                    if (folder.Key.Length > 0) 
+                    {
+                        var e = listed?.Find(e => e.Name.Equals(OnlinePath.Leaf(p), StringComparison.OrdinalIgnoreCase));
+                        found[p] = new(e is { IsDir: false } ? e : null, (gone || listed != null && e == null) && !OnlinePath.IsRoot(p));
+                        continue;
+                    }
                     var f = new FileInfo(p);
-                    found[p] = f.Exists ? new Entry { Size = f.Length, Time = f.LastWriteTime, Attr = f.Attributes } : null;
-                    found[p]?.Rename(f.Name);
+                    if (!f.Exists) { found[p] = new(null, !Directory.Exists(p)); continue; }
+                    var file = new Entry { Size = f.Length, Time = f.LastWriteTime, Attr = f.Attributes };
+                    file.Rename(f.Name);
+                    found[p] = new(file);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { found[p] = null; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { found[p] = default; }
         }
         return found;
     }
@@ -117,7 +125,7 @@ internal static class Attachments
     // the item, so that they stay under its words. A table's cell has one line: there they stand side by side.
     public static MdChange Links(string text, int start, int length, IReadOnlyList<string> names)
     {
-        var links = names.Select(n => LinkTarget.Write(Folder, n)).ToList();
+        var links = names.Select(LinkTarget.Write).ToList();
         var lines = MarkdownStyle.Of(text);
         var l = lines[MarkdownStyle.LineIndex(text, start)];
         if (links.Count < 2 || l is { Block: MdBlock.Table, Depth: > 0 }) return Put(string.Join(" ", links), 0);

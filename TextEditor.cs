@@ -48,7 +48,7 @@ internal sealed partial class TextEditor : Control
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); MarkActive(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); MarkActive(); LookAgain(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => { _keyed = _wentLeft = false; _clicked = true; };
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>

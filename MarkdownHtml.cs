@@ -78,6 +78,36 @@ internal static class MarkdownHtml
         return (html.ToString(), string.Join("\n", plain));
     }
 
+    // The stretch as Markdown source that means what is seen of it: words selected whole keep their marks (bold, code, a link with its
+    // address), a part of them comes without. A line whose marks are seen (`seen`, or of one link `open`) is taken as it is selected.
+    public static string Source(string text, int start, int length, Func<int, bool> seen, Func<int, MdHref, bool> open)
+    {
+        var lines = MarkdownStyle.Of(text);
+        var parts = new List<string>();
+        for (int n = 0; n < lines.Count; n++)
+        {
+            var l = lines[n];
+            if (l.Start > start + length || l.Start + l.Text.Length < start) continue;
+            int a = Math.Max(0, start - l.Start), b = Math.Min(l.Text.Length, start + length - l.Start);
+            if (seen(n) || a == 0 && b == l.Text.Length) { parts.Add(l.Text[a..b]); continue; }
+            var looks = Looks(l);
+            var take = new bool[l.Text.Length];
+            Array.Fill(take, true, a, b - a);
+            // (a mark, the words, a mark: MarkdownStyle puts them down one after the other; what is inside of others comes after them)
+            for (int i = 0; i + 2 < l.Runs.Length; i++)
+            {
+                var (from, words, to) = (l.Runs[i], l.Runs[i + 1], l.Runs[i + 2]);
+                if (from.Look != MdLook.Mark || to.Look != MdLook.Mark || (words.Look & MdLook.Mark) != 0 || from.Start + from.Length != words.Start || words.Start + words.Length != to.Start) continue;
+                if (l.Hrefs.Any(h => h.Start == from.Start && open(n, h))) continue;
+                bool whole = words.Length > 0 && Enumerable.Range(words.Start, words.Length).All(k => k >= a && k < b || (looks[k] & MdLook.Mark) != 0);      // (of what is seen)
+                Array.Fill(take, whole, from.Start, from.Length);
+                Array.Fill(take, whole, to.Start, to.Length);
+            }
+            parts.Add(string.Concat(l.Text.Where((_, i) => take[i])));
+        }
+        return string.Join("\n", parts);
+    }
+
     private static readonly Regex NumberMark = new(@"^\s*\d{1,3}[.)]\s+");
 
     // Between the pipes of a row, without the spaces around the words.

@@ -18,7 +18,7 @@ public partial class TextEditorTests
     private static void WithMedia(Action<TextEditor, string> test, string content, string ext = ".md") 
     {
         var was = TextEditor.Pictures;
-        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Attachments.Folder)).FullName;
+        var dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "Attachments")).FullName;
         try
         {
             TextEditor.Pictures = new Thumbnails(new RedPictures(), () => Environment.TickCount64, ms => Task.Delay(ms));
@@ -117,10 +117,10 @@ public partial class TextEditorTests
         try
         {
             var files = new[] { "x 1.png", "y.pdf" }.Select(n => Path.Combine(dir, Guid.NewGuid().ToString("N") + n)).ToList();
-            foreach (var f in files) { File.WriteAllText(f, "x"); made.Add(Path.Combine(Path.GetDirectoryName(path)!, Attachments.Folder, Path.GetFileName(f))); }
+            foreach (var f in files) { File.WriteAllText(f, "x"); made.Add(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileName(f))); }
             box.Select(box.Text.Length, 0);
             Wait(editor.Attach(files.ConvertAll(Attachment.File))); Wait(Task.Delay(300));
-            var links = files.Select(f => LinkTarget.Write(Attachments.Folder, Path.GetFileName(f))).ToList();
+            var links = files.Select(f => LinkTarget.Write(Path.GetFileName(f))).ToList();
             Assert.AreEqual($"- one\n  {links[0]}\n  {links[1]}", box.Text);
             Assert.IsTrue(made.TrueForAll(File.Exists)); Assert.IsFalse(box.ReadOnly);
             Assert.AreEqual(1, editor.ThumbsShown.Count, "of the picture only");
@@ -129,6 +129,61 @@ public partial class TextEditorTests
         }
         finally { Directory.Delete(dir, true); made.ForEach(File.Delete); }
     }, "- one");
+
+    [TestMethod] public void A_link_to_a_file_that_is_not_there_is_marked_until_it_is() => WithMedia((editor, path) =>
+    {
+        var box = editor.Input;
+        Color Of(string word) { box.Select(box.Text.IndexOf(word, StringComparison.Ordinal), 2); return box.SelectionColor; }
+        var file = Path.Combine(Path.GetDirectoryName(path)!, "twin-gone.txt");
+        Assert.AreEqual(TextEditor.MissingColor.ToArgb(), Of("gone").ToArgb());
+        Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("pic").ToArgb()); Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("web").ToArgb());
+        try
+        {
+            File.WriteAllText(file, "x");
+            editor.LookAgain(); Wait(Task.Delay(700));
+            Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("gone").ToArgb());
+        }
+        finally { File.Delete(file); }
+        editor.LookAgain(); Wait(Task.Delay(700));
+        Assert.AreEqual(TextEditor.MissingColor.ToArgb(), Of("gone").ToArgb());
+        Assert.IsFalse(editor.Changed);
+    }, $"- [gone](twin-gone.txt)\n- {Pic}\n- [web](http://x.org)");
+
+    // Of any link, in a line of its own, a list or a table.
+    [TestMethod]
+    [DataRow("[words](http://x.org/a)", "{0}")] [DataRow("[words](b%20c.md)", "- one {0} two")] [DataRow("![words](c.png)", "| {0} | b |\n|---|---|\n| c | d |")]
+    public void A_links_definition_is_copied_and_pasted(string link, string around) => WithMedia((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Input.Focus();
+        DataObject? copied = null;
+        var was = TextEditor.ToClipboard; TextEditor.ToClipboard = d => copied = d;
+        try
+        {
+            int at = box.Text.IndexOf(link, StringComparison.Ordinal), words = box.Text.IndexOf("words", StringComparison.Ordinal);
+            box.Select(words + 2, 0); Wait(Task.Delay(50));      // the cursor in it: all of it is seen
+            box.Select(at, link.Length); editor.Copy();
+            Assert.AreEqual(link, copied!.GetData(DataFormats.UnicodeText)); Assert.AreEqual(link, copied.GetData("Twin.Markdown"));
+            Assert.IsFalse(copied.GetDataPresent(DataFormats.Html));
+            int address = box.Text.IndexOf("](", StringComparison.Ordinal) + 2;
+            box.Select(address, 4); editor.Copy();
+            Assert.AreEqual(box.Text.Substring(address, 4), copied!.GetData(DataFormats.UnicodeText));
+            // only read, its words are what is seen; Twin gets the link with them
+            editor.EndEditing(); Wait(Task.Delay(50));
+            box.Select(words, 5); editor.Copy();
+            Assert.AreEqual("words", copied!.GetData(DataFormats.UnicodeText)); Assert.AreEqual(link, copied.GetData("Twin.Markdown"));
+            box.Select(words, 3); editor.Copy();
+            Assert.AreEqual("wor", copied!.GetData("Twin.Markdown"));
+        }
+        finally { TextEditor.ToClipboard = was; }
+    }, string.Format(around, link) + "\n\nend");
+
+    [TestMethod] public void A_copied_link_is_a_link_again_in_a_cell() => WithMedia((editor, _) =>
+    {
+        editor.Input.Select(2, 1);
+        editor.PasteText("[a \\| b](http://x)", source: true);
+        StringAssert.StartsWith(editor.Input.Text, "| [a \\| b](http://x)");
+    }, "| a | b |\n|---|---|\n| c | d |");
 
     [TestMethod] public void An_address_pasted_over_words_links_them() => WithMedia((editor, _) =>
     {

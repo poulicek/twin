@@ -116,13 +116,19 @@ internal sealed partial class TextEditor
         Restyle(true);
     }
 
-    // Markdown goes out formatted (HTML for Word and the like, the words for a plain box) or as its source; plain text as it is.
+    private const string OwnFormat = "Twin.Markdown";      // the source, for a paste in Twin
+
+    // Markdown goes out formatted (HTML for Word and the like, the words for a plain box) or as its source; plain text as it is. For Twin itself the source
+    // is always with it. Where a link's definition is seen and selected, or a part of it, that is what is copied.
     public void Copy(bool asSource = false)
     {
         int at = _box.SelectionStart, length = _box.SelectionLength;
         if (length == 0) return;
         var data = new DataObject();
-        if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, Source(_box.Text.Substring(at, length)).Replace("\t|", " |").Replace("\n", "\r\n"));      // (rows copied without their table)
+        var source = _markdown ? Copied(at, length) : "";
+        if (_markdown) data.SetData(OwnFormat, source);
+        if (_markdown && !asSource && SeesDefinition(at, length)) data.SetData(DataFormats.UnicodeText, source);
+        else if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, Source(_box.Text.Substring(at, length)).Replace("\t|", " |").Replace("\n", "\r\n"));      // (rows copied without their table)
         else
         {
             var (html, plain) = MarkdownHtml.Of(_box.Text, at, length);
@@ -130,6 +136,24 @@ internal sealed partial class TextEditor
             data.SetData(DataFormats.Html, new MemoryStream(MarkdownHtml.Clip(html)));
         }
         ToClipboard(data);
+    }
+
+    // The selection as source. Marks that are seen are taken as they are selected; of hidden ones both or none, so that no half of a link is left.
+    private string Copied(int at, int length)
+    {
+        Lines();
+        var text = MarkdownHtml.Source(_box.Text, at, length, n => n == _revealed && _lines[n].Block != MdBlock.Table, (n, h) => n == _revealed && _opened >= 0 && _lines[n].Hrefs[_opened] == h);
+        return Source(text).Replace("\t|", " |").Replace("\n", "\r\n");
+    }
+
+    // Inside of one link that shows its definition, more than its words: all of it, or its address.
+    private bool SeesDefinition(int at, int length)
+    {
+        if (_revealed < 0 || _linesOf.Length != _box.TextLength || _revealed >= _lines.Count) return false;
+        var l = _lines[_revealed];
+        int a = at - l.Start, b = a + length;
+        if (a < 0 || b > l.Text.Length) return false;
+        return l.Hrefs.Where((_, i) => l.Block != MdBlock.Table || i == _opened).Any(h => a >= h.Start && b <= h.End && (a < h.Words || b > h.Words + h.WordsLength));
     }
 
     private void Cut() { if (!Writable || _box.SelectionLength == 0) return; Copy(); if (!ClearCells()) Insert(""); }

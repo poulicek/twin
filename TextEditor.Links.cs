@@ -11,10 +11,12 @@ internal sealed partial class TextEditor
     private long _openedAt;
 
     // The link or thumbnail at a point of the box, by the words that are seen (not the room behind the line).
-    internal (string Address, bool Thumb)? LinkAt(Point p)
+    internal (string Address, bool Thumb)? LinkAt(Point p) => HrefAt(p) is var (_, href, thumb) ? (href.Address, thumb) : null;
+
+    private (int Line, MdHref Href, bool Thumb)? HrefAt(Point p)
     {
         if (!_markdown || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p)) return null;
-        if (_thumbs.Find(t => t.Seen.Contains(p)) is { } thumb) return (thumb.Address, true);
+        if (_thumbs.Find(t => t.Seen.Contains(p)) is { } thumb) return (thumb.Line, thumb.Href, true);
         if (LineOver(p) is not (var n and >= 0) || _lines[n].Hrefs.Length == 0 || _folds.Hidden(n)) return null;
         var l = _lines[n];
         int near = _box.CharAt(p);
@@ -23,7 +25,7 @@ internal sealed partial class TextEditor
             {
                 Point from = _box.PlaceOf(i), to = _box.PlaceOf(i + 1);
                 int right = to.Y == from.Y && to.X > from.X ? to.X : from.X + Zoomed(8);      // (the last one before a wrap)
-                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(l.Block switch { MdBlock.Heading1 => 30, MdBlock.Heading2 => 26, _ => 21 })) return (h.Address, false);
+                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(l.Block switch { MdBlock.Heading1 => 30, MdBlock.Heading2 => 26, _ => 21 })) return (n, h, false);
             }
         return null;
     }
@@ -63,17 +65,22 @@ internal sealed partial class TextEditor
     private void AddLink(NativeMenu m, Point? click)
     {
         if (!_markdown) return;
-        string? address = null;
-        if (click is { } p) address = LinkAt(p)?.Address;
-        else
+        (int Line, MdHref Href)? link = null;
+        if (click is { } p && HrefAt(p) is var (line, href, _)) link = (line, href);
+        else if (click == null)
         {
-            var l = Lines()[LineAt(Lines(), _box.SelectionStart)];
+            int n = LineAt(Lines(), _box.SelectionStart);
+            var l = _lines[n];
             int at = _box.SelectionStart - l.Start;
-            foreach (var h in l.Hrefs) if (at >= h.Start && at <= h.End) address = h.Address;
+            foreach (var h in l.Hrefs) if (at >= h.Start && at <= h.End) link = (n, h);
         }
-        if (address == null || LinkTarget.Of(address, _path) is not { Kind: not LinkKind.None } to) return;
+        if (link is not var (row, it)) return;
+        var address = it.Address;
+        var all = _lines[row].Text.Substring(it.Start, it.Length);
+        if (LinkTarget.Of(address, _path) is not { Kind: not LinkKind.None } to) return;
         m.Add(Edits ? "Open link\tCtrl+Click" : "Open link", () => OpenLink(address));
         m.Add(to.Kind == LinkKind.File ? "Copy path" : "Copy address", () => ToClipboard(new DataObject(DataFormats.UnicodeText, to.Target)));
+        if (it.WordsLength != it.Length) m.Add("Copy link as Markdown", () => ToClipboard(new DataObject(DataFormats.UnicodeText, all)));
         m.AddSeparator();
     }
 }

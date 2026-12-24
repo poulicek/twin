@@ -34,7 +34,7 @@ internal sealed partial class TextEditor
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
-        var keys = lines.Select((l, i) => _folds.Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "")).ToList();
+        var keys = lines.Select((l, i) => _folds.Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all)
@@ -439,9 +439,12 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
-            else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
+            else _box.Format(null, 0, r.Look == MdLook.Link ? Missing(l.Hrefs.FirstOrDefault(h => h.Words == r.Start).Address ?? "") ? MissingColor : p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
     }
+
+    // Of a link to a file that is not there.
+    internal static Color MissingColor => Theme.Blend(Theme.P.Danger, Theme.P.Text, Theme.Dark ? 0.25 : 0);
 
     private int Wide(string text, string face)
     {

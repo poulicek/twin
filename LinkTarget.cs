@@ -48,11 +48,11 @@ internal static class LinkTarget
         return Media.Is(e);
     }
 
-    // The link to a file in a folder beside the text. What would end the address or the words early, or a table's cell, is written otherwise.
-    public static string Write(string folder, string name)
+    // The link to a file beside the text. What would end the address or the words early, or a table's cell, is written otherwise.
+    public static string Write(string name)
     {
         var words = name.Replace('[', '(').Replace(']', ')').Replace('`', '\'').Replace('|', '-');
-        return $"[{words}]({folder}/{string.Concat(name.Select(c => c <= ' ' || "()<>[]%#?|\\\"`".Contains(c) ? Uri.HexEscape(c) : c.ToString()))})";
+        return $"[{words}]({string.Concat(name.Select(c => c <= ' ' || "()<>[]%#?|\\\"`".Contains(c) ? Uri.HexEscape(c) : c.ToString()))})";
     }
 
     private static readonly Regex Scheme = new(@"^([A-Za-z][A-Za-z0-9+.\-]+):");      // (two letters or more: "C:" is a drive)

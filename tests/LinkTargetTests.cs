@@ -30,8 +30,8 @@ public class LinkTargetTests
     [DataRow("photo.png")] [DataRow("my photo (1).png")] [DataRow("a (b.png")] [DataRow("100% #1 [x] & ěšč.mp4")] [DataRow("_a_ `b`.txt")] [DataRow("a+b=c.jpg")]
     public void A_file_name_comes_back(string name)
     {
-        var href = MarkdownStyle.Of(LinkTarget.Write("Attachments", name)).Single().Hrefs.Single();
-        Assert.AreEqual((LinkKind.File, @"C:\notes\day\Attachments\" + name), LinkTarget.Of(href.Address, Note));
+        var href = MarkdownStyle.Of(LinkTarget.Write(name)).Single().Hrefs.Single();
+        Assert.AreEqual((LinkKind.File, @"C:\notes\day\" + name), LinkTarget.Of(href.Address, Note));
     }
 
     [TestMethod] public void Pictures_and_videos_are_media()

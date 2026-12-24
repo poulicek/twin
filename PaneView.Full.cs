@@ -105,7 +105,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         if (ViewOver) { BeginInvoke(() => { if (ViewOver) CloseFull(); }); return; }      // (closing saves and moves the keys: after the paint)
         string now = Current is { } it ? PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size : "-";      // ("-": an empty list)
-        if (now == _viewed) return;
+        if (now == _viewed) { if (v.TextShown) v._editor!.LookAgain(); return; }      // (the listing may have changed: files the text links to)
         _viewed = now;
         v.ResetPicture();
         BeginInvoke(v.Follow);      // (files are opened and saved after the paint, not inside it)

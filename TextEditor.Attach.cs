@@ -2,7 +2,7 @@ using System.Drawing.Imaging;
 
 namespace Twin;
 
-// TextEditor: what is pasted. Files (also copied in OneDrive / Google Drive) and a picture that is no file yet are stored in Attachments beside the text,
+// TextEditor: what is pasted. Files (also copied in OneDrive / Google Drive) and a picture that is no file yet are stored beside the text,
 // which gets links to them (Attachments); all else is pasted as text.
 internal sealed partial class TextEditor
 {
@@ -14,6 +14,8 @@ internal sealed partial class TextEditor
         try
         {
             if (_markdown && Twin.Clip.Get() is { } files) { _ = Attach(files.Paths.ConvertAll(Attachment.File)); return; }
+            // (Twin's own: as the text had it, its links and looks with it)
+            if (_markdown && Clipboard.GetDataObject()?.GetData(OwnFormat) is string own) { PasteText(own, source: true); return; }
             if (Clipboard.ContainsText()) { PasteText(Clipboard.GetText()); return; }
             if (_markdown && PastedPicture() is { } picture) _ = Attach([new($"Image {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png", Bytes: picture)]);
         }
@@ -21,7 +23,7 @@ internal sealed partial class TextEditor
     }
 
     // text is pasted as text, never with a look of its own; an address over selected words makes them a link
-    internal void PasteText(string text)
+    internal void PasteText(string text, bool source = false)
     {
         text = text.Replace("\r\n", "\n");
         if (_markdown && !TextFile.IsPlain(_path) && _box.SelectionLength > 0 && IsAddress(text.Trim()) && !_box.SelectedText.Contains("](")
@@ -33,7 +35,7 @@ internal sealed partial class TextEditor
             return;
         }
         ClearCells();
-        if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ").Replace("|", "\\|")); return; }      // (into one cell)
+        if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ") is var line && source ? MarkdownStyle.Bar.Replace(line, "\\|") : line.Replace("|", "\\|")); return; }      // (into one cell)
         Insert(_markdown ? MarkdownTable.ToView(text) : text);
     }
 
@@ -64,17 +66,17 @@ internal sealed partial class TextEditor
         Lock();
         try
         {
-            Say(files.Count == 1 ? $"Storing {files[0].Name} in {Attachments.Folder}…" : $"Storing {files.Count} files in {Attachments.Folder}…");
+            Say(files.Count == 1 ? $"Storing {files[0].Name} beside the text…" : $"Storing {files.Count} files beside the text…");
             (names, problem) = await Task.Run(() => Attachments.Store(note, files));
         }
         catch (Exception ex) { (names, problem) = (new(), "Not attached: " + ex.Message); }
         finally { _storing = false; if (!IsDisposed) Lock(); }
         if (IsDisposed) return;
-        if (doc != _doc || !Writable) { Lost?.Invoke($"The text was left meanwhile: what was stored in {Attachments.Folder} is not linked"); return; }
+        if (doc != _doc || !Writable) { Lost?.Invoke("The text was left meanwhile: what was stored beside it is not linked"); return; }
         Say(problem.Length > 0 ? problem : "Attached");
         if (problem.Length > 0) Lost?.Invoke(problem);
         if (names.Count == 0) return;
-        foreach (var gone in _files.Where(f => f.Value == null).Select(f => f.Key).ToList()) _files.Remove(gone);      // (it may have come just now)
+        foreach (var gone in _files.Where(f => f.Value.File == null).Select(f => f.Key).ToList()) _files.Remove(gone);      // (it may have come just now)
         Make(Attachments.Links(_box.Text, _box.SelectionStart, _box.SelectionLength, names));
     }
 }

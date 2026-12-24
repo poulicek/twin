@@ -2,7 +2,7 @@ namespace Twin;
 
 // TextEditor: a link to a picture or video has its thumbnail under the line it stands in, where the words of that line begin (in a table under the words of
 // its cell). The text knows nothing of it: the line gets room below it, a look like any other, and there stand children of the box as the dividers do.
-// The file is only looked at in the background, and only where LinkTarget.MayShow lets it.
+// Links to files that are not there are marked (Missing). A file is only looked at in the background, and only where LinkTarget.MayShow lets it.
 internal sealed partial class TextEditor
 {
     internal static Thumbnails Pictures = Thumbnails.Shared;      // (the tests have their own)
@@ -15,7 +15,8 @@ internal sealed partial class TextEditor
     private sealed class MediaThumb
     {
         public required int Line, Cell;
-        public required string Path, Address;
+        public required string Path;
+        public required MdHref Href;
         public required Entry File;
         public Rectangle At, Seen;
     }
@@ -23,8 +24,11 @@ internal sealed partial class TextEditor
     private List<MediaThumb> _thumbs = new();
     private Dictionary<int, int> _rooms = new();      // the room below a line, of those that have any
     private readonly List<ThumbView> _views = new();
-    private readonly Dictionary<string, string?> _media = new();      // an address -> the picture or video it leads to
-    private readonly Dictionary<string, Entry?> _files = new(StringComparer.OrdinalIgnoreCase);      // what is known of them (null: not there)
+    private readonly Dictionary<string, string?> _leads = new();      // an address -> the file it leads to (null: none that is looked at)
+    private readonly Dictionary<string, Found> _files = new(StringComparer.OrdinalIgnoreCase);      // what is known of them (nothing: not yet)
+    private readonly HashSet<string> _due = new(StringComparer.OrdinalIgnoreCase);      // to be asked for, once the wait is over
+    private HashSet<string> _linked = new(StringComparer.OrdinalIgnoreCase);      // the files the text has links to now
+    private bool _lookingAgain;
     private int _asked;      // counts the texts: a late answer is dropped
 
     internal IReadOnlyList<(int Line, Rectangle Seen)> ThumbsShown => _thumbs.ConvertAll(t => (t.Line, t.Seen));
@@ -35,24 +39,27 @@ internal sealed partial class TextEditor
     private void ForgetThumbs()
     {
         _asked++;
-        _media.Clear(); _files.Clear(); _thumbs = new(); _rooms = new();
+        _leads.Clear(); _files.Clear(); _due.Clear(); _lookingAgain = false; _thumbs = new(); _rooms = new();
         _pictures.OnScreen(this, []);
     }
 
-    private string? MediaOf(string address)
+    private string? FileOf(string address)
     {
-        if (_media.TryGetValue(address, out var path)) return path;
+        if (_leads.TryGetValue(address, out var path)) return path;
         var (kind, target) = LinkTarget.Of(address, _path);
-        return _media[address] = kind == LinkKind.File && LinkTarget.IsMedia(target) && LinkTarget.MayShow(target, _path) ? target : null;
+        return _leads[address] = kind == LinkKind.File && LinkTarget.MayShow(target, _path) ? target : null;
     }
+
+    // The link leads to a file that is not there.
+    internal bool Missing(string address) => FileOf(address) is { } path && _files.TryGetValue(path, out var f) && f.Missing;
 
     // Which thumbnails there are and the room they take, for Restyle. What is not known yet is asked for, and the text styled again when it is.
     private void PlanThumbs(List<MdLine> lines)
     {
         var were = _thumbs;
         _thumbs = new(); _rooms = new();
+        _linked = new(StringComparer.OrdinalIgnoreCase);
         if (_path.Length == 0) return;
-        List<string>? unknown = null;
         int wide = (int)((_box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(8)) * 96.0 / DeviceDpi * 100 / Zoom);
         for (int n = 0; n < lines.Count; n++)
         {
@@ -62,9 +69,10 @@ internal sealed partial class TextEditor
             var here = new List<MediaThumb>();
             foreach (var h in l.Hrefs)
             {
-                if (MediaOf(h.Address) is not { } path) continue;
-                if (!_files.TryGetValue(path, out var file)) { (unknown ??= new()).Add(path); continue; }
-                if (file != null) here.Add(new() { Line = n, Path = path, Address = h.Address, File = file, Cell = table ? l.Runs.Count(r => r.Look == MdLook.Bar && r.Start < h.Start) - 1 : -1 });
+                if (FileOf(h.Address) is not { } path) continue;
+                _linked.Add(path);
+                if (!_files.TryGetValue(path, out var known)) { _files[path] = default; _due.Add(path); LookFor(); continue; }
+                if (known.File is { } file && LinkTarget.IsMedia(path)) here.Add(new() { Line = n, Path = path, Href = h, File = file, Cell = table ? l.Runs.Count(r => r.Look == MdLook.Bar && r.Start < h.Start) - 1 : -1 });
             }
             foreach (var cell in here.GroupBy(t => t.Cell))
             {
@@ -77,19 +85,44 @@ internal sealed partial class TextEditor
         }
         // where they stand is asked anew at the next paint; until then a click finds them where they are seen
         if (were.Count == _thumbs.Count) foreach (var (old, t) in were.Zip(_thumbs)) if (old.Path == t.Path && old.At.Size == t.At.Size) t.Seen = old.Seen;
-        if (unknown != null) LookFor(unknown.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
-    private async void LookFor(List<string> paths)
+    private async void LookFor()
+    {
+        if (_due.Count > 1) return;      // (under way)
+        int asked = _asked;
+        await Task.Delay(OnlinePath.Is(_path) ? 700 : 1);      // (all links of the text together; an address being typed is not a question for every letter)
+        if (asked != _asked || IsDisposed) return;
+        foreach (var p in _due) if (!_linked.Contains(p)) _files.Remove(p);
+        var paths = _due.Where(_linked.Contains).ToList();
+        _due.Clear();
+        if (paths.Count > 0) await Look(paths);
+    }
+
+    // The files may have changed: those of this PC are looked at again (the listing says so often: not every time).
+    public async void LookAgain()
+    {
+        if (_lookingAgain || _files.Count == 0 || OnlinePath.Is(_path)) return;
+        _lookingAgain = true;
+        int asked = _asked;
+        await Task.Delay(400);
+        if (asked != _asked || IsDisposed) return;
+        _lookingAgain = false;
+        await Look(_linked.Where(p => !_due.Contains(p)).ToList());
+    }
+
+    private async Task Look(List<string> paths)
     {
         int asked = _asked;
-        foreach (var p in paths) _files[p] = null;      // (asked once)
         var found = await Task.Run(() => Attachments.Find(paths));
         if (asked != _asked || IsDisposed) return;
-        await _pictures.ReadShapes(found.Where(f => f.Value != null).Select(f => (f.Value!, f.Key)).ToList());      // (first, so that the text moves once)
+        // what is as it was keeps its entry, whose shape is known
+        foreach (var (p, f) in found.ToList()) if (_files.TryGetValue(p, out var was) && was.File is { } a && f.File is { } b && a.Size == b.Size && a.Time == b.Time) found[p] = was;
+        await _pictures.ReadShapes(found.Where(f => f.Value.File != null && LinkTarget.IsMedia(f.Key)).Select(f => (f.Value.File!, f.Key)).ToList());      // (first, so that the text moves once)
         if (asked != _asked || IsDisposed) return;
-        foreach (var (p, file) in found) _files[p] = file;
-        if (found.Values.Any(f => f != null)) { Restyle(); PlaceRules(); Invalidate(Strip); }
+        bool news = false;
+        foreach (var (p, f) in found) { news |= !_files.TryGetValue(p, out var was) || was != f; _files[p] = f; }
+        if (news) { Restyle(); PlaceRules(); Invalidate(Strip); }
     }
 
     // Something has loaded: the pictures, and the shapes of those that were not known before.
