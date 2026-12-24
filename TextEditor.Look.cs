@@ -207,7 +207,7 @@ internal sealed partial class TextEditor
         var area = new Rectangle(new Point(0, top), size);
         var parts = _markdown ? ListLines(area) : new();
         if (_list == null && parts.Count > 0) _box.Controls.Add(_list = new ListLayer { Enabled = false });
-        _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.16), area);
+        _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.11), area);
         _listStands = _markdown && parts.Count > 0 ? Stands() : null;
     }
 
@@ -276,7 +276,7 @@ internal sealed partial class TextEditor
     private enum Piece { Bar, Dots, Turn, Open, Folded }
 
     // Of the lines under the item the cursor is on: the accent colour, as the cursor's row in the list, toned down like the other lines.
-    internal static Color LitColor => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.7);
+    internal static Color LitColor => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.48);
 
     // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. It paints nothing but them, also into a picture (which knows nothing of the shape).
     private sealed class ListLayer : Control
@@ -319,7 +319,7 @@ internal sealed partial class TextEditor
             foreach (var those in seen.Where(p => p.What == Piece.Dots).GroupBy(p => p.Lit))
             {
                 var dots = those.Select(p => p.At).SelectMany(at => Enumerable.Range(0, (at.Height + Step - 1) / Step).Select(i => new Rectangle(at.X, at.Y + i * Step, at.Width, Math.Min(Ink, at.Height - i * Step)))).Where(d => d.IntersectsWith(e.ClipRectangle)).ToArray();
-                if (dots.Length > 0) using (var ink = new SolidBrush(those.Key ? LitColor : Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.Text, 0.25))) e.Graphics.FillRectangles(ink, dots);
+                if (dots.Length > 0) using (var ink = new SolidBrush(those.Key ? LitColor : Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.Text, 0.17))) e.Graphics.FillRectangles(ink, dots);
             }
             // (over the corners: a line to the next item goes past the one to the first under it)
             foreach (var bars in seen.Where(p => p.What == Piece.Bar).GroupBy(p => p.Lit).OrderBy(g => g.Key))
