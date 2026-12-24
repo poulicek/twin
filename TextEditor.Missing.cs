@@ -1,3 +1,5 @@
+using static Twin.MarkdownLayout;
+
 namespace Twin;
 
 // TextEditor: behind a link to a file that is not there (Missing) stands a small exclamation mark in a circle. The "](" behind its
@@ -30,8 +32,8 @@ internal sealed partial class TextEditor
                     Point from = _box.PlaceOf(l.Start + MarkAt(h)), to = _box.PlaceOf(l.Start + MarkAt(h) + MarkRoom);
                     if (from.Y < -height || from.Y > 2 * height) continue;
                     int size = Zoomed(12), room = to.Y == from.Y && to.X > from.X ? to.X - from.X : Zoomed(14);      // (else: the last one before a wrap)
-                    int pad = l.Block == MdBlock.Table && l.Depth > 0 ? Zoomed(Pad + (l.Depth == 3 ? Margin : 0)) : 0;
-                    int row = l.Block switch { MdBlock.Heading1 => 27, MdBlock.Heading2 => 23, MdBlock.Heading3 => 19, _ => 18 };
+                    int pad = l.Block == MdBlock.Table && l.Depth > 0 ? Zoomed(Pad + (l.Depth == 3 ? TableMargin : 0)) : 0;
+                    int row = LetterRow(l.Block);
                     if (used == _missing.Count) { var made = new MissingMark { Enabled = false, Visible = false }; _missing.Add(made); _box.Controls.Add(made); }
                     var mark = _missing[used++];
                     var place = new Rectangle(from.X + (room - size) / 2 + Px(1), from.Y + (Zoomed(row) - size) / 2 + pad, size, size);

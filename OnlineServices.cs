@@ -22,6 +22,9 @@ internal static class OnlineServices
     // for a path that is known to be an online one
     public static IOnlineService Of(string path) => For(path) ?? throw new InvalidOperationException("Not an online path: " + path);
 
+    // the service of a path, only with an account that is signed in: what asks this never opens a sign-in page
+    public static IOnlineService Require(string path) => Of(path) is var s && s.Ready(path) ? s : throw new OnlineException("Not signed in");
+
     // the service a typed sharing link belongs to; null = none
     public static IOnlineService? ForLink(string text) => All.FirstOrDefault(s => s.OwnsLink(text));
 

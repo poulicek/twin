@@ -130,7 +130,7 @@ internal sealed partial class PaneView
         SyncTitle();
         EditingOver();
         var problem = await last;
-        if (problem.Length > 0 && !IsDisposed) (src ?? this).ShowMessage(problem, keep: true);
+        if (problem.Length > 0 && !IsDisposed) { (src ?? this).ShowMessage(problem, keep: true); TextSaves.Shared.Told(last); }
         return problem;
     }
 

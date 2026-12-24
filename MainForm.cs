@@ -460,7 +460,7 @@ internal sealed partial class MainForm : ThemedForm
         if (!MayClose(e.CloseReason)) { e.Cancel = true; return; }
         base.OnFormClosing(e);
         _ = _l.EndEdit(); _ = _r.EndEdit();
-        var unsaved = TextEditor.Wait(TimeSpan.FromSeconds(20));      // (an upload of the last changes)
+        var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
         if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Confirm(this, "Twin", unsaved, "OK", no: "Close");
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s =>

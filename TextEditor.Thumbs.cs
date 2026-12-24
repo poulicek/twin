@@ -1,3 +1,5 @@
+using static Twin.MarkdownLayout;
+
 namespace Twin;
 
 // TextEditor: a link to a picture or video has its thumbnail under the line it stands in, where the words of that line begin (in a table under the words of
@@ -24,41 +26,40 @@ internal sealed partial class TextEditor
     private List<MediaThumb> _thumbs = new();
     private Dictionary<int, int> _rooms = new();      // the room below a line, of those that have any
     private readonly List<ThumbView> _views = new();
-    private readonly Dictionary<string, string?> _leads = new();      // an address -> the file it leads to (null: none that is looked at)
-    private readonly Dictionary<string, Found> _files = new(StringComparer.OrdinalIgnoreCase);      // what is known of them (nothing: not yet)
-    private readonly HashSet<string> _due = new(StringComparer.OrdinalIgnoreCase);      // to be asked for, once the wait is over
-    private HashSet<string> _linked = new(StringComparer.OrdinalIgnoreCase);      // the files the text has links to now
-    private bool _lookingAgain;
-    private int _asked;      // counts the texts: a late answer is dropped
+    private LinkedFiles? _linkedFiles;
+    private LinkedFiles Linked => _linkedFiles ??= MakeLinked();
+
+    private LinkedFiles MakeLinked()
+    {
+        var linked = new LinkedFiles(() => _path, Attachments.Find, files => _pictures.ReadShapes(files), Task.Delay);
+        linked.Changed += () => { if (!IsDisposed) Relook(Anew.Look | Anew.Rules | Anew.Strip); };
+        return linked;
+    }
 
     internal IReadOnlyList<(int Line, Rectangle Seen)> ThumbsShown => _thumbs.ConvertAll(t => (t.Line, t.Seen));
 
     private int Room(int line) => _rooms.GetValueOrDefault(line);
 
+    // The files may have changed.
+    public void LookAgain() => _ = Linked.LookAgain();
+
     // Another text, or files that have come: all is asked anew.
     private void ForgetThumbs()
     {
-        _asked++;
-        _leads.Clear(); _files.Clear(); _due.Clear(); _lookingAgain = false; _thumbs = new(); _rooms = new();
+        Linked.Forget();
+        _thumbs = new(); _rooms = new();
         _pictures.OnScreen(this, []);
     }
 
-    private string? FileOf(string address)
-    {
-        if (_leads.TryGetValue(address, out var path)) return path;
-        var (kind, target) = LinkTarget.Of(address, _path);
-        return _leads[address] = kind == LinkKind.File && LinkTarget.MayShow(target, _path) ? target : null;
-    }
-
     // The link leads to a file that is not there.
-    internal bool Missing(string address) => FileOf(address) is { } path && _files.TryGetValue(path, out var f) && f.Missing;
+    internal bool Missing(string address) => Linked.Missing(address);
 
     // Which thumbnails there are and the room they take, for Restyle. What is not known yet is asked for, and the text styled again when it is.
     private void PlanThumbs(List<MdLine> lines)
     {
         var were = _thumbs;
         _thumbs = new(); _rooms = new();
-        _linked = new(StringComparer.OrdinalIgnoreCase);
+        Linked.Begin();
         if (_path.Length == 0) return;
         int wide = (int)((_box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(8)) * 96.0 / DeviceDpi * 100 / Zoom);
         for (int n = 0; n < lines.Count; n++)
@@ -69,10 +70,7 @@ internal sealed partial class TextEditor
             var here = new List<MediaThumb>();
             foreach (var h in l.Hrefs)
             {
-                if (FileOf(h.Address) is not { } path) continue;
-                _linked.Add(path);
-                if (!_files.TryGetValue(path, out var known)) { _files[path] = default; _due.Add(path); LookFor(); continue; }
-                if (known.File is { } file && LinkTarget.IsMedia(path)) here.Add(new() { Line = n, Path = path, Href = h, File = file, Cell = table ? l.Runs.Count(r => r.Look == MdLook.Bar && r.Start < h.Start) - 1 : -1 });
+                if (Linked.Link(h.Address) is var (path, file) && LinkTarget.IsMedia(path)) here.Add(new() { Line = n, Path = path, Href = h, File = file, Cell = table ? l.Runs.Count(r => r.Look == MdLook.Bar && r.Start < h.Start) - 1 : -1 });
             }
             foreach (var cell in here.GroupBy(t => t.Cell))
             {
@@ -87,44 +85,6 @@ internal sealed partial class TextEditor
         if (were.Count == _thumbs.Count) foreach (var (old, t) in were.Zip(_thumbs)) if (old.Path == t.Path && old.At.Size == t.At.Size) t.Seen = old.Seen;
     }
 
-    private async void LookFor()
-    {
-        if (_due.Count > 1) return;      // (under way)
-        int asked = _asked;
-        await Task.Delay(OnlinePath.Is(_path) ? 700 : 1);      // (all links of the text together; an address being typed is not a question for every letter)
-        if (asked != _asked || IsDisposed) return;
-        foreach (var p in _due) if (!_linked.Contains(p)) _files.Remove(p);
-        var paths = _due.Where(_linked.Contains).ToList();
-        _due.Clear();
-        if (paths.Count > 0) await Look(paths);
-    }
-
-    // The files may have changed: those of this PC are looked at again (the listing says so often: not every time).
-    public async void LookAgain()
-    {
-        if (_lookingAgain || _files.Count == 0 || OnlinePath.Is(_path)) return;
-        _lookingAgain = true;
-        int asked = _asked;
-        await Task.Delay(400);
-        if (asked != _asked || IsDisposed) return;
-        _lookingAgain = false;
-        await Look(_linked.Where(p => !_due.Contains(p)).ToList());
-    }
-
-    private async Task Look(List<string> paths)
-    {
-        int asked = _asked;
-        var found = await Task.Run(() => Attachments.Find(paths));
-        if (asked != _asked || IsDisposed) return;
-        // what is as it was keeps its entry, whose shape is known
-        foreach (var (p, f) in found.ToList()) if (_files.TryGetValue(p, out var was) && was.File is { } a && f.File is { } b && a.Size == b.Size && a.Time == b.Time) found[p] = was;
-        await _pictures.ReadShapes(found.Where(f => f.Value.File != null && LinkTarget.IsMedia(f.Key)).Select(f => (f.Value.File!, f.Key)).ToList());      // (first, so that the text moves once)
-        if (asked != _asked || IsDisposed) return;
-        bool news = false;
-        foreach (var (p, f) in found) { news |= !_files.TryGetValue(p, out var was) || was != f; _files[p] = f; }
-        if (news) { Restyle(); PlaceRules(); Invalidate(Strip); }
-    }
-
     // Something has loaded: the pictures, and the shapes of those that were not known before.
     private void ThumbsLoaded()
     {
@@ -132,8 +92,6 @@ internal sealed partial class TextEditor
         Restyle();
         PlaceThumbs();
     }
-
-    private static int Indent(MdLine l) => l.Block switch { MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation => Words(l.Depth), MdBlock.Quote => 14, _ => 0 };
 
     // The width a table's column needs for them.
     private int ThumbsWide(int line, int cell) => _thumbs.Where(t => t.Line == line && t.Cell == cell).Select(t => t.At.Right).DefaultIfEmpty(0).Max();
@@ -153,11 +111,11 @@ internal sealed partial class TextEditor
                 if (start > near.Bottom) { foreach (var t in line) t.Seen = Rectangle.Empty; continue; }
                 bool table = l.Block == MdBlock.Table && l.Depth > 0;
                 // the line ends where the next one that is seen begins; its room is the last of it
-                int next = table && l.Depth == 3 && n + 2 < _lines.Count && _lines[n + 2] is { Block: MdBlock.Table, Depth: 1 } ? n + 2 : n + 1;
-                bool last = table && (next >= _lines.Count || _lines[next] is not { Block: MdBlock.Table, Depth: 1 });
+                int next = table ? RowUnder(_lines, n) : n + 1;
+                bool last = table && EndsTable(_lines, next);
                 while (next < _lines.Count && _folds.Hidden(next)) next++;
                 int end = next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y;
-                int top = end - Zoomed(Room(n) - Above + (table ? Pad + (last ? Margin : 0) : 0));
+                int top = end - Zoomed(Room(n) - Above + (table ? Pad + (last ? TableMargin : 0) : 0));
                 foreach (var t in line)
                 {
                     int left = Zoomed(Indent(l)) + Px(1);

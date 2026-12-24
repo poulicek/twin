@@ -58,7 +58,7 @@ internal sealed partial class TextEditor
         {
             var path = _path;
             var to = await Task.Run(() => TextConvert.Target(path));
-            if (doc != _doc || AskConvert(FindForm(), Name(path), Name(to)) is not { } overwrite || doc != _doc) return;
+            if (doc != _doc || AskConvert(FindForm(), TextSaves.Name(path), TextSaves.Name(to)) is not { } overwrite || doc != _doc) return;
             await Save();
             if (doc != _doc || doc.Unsaved) return;      // (the status says why it was not saved)
             // a file of this PC at once, so that no panel sees it half done
@@ -96,9 +96,7 @@ internal sealed partial class TextEditor
             });
             CursorMoved();
         });
-        if (!_markdown) return;
-        _stops = "";      // (rows may be new)
-        LineUpColumns(Lines());      // (nothing could be measured while the box was kept from showing)
+        Relook(Anew.Rows);      // (rows may be new)
     }
 
     // The box takes hidden characters beside a change with it, so nothing is hidden while the text is changed.

@@ -45,9 +45,7 @@ internal static class Attachments
         IEnumerable<string> names;
         if (OnlinePath.Is(dir))
         {
-            var service = OnlineServices.Of(dir);
-            if (!service.Ready(dir)) throw new OnlineException("Not signed in");
-            names = service.Read(dir, null).Select(e => e.Name);
+            names = OnlineServices.Require(dir).Read(dir, null).Select(e => e.Name);
         }
         else names = new DirectoryInfo(dir).EnumerateFileSystemInfos().Select(f => f.Name);
         return names.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -84,9 +82,7 @@ internal static class Attachments
             if (item.Bytes != null) File.WriteAllBytes(local, item.Bytes);
             else
             {
-                var service = OnlineServices.Of(item.Path);
-                if (!service.Ready(item.Path)) throw new OnlineException("Not signed in");
-                service.Download(new OnlineItem(item.Path, false, DateTime.Now), folder, "file");
+                OnlineServices.Require(item.Path).Download(new OnlineItem(item.Path, false, DateTime.Now), folder, "file");
             }
             with(local);
         }

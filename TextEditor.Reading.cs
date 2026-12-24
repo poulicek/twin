@@ -45,7 +45,7 @@ internal sealed partial class TextEditor
     {
         _worked = Edits;
         if (_find != null) _find.CanReplace = Writable;
-        Restyle(); UpdateBar(); Spell(); CountHits();
+        Relook(Anew.Look | Anew.Bar | Anew.Spelling | Anew.Hits);
         StatusChanged?.Invoke();
     }
 

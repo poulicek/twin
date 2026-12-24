@@ -39,7 +39,7 @@ internal static class TextStores
     // Only with an account that is signed in: editing never opens a sign-in page.
     private sealed class Online(string path) : ITextStore
     {
-        private IOnlineService Service => OnlineServices.Of(path) is var s && s.Ready(path) ? s : throw new OnlineException("Not signed in");
+        private IOnlineService Service => OnlineServices.Require(path);
 
         public bool ReadOnly => false;      // (a folder that may not be written to says so at the first save)
 

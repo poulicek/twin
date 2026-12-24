@@ -30,9 +30,7 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
         {
             if (OnlinePath.Is(path))
             {
-                var service = OnlineServices.Of(path);
-                if (!service.Ready(path)) return Instead("Not signed in");      // (never opens a sign-in)
-                using var from = service.OpenRead(path);
+                using var from = OnlineServices.Require(path).OpenRead(path);
                 return Read(from, limit);
             }
             if (SlowStorage(File.GetAttributes(path))) return Instead("Not on this PC");      // (the listing may be older than the file)

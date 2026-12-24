@@ -25,7 +25,7 @@ internal sealed partial class TextEditor
             {
                 Point from = _box.PlaceOf(i), to = _box.PlaceOf(i + 1);
                 int right = to.Y == from.Y && to.X > from.X ? to.X : from.X + Zoomed(8);      // (the last one before a wrap)
-                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(l.Block switch { MdBlock.Heading1 => 30, MdBlock.Heading2 => 26, _ => 21 })) return (n, h, false);
+                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(MarkdownLayout.ClickRow(l.Block))) return (n, h, false);
             }
         return null;
     }

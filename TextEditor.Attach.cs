@@ -76,7 +76,7 @@ internal sealed partial class TextEditor
         Say(problem.Length > 0 ? problem : "Attached");
         if (problem.Length > 0) Lost?.Invoke(problem);
         if (names.Count == 0) return;
-        foreach (var gone in _files.Where(f => f.Value.File == null).Select(f => f.Key).ToList()) _files.Remove(gone);      // (it may have come just now)
+        Linked.ForgetAbsent();      // (it may have come just now)
         Make(Attachments.Links(_box.Text, _box.SelectionStart, _box.SelectionLength, names));
     }
 }

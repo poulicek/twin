@@ -64,7 +64,7 @@ internal sealed partial class TextEditor
         arrow.Inflate(Zoomed(3), Zoomed(5));
         if (arrow.Contains(p) && CanFold(n)) return (n, true);
         var (x, y, room) = Marked(_lines[n]);
-        int words = _box.PlaceOf(_lines[n].Start + (_lines[n].Sign?.End ?? MarkdownStyle.Item.Match(_lines[n].Text).Length)).X;
+        int words = _box.PlaceOf(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n])).X;
         return (Writable || CanFold(n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
@@ -76,7 +76,7 @@ internal sealed partial class TextEditor
         _box.Focus();
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;
-        _box.Select(_lines[n].Start + (_lines[n].Sign?.End ?? MarkdownStyle.Item.Match(_lines[n].Text).Length), 0);
+        _box.Select(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n]), 0);
         _box.Capture = _menuDue = true;
         return true;
     }
@@ -137,8 +137,7 @@ internal sealed partial class TextEditor
         finally { _box.Hold(false); }
         if (_folds.Hidden(keep)) keep = _folds.HiddenBy(keep);
         else if (_box.PlaceOf(_lines[keep].Start).Y - y is var moved && moved != 0) _box.GoTo(_box.ScrollAt.Y + moved);
-        LineUpColumns(_lines);      // (tables that came back; nothing could be measured while the box was kept from showing)
-        PlaceRules();
+        Relook(Anew.Columns | Anew.Rules);      // (tables that came back)
         CursorMoved();
         Invalidate(Strip);
     }

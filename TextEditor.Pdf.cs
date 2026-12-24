@@ -12,7 +12,7 @@ internal sealed partial class TextEditor
         using var d = new SaveFileDialog
         {
             Title = "Save as PDF", Filter = "PDF (*.pdf)|*.pdf", DefaultExt = "pdf", AddExtension = true, OverwritePrompt = true,
-            FileName = Path.GetFileNameWithoutExtension(Name(path)) + ".pdf",
+            FileName = Path.GetFileNameWithoutExtension(TextSaves.Name(path)) + ".pdf",
         };
         if (!OnlinePath.Is(path)) d.InitialDirectory = Path.GetDirectoryName(path);
         return d.ShowDialog(owner) == DialogResult.OK ? d.FileName : null;
@@ -21,7 +21,7 @@ internal sealed partial class TextEditor
     internal async Task SavePdf()
     {
         if (_savingPdf || _doc is not { } doc) return;
-        var (text, title) = (Source(_box.Text), Path.GetFileNameWithoutExtension(Name(_path)));
+        var (text, title) = (Source(_box.Text), Path.GetFileNameWithoutExtension(TextSaves.Name(_path)));
         _savingPdf = true;
         try
         {

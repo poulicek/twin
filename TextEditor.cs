@@ -5,14 +5,13 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
 // and Markdown files are both formatted as Markdown (TextFile.IsMarkdown, TextEditor.Look); anything else would be shown as it is. It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
-// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom, links: TextEditor.Links, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the size of the text: TextEditor.Zoom, links: TextEditor.Links, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
     public static string KeepIn = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "recovered");
 
-    // Saves under way, by file: a file is not opened again before they end, and Twin waits for them when it closes.
-    private static readonly Dictionary<string, (Task<string> Task, TextDocument Doc)> Saving = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TextSaves Saves = TextSaves.Shared;
 
     private readonly Box _box = new();
     private readonly System.Windows.Forms.Timer _auto = new();
@@ -62,7 +61,7 @@ internal sealed partial class TextEditor : Control
         Theme.Changed += Colors;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _linkedFiles?.Forget(); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
 
     // The cursor is kept out of the unseen beginning of a list item, and its line shows its marks. Not while the mouse button is held: that would
     // break what is being selected.
@@ -97,7 +96,7 @@ internal sealed partial class TextEditor : Control
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
         ForgetThumbs();
         Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
-        var before = Pending(path);
+        var before = Saves.After(path);
         var (doc, why, shown) = await Task.Run(async () =>
         {
             await before;
@@ -121,13 +120,12 @@ internal sealed partial class TextEditor : Control
             if (_markdown) _box.Select(_at = MarkdownKeys.Place(_box.Text, Lines(), 0), 0);
         }
         finally { _box.Hold(false); }
-        if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (measured only once the box draws again)
+        Relook(Anew.Rows);      // (measured only once the box draws again)
         if (_wantEnd) ToEnd();      // (after the columns: they change the height)
         _wantEnd = false;
         if (_finds) _find!.CanReplace = Writable;
-        CountHits();
         _worked = _box.Focused && Edits;
-        Spell();
+        Relook(Anew.Spelling | Anew.Hits);
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
     }
@@ -201,10 +199,7 @@ internal sealed partial class TextEditor : Control
         _auto.Stop();
         if (_doc is not { } doc || !doc.Unsaved) return;
         Say("Saving…");
-        var saved = default(Saved);
-        var task = Pending(_path).ContinueWith(_ => { saved = doc.Save(); return ""; }, TaskScheduler.Default);
-        Saving[_path] = (task, doc);
-        await task;
+        var saved = await Saves.Save(_path, doc);
         if (doc != _doc) return;
         Say(saved.Result is SaveResult.Saved or SaveResult.Unchanged ? doc.Unsaved ? "Not saved yet" : "Saved" : "Not saved: " + saved.Problem);
     }
@@ -240,15 +235,14 @@ internal sealed partial class TextEditor : Control
             _moving = true;
             try
             {
-                var task = Pending(from).ContinueWith(_ => Go(), TaskScheduler.Default);
-                if (doc != null) Saving[from] = (task.ContinueWith(_ => "", TaskScheduler.Default), doc);      // (the last save and closing Twin wait for it)
-                await task;
+                // with its text shown, the last save and closing Twin wait for it
+                await (doc != null ? Saves.Run(from, doc, Go) : Saves.After(from).ContinueWith(_ => Go(), TaskScheduler.Default));
             }
             finally { _moving = false; }
         }
         else
         {
-            if (doc == null && !Pending(from).IsCompleted) await Pending(from);
+            if (doc == null && !Saves.After(from).IsCompleted) await Saves.After(from);
             Go();
         }
         if (doc != null && doc == _doc) _path = to;
@@ -261,27 +255,13 @@ internal sealed partial class TextEditor : Control
         var doc = _doc; var path = _path;
         _doc = null; _path = ""; _load++; _loading = _wantEnd = false;
         if (doc == null) return Task.FromResult("");
-        var name = Name(path);
-        var task = Pending(path).ContinueWith(_ => doc.Finish(name, KeepIn), TaskScheduler.Default);
-        Saving[path] = (task, doc);
-        return task;
+        return Saves.Finish(path, doc, TextSaves.Name(path), KeepIn);
     }
 
     private async void Tell(Task<string> last)
     {
         var problem = await last;
-        if (problem.Length > 0 && !IsDisposed) Lost?.Invoke(problem);
-    }
-
-    private static string Name(string path) => OnlinePath.Is(path) ? OnlinePath.Leaf(path) : Path.GetFileName(path);
-    private static Task<string> Pending(string path) => Saving.TryGetValue(path, out var t) ? t.Task : Task.FromResult("");
-
-    // Waits for the saves under way (Twin is closing); of those that do not end in time a copy of the text is kept. Returns what has to be told.
-    public static string Wait(TimeSpan limit)
-    {
-        Task.WaitAll(Saving.Values.Select(s => (Task)s.Task).ToArray(), limit);
-        return string.Join("\n", Saving.Select(s => s.Value.Task.IsCompletedSuccessfully ? s.Value.Task.Result
-            : $"{Name(s.Key)} not saved in time. Your text is in {s.Value.Doc.KeepCopy(Name(s.Key), KeepIn)}").Where(t => t.Length > 0));
+        if (problem.Length > 0 && !IsDisposed) { Lost?.Invoke(problem); Saves.Told(last); }
     }
 
     internal void Say(string status) { Status = status; StatusChanged?.Invoke(); }
