@@ -19,7 +19,8 @@ internal sealed partial class MainForm : ThemedForm
     private readonly SplitGlide _glide;
     private readonly System.Windows.Forms.Timer _glideTimer = new() { Interval = 10 };
     private readonly System.Diagnostics.Stopwatch _glideClock = System.Diagnostics.Stopwatch.StartNew();
-    private bool _maxPane;
+    private readonly PanelCount _panels;
+    private bool _maxPane => _panels.Single;      // one panel is shown
     private Point? _testClick;
     private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
     private int _testBusy;
@@ -80,11 +81,9 @@ internal sealed partial class MainForm : ThemedForm
 
     private PaneView Other => _active == _l ? _r : _l;
 
-    // One panel or two (max 2 for now). Ctrl+P: the active panel stays when one is removed, the window shrinks / grows by one
-    // panel so the visible one keeps its size; the added panel opens the active panel's folder. Narrowing the window by hand
-    // collapses to one panel on its own (not saved) and widening brings the second one back, unless the user removed it.
+    // One panel or two (max 2 for now; when which: PanelCount). Ctrl+P: the active panel stays when one is removed, the window
+    // shrinks / grows by one panel so the visible one keeps its size; the added panel opens the active panel's folder.
     private bool _inToggle;
-    private int _lastCw;                                      // client width at the previous resize: panels are added back only while growing
     private int TwoMin => Px(800) + (Width - ClientSize.Width);          // window width below which two panels do not fit
 
     private void ShowOther()
@@ -99,7 +98,7 @@ internal sealed partial class MainForm : ThemedForm
         _inToggle = true;
         try
         {
-            _maxPane = !_maxPane; bool single = _maxPane; _s.Change(s => s.SinglePane = single);
+            bool single = _panels.Toggle(); _s.Change(s => s.SinglePane = single);
             if (!wasMax)
             {
                 var wa = Screen.FromControl(this).WorkingArea;
@@ -113,10 +112,10 @@ internal sealed partial class MainForm : ThemedForm
             if (!_maxPane) ShowOther();
             _active.Focus();
         }
-        finally { _inToggle = false; _lastCw = ClientSize.Width; }
+        finally { _inToggle = false; _panels.Seen(ClientSize.Width); }
     }
 
-    protected override void OnLoad(EventArgs e) { base.OnLoad(e); _lastCw = ClientSize.Width; AutoPanes(); }
+    protected override void OnLoad(EventArgs e) { base.OnLoad(e); _panels.Seen(ClientSize.Width); AutoPanes(); }
 
     protected override void OnResize(EventArgs e)
     {
@@ -126,15 +125,15 @@ internal sealed partial class MainForm : ThemedForm
     private void AutoPanes()
     {
         if (_inToggle || !IsHandleCreated || _bar == null || _active == null || WindowState == FormWindowState.Minimized) return;
-        int cw = ClientSize.Width;
-        bool grew = cw > _lastCw; _lastCw = cw;
-        if (!_maxPane && cw < Px(800)) { _maxPane = true; PerformLayout(); }
-        else if (_maxPane && grew && cw >= Px(860)) { _maxPane = false; PerformLayout(); }      // widened by hand: second panel comes back
+        bool was = _maxPane;
+        if (_panels.Resized(ClientSize.Width, Px(800), Px(860)) is { } single) _s.Change(s => s.SinglePane = single);
+        if (_maxPane != was) PerformLayout();
     }
 
     public MainForm(string[] args)
     {
         _saved = new(_s);
+        _panels = new(_s.SinglePane);
         MainWindow = true;
         OnlineTransport.Config = _s;
         OnlineAuth.Notify = m => { if (IsHandleCreated) BeginInvoke(() => _active?.ShowMessage(m)); };
@@ -194,6 +193,7 @@ internal sealed partial class MainForm : ThemedForm
         try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")!); } catch { }
         MinimumSize = new Size(Px(360), Px(400));
         BackColor = Theme.P.Surround;
+        _active = _s.ActivePane == 1 ? _r : _l;      // (before the window gets its size: from _ratio on it lays out, and with one panel that needs it)
         _ratio = new(_s.Split);
         _glide = new(_ratio.Now);
         _glideTimer.Tick += (_, _) => { _glide.At(_glideClock.Elapsed.TotalMilliseconds); if (!_glide.Moving) _glideTimer.Stop(); PerformLayout(); };
@@ -210,9 +210,8 @@ internal sealed partial class MainForm : ThemedForm
         Controls.Add(_l); Controls.Add(_r); Controls.Add(_split); Controls.Add(_bar);
         _barWanted = _s.ShowKeyBar || args.Contains("--keybar");
         Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
-        _maxPane = _s.SinglePane; ApplyMinSize();
+        ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
-        _active = _s.ActivePane == 1 ? _r : _l;
         _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
         {
             Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns)),
@@ -300,7 +299,7 @@ internal sealed partial class MainForm : ThemedForm
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
-        base.OnShown(e); _active.Focus();
+        base.OnShown(e); _active.Focus(); _panels.Shown();
         if (_s.Problem is { } problem) BeginInvoke(() => DarkDialog.Info(this, "Settings", problem));
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         Task.Run(Native.LoadForShare);
