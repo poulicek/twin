@@ -270,10 +270,20 @@ internal sealed partial class TextEditor : Control
         int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = BarHeight, height = Math.Max(0, Height - top - Px(8));
         if (_find != null) { _find.Corner = _corner.Width; _find.SetBounds(0, 0, Width, _find.Height); }
         CutHead();
-        _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
+        // the clip is narrowed before the box is resized and widened after it, never the other way: its own scroll bar would be seen for a frame or so
         var seen = new Rectangle(0, 0, width, height);
+        Clip(Rectangle.Intersect(_clip, seen));
+        _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
+        Clip(seen);
+    }
+
+    private Rectangle _clip;      // the part of the box that is seen
+
+    private void Clip(Rectangle part)
+    {
+        if (part == _clip && _box.Region != null) return;
         var old = _box.Region;
-        _box.Region = new Region(seen);
+        _box.Region = new Region(_clip = part);
         old?.Dispose();
     }
 
