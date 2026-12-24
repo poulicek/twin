@@ -14,7 +14,7 @@
     <Product>Twin</Product>
     <AssemblyTitle>Twin</AssemblyTitle>
     <Description>Minimal dual-pane file manager</Description>
-    <Version>1.18.0</Version>
+    <Version>1.19.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
