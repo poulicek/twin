@@ -472,8 +472,10 @@ internal sealed partial class PaneView : Control
     public void Open(Entry? e)
     {
         if (e == null) return;
-        if (e.IsUp) { GoUp(); return; }
+        if (e.IsUp) { if (_viewer != null) LeaveView(); GoUp(); return; }
         var full = PathOf(e);
+        // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
+        if (_viewer != null && (e.IsDir || !InOnline && !InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase))) LeaveView();
         if (e.IsDir) { Navigate(full, ".."); return; }
         if (InOnline) { OpenOnlineFile(e, full); return; }
         if (!InZip && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)) { Navigate(full, ".."); return; }

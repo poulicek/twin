@@ -176,6 +176,18 @@ public class ViewFocusTests
         Assert.IsTrue(l.ToggleFull()); Assert.IsFalse(r.ShowsOther);
     });
 
+    [TestMethod] public void Opening_a_folder_from_the_view_makes_its_list_the_active_one() => WithPanels((l, r, dir) =>
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        l.Navigate(dir, "sub"); Until(() => l.Current?.Name == "sub", "listed with the folder");
+        Assert.IsTrue(l.ToggleFull()); Pump(100);
+        Assert.IsTrue(ViewIsActive(l));
+        Press(Keys.Enter); Until(() => l.Path.EndsWith("sub"), "opened");
+        Assert.IsFalse(ViewIsActive(l)); Assert.IsTrue(l.Focused); Assert.IsTrue(r.ShowsOther);
+    });
+
+    private static bool ViewIsActive(PaneView p) => (bool)typeof(PaneView).GetField("_inView", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
+
     // A favorite opens in its view: the notes, or else not them; neither is a switch by the user.
     [TestMethod] public void A_place_opened_with_its_view_gets_the_notes_and_loses_them() => WithPanels((l, r, dir) =>
     {
