@@ -50,6 +50,12 @@ public class OnlineServicesTests
         Assert.AreEqual(OnlinePath.GoogleTitle, PaneLocation.TitleOf(@"gdrive:\")); Assert.AreEqual(OnlinePath.Title, PaneLocation.TitleOf(@"onedrive:\"));
     }
 
+    [TestMethod] public void Office_opens_nothing_of_Drive_and_only_its_own_documents_of_OneDrive()
+    {
+        Assert.IsNull(OnlineServices.Of(@"gdrive:\").OfficeAddress(@"gdrive:\a.docx", "docx"));
+        Assert.IsNull(OnlineServices.Of(@"onedrive:\").OfficeAddress(@"onedrive:\a.txt", "txt"));
+    }
+
     [TestMethod] public void Equal_accounts_have_equal_hashes()
     {
         Assert.AreEqual(OnlineServices.AccountOf(@"gdrive:\*B@example.com")!.Value.GetHashCode(), OnlineServices.AccountOf(@"gdrive:\*b@example.com")!.Value.GetHashCode());

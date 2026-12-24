@@ -41,6 +41,16 @@ public sealed class CommandsTests
     }
 
     [TestMethod]
+    public void A_shown_text_is_edited_and_a_copied_path_is_gone_to_where_the_command_is_otherwise_refused()
+    {
+        var online = S(@"onedrive:\x", false, File1);
+        Assert.AreEqual(Can.Never, Commands.For(Cmd.Edit, online).Can); Assert.IsTrue(Commands.For(Cmd.Edit, online with { TextShown = true }).Ok);
+        var results = S(@"C:\x", true) with { Clipboard = false };
+        Assert.AreEqual(Can.Never, Commands.For(Cmd.Paste, results).Can); Assert.IsTrue(Commands.For(Cmd.Paste, results with { PathCopied = true }).Ok);
+        Assert.AreEqual("Ctrl+3", Commands.JumpKey(Jump.HotGo, 3)); Assert.AreEqual("Ctrl+Shift+9", Commands.JumpKey(Jump.Favorite, 9));
+    }
+
+    [TestMethod]
     public void Extract_needs_an_archive()
     {
         string In(Situation s) => Commands.For(Cmd.Extract, s) is var a && a.Ok ? "yes" : a.Can + ": " + a.Why;

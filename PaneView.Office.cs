@@ -1,19 +1,19 @@
 namespace Twin;
 
-// PaneView: Enter on a file of OneDrive online (Google Drive and everything else open a temporary copy).
+// PaneView: Enter on a file of an online drive: in Office where the service can do that, else a temporary copy.
 internal sealed partial class PaneView
 {
-    // An Office document opens in Office straight from OneDrive (so it is saved and synchronized there); if that is not possible, a temporary copy opens.
+    // An Office document opens in Office straight from the drive (so it is saved and synchronized there); if that is not possible, a temporary copy opens.
     private async void OpenOnlineFile(Entry e, string full)
     {
-        if (OnlineServices.Of(full) is OneDriveService && OfficeUri.SchemeOf(e.Ext) is { } scheme && OfficeUri.Installed(scheme))
+        if (OnlineServices.Of(full).OfficeAddress(full, e.Ext) is { } address)
         {
             try
             {
                 using (Busy("Opening " + e.Name + " in Office…"))
                 {
-                    var url = await Task.Run(() => OnlineDrive.FileUrl(full));
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OfficeUri.Uri(scheme, url)) { UseShellExecute = true });
+                    var uri = await Task.Run(address);
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri) { UseShellExecute = true });
                 }
                 return;
             }

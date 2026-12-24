@@ -49,6 +49,9 @@ internal sealed partial class PaneView
         Focus();
     }
 
+    // Is there a text that Cmd.Edit edits in the view (or the offer of a new one)?
+    public bool ShowsText => _viewer is not null && (KindOf(Current) == FullKind.New || ViewedKind == FullKind.Text);
+
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
     public bool EditText()
     {

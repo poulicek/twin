@@ -340,13 +340,12 @@ internal sealed partial class MainForm : ThemedForm
                 if (name == null) return;
             }
             int n = _saved.Add(p, name?.Trim(), pane.View);
-            pane.ShowMessage(n <= 9 ? $"Favorite added: {FavKey(n)}" : "Favorite added (places menu)");
+            pane.ShowMessage(n <= 9 ? $"Favorite added: {Commands.JumpKey(Jump.Favorite, n)}" : "Favorite added (places menu)");
         }
         _l.Invalidate(); _r.Invalidate();
         if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
     }
 
-    private static string FavKey(int n) => $"Ctrl+Shift+{n}";
 
 
     protected override void OnTheme()
@@ -564,10 +563,10 @@ internal sealed partial class MainForm : ThemedForm
     // Runs a command on the active panel (its keys and where it is available: Commands.cs).
     private void Do(Cmd c)
     {
-        if (c == Cmd.Paste && _files.PastePath()) return;
-        if (c == Cmd.SwitchPanel && _active.SwitchView()) return;      // Tab goes between the F3 view and the list, not to the other panel
-        if (c == Cmd.Edit && _active.EditText()) return;      // over a text that is shown: edited there, online drives too
-        if (Commands.For(c, At(_active, clip: c == Cmd.Paste)) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
+        var here = At(_active, clip: c == Cmd.Paste);
+        if (c == Cmd.Edit) here = here with { TextShown = _active.ShowsText };
+        if (c == Cmd.Paste) here = here with { PathCopied = _files.PathCopied() != null };
+        if (Commands.For(c, here) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
         {
             case Cmd.Help: ShowHelp(); break;
@@ -580,14 +579,14 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.NewFile: NewFile(); break;
             case Cmd.Delete: _files.DeleteItems(false); break;
             case Cmd.DeleteForever: _files.DeleteItems(true); break;
-            case Cmd.Edit: EditFile(); break;
+            case Cmd.Edit: if (!_active.EditText()) EditFile(); break;      // (a text that is shown is edited there)
             case Cmd.Reveal: RevealInExplorer(); break;
             case Cmd.Cut: _files.Copy(true); break;
             case Cmd.ClipCopy: _files.Copy(false); break;
-            case Cmd.Paste: _files.Paste(); break;
+            case Cmd.Paste: if (_files.PathCopied() is { } to) _active.Navigate(to.Dir, to.Focus); else _files.Paste(); break;
             case Cmd.Compress: _files.Compress(); break;
             case Cmd.Extract: _files.Extract(false); break;
-            case Cmd.SwitchPanel: if (!_maxPane) Other.Focus(); break;
+            case Cmd.SwitchPanel: if (!_active.SwitchView() && !_maxPane) Other.Focus(); break;      // (Tab goes between the F3 view and the list first)
             case Cmd.PlacesLeft: ShowPlaces(_maxPane ? _active : _l); break;
             case Cmd.PlacesRight: ShowPlaces(_maxPane ? _active : _r); break;
             case Cmd.Places: ShowPlaces(_active); break;

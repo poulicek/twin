@@ -54,13 +54,13 @@ internal sealed partial class MainForm
             var p = _saved.Hot(n);
             if (p == null) continue;
             var name = _saved.OwnHot(n) && !OnlinePath.Is(p) ? p : Places.NameOf(p);
-            m.Add($"{name}\tCtrl+{n}", () => pane.Navigate(p), isChecked: string.Equals(p, cur, StringComparison.OrdinalIgnoreCase));
+            m.Add($"{name}\t{Commands.JumpKey(Jump.HotGo, n)}", () => pane.Navigate(p), isChecked: string.Equals(p, cur, StringComparison.OrdinalIgnoreCase));
         }
         var favs = _saved.Favorites();
         if (favs.Count > 0)
         {
             m.AddSeparator();
-            foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{FavKey(f.Number)}" : ""), () => OpenFavorite(pane, f.Path), f.There, PaneLocation.Same(f.Path, cur));
+            foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{Commands.JumpKey(Jump.Favorite, f.Number)}" : ""), () => OpenFavorite(pane, f.Path), f.There, PaneLocation.Same(f.Path, cur));
         }
         m.AddSeparator();
         AddOnline(m, pane);

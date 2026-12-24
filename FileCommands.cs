@@ -335,12 +335,11 @@ internal sealed class FileCommands
         src.ShowMessage(CopyPlan.OnClipboard(cut, items.Count, src.InOnline ? OnlinePath.TitleOf(src.Path) : null));
     }
 
-    // Salamander: Ctrl+V with a path on the clipboard goes there
-    public bool PastePath()
+    // Salamander: Ctrl+V with a path on the clipboard (and no files) goes there; null = nothing of the kind.
+    public (string Dir, string? Focus)? PathCopied()
     {
         var pane = _active();
-        if (Clip.HasItems || pane.Path.Length == 0 || Clip.TextLine() is not { } text || Places.Resolve(text, pane.Path) is not { } r) return false;
-        pane.Navigate(r.Dir, r.Focus); return true;
+        return Clip.HasItems || pane.Path.Length == 0 || Clip.TextLine() is not { } text ? null : Places.Resolve(text, pane.Path);
     }
 
     public async void Paste()

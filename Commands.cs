@@ -21,7 +21,7 @@ internal enum Jump { None, HotGo, HotOther, HotSet, Favorite, OtherFolder, Home,
 internal enum On { Place, Items, Cursor }
 
 // Where a command would run: the place a panel shows, what it would work on (".." is no item), and the other panel (null = one panel is shown).
-internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true);
+internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true, bool TextShown = false, bool PathCopied = false);
 
 // Yes; not now (the menu shows it greyed); never in this place (the menu leaves it out, the key bar dims it). Why is said when a key is pressed anyway.
 internal enum Can { Yes, NotNow, Never }
@@ -135,10 +135,15 @@ internal static class Commands
         Jump.OtherFolder => "Ctrl+.", Jump.Home => "Ctrl+;", Jump.Terminal => "Ctrl+/ · Num /", _ => "",
     };
 
+    // The key of one number's jump.
+    public static string JumpKey(Jump j, int n) => JumpKey(j).Replace("1 … 9", n.ToString());
+
     // Can this command run here, and why not? Asked by every way to start one. The place comes first: what never works there is never only greyed.
     public static Answer For(Cmd c, Situation s)
     {
         var d = ByCmd[c];
+        // what works although the place refuses the command otherwise: a text that is shown is edited there, a path on the clipboard is gone to
+        if (c == Cmd.Edit && s.TextShown || c == Cmd.Paste && s.PathCopied) return new(Can.Yes);
         if (Place(d.Not, s) is { } never) return new(Can.Never, d.Not.HasFlag(Not.Drives) && d.On != On.Place && s is { Results: false, At.Kind: LocationKind.ThisPc } ? "Not available for a drive" : never);
         if (c == Cmd.Compare && s.Other is { } o && Place(d.Not, o) is { } there) return new(Can.Never, there + " (the other panel)");
         if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)

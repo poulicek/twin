@@ -19,6 +19,9 @@ internal interface IOnlineService : IOnlineWrites
     bool Waiting { get; }                                      // a sign-in waits for the browser
     bool CancelSignIn();                                       // Esc while it waits: gives it up; false = none waited
 
+    // Editing a file in Office straight from the service: null = not possible here (a temporary copy opens), else gives the address Office takes (blocks: pool thread).
+    Func<string>? OfficeAddress(string path, string ext);
+
     // ---- places -------------------------------------------------------------------------------------------------------
     bool KnownMount(string path);                              // is the account / link of this path known (no network)
     bool Ready(string path);                                   // can it be opened without asking the user to sign in
@@ -57,6 +60,8 @@ internal sealed class OneDriveService : IOnlineService
     public string DeleteGoesTo => "recycle bin";
     public bool Waiting => OnlineAuth.Waiting;
     public bool CancelSignIn() => OnlineAuth.CancelSignIn();
+    public Func<string>? OfficeAddress(string path, string ext) =>
+        OfficeUri.SchemeOf(ext) is { } scheme && OfficeUri.Installed(scheme) ? () => OfficeUri.Uri(scheme, OnlineDrive.FileUrl(path)) : null;
 
     public bool KnownMount(string path) => OnlineDrive.KnownMount(path);
     public bool Ready(string path) => OnlineDrive.Ready(path);
@@ -96,6 +101,7 @@ internal sealed class GoogleDriveService : IOnlineService
     public string DeleteGoesTo => "trash";
     public bool Waiting => GoogleAuth.Waiting;
     public bool CancelSignIn() => GoogleAuth.CancelSignIn();
+    public Func<string>? OfficeAddress(string path, string ext) => null;      // (Office opens no address of Drive)
 
     public bool KnownMount(string path) => GoogleDrive.KnownMount(path);
     public bool Ready(string path) => GoogleDrive.Ready(path);

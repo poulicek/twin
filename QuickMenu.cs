@@ -54,7 +54,7 @@ internal static class QuickMenu
             Row(QuickAct.DriveTerminal, "Open in Terminal");
             Line();
             if (c.CanEject) Row(QuickAct.DriveEject, "Eject");
-            Row(QuickAct.DriveProperties, "Properties\tAlt+Enter");
+            Row(QuickAct.DriveProperties, Commands.Menu("Properties", Cmd.Properties));
             Line();
             Row(QuickAct.MoreOptions, "Show more options\tShift+F10");
             return rows;
