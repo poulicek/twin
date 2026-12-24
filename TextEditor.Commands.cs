@@ -39,7 +39,7 @@ internal sealed partial class TextEditor
     {
         if (!Writable) return Task.CompletedTask;
         if (!_markdown) return Convert(cmd);
-        if (MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) is { } c) Make(c);
+        if ((EmojiMarks.Command(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) ?? MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd)) is { } c) Make(c);
         return Task.CompletedTask;
     }
 
@@ -157,7 +157,7 @@ internal sealed partial class TextEditor
         if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
-        if (keyData == Keys.Down && MenuByDown()) return true;
+        if (keyData == Keys.Down && MenuByDown() || keyData == (Keys.Control | Keys.Down) && MenuByCtrlDown()) return true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {

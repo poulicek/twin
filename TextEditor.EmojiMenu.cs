@@ -1,8 +1,8 @@
 namespace Twin;
 
 // TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a list item's words begin, its mark (bullet,
-// emoji or number) becomes one and opens a menu: bullet, number or one of them; on the last line Down opens it, too. The button stands where it covers no words,
-// and never takes the focus.
+// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+Down opens it there and at the start of a line of plain words,
+// Down too on the last line. The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
@@ -37,7 +37,7 @@ internal sealed partial class TextEditor
         int left = words.X - Zoomed(13) - size / 2, width = size;
         if (item.Number >= 0)
         {
-            int right = words.X - 1;
+            int right = words.X - Zoomed(3);
             left = Math.Min(_box.GetPositionFromCharIndex(item.Number).X - Zoomed(3), right - size);
             width = right - left;
         }
@@ -57,27 +57,47 @@ internal sealed partial class TextEditor
         return true;
     }
 
+    // at the start of an item's words, or of a line that can become one
+    private bool MenuByCtrlDown()
+    {
+        if (!_markdown || !Writable || _box.SelectionLength > 0) return false;
+        int at = _box.SelectionStart;
+        if (EmojiMarks.At(Lines(), at) == null && !EmojiMarks.Starts(Lines(), at)) return false;
+        ShowEmojiMenu(byKeys: true);
+        return true;
+    }
+
     private void ShowEmojiMenu(bool byKeys = false)
     {
-        if (_marker == null) return;
+        var item = EmojiMarks.At(Lines(), _box.SelectionStart);      // (null: a line of plain words)
+        void Apply(MdChange? c) { if (Writable && c is { } made) Make(made); }
         using var menu = new NativeMenu();
         using var dot = Dot(Px(16), Theme.P.Text);
         using var one = Letters(Px(16), Theme.P.Text, "1.");
-        menu.Add("Bullet", () => Mark(EmojiMarks.Bullet), icon: dot);
-        menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
-        menu.Add("No list", () => { if (Writable && MarkdownEdit.Plain(_box.Text, _box.SelectionStart) is { } c) Make(c); }, icon: none);
+        menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);
+        menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
+        if (item != null)
+        {
+            // (Backspace does the same only at the first level: further in it goes a level back)
+            var line = Lines()[LineAt(Lines(), _box.SelectionStart)];
+            menu.Add(line.Depth == 0 ? "No list\tBackspace" : "No list", () => Apply(MarkdownEdit.Plain(_box.Text, _box.SelectionStart)), icon: none);
+        }
         menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)
         {
             var (emoji, label) = EmojiMarks.All[i];
             var glyph = ColorEmoji.Get(emoji, Px(16), Px(16), Theme.P.Text);
             int which = i;
-            var key = i < 9 ? $"\tCtrl+{i + 1}" : "";
-            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}", () => PutEmoji(which), icon: glyph?.Picture);
+            var key = item != null && i < 9 ? $"\tCtrl+{i + 1}" : "";      // (in a line of plain words the key types the emoji)
+            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}",
+                () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, emoji)); else PutEmoji(which); }, icon: glyph?.Picture);
         }
         _box.Focus();
-        menu.Show(FindForm()?.Handle ?? Handle, _marker.PointToScreen(new Point(0, _marker.Height + Px(2))), byKeys);
+        // under the button, or under the cursor's line where there is none
+        var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
+        var at = item != null && _marker is { Visible: true } ? _marker.PointToScreen(new Point(0, _marker.Height + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
+        menu.Show(FindForm()?.Handle ?? Handle, at, byKeys);
     }
 
     // The plain bullet's picture, as large as those of the emoji.

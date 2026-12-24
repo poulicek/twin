@@ -196,6 +196,12 @@ internal sealed partial class TextEditor
             _box.SelectionIndent = first; _box.SelectionHangingIndent = column - first;
         }
 
+        if (l.Block == MdBlock.Number && MarkdownStyle.Item.Match(l.Text) is var number)
+        {
+            _box.Select(l.Start + number.Groups[3].Index, number.Groups[3].Length);
+            _box.Format(Gap, 0, null, null, MdLook.None);
+        }
+
         foreach (var r in l.Runs)
         {
             if (r.Length == 0) continue;
@@ -215,11 +221,13 @@ internal sealed partial class TextEditor
         return TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width;
     }
 
+    private const string Gap = "Consolas";      // of the spaces behind a number: its space is twice as wide, so the number does not crowd the words
+
     // The number and the spaces behind it (what made the level is not seen).
     private int NumberWidth(MdLine l)
     {
         var item = MarkdownStyle.Item.Match(l.Text);
-        return Wide(l.Text[item.Groups[2].Index..item.Length], Ui.Text);
+        return Wide(item.Groups[2].Value, Ui.Text) + Wide(item.Groups[3].Value, Gap);
     }
 
     // From the start of an item to its words: the emoji, the spaces behind it and, on the cursor's line, the marks before it.

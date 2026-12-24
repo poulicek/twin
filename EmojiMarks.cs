@@ -83,5 +83,28 @@ internal static class EmojiMarks
         return MarkdownEdit.Change(text, bare.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
     }
 
+    // The cursor before the first word of a line of plain words (or of an empty one): a list can begin there.
+    public static bool Starts(IReadOnlyList<MdLine> lines, int caret) =>
+        lines.LastOrDefault(x => x.Start <= caret) is { Block: MdBlock.Text } l && caret == l.Start + l.Text.Length - l.Text.TrimStart().Length;
+
+    // Such a line made a bulleted item, with the emoji (or Bullet).
+    public static MdChange? Begin(string text, int caret, string emoji)
+    {
+        if (MarkdownEdit.Apply(text, caret, 0, MdCmd.Bullet) is not { } c) return null;
+        var item = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+        var marked = Put(item, c.SelStart, 0, emoji, markdown: true);
+        return MarkdownEdit.Change(text, item.Remove(marked.Start, marked.Length).Insert(marked.Start, marked.Text), marked.SelStart, 0);
+    }
+
+    // The command for bulleted or numbered lists where items with an emoji are reached: the emoji goes, as with the menu. Null: there is none, the
+    // command does what it always does.
+    public static MdChange? Command(string text, int start, int length, MdCmd cmd)
+    {
+        if (cmd is not (MdCmd.Bullet or MdCmd.Number)) return null;
+        int last = start + Math.Max(0, length - 1);
+        if (!MarkdownStyle.Of(text).Any(l => l.Block == MdBlock.Bullet && l.Start <= last && l.Start + l.Text.Length >= start && Parts(l).Sign != null)) return null;
+        return cmd == MdCmd.Bullet ? Put(text, start, length, Bullet, markdown: true) : Number(text, start, length);
+    }
+
     private static int Moved(int p, int at, int remove, int insert) => p < at ? p : p >= at + remove ? p - remove + insert : at + insert;
 }
