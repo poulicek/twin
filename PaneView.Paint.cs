@@ -238,14 +238,13 @@ internal sealed partial class PaneView
         g.Restore(st);
     }
 
-    // A text of Notes (or the offer of a new one): a card with its title, without icon and ending.
+    // A text of Notes (or the offer of a new one): its title alone, without icon and ending.
     private bool NoteRow(Entry e) => _list.Sections && !InResults && ListSections.Of(e) == 1;
 
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
     {
         bool note = NoteRow(it);
         var rowR = note ? new Rectangle(Px(6), y + Px(2), Width - Px(12) - _gutter, _rowH - Px(4)) : new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
-        if (note && !it.IsAdd && !cur && !it.Sel) Gfx.FillRound(g, p.Field, rowR, Px(7));
         if (note && it.IsAdd && !cur) { using var dash = new Pen(p.Stroke) { DashStyle = DashStyle.Dash }; using var path = Gfx.Round(rowR, Px(7)); g.DrawPath(dash, path); }
         if (cur)
         {
