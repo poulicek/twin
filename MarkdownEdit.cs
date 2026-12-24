@@ -319,7 +319,7 @@ internal static class MarkdownEdit
         int i = MarkdownStyle.LineIndex(text, caret), owner = Owner(lines, i);
         if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
-        int line = MarkdownStyle.Offset(lines, i), task = lines[owner][m.Length..] is var rest && (rest.StartsWith("[ ]") || rest.StartsWith("[x]") || rest.StartsWith("[X]")) ? Math.Min(4, rest.Length) : 0;
+        int line = MarkdownStyle.Offset(lines, i), task = Task(lines[owner][m.Length..]);
         if (owner == i && caret < line + m.Length) return null;
         // (of the spaces behind the emoji only those before the cursor: the others come along)
         int column = owner == i ? caret - line : int.MaxValue;
@@ -327,18 +327,44 @@ internal static class MarkdownEdit
         // behind an item that has sub-items the new one is the first of them
         if (owner == i && caret == line + lines[i].Length && i + 1 < lines.Length && Item.Match(lines[i + 1]) is { Success: true } child && child.Groups[1].Length > m.Groups[1].Length)
             (m, task) = (child, 0);
-        var mark = m.Groups[2].Value;
-        if (char.IsDigit(mark[0]))
-        {
-            emoji = "";
-            bool Ones(int k) => k >= 0 && k < lines.Length && Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Value == m.Groups[1].Value && o.Groups[2].Value.StartsWith("1", StringComparison.Ordinal) && o.Groups[2].Length == 2;
-            mark = (Ones(owner) && (Ones(owner - 1) || Ones(owner + 1)) ? "1" : "0") + mark[^1..];
-        }
-        var begin = m.Groups[1].Value + mark + (m.Groups[3].Length > 0 ? m.Groups[3].Value : " ") + (task > 0 ? "[ ] " : emoji);
+        var begin = m.Groups[1].Value + Next(lines, owner, m) + (task > 0 ? "[ ] " : Ordered(m.Groups[2].Value) ? "" : emoji);
         var all = text[..caret] + "\n" + begin + text[caret..];
         var done = Renumbered(all, caret + 1);
         int at = caret + 1 + begin.Length;
         return Change(text, done, at, 0);
+    }
+
+    private static int Task(string words) => words.StartsWith("[ ]") || words.StartsWith("[x]") || words.StartsWith("[X]") ? Math.Min(4, words.Length) : 0;
+
+    // The mark of an item that comes after or under the one in line `owner`, written as `like` is; a number is still to be put in order (0), but in a list of ones.
+    private static string Next(string[] lines, int owner, Match like)
+    {
+        var mark = like.Groups[2].Value;
+        if (Ordered(mark))
+        {
+            bool Ones(int k) => k >= 0 && k < lines.Length && Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Value == like.Groups[1].Value && o.Groups[2].Value.StartsWith("1", StringComparison.Ordinal) && o.Groups[2].Length == 2;
+            mark = (Ones(owner) && (Ones(owner - 1) || Ones(owner + 1)) ? "1" : "0") + mark[^1..];
+        }
+        return mark + (like.Groups[3].Length > 0 ? like.Groups[3].Value : " ");
+    }
+
+    // A new item for the one at the cursor, wherever in it that is: the next of its level, behind all that is under it, or the last one `under` it.
+    // Null: no item there.
+    public static MdChange? NewItem(string text, int caret, bool under)
+    {
+        var lines = text.Split('\n');
+        int owner = Owner(lines, MarkdownStyle.LineIndex(text, caret));
+        if (owner < 0 || InCode(text, caret)) return null;
+        var kinds = MarkdownStyle.Of(text);
+        var m = Item.Match(lines[owner]);
+        string indent = m.Groups[1].Value, own = "";
+        if (!under) own = Task(lines[owner][m.Length..]) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? lines[owner][sign.Start..(sign.Start + sign.Length)] + " " : "";
+        else if (MarkdownFolds.Under(kinds, owner) is var (child, _)) (m, owner, indent) = (Item.Match(lines[child]), child, Item.Match(lines[child]).Groups[1].Value);
+        else indent += new string(' ', m.Groups[2].Length + Math.Max(1, m.Groups[3].Length));
+        int item = Owner(lines, MarkdownStyle.LineIndex(text, caret)), last = MarkdownFolds.End(kinds, item);
+        int at = MarkdownStyle.Offset(lines, last) + lines[last].Length;
+        var begin = indent + Next(lines, owner, m) + own;
+        return Change(text, Renumbered(text[..at] + "\n" + begin + text[at..], at + 1), at + 1 + begin.Length, 0);
     }
 
     // Shift+Enter: a new line without a new item; in a list it stays under the item's text.
