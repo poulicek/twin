@@ -25,7 +25,7 @@ internal sealed partial class PaneView
     {
         var was = Current;
         if (!ListKey(keyData)) return false;
-        if (ViewSession.KeySelects(Current != was, (keyData & Keys.Shift) != 0)) Selected();
+        if (ViewSession.KeySelects(keyData, Current != was)) Selected();
         return true;
     }
 
@@ -182,7 +182,12 @@ internal sealed partial class PaneView
         if (_qs.Length > 0)
         {
             int i = _items.FindIndex(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same));
-            if (i >= 0) { _cursor = i; EnsureVisible(); }
+            if (i >= 0)
+            {
+                bool moved = i != _cursor;
+                _cursor = i; EnsureVisible();
+                if (moved) Selected();
+            }
         }
         Invalidate();
     }

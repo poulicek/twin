@@ -15,8 +15,8 @@ internal enum PanelView { List, Tiles, Notes }
 internal enum ViewKey { NotMine, Swallow, NewText, EditLarge, Close, Previous, Next, PageUp, PageDown, Top, Bottom }
 
 // Why Notes may begin or end. Commanded = enlarged by a button or the double click; Unenlarged = the width was shared anew without that;
-// Dragged = the divider was dragged; Selected = the user has put the cursor on an item (or opened the view).
-internal enum NotesCause { Commanded, Unenlarged, Dragged, Selected }
+// Resized = the panels have a new width otherwise (the divider dragged, the window resized, a glide ended); Selected = the user has put the cursor on an item (or opened the view).
+internal enum NotesCause { Commanded, Unenlarged, Resized, Selected }
 
 // Ctrl+F3.
 internal enum LargeStep { Open, Enlarge, Close }
@@ -54,13 +54,13 @@ internal sealed class ViewSession
     // ---- when the view is Notes (opening the notes by name, and the double click on the divider, always make it so) ----
     // overOther: the view is over the other panel, else nothing changes. oneColumn: the list has room for the names only. cursor: what its item shows.
     //   Commanded   Notes          Unenlarged   not Notes
-    //   Dragged     a wide list: not Notes; a narrow one: Notes beside a text, else as it was
+    //   Resized     a wide list: not Notes; a narrow one: Notes beside a text, else as it was
     //   Selected    a narrow list beside a text: Notes; else as it was
     public static bool NotesAfter(NotesCause cause, bool notes, bool overOther, bool oneColumn, FullKind cursor) => !overOther ? notes : cause switch
     {
         NotesCause.Commanded => true,
         NotesCause.Unenlarged => false,
-        NotesCause.Dragged => oneColumn && (notes || cursor == FullKind.Text),
+        NotesCause.Resized => oneColumn && (notes || cursor == FullKind.Text),
         _ => notes || oneColumn && cursor == FullKind.Text,
     };
 
@@ -69,8 +69,9 @@ internal sealed class ViewSession
     // The enlarge button: over what may be enlarged, and as long as the view is large (it can always be taken back).
     public static bool OffersEnlarge(bool overOther, FullKind shown, bool enlarged) => overOther && (CanEnlarge(shown) || enlarged);
 
-    // Which cursor moves select an item (and may begin Notes or a new text). Marking passes over items and selects none.
-    public static bool KeySelects(bool moved, bool shift) => moved && !shift;
+    // Which cursor moves select an item (and may begin Notes or a new text): by a key, a click or a typed name. Marking (Shift, Insert, Space) passes over items
+    // and selects none.
+    public static bool KeySelects(Keys key, bool moved) => moved && (key & Keys.Shift) == 0 && (key & Keys.KeyCode) is not (Keys.Insert or Keys.Space);
     public static bool ClickSelects(bool moved, bool onNewRow, bool marking) => !marking && (moved || onNewRow);      // (the row of a new text, clicked again, is edited again)
     // Up in the title of a new text: with nothing typed the last row of Notes does not hold the cursor.
     public static bool UpLeavesDraft(bool onNewRow, bool untitled, bool titleEmpty) => onNewRow && untitled && titleEmpty;

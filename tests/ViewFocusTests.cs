@@ -173,17 +173,33 @@ public class ViewFocusTests
     {
         bool Notes() => l.Items.Any(x => x.IsAdd);
         Assert.IsTrue(l.ToggleFull()); Pump(100);
-        r.DividerDragged(); Assert.IsFalse(Notes(), "wide");
-        l.Width = 300; r.DividerDragged(); Assert.IsTrue(Notes(), "narrowed by hand over a text");
-        l.Width = 440; r.DividerDragged(); Assert.IsFalse(Notes());
+        r.Resized(byCommand: false); Assert.IsFalse(Notes(), "wide");
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsTrue(Notes(), "narrowed by hand over a text");
+        l.Width = 440; r.Resized(byCommand: false); Assert.IsFalse(Notes());
         r.Reshared(byCommand: true); Assert.IsTrue(Notes()); Assert.AreEqual(PanelView.Notes, l.View);
-        l.Width = 300; r.DividerDragged(); Assert.IsTrue(Notes(), "still one column");
-        l.Width = 440; r.DividerDragged(); Assert.IsFalse(Notes(), "room for more than the names");
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsTrue(Notes(), "still one column");
+        l.Width = 440; r.Resized(byCommand: false); Assert.IsFalse(Notes(), "room for more than the names");
         r.Reshared(byCommand: true); r.Reshared(byCommand: false); Assert.IsFalse(Notes());
         // narrow, over a picture: not until the cursor is on a text
         l.Focus(); Press(Keys.End); Assert.AreEqual("c.png", l.Current!.Name);
-        l.Width = 300; r.DividerDragged(); Assert.IsFalse(Notes(), "over a picture");
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsFalse(Notes(), "over a picture");
         l.Focus(); Press(Keys.Up); Assert.AreEqual("b.txt", l.Current!.Name); Assert.IsTrue(Notes());
+    });
+
+    [TestMethod] public void Marking_onto_the_row_of_a_new_text_does_not_edit_it() => WithPanels((l, r, _) =>
+    {
+        l.OpenNotes(); Pump(100); l.Focus();
+        Press(Keys.End); Press(Keys.Up); Assert.IsTrue(l.Current!.IsItem);
+        l.Focus(); Press(Keys.Insert); Pump(100);
+        Assert.IsTrue(l.Current!.IsAdd); Assert.IsTrue(l.Focused, "still in the list");
+    });
+
+    [TestMethod] public void A_name_typed_in_a_narrow_list_beside_the_view_selects_the_text() => WithPanels((l, r, _) =>
+    {
+        Press(Keys.End); Assert.IsTrue(l.ToggleFull()); Pump(100);
+        l.Focus(); l.Width = 300;
+        l.DebugType("b"); Pump(100);
+        Assert.AreEqual("b.txt", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
     });
 
     [TestMethod] public void The_row_of_a_new_text_is_edited_as_soon_as_the_cursor_is_on_it_and_Up_leaves_it() => WithPanels((l, r, dir) =>

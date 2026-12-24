@@ -61,9 +61,9 @@ internal sealed partial class PaneView
     public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(ShownKind(src));
     private FullKind ShownKind(PaneView src) => Drafting ? FullKind.Text : src.KindOf(src.Current);
 
-    // In the viewer: the window has shared the width anew, or the divider was dragged (ViewSession.NotesAfter).
+    // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
     public void Reshared(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged, _of != this);
-    public void DividerDragged() => _of?.NotesBy(NotesCause.Dragged, _of != this);
+    public void Resized(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Resized, _of != this);
 
     private void NotesBy(NotesCause cause, bool overOther) => SetNotes(ViewSession.NotesAfter(cause, _f3.Notes, overOther, OneColumn, KindOf(Current)));
 

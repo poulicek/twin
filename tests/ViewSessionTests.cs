@@ -111,10 +111,10 @@ public class ViewSessionTests
     [TestMethod]
     [DataRow("Commanded", false, false, FullKind.Empty, true)]
     [DataRow("Unenlarged", true, true, FullKind.Text, false)]
-    [DataRow("Dragged", true, false, FullKind.Text, false)]
-    [DataRow("Dragged", false, true, FullKind.Text, true)]
-    [DataRow("Dragged", false, true, FullKind.Picture, false)]
-    [DataRow("Dragged", true, true, FullKind.Empty, true)]
+    [DataRow("Resized", true, false, FullKind.Text, false)]
+    [DataRow("Resized", false, true, FullKind.Text, true)]
+    [DataRow("Resized", false, true, FullKind.Picture, false)]
+    [DataRow("Resized", true, true, FullKind.Empty, true)]
     [DataRow("Selected", false, true, FullKind.Text, true)]
     [DataRow("Selected", false, false, FullKind.Text, false)]
     [DataRow("Selected", true, false, FullKind.Empty, true)]
@@ -130,8 +130,10 @@ public class ViewSessionTests
         Assert.IsTrue(ViewSession.OffersEnlarge(true, FullKind.Picture, enlarged: true));
         Assert.IsFalse(ViewSession.OffersEnlarge(true, FullKind.Picture, false));
         Assert.IsFalse(ViewSession.OffersEnlarge(false, FullKind.Text, false));
-        Assert.IsTrue(ViewSession.KeySelects(moved: true, shift: false));
-        Assert.IsFalse(ViewSession.KeySelects(true, shift: true));
+        Assert.IsTrue(ViewSession.KeySelects(Keys.Down, moved: true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Shift | Keys.Down, true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Insert, true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Space, true));
         Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
         Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
         Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));

@@ -229,7 +229,6 @@ internal sealed partial class MainForm : ThemedForm
             _ratio.Drag((double)(x - Px(8) - Px(5)) / Math.Max(1, ClientSize.Width - Px(16) - Px(10)));
             _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
-            _l.DividerDragged(); _r.DividerDragged();
         };
         _split.DoubleClicked += () =>
         {
@@ -379,6 +378,16 @@ internal sealed partial class MainForm : ThemedForm
         moved |= Place(_r, m + lw + gap, top, w - 2 * m - lw - gap, ph);
         // Drawn at once, both panels and what is in them: a paint that waits its turn comes only when the mouse rests, and the panels would trail behind the divider.
         if (moved && Visible) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80 /* RDW_UPDATENOW | RDW_ALLCHILDREN */);
+        TellWidths();
+    }
+
+    // The panels have new widths that stay (not those of a glide on its way, nor of a minimized window): a list beside a view may have become narrow or wide.
+    private (int Left, int Right) _widths;
+    private void TellWidths()
+    {
+        if (_glide.Moving || WindowState == FormWindowState.Minimized || _widths == (_l.Width, _r.Width)) return;
+        _widths = (_l.Width, _r.Width);
+        _l.Resized(_ratio.Commanded(true)); _r.Resized(_ratio.Commanded(false));
     }
 
     // Moves without taking the old picture along: Windows would show it at the new place until the repaint, a flicker at the outer edge of a panel that grows to the left.
