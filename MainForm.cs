@@ -190,6 +190,7 @@ internal sealed partial class MainForm : ThemedForm
         try { Icon = new Icon(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.ico")!); } catch { }
         MinimumSize = new Size(Px(360), Px(400));
         BackColor = Theme.P.Surround;
+        _active = _s.ActivePane == 1 ? _r : _l;      // (before the window gets its size: from _ratio on it lays out, and with one panel that needs it)
         _ratio = new(_s.Split);
 
         var want = new Rectangle(_s.X, _s.Y, _s.W, _s.H);
@@ -206,7 +207,6 @@ internal sealed partial class MainForm : ThemedForm
         Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
         ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
-        _active = _s.ActivePane == 1 ? _r : _l;
         _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
         {
             Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns)),
