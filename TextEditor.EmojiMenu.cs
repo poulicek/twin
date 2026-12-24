@@ -1,7 +1,8 @@
 namespace Twin;
 
-// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 and by a button: with the cursor where a bulleted item's words begin, its bullet (or the emoji
-// there) becomes one and opens a menu of them. It stands there so that it covers no words, and never takes the focus.
+// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a bulleted item's words begin, its bullet (or the emoji
+// there) becomes one and opens a menu: bullet, number or one of them; on the last line Down opens it, too. The button stands where it covers no words,
+// and never takes the focus.
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
@@ -35,22 +36,38 @@ internal sealed partial class TextEditor
         return (new Rectangle(Math.Max(0, _box.Left + words.X - Zoomed(13) - size / 2), _box.Top + y, size, size), item.Emoji);
     }
 
-    private void ShowEmojiMenu()
+    private void Number()
+    {
+        if (Writable && EmojiMarks.Number(_box.Text, _box.SelectionStart, _box.SelectionLength) is { } c) Make(c);
+    }
+
+    // Down has nowhere to go from the last line: with the button there it opens the menu.
+    private bool MenuByDown()
+    {
+        if (_marker is not { Visible: true } || _box.GetLineFromCharIndex(_box.SelectionStart) != _box.GetLineFromCharIndex(_box.TextLength)) return false;
+        ShowEmojiMenu(byKeys: true);
+        return true;
+    }
+
+    private void ShowEmojiMenu(bool byKeys = false)
     {
         if (_marker == null) return;
         using var menu = new NativeMenu();
         using var dot = Dot(Px(16), Theme.P.Text);
+        using var one = One(Px(16), Theme.P.Text);
         menu.Add("Bullet", () => Mark(EmojiMarks.Bullet), icon: dot);
+        menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)
         {
             var (emoji, label) = EmojiMarks.All[i];
             var glyph = ColorEmoji.Get(emoji, Px(16), Px(16), Theme.P.Text);
             int which = i;
-            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}\tCtrl+{i + 1}", () => PutEmoji(which), icon: glyph?.Picture);
+            var key = i < 9 ? $"\tCtrl+{i + 1}" : "";
+            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}", () => PutEmoji(which), icon: glyph?.Picture);
         }
         _box.Focus();
-        menu.Show(FindForm()?.Handle ?? Handle, _marker.PointToScreen(new Point(0, _marker.Height + Px(2))));
+        menu.Show(FindForm()?.Handle ?? Handle, _marker.PointToScreen(new Point(0, _marker.Height + Px(2))), byKeys);
     }
 
     // The plain bullet's picture, as large as those of the emoji.
@@ -63,6 +80,19 @@ internal sealed partial class TextEditor
         float wide = size * 0.375f;
         g.FillEllipse(fill, (size - wide) / 2, (size - wide) / 2, wide, wide);
         return dot;
+    }
+
+    // And the numbered list's.
+    private static Bitmap One(int size, Color color)
+    {
+        var one = new Bitmap(size, size);
+        using var g = Graphics.FromImage(one);
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var font = new Font(Ui.Text, size * 0.75f, GraphicsUnit.Pixel);
+        using var fill = new SolidBrush(color);
+        using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString("1.", font, fill, new RectangleF(0, 0, size, size), middle);
+        return one;
     }
 
     private sealed class EmojiButton : Control

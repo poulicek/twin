@@ -1,12 +1,12 @@
 namespace Twin;
 
-// The emoji offered in a text, with Ctrl+1 … 9 in this order. In Markdown one stands in place of an item's bullet (MdLine.Sign): it is set, exchanged
+// The emoji offered in a text, the first nine with Ctrl+1 … 9 in this order. In Markdown one stands in place of an item's bullet (MdLine.Sign): it is set, exchanged
 // or, the same one again, taken away. Pure. Tests: tests/EmojiMarksTests.cs.
 internal static class EmojiMarks
 {
     public static readonly (string Emoji, string Label)[] All =
     {
-        ("🔳", "To do"), ("✅", "Done"), ("⏳", "Waiting"), ("❌", "Rejected"), ("💡", "Idea"), ("🐞", "Bug"), ("👉", "Point"), ("➕", "Plus"), ("➖", "Minus"),
+        ("🔳", "To do"), ("✅", "Done"), ("⏳", "Waiting"), ("❌", "Rejected"), ("❔", "Question"), ("❗", "Important"), ("💡", "Idea"), ("🐞", "Bug"), ("👉", "Point"), ("➕", "Plus"), ("➖", "Minus"),
     };
 
     public const string Bullet = "";      // no emoji: the item has its plain bullet
@@ -58,6 +58,15 @@ internal static class EmojiMarks
             all = all.Remove(at, remove).Insert(at, insert);
         }
         return MarkdownEdit.Change(text, all, a, b - a);
+    }
+
+    // The items reached become numbers, without the emoji that stood for their bullets. Null: nothing to change.
+    public static MdChange? Number(string text, int start, int length)
+    {
+        var plain = Put(text, start, length, Bullet, markdown: true);
+        var bare = text.Remove(plain.Start, plain.Length).Insert(plain.Start, plain.Text);
+        if (MarkdownEdit.Apply(bare, plain.SelStart, plain.SelLength, MdCmd.Number) is not { } c) return null;
+        return MarkdownEdit.Change(text, bare.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
     }
 
     private static int Moved(int p, int at, int remove, int insert) => p < at ? p : p >= at + remove ? p - remove + insert : at + insert;

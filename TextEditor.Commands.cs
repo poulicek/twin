@@ -157,6 +157,7 @@ internal sealed partial class TextEditor
         if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
+        if (keyData == Keys.Down && MenuByDown()) return true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {

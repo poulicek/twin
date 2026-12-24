@@ -61,9 +61,11 @@ internal sealed class NativeMenu : IDisposable
 
     public Func<bool>? StillValid;      // asked after the choice: the window goes on while the menu is open
 
-    public void Show(IntPtr owner, Point screen)
+    // byKeys: opened by the keyboard, the first entry is picked at once.
+    public void Show(IntPtr owner, Point screen, bool byKeys = false)
     {
         SetForegroundWindow(owner);
+        if (byKeys) PostMessage(owner, 0x100 /* WM_KEYDOWN */, (IntPtr)Keys.Down, IntPtr.Zero);      // (the menu's own loop takes it)
         var id = TrackPopupMenuEx(_menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, screen.X, screen.Y, owner, IntPtr.Zero);
         PostMessage(owner, 0, IntPtr.Zero, IntPtr.Zero);
         if (id > 0 && _actions.TryGetValue(id, out var action) && StillValid?.Invoke() != false) action();

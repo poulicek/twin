@@ -16,8 +16,8 @@ public class EmojiMarksTests
         return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
     }
 
-    [TestMethod] public void The_nine_emoji_in_their_order() =>
-        Assert.AreEqual("🔳✅⏳❌💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
+    [TestMethod] public void The_emoji_in_their_order() =>
+        Assert.AreEqual("🔳✅⏳❌❔❗💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
 
     [TestMethod] public void An_item_gets_the_emoji_in_place_of_its_bullet()
     {
@@ -43,6 +43,17 @@ public class EmojiMarksTests
         Assert.AreEqual("- |a", Put("- |✅ a", EmojiMarks.Bullet));
         Assert.AreEqual("- |a", Put("- |a", EmojiMarks.Bullet));      // it has it already
         Assert.AreEqual("- «a\n- b»", Put("- ✅ «a\n- b»", EmojiMarks.Bullet));
+    }
+
+    [TestMethod]
+    [DataRow("- |a", "1. |a")] [DataRow("- ✅ |a", "1. |a")] [DataRow("- x\n- |a", "- x\n- |a")]
+    public void An_item_becomes_a_number_without_its_emoji(string s, string now)
+    {
+        int at = s.IndexOf('|'); var text = s.Remove(at, 1);
+        var c = EmojiMarks.Number(text, at, 0)!.Value;
+        var made = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text).Insert(c.SelStart, "|");
+        // (under an item of the other kind a sub-list starts, as with the command)
+        Assert.AreEqual(s.StartsWith("- x") ? "- x\n  1. |a" : now, made);
     }
 
     [TestMethod] public void A_selection_marks_every_item_it_reaches_and_loses_no_text()
