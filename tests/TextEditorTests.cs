@@ -419,6 +419,17 @@ public class TextEditorTests
         Assert.AreEqual(top, Top(editor));
     }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
 
+    // Backspace on the empty last line of a text takes it away, and nothing else happens.
+    [TestMethod] [DataRow(".txt")] [DataRow(".md")]
+    public void The_empty_last_line_can_be_taken_away(string ext) => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        box.Select(box.TextLength - 1, 1); box.SelectedText = "";
+        Assert.AreEqual("a\n", box.Text);
+        box.Select(box.TextLength - 1, 1); box.SelectedText = "";
+        Assert.AreEqual("a", box.Text);
+    }, "a\n\n", ext);
+
     // Ctrl+1 … 9 set an item's emoji; where its words begin the bullet is a button for them, and only there.
     [TestMethod] public void Emoji_for_an_item_by_key_and_button() => OnItsThread((editor, _) =>
     {

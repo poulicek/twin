@@ -7,6 +7,10 @@ public class EmojiTextTests
 {
     private static string Found(string text) => string.Join("|", EmojiText.In(text, 0, text.Length).Select(e => text.Substring(e.Start, e.Length)));
 
+    // What is left of the last line after Backspace at its start: nothing, at the very end of the text.
+    [TestMethod] [DataRow("a\n")] [DataRow("😀\n")] [DataRow("\n")] [DataRow("")]
+    public void The_end_of_a_text_holds_none(string text) => Assert.AreEqual(0, EmojiText.In(text, text.Length, text.Length).Count);
+
     [TestMethod]
     [DataRow("plain žluťoučký – “text” 123", "")]
     [DataRow("Hi 😀🎉!", "😀|🎉")]

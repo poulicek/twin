@@ -34,7 +34,7 @@ internal static class EmojiText
         // from the line's start, or from not too far before
         int at = from;
         while (at > 0 && from - at < Longest && text[at - 1] != '\n') at--;
-        if (at > 0 && char.IsLowSurrogate(text[at])) at--;
+        if (at > 0 && at < text.Length && char.IsLowSurrogate(text[at])) at--;
         while (at < to)
         {
             // (most text is plain: only what can begin or carry a picture is taken apart)
