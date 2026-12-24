@@ -203,7 +203,7 @@ public class ViewFocusTests
         Assert.IsFalse(ViewIsActive(l)); Assert.IsTrue(l.Focused); Assert.IsTrue(r.ShowsOther);
     });
 
-    private static bool ViewIsActive(PaneView p) => (bool)typeof(PaneView).GetField("_inView", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!;
+    private static bool ViewIsActive(PaneView p) => ((ViewSession)typeof(PaneView).GetField("_f3", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!).Active;
 
     // A favorite opens in its view: the notes, or else not them; neither is a switch by the user.
     [TestMethod] public void A_place_opened_with_its_view_gets_the_notes_and_loses_them() => WithPanels((l, r, dir) =>

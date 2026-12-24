@@ -15,7 +15,7 @@ internal sealed partial class PaneView
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
-    private bool _canTiles, _canNotes; private int _canCount = -1;      // is there something to show as tiles / notes here (ViewSwitch: the view button)
+    private bool _canTiles, _canNotes; private int _canCount = -1;      // is there something to show as tiles / notes here (ViewSession.Button)
     private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
@@ -24,7 +24,7 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSwitch.For(Tiles, _viewer != null, _canTiles, _canNotes);
+    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes);
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     public void UpdateCanTiles()
     {
@@ -35,9 +35,8 @@ internal sealed partial class PaneView
         _canTiles = now; _canNotes = notes; SyncFwd();
     }
     private bool Note(Entry e) => KindOf(e) == FullKind.Text;
-    private bool Viewable(Entry e) => KindOf(e) is FullKind.Picture or FullKind.Text;
 
-    // The view button: what it does is ViewSwitch's rule.
+    // The view button: what it does is ViewSession's rule.
     public event Action<PaneView, Point>? ViewChoiceRequested;      // both fit: the window's menu asks
     private void PressView()
     {
@@ -79,18 +78,17 @@ internal sealed partial class PaneView
             if (!PaneLocation.Same(at, _path) || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile; a refresh of the same folder is no reason to give up)
             SizesToRead();      // (what arrived meanwhile and is known already)
         }
-        if (_notes) CloseFull();
+        if (_f3.Notes) CloseFull();
         EnterTiles();
         SayView();
     }
 
-    public PanelView View => _notes ? PanelView.Notes : Tiles ? PanelView.Tiles : PanelView.List;
-    private bool _notes;      // this panel's view is open as the notes
+    public PanelView View => _f3.Notes ? PanelView.Notes : Tiles ? PanelView.Tiles : PanelView.List;
 
     // A place that has its own view (a favorite) has arrived.
     private void Apply(PanelView view)
     {
-        if (view != PanelView.Notes && _notes) CloseFull();
+        if (view != PanelView.Notes && _f3.Notes) CloseFull();
         if (view == PanelView.Tiles) ToggleTiles();
         else if (view == PanelView.Notes && _canNotes) OpenNotes(stayOnUp: false);
     }

@@ -2,7 +2,7 @@ namespace Twin;
 
 // PaneView: the F3 view of a text or Markdown file is the editor itself (TextEditor, a child control in the picture's place), so activating it moves
 // nothing. It is only read until F2 (TextEditor.Reading), the header's button or the key of Cmd.Edit (cursor at the end); F2 or Esc ends that, the next Esc closes the view. Ctrl+F2 also enlarges the view meanwhile. The arrows, in the
-// list and in a text only read, lead on to the next file, which finishes this one. Active (_inView) is the view after F3, a click in it or Tab; over a picture the keys then still go to the list.
+// list and in a text only read, lead on to the next file, which finishes this one. Active (ViewSession.Active) is the view after F3, a click in it or Tab; over a picture the keys then still go to the list.
 internal sealed partial class PaneView
 {
     private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
@@ -11,11 +11,9 @@ internal sealed partial class PaneView
     private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
     private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
 
-    private bool _inView;                 // the view of this panel's item is the active one, not the list
-
     private bool EditorFocused => _editor?.ContainsFocus == true || TitleFocused;
     private bool TextShown => _editor is { Visible: true };
-    private void ViewEntered() { if (_of is { } src) { src._inView = true; src.Invalidate(); Invalidate(); } }      // (a click in the text or its title)
+    private void ViewEntered() { if (_of is { } src) { src._f3.Activate(); src.Invalidate(); Invalidate(); } }      // (a click in the text or its title)
 
     // The editor reaches over the header, where its find bar opens (TextEditor.Head).
     private void PlaceText()
@@ -31,14 +29,14 @@ internal sealed partial class PaneView
     public bool SwitchView()
     {
         if (_viewer == null) return false;
-        if (_inView && _viewer != this) LeaveView(); else EnterView();
+        if (_f3.TabLeaves(_viewer != this)) LeaveView(); else EnterView();
         return true;
     }
 
     private void EnterView()
     {
         if (_viewer is not { } v) return;
-        _inView = true;
+        _f3.Activate();
         if (KindOf(Current) == FullKind.Text) { v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
         else Focus();
         Invalidate(); v.Invalidate();
@@ -47,7 +45,7 @@ internal sealed partial class PaneView
     // The list has the keys.
     private void LeaveView()
     {
-        if (_viewer is { } v && v != this) { _inView = false; v.Invalidate(); Invalidate(); }
+        if (_viewer is { } v && v != this) { _f3.Deactivate(); v.Invalidate(); Invalidate(); }
         Focus();
     }
 
@@ -57,12 +55,10 @@ internal sealed partial class PaneView
         if (NewText()) return true;
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
         v.ShowText(PathOf(Current!), StampOf(Current!));
-        _inView = true;
+        _f3.Activate();
         v._editor!.BeginEdit(toEnd: true);
         return true;
     }
-
-    private bool _largeEdit;              // Ctrl+F2 enlarged this panel: the end of the editing takes that back
 
     // Ctrl+F2 over a text: edits it with all the room there is, or ends both. False = no text is shown.
     private bool EditLarge()
@@ -70,17 +66,16 @@ internal sealed partial class PaneView
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
         EnterView();
         var e = v._editor!;
-        if (e.Edits) { v._largeEdit = true; e.EndEditing(); return true; }
-        if (!e.CanEdit) return true;
-        if (v.ShowsOther && v.IsEnlarged?.Invoke(v) == false) { v.EnlargeToggled?.Invoke(v); v._largeEdit = true; }
-        e.BeginEdit();
+        var step = v._f3.EditLarge(e.Edits, e.CanEdit, v.ShowsOther, v.IsEnlarged?.Invoke(v) != false);
+        if (step == EditStep.End) e.EndEditing();
+        if (step == EditStep.EnlargeAndBegin) v.EnlargeToggled?.Invoke(v);
+        if (step is EditStep.Begin or EditStep.EnlargeAndBegin) e.BeginEdit();
         return true;
     }
 
     private void EditingOver()
     {
-        if (_largeEdit && ShowsOther && IsEnlarged?.Invoke(this) == true) EnlargeToggled?.Invoke(this);
-        _largeEdit = false;
+        if (_f3.EditingOver(ShowsOther, IsEnlarged?.Invoke(this) == true)) EnlargeToggled?.Invoke(this);
     }
 
     private static string StampOf(Entry e) => e.Time.Ticks + "|" + e.Size;

@@ -11,6 +11,7 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
+    private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
     private enum ViewButton { None, Close, Enlarge, Find, Edit, Pdf, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn }
     private Rectangle _rClose, _rEnlarge, _rFind, _rEdit, _rPdf;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
@@ -34,7 +35,7 @@ internal sealed partial class PaneView
     {
         var v = Across?.Invoke() ?? this;
         v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
-        _viewer = v; v._of = this; _inView = true; _qs = ""; _viewed = "";
+        _viewer = v; v._of = this; _f3.Opened(); _qs = ""; _viewed = "";
         _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
     }
 
@@ -43,26 +44,29 @@ internal sealed partial class PaneView
     public void OpenNotes() => OpenNotes(stayOnUp: true);
     private void OpenNotes(bool stayOnUp)
     {
-        if (Current is not { } c || !(Note(c) || stayOnUp && KindOf(c) == FullKind.New)) MoveToFirst(Note);
+        if (ViewSession.NotesMoves(KindOf(Current), stayOnUp)) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         Enlarge();
-        _notes = true; Invalidate(); SayView();
+        _f3.ShowNotes(); Invalidate(); SayView();
     }
 
     // The double click on the divider (the window enlarges): as F3, but where there are notes and the cursor item has nothing to show, it goes to the first of them.
     public void OpenByDivider()
     {
         if (_viewer != null) return;
-        if (_canNotes && !FullView.Opens(KindOf(Current))) MoveToFirst(Note);
+        if (ViewSession.DividerMoves(_canNotes, KindOf(Current))) MoveToFirst(Note);
         OpenView();
-        if (_canNotes && KindOf(Current) is FullKind.Text or FullKind.New) { _notes = true; SayView(); }
+        if (ViewSession.DividerIsNotes(_canNotes, KindOf(Current))) { _f3.ShowNotes(); SayView(); }
     }
 
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
     public void ToggleLarge()
     {
-        if (_viewer is { } open) { if (open.ShowsOther && open.IsEnlarged?.Invoke(open) == false) Enlarge(); else CloseByUser(); return; }
-        OpenByDivider();
+        switch (ViewSession.Large(_viewer != null, _viewer is { ShowsOther: true }, _viewer is { } open && open.IsEnlarged?.Invoke(open) != false))
+        {
+            case LargeStep.Close: CloseByUser(); return;
+            case LargeStep.Open: OpenByDivider(); break;
+        }
         Enlarge();
     }
 
@@ -73,7 +77,7 @@ internal sealed partial class PaneView
     // Closed by the user (not making way for something else): the notes are then no longer this place's view.
     private void CloseByUser()
     {
-        bool notes = _notes;
+        bool notes = _f3.Notes;
         CloseFull();
         if (notes) SayView();
     }
@@ -84,7 +88,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
-        _viewer = null; v._of = null; _inView = false; _notes = false; v._hoverView = ViewButton.None;
+        _viewer = null; v._of = null; _f3.Closed(); v._hoverView = ViewButton.None;
         v.ResetPicture();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
@@ -120,7 +124,7 @@ internal sealed partial class PaneView
         else
         {
             ShowText(src.PathOf(it), StampOf(it));
-            if (src._inView && src.Focused) _editor!.Activate(toEnd: false);      // (the view is the active one: a text takes the keys itself)
+            if (src._f3.Active && src.Focused) _editor!.Activate(toEnd: false);      // (the view is the active one: a text takes the keys itself)
         }
         Invalidate();
     }
@@ -142,26 +146,22 @@ internal sealed partial class PaneView
         if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
-    // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
+    // What a key is to the open view is ViewSession.Key's rule; here it is done.
     private bool FullKey(Keys keyData)
     {
-        if ((keyData is Keys.F2 or (Keys.Control | Keys.F2) || keyData == Keys.Enter && _inView) && NewText()) return true;      // (in the list Enter goes up)
-        if (keyData == (Keys.Control | Keys.F2)) return EditLarge();
-        if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
-        if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
-        switch (keyData & Keys.KeyCode)
+        var v = _viewer!;
+        switch (_f3.Key(keyData, KindOf(Current), v == this, v.TextShown))
         {
-            case Keys.Escape: if ((keyData & Keys.Shift) != 0) return false; CloseByUser(); return true;
-            case Keys.Up: case Keys.Left: StepFull(-1); return true;
-            case Keys.Down: case Keys.Right: StepFull(1); return true;
-            // A shown text is scrolled by the page keys; Home and End only where the list they would move in is covered.
-            case Keys.PageUp: case Keys.PageDown:
-                if (!_viewer!.TextShown) return _viewer == this;
-                _viewer._editor!.Page((keyData & Keys.KeyCode) == Keys.PageUp ? -1 : 1); return true;
-            case Keys.Home: case Keys.End:
-                if (_viewer == this && TextShown) _editor!.ScrollToEnd((keyData & Keys.KeyCode) == Keys.End);
-                return _viewer == this;
-            case Keys.Insert: case Keys.Space: return _viewer == this;
+            case ViewKey.NewText: return NewText();
+            case ViewKey.EditLarge: return EditLarge();
+            case ViewKey.Close: CloseByUser(); return true;
+            case ViewKey.Previous: StepFull(-1); return true;
+            case ViewKey.Next: StepFull(1); return true;
+            case ViewKey.PageUp: v._editor!.Page(-1); return true;
+            case ViewKey.PageDown: v._editor!.Page(1); return true;
+            case ViewKey.Top: _editor!.ScrollToEnd(false); return true;
+            case ViewKey.Bottom: _editor!.ScrollToEnd(true); return true;
+            case ViewKey.Swallow: return true;
             default: return false;
         }
     }
@@ -272,7 +272,7 @@ internal sealed partial class PaneView
     {
         if (r.IsEmpty) return;
         Gfx.FillRound(g, _hoverView == button ? p.Hover : p.Field, r, Px(5));
-        Gfx.StrokeRound(g, enter && _of is { _inView: true, Focused: true } ? p.Accent : p.Stroke, r, Px(5));
+        Gfx.StrokeRound(g, enter && _of is { _f3.Active: true, Focused: true } ? p.Accent : p.Stroke, r, Px(5));
         Gfx.Glyph(g, glyph, _icons, new(r.X + Px(10), r.Y, Px(20), r.Height), p.AccentText);
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
@@ -321,7 +321,7 @@ internal sealed partial class PaneView
         switch (b)
         {
             case ViewButton.Close: _of!.CloseByUser(); return true;
-            case ViewButton.Enlarge: _largeEdit = false; EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
+            case ViewButton.Enlarge: _f3.EnlargedByHand(); EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
@@ -349,8 +349,8 @@ internal sealed partial class PaneView
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Pdf => "Save as PDF…",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
-            ViewButton.New => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
-            ViewButton.Open => _of is { _inView: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",
+            ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
+            ViewButton.Open => _of is { _f3.Active: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",
             ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
             ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",

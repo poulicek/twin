@@ -264,7 +264,7 @@ internal sealed partial class PaneView
         }
         int tx = ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
-        string shown = it.IsUp && Narrow && !_notes ? PaneLocation.TitleOf(_loc.Parent ?? "")      // (the address bar shows only this folder: the way up says where it leads; with the notes open their title does)
+        string shown = it.IsUp && Narrow && !_f3.Notes ? PaneLocation.TitleOf(_loc.Parent ?? "")      // (the address bar shows only this folder: the way up says where it leads; with the notes open their title does)
             : it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander

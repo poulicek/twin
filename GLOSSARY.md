@@ -47,3 +47,11 @@ _Avoid_: preview (that is the card beside the cursor row), image
 **Tiles view**:
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on, and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
+
+**View** (F3 view):
+The item under one panel's cursor shown large, over the other panel (with one panel over its own). **Active** = the view has the keys' attention, not the list.
+_Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)
+
+**Notes**:
+The view enlarged beside the list, on the texts of the folder.
+_Avoid_: notes mode, editor view
