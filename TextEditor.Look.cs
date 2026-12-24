@@ -43,6 +43,7 @@ internal sealed partial class TextEditor
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
         }));
+        _listStands = null;
         LineUpColumns(lines);
         _relight = _lit; Light();
     }
@@ -108,12 +109,15 @@ internal sealed partial class TextEditor
                 _box.Around(Twips(first ? Pad + Margin : Pad), Twips(last ? Pad + Margin : Pad));
             }
         }, frozen: false));
+        _listStands = null;
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
     private ListLayer? _list;
     private List<MdLink> _links = new();      // of the lines _linksOf
     private List<MdLine>? _linksOf;
+    private (List<MdLine> Lines, int Zoom, Color Back, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
+    private (int First, int Last) _listEnds;      // the lines of its first and last item
 
     // The lines that are no text: over the hidden marks of each divider, the grid of each table and the lines of a list. They are children of the box, so
     // that the box never paints over them (no blinking): one for each divider and grid line, one for all the list's lines together (moving many child
@@ -181,10 +185,19 @@ internal sealed partial class TextEditor
         int margin = 2 * view.Height, top = _list?.Top ?? 0;
         var size = new Size(view.Width, view.Height + 2 * margin);
         if (_list == null || _list.Size != size || top > 0 || top + size.Height < view.Height) top = -margin;
+        // only scrolled: its first and last item still stand where they did in it, and so does all between them (what restyles the text says so)
+        (List<MdLine>, int, Color, Point, Point)? Stands()
+        {
+            if (_linesOf.Length != _box.TextLength || _listEnds.Last >= _lines.Count) return null;
+            Point In(int n) { var p = _box.PlaceOf(_lines[n].Start); return new(p.X, p.Y - top); }
+            return (_lines, Zoom, Theme.P.Back, In(_listEnds.First), In(_listEnds.Last));
+        }
+        if (_markdown && _list?.Top == top && _listStands != null && _listStands == Stands()) return;
         var area = new Rectangle(new Point(0, top), size);
         var parts = _markdown ? ListLines(area) : new();
         if (_list == null && parts.Count > 0) _box.Controls.Add(_list = new ListLayer { Enabled = false });
         _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22), area);
+        _listStands = _markdown && parts.Count > 0 ? Stands() : null;
     }
 
     // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
@@ -210,9 +223,11 @@ internal sealed partial class TextEditor
             if (!turn) at.Intersect(area);
             if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), turn));
         }
+        _listEnds = (int.MaxValue, 0);
         foreach (var link in _links)
         {
             if (link.To < first || link.From > last) continue;
+            _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
             if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), false); continue; }
@@ -260,25 +275,40 @@ internal sealed partial class TextEditor
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            using var brush = new SolidBrush(ForeColor);
-            using var back = new SolidBrush(Twin.Theme.P.Back);
-            foreach (var (at, turn) in _parts)
+            var seen = _parts.FindAll(p => p.At.IntersectsWith(e.ClipRectangle));
+            // pixel by pixel, all of one shade at once: a picture drawn through the layer's shape takes ten times as long
+            var turns = seen.Where(p => p.Turn).Select(p => p.At).ToArray();
+            foreach (var shade in turns.SelectMany(at => Corner(at.Size).Select(d => (d.Color, At: new Rectangle(at.X + d.X, at.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
             {
-                if (!at.IntersectsWith(e.ClipRectangle)) continue;
-                if (!turn) { e.Graphics.FillRectangle(brush, at); continue; }
-                // a quarter of an ellipse as wide and high as twice the corner, its pixels on those of the straight lines
-                int thick = Math.Max(1, at.Height - at.Width);
-                using var pen = new Pen(brush, thick);
-                float half = thick / 2f;
-                var state = e.Graphics.Save();
-                e.Graphics.FillRectangle(back, at);
-                e.Graphics.SetClip(at, System.Drawing.Drawing2D.CombineMode.Intersect);
-                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                e.Graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                e.Graphics.DrawArc(pen, at.X + half, at.Y + half - at.Width, 2 * at.Width - thick, 2 * at.Width, 90, 90);
-                e.Graphics.Restore(state);
+                using var ink = new SolidBrush(shade.Key);
+                e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
             }
+            // (over the corners: a line to the next item goes past the one to the first under it)
+            var bars = seen.Where(p => !p.Turn).Select(p => p.At).ToArray();
+            using var brush = new SolidBrush(ForeColor);
+            if (bars.Length > 0) e.Graphics.FillRectangles(brush, bars);
         }
+
+        // The pixels of a corner, remembered: a quarter of an ellipse as wide and high as twice the corner, meeting the straight lines.
+        private List<(int X, int Y, Color Color)> Corner(Size size)
+        {
+            var paper = Twin.Theme.P.Back;
+            if (_corners.TryGetValue((size, ForeColor, paper), out var dots)) return dots;
+            using var picture = new Bitmap(size.Width, size.Height);
+            using var g = Graphics.FromImage(picture);
+            int thick = Math.Max(1, size.Height - size.Width);
+            using var pen = new Pen(ForeColor, thick);
+            float half = thick / 2f;
+            g.Clear(paper);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.DrawArc(pen, half, half - size.Width, 2 * size.Width - thick, 2 * size.Width, 90, 90);
+            dots = new();
+            for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
+            return _corners[(size, ForeColor, paper)] = dots;
+        }
+
+        private readonly Dictionary<(Size, Color, Color), List<(int X, int Y, Color Color)>> _corners = new();
     }
 
     private static int LineAt(List<MdLine> lines, int at)

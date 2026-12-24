@@ -615,6 +615,42 @@ public class TextEditorTests
         }
     }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
 
+    // They are made anew only when something has moved: after each change they are where a layer made from nothing has them.
+    [TestMethod] public void The_lines_of_a_list_follow_every_change() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(400, 500);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        string Seen()
+        {
+            var lines = Under(box).Single(c => c.Visible && c.Height > box.ClientSize.Height);
+            using var g = box.CreateGraphics(); using var shape = lines.Region!.Clone();
+            shape.Translate(0, lines.Top); shape.Intersect(new Rectangle(Point.Empty, box.ClientSize));
+            using var same = new System.Drawing.Drawing2D.Matrix();
+            return string.Join(" ", shape.GetRegionScans(same));
+        }
+        string last = "";
+        void Same(string after, bool moved = true)
+        {
+            Wait(Task.Delay(100));
+            var now = Seen();
+            if (moved) Assert.AreNotEqual(last, now, after + ": moved");
+            editor.Height += 40; Wait(Task.Delay(50)); editor.Height -= 40; Wait(Task.Delay(50));      // (another size: made anew)
+            Assert.AreEqual(last = Seen(), now, after);
+        }
+        Same("opened");
+        box.Focus();
+        // the marks of one long line take a row more, then those of another: what is below both stays, what is between them moves
+        int one = box.Text.IndexOf("[one", StringComparison.Ordinal), two = box.Text.IndexOf("[two", StringComparison.Ordinal);
+        box.Select(one, 0); Same("cursor on the first");
+        box.Select(two, 0); Same("cursor on the second");
+        box.Select(box.Text.IndexOf("middle", StringComparison.Ordinal), 0); box.SelectedText = "new\n- "; Same("typed");
+        box.Undo(); Same("undone");
+        editor.ZoomTo(150); Same("zoomed");
+        editor.Wheel(-120); Same("scrolled");
+    }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {
