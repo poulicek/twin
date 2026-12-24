@@ -16,6 +16,9 @@ internal sealed partial class MainForm : ThemedForm
     private readonly FileCommands _files;
     private readonly RunningWork _work = new();
     private readonly SplitRatio _ratio;
+    private readonly SplitGlide _glide;
+    private readonly System.Windows.Forms.Timer _glideTimer = new() { Interval = 10 };
+    private readonly System.Diagnostics.Stopwatch _glideClock = System.Diagnostics.Stopwatch.StartNew();
     private bool _maxPane;
     private Point? _testClick;
     private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
@@ -192,6 +195,8 @@ internal sealed partial class MainForm : ThemedForm
         MinimumSize = new Size(Px(360), Px(400));
         BackColor = Theme.P.Surround;
         _ratio = new(_s.Split);
+        _glide = new(_ratio.Now);
+        _glideTimer.Tick += (_, _) => { _glide.At(_glideClock.Elapsed.TotalMilliseconds); if (!_glide.Moving) _glideTimer.Stop(); PerformLayout(); };
 
         var want = new Rectangle(_s.X, _s.Y, _s.W, _s.H);
         if (_s.X != int.MinValue && Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(want)))
@@ -231,8 +236,8 @@ internal sealed partial class MainForm : ThemedForm
         foreach (var p in new[] { _l, _r })
         {
             p.IsEnlarged = pane => _ratio.Enlarged(pane == _l);
-            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); PerformLayout(); };
-            p.ViewClosed += () => { _ratio.ViewClosed(); PerformLayout(); };
+            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); Reshare(); };
+            p.ViewClosed += () => { _ratio.ViewClosed(); Reshare(); };
             p.Across = () => _maxPane ? null : p == _l ? _r : _l;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
             p.Invalidated += (_, _) => _bar.Check();      // another place, results: the bar follows
@@ -260,9 +265,10 @@ internal sealed partial class MainForm : ThemedForm
         _split.Dragged += x =>
         {
             _ratio.Drag((double)(x - Px(8) - Px(5)) / Math.Max(1, ClientSize.Width - Px(16) - Px(10)));
+            _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
         };
-        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null); PerformLayout(); };
+        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null); Reshare(); };
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
@@ -393,10 +399,18 @@ internal sealed partial class MainForm : ThemedForm
             return;
         }
         _l.Visible = _r.Visible = _split.Visible = true; _l.Away = _r.Away = false;
-        int lw = (int)((w - 2 * m - gap) * _ratio.Now);
+        int lw = (int)((w - 2 * m - gap) * _glide.Shown);
         _l.SetBounds(m, top, lw, ph);
         _split.SetBounds(m + lw, top, gap, ph);
         _r.SetBounds(m + lw + gap, top, w - 2 * m - lw - gap, ph);
+    }
+
+    // The division changed by itself (double click, enlarge button, view closed): the panels glide to it.
+    private void Reshare()
+    {
+        _glide.Head(_ratio.Now, _glideClock.Elapsed.TotalMilliseconds);
+        if (_glide.Moving) _glideTimer.Start();
+        PerformLayout();
     }
 
     private void UpdateTitle()
@@ -547,7 +561,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (!_l.ShowsOther && !_r.ShowsOther) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
         (_l, _r) = (_r, _l);
-        _ratio.Swapped(); PerformLayout();
+        _ratio.Swapped(); _glide.Jump(_ratio.Now); PerformLayout();
         _l.Invalidate(); _r.Invalidate();
     }
 

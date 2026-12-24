@@ -62,4 +62,33 @@ public class SplitRatioTests
         s.Drag(1); Assert.IsTrue(s.Enlarged(true));
         s.Toggle(true); Assert.AreEqual(0.5, s.Now);
     }
+
+    [TestMethod] public void A_new_division_is_glided_to_and_ends_exactly_there()
+    {
+        var g = new SplitGlide(0.4);
+        Assert.IsFalse(g.Moving);
+        g.Head(0.85, now: 1000);
+        Assert.IsTrue(g.Moving); Assert.AreEqual(0.4, g.At(1000), 1e-9);
+        double early = g.At(1000 + SplitGlide.Ms / 4), mid = g.At(1000 + SplitGlide.Ms / 2);
+        Assert.IsTrue(early > 0.4 && mid > early && mid < 0.85);
+        Assert.AreEqual(0.85, g.At(1000 + SplitGlide.Ms)); Assert.IsFalse(g.Moving);
+    }
+
+    [TestMethod] public void Turned_back_on_the_way_it_starts_from_where_it_is()
+    {
+        var g = new SplitGlide(0.4);
+        g.Head(0.85, 0);
+        double there = g.At(SplitGlide.Ms / 2);
+        g.Head(0.4, SplitGlide.Ms / 2);
+        Assert.AreEqual(there, g.At(SplitGlide.Ms / 2), 1e-9);
+        g.Head(0.4, SplitGlide.Ms);      // the same target again: the way there is not begun anew
+        Assert.AreEqual(0.4, g.At(SplitGlide.Ms * 1.5));
+    }
+
+    [TestMethod] public void A_jump_ends_the_glide()      // dragging, swapped panels
+    {
+        var g = new SplitGlide(0.4);
+        g.Head(0.85, 0); g.Jump(0.6);
+        Assert.IsFalse(g.Moving); Assert.AreEqual(0.6, g.At(1));
+    }
 }

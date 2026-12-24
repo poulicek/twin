@@ -55,3 +55,32 @@ internal sealed class SplitRatio(double saved)
     // The panels changed sides: what was enlarged still is.
     public void Swapped() => _left = !_left;
 }
+
+// The way on screen to a division that was not dragged: SplitRatio says where to, this what is shown meanwhile. Times in ms. Pure. Tests: tests/SplitRatioTests.cs.
+internal sealed class SplitGlide(double start)
+{
+    public const double Ms = 180;
+    private double _from = start, _to = start, _since;
+
+    public bool Moving { get; private set; }
+    public double Shown { get; private set; } = start;
+
+    public static double Ease(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;      // ease in and out
+
+    public void Head(double to, double now)
+    {
+        if (to == _to) return;
+        At(now);
+        _from = Shown; _to = to; _since = now; Moving = true;
+    }
+
+    public double At(double now)
+    {
+        if (!Moving) return Shown;
+        double t = Math.Clamp((now - _since) / Ms, 0, 1);
+        Moving = t < 1;
+        return Shown = Moving ? _from + (_to - _from) * Ease(t) : _to;
+    }
+
+    public void Jump(double to) { Shown = _to = to; Moving = false; }
+}
