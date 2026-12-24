@@ -79,9 +79,8 @@ internal sealed partial class PaneView
         if (_edit.Visible && !_renaming) return;
         if (_slide < 1)      // only the part that changed animates, in place (see SlideFrom)
         {
-            static double Ease(double t) => t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;      // ease in and out
             bool both = _slideOld > _slideCommon && _slideNew > _slideCommon;
-            double eOut = Ease(both ? Math.Min(1, _slide * 2) : _slide), eIn = Ease(both ? Math.Max(0, _slide * 2 - 1) : _slide);
+            double eOut = SplitGlide.Ease(both ? Math.Min(1, _slide * 2) : _slide), eIn = SplitGlide.Ease(both ? Math.Max(0, _slide * 2 - 1) : _slide);
             var stc = g.Save();
             g.SetClip(new Rectangle(box.X + Px(2), box.Y + Px(2), _crumbEnd - box.X - Px(2), box.Height - Px(4)), CombineMode.Intersect);
             DrawCrumbRow(g, p, box, _slideFrom, false, _slideCommon, 2, eOut);

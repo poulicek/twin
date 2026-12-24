@@ -15,21 +15,28 @@ public class SplitRatioTests
         s.Drag(0.505); Assert.AreEqual(0.5, s.Now);
     }
 
-    [TestMethod] public void A_double_click_without_a_view_makes_both_the_same()
+    [TestMethod] public void A_double_click_with_nothing_to_view_makes_both_the_same()
     {
         var s = new SplitRatio(0.3);
-        s.DoubleClick(null);
+        s.DoubleClick(null, () => null);
         Assert.AreEqual(0.5, s.Own); Assert.AreEqual(0.5, s.Now);
     }
 
     [TestMethod] [DataRow(true, 0.85)] [DataRow(false, 0.15)] public void With_a_view_it_is_enlarged_as_far_as_dragging_goes_and_back(bool left, double most)
     {
         var s = new SplitRatio(0.4);
-        s.DoubleClick(left);
+        s.DoubleClick(left, () => throw new InvalidOperationException("the view is open already"));
         Assert.AreEqual(most, s.Now, 1e-9); Assert.IsTrue(s.Enlarged(left)); Assert.IsFalse(s.Enlarged(!left));
         Assert.AreEqual(0.4, s.Own, "what is saved");
-        s.DoubleClick(left);
+        s.DoubleClick(left, () => null);
         Assert.AreEqual(0.4, s.Now); Assert.IsFalse(s.Enlarged(left));
+    }
+
+    [TestMethod] [DataRow(0.4)] [DataRow(0.85)] public void A_double_click_without_a_view_opens_one_and_enlarges_it(double own)      // 0.85: dragged to that side before, it must not shrink
+    {
+        var s = new SplitRatio(own);
+        s.DoubleClick(null, () => true);
+        Assert.IsTrue(s.Enlarged(true)); Assert.AreEqual(own, s.Own);
     }
 
     [TestMethod] public void Closing_the_view_brings_the_own_division_back()
@@ -61,5 +68,34 @@ public class SplitRatioTests
         var s = new SplitRatio(0.4);
         s.Drag(1); Assert.IsTrue(s.Enlarged(true));
         s.Toggle(true); Assert.AreEqual(0.5, s.Now);
+    }
+
+    [TestMethod] public void A_new_division_is_glided_to_and_ends_exactly_there()
+    {
+        var g = new SplitGlide(0.4);
+        Assert.IsFalse(g.Moving);
+        g.Head(0.85, now: 1000);
+        Assert.IsTrue(g.Moving); Assert.AreEqual(0.4, g.At(1000), 1e-9);
+        double early = g.At(1000 + SplitGlide.Ms / 4), mid = g.At(1000 + SplitGlide.Ms / 2);
+        Assert.IsTrue(early > 0.4 && mid > early && mid < 0.85);
+        Assert.AreEqual(0.85, g.At(1000 + SplitGlide.Ms)); Assert.IsFalse(g.Moving);
+    }
+
+    [TestMethod] public void Turned_back_on_the_way_it_starts_from_where_it_is()
+    {
+        var g = new SplitGlide(0.4);
+        g.Head(0.85, 0);
+        double there = g.At(SplitGlide.Ms / 2);
+        g.Head(0.4, SplitGlide.Ms / 2);
+        Assert.AreEqual(there, g.At(SplitGlide.Ms / 2), 1e-9);
+        g.Head(0.4, SplitGlide.Ms);      // the same target again: the way there is not begun anew
+        Assert.AreEqual(0.4, g.At(SplitGlide.Ms * 1.5));
+    }
+
+    [TestMethod] public void A_jump_ends_the_glide()      // dragging, swapped panels
+    {
+        var g = new SplitGlide(0.4);
+        g.Head(0.85, 0); g.Jump(0.6);
+        Assert.IsFalse(g.Moving); Assert.AreEqual(0.6, g.At(1));
     }
 }
