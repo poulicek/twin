@@ -88,7 +88,7 @@ internal sealed partial class PaneView
                 case Keys.A: SelectAllItems(true); return true;
                 case Keys.D: FavoriteToggled?.Invoke(this); Invalidate(); return true;      // Ctrl+D: favourite on / off (Salamander's deselect moved to Ctrl+Shift+A)
                 case Keys.W: RestoreSelection(); return true;
-                case Keys.F3: SetSort("name", true); return true;
+                case Keys.F3: ToggleLarge(); return true;
                 case Keys.F4: SetSort("ext", true); return true;
                 case Keys.F5: SetSort("date", true); return true;
                 case Keys.F6: SetSort("size", true); return true;

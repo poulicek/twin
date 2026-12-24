@@ -45,7 +45,7 @@ internal sealed partial class PaneView
     {
         if (Current is not { } c || !(Note(c) || stayOnUp && KindOf(c) == FullKind.New)) MoveToFirst(Note);
         if (_viewer == null) OpenView();
-        if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
+        Enlarge();
         _notes = true; Invalidate(); SayView();
     }
 
@@ -57,6 +57,16 @@ internal sealed partial class PaneView
         OpenView();
         if (_canNotes && KindOf(Current) is FullKind.Text or FullKind.New) { _notes = true; SayView(); }
     }
+
+    // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
+    public void ToggleLarge()
+    {
+        if (_viewer is { } open) { if (open.ShowsOther && open.IsEnlarged?.Invoke(open) == false) Enlarge(); else CloseByUser(); return; }
+        OpenByDivider();
+        Enlarge();
+    }
+
+    private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
     private void MoveToFirst(Predicate<Entry> which) { if (_items.FindIndex(which) is var i and >= 0) MoveTo(i); }
 

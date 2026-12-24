@@ -152,6 +152,20 @@ public class ViewFocusTests
         Assert.IsTrue(r.ShowsOther); Assert.AreEqual(PanelView.List, l.View);
     });
 
+    [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>
+    {
+        const Keys Large = Keys.Control | Keys.F3;
+        var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
+        r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false); l.ViewClosed += split.ViewClosed;
+        Press(Large); Until(() => r.ContainsFocus, "the view has the keys");
+        Assert.IsTrue(Big()); Assert.AreEqual(PanelView.Notes, l.View);
+        Press(Large); Assert.IsFalse(r.ShowsOther, "closed from the view"); Assert.AreEqual(0.4, split.Now);
+        l.ToggleFull(); Until(() => r.ContainsFocus, "F3");
+        l.SwitchView(); Pump(60);
+        Press(Large); Assert.IsTrue(Big(), "an open view is enlarged"); Assert.IsTrue(r.ShowsOther);
+        Press(Large); Assert.IsFalse(r.ShowsOther, "closed from the list");
+    });
+
     // A favorite opens in its view: the notes, or else not them; neither is a switch by the user.
     [TestMethod] public void A_place_opened_with_its_view_gets_the_notes_and_loses_them() => WithPanels((l, r, dir) =>
     {
