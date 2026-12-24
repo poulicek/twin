@@ -3,7 +3,14 @@ namespace Twin;
 // The name of a text file as the title over it while it is edited: without its ending, which stays what it is. Pure; PaneView.Title carries it out. Tests: tests/TextTitleTests.cs.
 internal static class TextTitle
 {
-    public const string New = "New text file.txt";      // what a new one is called until it gets its title
+    public const string New = "New text file.txt";      // what a new one is called without a title
+
+    // The free name of a new text's file: its title, what a name cannot hold replaced; without one the default.
+    public static string Draft(string title, Func<string, bool> taken)
+    {
+        title = string.Join("-", title.Split(Path.GetInvalidFileNameChars()));
+        return Transfer.FreeName(Name(title, New) ?? New, false, taken, first: true);
+    }
 
     public static string Of(string name) => Cut(name).Title;
 
