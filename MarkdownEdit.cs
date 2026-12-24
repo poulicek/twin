@@ -368,8 +368,20 @@ internal static class MarkdownEdit
         return new(line, lines[i].Length - lines[i].TrimStart().Length, "", line, 0);
     }
 
-    // Backspace at the start of an item's text: the line goes, what stood on it joins the line before (on the first line only the bullet goes). Of a further
-    // line of an item: joined to the line before. Null: an ordinary Backspace.
+    // The item of the cursor's line made plain text: no indent, bullet or number, nor the emoji that stood for the bullet. Null: it is no item.
+    public static MdChange? Plain(string text, int caret)
+    {
+        var lines = text.Split('\n');
+        int i = MarkdownStyle.LineIndex(text, caret), line = MarkdownStyle.Offset(lines, i);
+        var m = Item.Match(lines[i]);
+        if (!m.Success || InCode(text, caret)) return null;
+        var now = lines[i][m.Length..];
+        if (MarkdownStyle.Of(text)[i].Sign is { } sign) now = now.Remove(sign.Start - m.Length, sign.End - sign.Start);
+        return Change(text, text[..line] + now + text[(line + lines[i].Length)..], line, 0);
+    }
+
+    // Backspace at the start of an item's words (behind an emoji, too): a level back, at the first level out of the list. Of a further line of an item:
+    // joined to the line before. Null: an ordinary Backspace.
     public static MdChange? Backspace(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -378,13 +390,8 @@ internal static class MarkdownEdit
         if (InCode(text, caret)) return null;
         if (!m.Success)
             return i > 0 && Owner(lines, i) >= 0 && caret == line + Indent(lines[i]) && caret > line ? new(line - 1, caret - line + 1, "", line - 1, 0) : null;
-        if (caret != line + m.Length) return null;
-        bool empty = m.Length == lines[i].Length;
-        if (i == 0) return Change(text, empty ? text[Math.Min(text.Length, lines[0].Length + 1)..] : text[m.Length..], 0, 0);
-        // nothing is written onto a table, a divider or a fence
-        if (!empty && MarkdownStyle.Of(text)[i - 1].Block is MdBlock.Table or MdBlock.Rule or MdBlock.Fence) return Change(text, text[..line] + text[caret..], line, 0);
-        var all = text[..(line - 1)] + text[caret..];
-        return Change(text, Renumbered(all, line - 1), line - 1, 0);
+        if (caret != line + m.Length && !(MarkdownStyle.Of(text)[i].Sign is { } sign && caret == line + sign.End)) return null;
+        return m.Groups[1].Length > 0 && Level(text, caret, 0, deeper: false) is { } back ? back : Plain(text, caret);
     }
 
     // Delete at the end of a line before a list line: its words come up, not its indent and bullet. Null: an ordinary Delete.

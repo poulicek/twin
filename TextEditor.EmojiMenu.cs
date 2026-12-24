@@ -62,9 +62,11 @@ internal sealed partial class TextEditor
         if (_marker == null) return;
         using var menu = new NativeMenu();
         using var dot = Dot(Px(16), Theme.P.Text);
-        using var one = One(Px(16), Theme.P.Text);
+        using var one = Letters(Px(16), Theme.P.Text, "1.");
         menu.Add("Bullet", () => Mark(EmojiMarks.Bullet), icon: dot);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
+        using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
+        menu.Add("No list", () => { if (Writable && MarkdownEdit.Plain(_box.Text, _box.SelectionStart) is { } c) Make(c); }, icon: none);
         menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)
         {
@@ -90,8 +92,8 @@ internal sealed partial class TextEditor
         return dot;
     }
 
-    // And the numbered list's.
-    private static Bitmap One(int size, Color color)
+    // And those of the numbered list and of none.
+    private static Bitmap Letters(int size, Color color, string letters)
     {
         var one = new Bitmap(size, size);
         using var g = Graphics.FromImage(one);
@@ -99,7 +101,7 @@ internal sealed partial class TextEditor
         using var font = new Font(Ui.Text, size * 0.75f, GraphicsUnit.Pixel);
         using var fill = new SolidBrush(color);
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString("1.", font, fill, new RectangleF(0, 0, size, size), middle);
+        g.DrawString(letters, font, fill, new RectangleF(0, 0, size, size), middle);
         return one;
     }
 

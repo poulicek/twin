@@ -180,10 +180,13 @@ public class MarkdownEditTests
     [TestMethod] public void Backspace_at_the_start_of_an_item_removes_the_bullet_and_the_cursor_skips_it()
     {
         static string Back(string s) { var (t, at, _) = Read(s); return MarkdownEdit.Backspace(t, at) is { } c ? Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }
-        Assert.AreEqual("|a", Back("- |a"));      // the first line: only the bullet
-        Assert.AreEqual("- x|\n- z", Back("- x\n- |\n- z"));
-        Assert.AreEqual("1. x|y\n2. z", Back("1. x\n2. |y\n3. z"));
-        Assert.AreEqual("- a|b", Back("- a\n  - |b"));
+        Assert.AreEqual("|a", Back("- |a"));
+        Assert.AreEqual("- x\n|\n- z", Back("- x\n- |\n- z"));      // the list is left, the line stays
+        Assert.AreEqual("1. x\n|y\n2. z", Back("1. x\n2. |y\n2. z"));
+        Assert.AreEqual("- a\n- |b", Back("- a\n  - |b"));      // a level back first
+        Assert.AreEqual("x\n|a", Back("x\n- ✅ |a"));
+        Assert.AreEqual("|a", Back("- |✅ a"));
+        Assert.AreEqual("|**a**", Back("- **✅ |a**").Replace("**|a", "|**a"));
         Assert.AreEqual("- a|b", Back("- a\n  |b"));
         Assert.AreEqual("- a|b", Back("- a|b"));
         var lines = MarkdownStyle.Of("x\n- a");
