@@ -1,6 +1,3 @@
-using System.Drawing.Drawing2D;
-using System.IO.Enumeration;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Twin;
@@ -570,11 +567,6 @@ internal sealed partial class PaneView : Control
 
     private void EnsureVisible() { if (Tiles) Grid.Reveal(_cursor); else _view.Follow(); }
     private void Scroll(int rows) { if (Tiles) Grid.ScrollBy(rows * (Grid.Wish + Grid.Gap)); else _view.Scroll(rows); Invalidate(); }
-
-
-
-
-
 
     protected override void Dispose(bool disposing)
     {

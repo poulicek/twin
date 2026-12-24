@@ -15,7 +15,7 @@ internal sealed partial class PaneView
     {
         int gen = ++_gitGen;
         bool local = Git.Available && path.Length > 0 && _loc.Kind == LocationKind.Folder;
-        if (!local || !PaneLocation.Same(path, _gitPath)) { if (_git != null) { _git = null; } }
+        if (!local || !PaneLocation.Same(path, _gitPath)) _git = null;
         _gitPath = path;
         if (!local) return;
         Task.Run(() => Git.Read(path)).ContinueWith(t =>

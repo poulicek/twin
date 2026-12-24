@@ -16,7 +16,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - Two panels (or one – `Ctrl+P`; the window follows its width), Tab switches, `F5` / `F6` copy and move to the other
   panel; the dialog shows the other panel's folder (fixed) and a field below it: type folders to add (`Photos\[D]`) and
   the name of the copy (`[Name] [C:2].[E]`, the name is selected first), with the same remembered names and variables as
-  renaming (with one panel `F5` duplicates the item and opens its name for editing). the *As ZIP archive* choice in
+  renaming (with one panel `F5` duplicates the item and opens its name for editing). The *As ZIP archive* choice in
   the dialog (made before *Copy* / *Move*) packs the items into one new archive of the typed name, from any place (also OneDrive, Google Drive, other archives)
   to any place; a move takes the originals away once the archive has arrived.
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
@@ -57,8 +57,9 @@ changed items back to the last commit). A repository inside another one is never
 Browse and edit a personal OneDrive through the Microsoft Graph API – nothing is mirrored on disk. Your own drive is the root, so paths look like
 `onedrive:\Documents\Reports` and work like any other path: type them in the address bar, add them to the favorites
 (Ctrl+D asks for a friendly name), open them in both panels and copy or move (F5 / F6) between a local folder and
-OneDrive, or between two online folders (server-side). Browse, open (a read-only temporary copy, changes are not uploaded),
-rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
+OneDrive, or between two online folders (server-side). Browse, open (an Office document opens in Office straight from
+OneDrive, any other file as a read-only temporary copy whose changes are not uploaded; a text is edited with F3 and saved
+back), rename, create folders, delete (to the OneDrive recycle bin) and copy / move are supported.
 
 - **Several accounts:** *Online accounts › Add OneDrive account…* in the address-bar places menu signs in to one more personal account. Its drive is a root of its own,
   `onedrive:\*name@example.com`, so both can be open side by side and files copied between them. Dragging between two accounts copies (Shift = move).

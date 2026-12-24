@@ -1,8 +1,3 @@
-using System.Drawing.Drawing2D;
-using System.IO.Enumeration;
-using System.Text;
-using System.Text.RegularExpressions;
-
 namespace Twin;
 
 // PaneView: the inline editor (rename, new item, typed path); EditSession decides, this shows and carries out.

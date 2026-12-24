@@ -180,7 +180,7 @@ internal sealed partial class PaneView
     // ---- mouse ----
     private int TileAt(Point pt) => pt.Y < RowsTop || pt.Y >= RowsTop + RowsHeight ? -1 : Grid.At(pt.X, pt.Y - RowsTop);
 
-    private Rectangle TileRect(int i) { var r = Grid.RectOf(i); r.Y += RowsTop; return r; }
+    private Rectangle TileRect(int i) => TileRect(Grid, i);
     private Rectangle TileRect(TileGrid g, int i) { var r = g.RectOf(i); r.Y += RowsTop; return r; }
 
     private Rectangle BadgeOf(Rectangle tile) => new(tile.X + Px(8), tile.Y + Px(8), Px(22), Px(22));
@@ -197,7 +197,7 @@ internal sealed partial class PaneView
         _qs = "";
         if (e.Button == MouseButtons.Left)
         {
-            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, OnBadge(e.Location), InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, OnBadge(e.Location), e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         Invalidate();

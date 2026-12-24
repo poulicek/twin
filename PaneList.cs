@@ -107,10 +107,10 @@ internal sealed class PaneList
     }
 
     // A plain left click on item idx (list row or tile). Ctrl (or the tile's check badge) toggles its mark; Shift marks the range from the cursor
-    // to it; a plain single click on a selectable item is a drag candidate, except inside an archive (its items are not on the disk, nothing to drag out).
+    // to it; a plain single click on a selectable item is a drag candidate (in an archive too).
     // The cursor always goes to the item.
     public enum Clicked { Nothing, Marked, Drag }
-    public Clicked Click(int idx, bool ctrl, bool shift, bool badge, bool inArchive, int clicks)
+    public Clicked Click(int idx, bool ctrl, bool shift, bool badge, int clicks)
     {
         if (idx < 0 || idx >= Items.Count) return Clicked.Nothing;
         var it = Items[idx];

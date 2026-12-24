@@ -1,8 +1,3 @@
-using System.Drawing.Drawing2D;
-using System.IO.Enumeration;
-using System.Text;
-using System.Text.RegularExpressions;
-
 namespace Twin;
 
 // PaneView: mouse, tooltips (address-bar buttons, cut off properties), rubber band, dragging out.
@@ -138,7 +133,7 @@ internal sealed partial class PaneView
         if (e.Button == MouseButtons.Left)
         {
             var was = Current;
-            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
+            if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
             selected = ViewSession.ClickSelects(Current != was, Current is { IsAdd: true }, (ModifierKeys & (Keys.Control | Keys.Shift)) != 0);
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
