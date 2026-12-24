@@ -1,6 +1,6 @@
 namespace Twin.Tests;
 
-// What a place is called where only its own name is shown (the title, the way up in a narrow panel).
+// What a place is called where only its own name is shown (the title, the header of the view of "..").
 [TestClass]
 public class PlaceTitleTests
 {

@@ -210,20 +210,19 @@ internal sealed partial class PaneView : Control
     private bool ShowSize => (_cols & Cols.Size) != 0;          // friendly size (KB / MB)
     private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
-    private int Gutter => GutterAt(RowsTop);
-    private int GutterAt(int top) => Tiles ? 0 : _list.Rows.Count > RowsFrom(top) ? Px(12) : 0;
+    private int Gutter => Tiles ? 0 : _list.Rows.Count > VisRows ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
     private bool ShowGit => (_cols & Cols.Git) != 0;
 
-    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button and the header goes at the same width
+    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
     private Cols WantedCols()
     {
         bool results = InResults;
         var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
-        int room = Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);      // (as if the header were there: it must not depend on what is decided here)
+        int room = Width - Px(20) - Gutter - Px(26) - Px(260);
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
         int used = 0; var res = (Cols)0;
@@ -239,7 +238,7 @@ internal sealed partial class PaneView : Control
 
     private void Relayout()
     {
-        _cols = WantedCols(); _gutter = Gutter;      // (in this order: whether there is a header decides how many rows fit)
+        _gutter = Gutter; _cols = WantedCols();
         int x = Width - Px(20) - _gutter;
         _xAttr = ShowAttr ? x - _wAttr : x; if (ShowAttr) x = _xAttr;
         _xTime = ShowTime ? x - _wTime : x; if (ShowTime) x = _xTime;
@@ -251,19 +250,14 @@ internal sealed partial class PaneView : Control
         _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
         PlaceAddress();
-        if (_edit.Visible && _renaming && RowsTop != _editTop) { _edit.Top += RowsTop - _editTop; _editBox.Y += RowsTop - _editTop; }      // (the field of a name stays on its row)
-        _editTop = RowsTop;
     }
 
-    private int _editTop;      // RowsTop as it was laid out last
-    private bool HasHeader => !_nameOnly;      // (list and tiles alike)
-    private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
+    private int RowsTop => _barH + _hdrH;
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
-    private int VisRows => RowsFrom(RowsTop);
+    private int VisRows => Math.Max(1, RowsHeight / _rowH);
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
     // Notes opened or closed: the list goes into its sections or out of them.
     private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; Relayout(); EnsureVisible(); Invalidate(); }
-    private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (HandBack()) return; Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }
