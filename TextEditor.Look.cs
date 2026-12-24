@@ -289,26 +289,39 @@ internal sealed partial class TextEditor
             if (bars.Length > 0) e.Graphics.FillRectangles(brush, bars);
         }
 
-        // The pixels of a corner, remembered: a quarter of an ellipse as wide and high as twice the corner, meeting the straight lines.
+        // The pixels of a corner, remembered.
         private List<(int X, int Y, Color Color)> Corner(Size size)
         {
             var paper = Twin.Theme.P.Back;
             if (_corners.TryGetValue((size, ForeColor, paper), out var dots)) return dots;
-            using var picture = new Bitmap(size.Width, size.Height);
-            using var g = Graphics.FromImage(picture);
-            int thick = Math.Max(1, size.Height - size.Width);
-            using var pen = new Pen(ForeColor, thick);
-            float half = thick / 2f;
-            g.Clear(paper);
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-            g.DrawArc(pen, half, half - size.Width, 2 * size.Width - thick, 2 * size.Width, 90, 90);
+            using var picture = CornerPicture(size, ForeColor, paper);
             dots = new();
             for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
             return _corners[(size, ForeColor, paper)] = dots;
         }
 
         private readonly Dictionary<(Size, Color, Color), List<(int X, int Y, Color Color)>> _corners = new();
+    }
+
+    // A rounded corner from the top left to the bottom right, as thick as it is higher than wide.
+    internal static Bitmap CornerPicture(Size size, Color ink, Color paper)
+    {
+        var picture = new Bitmap(size.Width, size.Height);
+        using var g = Graphics.FromImage(picture);
+        int thick = Math.Max(1, size.Height - size.Width);
+        using var pen = new Pen(ink, thick);
+        float half = thick / 2f;
+        g.Clear(paper);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        // (a quarter of a circle with a straight piece past both edges, so that nothing is missing where the lines meet it)
+        float across = 2 * size.Width - thick, middle = size.Height - half;
+        using var path = new System.Drawing.Drawing2D.GraphicsPath();
+        path.AddLine(half, -thick, half, middle - across / 2);
+        path.AddArc(half, middle - across, across, across, 180, -90);
+        path.AddLine(size.Width, middle, size.Width + thick, middle);
+        g.DrawPath(pen, path);
+        return picture;
     }
 
     private static int LineAt(List<MdLine> lines, int at)
