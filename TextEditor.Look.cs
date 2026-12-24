@@ -213,9 +213,9 @@ internal sealed partial class TextEditor
 
     // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
     // the first one under an item. Past what is under an item the line to the next one is dotted. And the arrows of the items that can be folded.
-    private List<(Rectangle At, Piece What)> ListLines(Rectangle area)
+    private List<(Rectangle At, Piece What, bool Lit)> ListLines(Rectangle area)
     {
-        var parts = new List<(Rectangle At, Piece What)>();
+        var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (_linesOf.Length != _box.TextLength) return parts;
         if (_linksOf != _lines) (_linksOf, _links, _parents) = (_lines, MarkdownLinks.Of(_lines), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList());
         if (_links.Count == 0) return parts;      // (nor is there anything to fold)
@@ -229,12 +229,13 @@ internal sealed partial class TextEditor
         int first = LineFrom(area.Top) - 1, last = LineFrom(area.Bottom), thin = Math.Max(1, Px(1));
         var marks = new Dictionary<int, (int X, int Y, int Room)>();      // (an item ends one line and begins others)
         (int X, int Y, int Room) Mark(int n) => marks.TryGetValue(n, out var m) ? m : marks[n] = Marked(_lines[n]);
-        void Add(Rectangle at, Piece what)
+        int activeEnd = _active >= 0 && _active < _lines.Count ? MarkdownFolds.End(_lines, _active) : -1;
+        void Add(Rectangle at, Piece what, bool lit = false)
         {
             if (what == Piece.Bar) at.Intersect(area);
             // (cut by whole dots, so that they stay where they are when the layer is moved)
             if (what == Piece.Dots) { int cut = Math.Max(0, area.Top - at.Y) / Step * Step; at = Rectangle.FromLTRB(at.X, at.Y + cut, at.Right, Math.Min(at.Bottom, area.Bottom)); if (at.Height <= 0) return; }
-            if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), what));
+            if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), what, lit));
         }
         _listEnds = (int.MaxValue, 0);
         foreach (var link in _links)
@@ -243,12 +244,13 @@ internal sealed partial class TextEditor
             _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
-            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar); continue; }
+            bool lit = link.From >= _active && link.To <= activeEnd;
+            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar, lit); continue; }
             int reach = HasArrow(link.To) ? Arrow(link.To).Left : end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
             if (round <= 0) continue;
-            if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar);
-            Add(new(x, end.Y - round, round, round + thin), Piece.Turn);
-            if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), Piece.Bar);
+            if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar, lit);
+            Add(new(x, end.Y - round, round, round + thin), Piece.Turn, lit);
+            if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), Piece.Bar, lit);
         }
         foreach (int n in _parents)
         {
@@ -276,11 +278,11 @@ internal sealed partial class TextEditor
     // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. It paints nothing but them, also into a picture (which knows nothing of the shape).
     private sealed class ListLayer : Control
     {
-        private List<(Rectangle At, Piece What)> _parts = new();
+        private List<(Rectangle At, Piece What, bool Lit)> _parts = new();
 
         public ListLayer() { SetStyle(ControlStyles.Opaque, true); Visible = false; }
 
-        public void Set(List<(Rectangle At, Piece What)> parts, Color color, Rectangle area)
+        public void Set(List<(Rectangle At, Piece What, bool Lit)> parts, Color color, Rectangle area)
         {
             bool same = color == ForeColor && area.Size == Size && parts.SequenceEqual(_parts);
             if (Bounds != area) Bounds = area;
@@ -288,7 +290,7 @@ internal sealed partial class TextEditor
             if (same) return;
             (_parts, ForeColor) = (parts, color);
             using var path = new System.Drawing.Drawing2D.GraphicsPath(System.Drawing.Drawing2D.FillMode.Winding);
-            foreach (var (at, _) in parts) path.AddRectangle(at);
+            foreach (var (at, _, _) in parts) path.AddRectangle(at);
             var old = Region;
             Region = new Region(path);
             old?.Dispose();
@@ -301,7 +303,7 @@ internal sealed partial class TextEditor
             // pixel by pixel, all of one shade at once: a picture drawn through the layer's shape takes ten times as long
             void Dots(Func<Piece, bool> which)
             {
-                foreach (var shade in seen.Where(p => which(p.What)).SelectMany(p => Picture(p.What, p.At.Size).Select(d => (d.Color, At: new Rectangle(p.At.X + d.X, p.At.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
+                foreach (var shade in seen.Where(p => which(p.What)).SelectMany(p => Picture(p.What, p.At.Size, p.Lit).Select(d => (d.Color, At: new Rectangle(p.At.X + d.X, p.At.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
                 {
                     using var ink = new SolidBrush(shade.Key);
                     e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
@@ -311,25 +313,34 @@ internal sealed partial class TextEditor
             if (dotted.Length > 0) using (var paper = new SolidBrush(Twin.Theme.P.Back)) e.Graphics.FillRectangles(paper, dotted);
             Dots(p => p == Piece.Turn);
             // (only those to be painted: a line may be many screens long)
-            var dots = dotted.SelectMany(at => Enumerable.Range(0, (at.Height + Step - 1) / Step).Select(i => new Rectangle(at.X, at.Y + i * Step, at.Width, Math.Min(Ink, at.Height - i * Step)))).Where(d => d.IntersectsWith(e.ClipRectangle)).ToArray();
-            if (dots.Length > 0) using (var ink = new SolidBrush(Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.Text, 0.34))) e.Graphics.FillRectangles(ink, dots);
+            foreach (var those in seen.Where(p => p.What == Piece.Dots).GroupBy(p => p.Lit))
+            {
+                var dots = those.Select(p => p.At).SelectMany(at => Enumerable.Range(0, (at.Height + Step - 1) / Step).Select(i => new Rectangle(at.X, at.Y + i * Step, at.Width, Math.Min(Ink, at.Height - i * Step)))).Where(d => d.IntersectsWith(e.ClipRectangle)).ToArray();
+                if (dots.Length > 0) using (var ink = new SolidBrush(those.Key ? LitColor : Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.Text, 0.34))) e.Graphics.FillRectangles(ink, dots);
+            }
             // (over the corners: a line to the next item goes past the one to the first under it)
-            var bars = seen.Where(p => p.What == Piece.Bar).Select(p => p.At).ToArray();
-            using var brush = new SolidBrush(ForeColor);
-            if (bars.Length > 0) e.Graphics.FillRectangles(brush, bars);
+            foreach (var bars in seen.Where(p => p.What == Piece.Bar).GroupBy(p => p.Lit).OrderBy(g => g.Key))
+            {
+                using var brush = new SolidBrush(bars.Key ? LitColor : ForeColor);
+                e.Graphics.FillRectangles(brush, bars.Select(p => p.At).ToArray());
+            }
             Dots(p => p is Piece.Open or Piece.Folded);
         }
 
         // The pixels of a corner or an arrow, remembered.
-        private List<(int X, int Y, Color Color)> Picture(Piece what, Size size)
+        private List<(int X, int Y, Color Color)> Picture(Piece what, Size size, bool lit)
         {
             var paper = Twin.Theme.P.Back;
-            if (_pictures.TryGetValue((what, size, ForeColor, paper), out var dots)) return dots;
-            using var picture = what == Piece.Turn ? CornerPicture(size, ForeColor, paper) : ArrowPicture(size, what == Piece.Folded, Twin.Theme.Blend(paper, Twin.Theme.P.Text, what == Piece.Folded ? 0.95 : 0.5), paper);
+            var line = lit ? LitColor : ForeColor;
+            if (_pictures.TryGetValue((what, size, line, paper), out var dots)) return dots;
+            using var picture = what == Piece.Turn ? CornerPicture(size, line, paper) : ArrowPicture(size, what == Piece.Folded, Twin.Theme.Blend(paper, Twin.Theme.P.Text, what == Piece.Folded ? 0.95 : 0.5), paper);
             dots = new();
             for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
-            return _pictures[(what, size, ForeColor, paper)] = dots;
+            return _pictures[(what, size, line, paper)] = dots;
         }
+
+        // of the lines under the item the cursor is on: that of the marked items in the list
+        private static Color LitColor => Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.SelText, 0.75);
 
         private readonly Dictionary<(Piece, Size, Color, Color), List<(int X, int Y, Color Color)>> _pictures = new();
     }

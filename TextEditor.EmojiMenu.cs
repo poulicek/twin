@@ -79,7 +79,7 @@ internal sealed partial class TextEditor
         {
             menu.Add("New item", () => NewItem(under: false));
             menu.Add("New sub-item", () => NewItem(under: true));
-            if (MarkdownFolds.Under(Lines(), LineAt(Lines(), _box.SelectionStart)) != null) menu.Add("Select with sub-items", SelectBranch);
+            AddSelectBranch(menu);
             menu.AddSeparator();
         }
         menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);

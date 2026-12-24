@@ -203,6 +203,43 @@ public partial class TextEditorTests
         Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
     }, Tree);
 
+    // The lines under the item the cursor is on, and no others, have the colour of the list's marked items; while reading only once it was clicked into.
+    [TestMethod] public void The_lines_under_the_active_item_are_coloured() => InWindow((editor, box) =>
+    {
+        // between two items of one level, on the line that joins them
+        bool Lit(string word)
+        {
+            var p = At(box, word);
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            return (from x in Enumerable.Range(p.X - 20, 14) from y in Enumerable.Range(p.Y + 17, 6) let c = picture.GetPixel(x, y) where Math.Abs(c.R - c.B) > 60 select x).Any();
+        }
+        string All() => string.Join(" ", new[] { "a", "b", "d", "e" }.Where(Lit));
+        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Wait(Task.Delay(30)); }
+        Go("a"); Assert.AreEqual("a b", All());
+        Go("b"); Assert.AreEqual("b", All());
+        Go("c"); Assert.AreEqual("", All());
+        Go("e"); Assert.AreEqual("e", All());
+        Go("end"); Assert.AreEqual("", All());
+        Go("a"); editor.SelectBranch(); Wait(Task.Delay(30)); Assert.AreEqual("a b", All());
+    }, Tree);
+
+    [TestMethod] public void While_reading_a_branch_is_selected_and_nothing_is_active_at_first() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new Size(500, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show();
+        editor.EndEditing(); Wait(editor.Open(path));
+        editor.Input.Focus(); Wait(Task.Delay(50));
+        var active = typeof(TextEditor).GetField("_active", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        Assert.AreEqual(-1, active.GetValue(editor));
+        Click(editor.Input, "c", -2);
+        Assert.AreEqual(2, active.GetValue(editor));
+        editor.Input.Select(editor.Input.Text.IndexOf('b'), 0); editor.SelectBranch();
+        Assert.AreEqual("  - b\n    - c\n", editor.Input.SelectedText);
+        Assert.IsTrue(editor.Input.ReadOnly); Assert.AreEqual(Tree, editor.Input.Text);
+    }, Tree, ".md");
+
     [TestMethod]
     [DataRow(false)] [DataRow(true)]
     public void An_item_is_selected_with_all_under_it(bool folded) => InWindow((editor, box) =>

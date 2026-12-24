@@ -3,7 +3,8 @@ namespace Twin;
 // TextEditor: list items that have others under them are folded and unfolded by a small arrow before their mark, while reading and while editing. A folded one
 // always has it, an unfolded one while the mouse is over its line. What is
 // folded says MarkdownFolds; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
-// delete by itself reaches into them. While editing, a click on an item's mark opens its menu (TextEditor.EmojiMenu).
+// delete by itself reaches into them. A click on an item's mark opens its menu (TextEditor.EmojiMenu; while
+// reading only of an item with others under it). The lines under the item the cursor is on are coloured (TextEditor.Look).
 internal sealed partial class TextEditor
 {
     private MarkdownFolds _folds = new();
@@ -64,7 +65,7 @@ internal sealed partial class TextEditor
         if (arrow.Contains(p) && CanFold(n)) return (n, true);
         var (x, y, room) = Marked(_lines[n]);
         int words = _box.PlaceOf(_lines[n].Start + (_lines[n].Sign?.End ?? MarkdownStyle.Item.Match(_lines[n].Text).Length)).X;
-        return Writable && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
+        return (Writable || CanFold(n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
     // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
@@ -73,7 +74,7 @@ internal sealed partial class TextEditor
         if (PartAt(p) is not var (n, arrow)) return false;
         _box.Focus();
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }
-        _keyed = _wentLeft = false;
+        _keyed = _wentLeft = false; _clicked = true;
         _box.Select(_lines[n].Start + (_lines[n].Sign?.End ?? MarkdownStyle.Item.Match(_lines[n].Text).Length), 0);
         _box.Capture = _menuDue = true;
         return true;
@@ -83,7 +84,40 @@ internal sealed partial class TextEditor
     {
         if (!_menuDue) return;
         _menuDue = false;
-        if (Writable && EmojiMarks.At(Lines(), _box.SelectionStart) != null) ShowEmojiMenu();
+        if (EmojiMarks.At(Lines(), _box.SelectionStart) == null) return;
+        if (Writable) ShowEmojiMenu(); else ShowReadMenu();
+    }
+
+    // While reading: only what changes nothing.
+    private void ShowReadMenu()
+    {
+        using var menu = new NativeMenu();
+        AddSelectBranch(menu);
+        var (x, y, _) = Marked(_lines[LineAt(_lines, _box.SelectionStart)]);
+        menu.Show(FindForm()?.Handle ?? Handle, _box.PointToScreen(new Point(x - Zoomed(10), y + Zoomed(12))));
+    }
+
+    private void AddSelectBranch(NativeMenu menu)
+    {
+        if (MarkdownFolds.Under(Lines(), LineAt(Lines(), _box.SelectionStart)) != null) menu.Add("Select with sub-items", SelectBranch);
+    }
+
+    private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)
+    private bool _clicked;        // the text was clicked into: from then on the cursor, unseen while reading, is somewhere the user has put it
+
+    private void MarkActive()
+    {
+        int now = -1;
+        if (_markdown && _box.Focused && (Edits || _clicked) && _linesOf.Length == _box.TextLength && _lines.Count > 0)
+        {
+            int n = LineAt(_lines, _box.SelectionStart);
+            for (now = n; now >= 0 && _lines[now].Block is not (MdBlock.Bullet or MdBlock.Number);) now--;
+            if (now >= 0 && MarkdownFolds.End(_lines, now) < n) now = -1;
+        }
+        if (now == _active) return;
+        _active = now;
+        _listStands = null;
+        PlaceRules();
     }
 
     // Folds or unfolds; the item `keep` stays where it is seen.

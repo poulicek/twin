@@ -47,8 +47,8 @@ internal sealed partial class TextEditor : Control
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
-        _box.MouseDown += (_, _) => _keyed = _wentLeft = false;
+        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); MarkActive(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.MouseDown += (_, _) => { _keyed = _wentLeft = false; _clicked = true; };
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
         {
@@ -150,7 +150,7 @@ internal sealed partial class TextEditor : Control
         _marker?.Hide();
         _looks = new(); _revealed = -1;
         if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
-        _marks = new(_seen); _typedAt = -1; _worked = false;
+        _marks = new(_seen); _typedAt = -1; _worked = _clicked = false; _active = -1;
         });
     }
 
