@@ -48,17 +48,20 @@ internal sealed partial class PaneView
         _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
     }
 
-    // The notes (view button, a favorite): the view at once as wide as it can be, on the cursor item if it is a text, else on the first that is one.
-    public void OpenNotes()
+    // The notes (view button, a favorite): the view at once as wide as it can be, the cursor where ViewSession.NotesEntry says.
+    public void OpenNotes() => OpenNotes(byUser: true);
+    private void OpenNotes(bool byUser)
     {
-        if (ViewSession.NotesMoves(KindOf(Current))) MoveToFirst(Note);
+        var to = ViewSession.NotesEntry(KindOf(Current), byUser);
+        if (to == NotesCursor.Up) MoveUp();
+        else if (to == NotesCursor.FirstText && _items.FindIndex(Note) is var first and >= 0) MoveTo(first);
         if (_viewer == null) OpenView();
         Enlarge();
         SetNotes(true);
     }
 
     // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(ShownKind(src));
+    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(ShownKind(src), src._f3.Notes);
     private FullKind ShownKind(PaneView src) => Drafting ? FullKind.Text : src.KindOf(src.Current);
 
     // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
@@ -74,12 +77,13 @@ internal sealed partial class PaneView
         SyncSections(); Invalidate(); SayView();
     }
 
-    // The double click on the divider (the window enlarges): the view of a text; where there are notes and the cursor item has nothing to show, of the first of them.
+    // The double click on the divider (the window enlarges): the view of a text; where there are notes and the cursor item has nothing to show, the notes.
     public void OpenByDivider()
     {
         if (_viewer != null) return;
-        if (ViewSession.DividerMoves(_canNotes, KindOf(Current))) MoveToFirst(Note);
-        if (!ViewSession.CanEnlarge(KindOf(Current))) return;
+        bool enters = ViewSession.DividerMoves(_canNotes, KindOf(Current));
+        if (enters) MoveUp();
+        else if (!ViewSession.CanEnlarge(KindOf(Current))) return;
         OpenView();
         SetNotes(true);
     }
@@ -97,7 +101,7 @@ internal sealed partial class PaneView
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
-    private void MoveToFirst(Predicate<Entry> which) { if (_items.FindIndex(which) is var i and >= 0) MoveTo(i); }
+    private void MoveUp() { if (_items.FindIndex(x => x.IsUp) is var i and >= 0) MoveTo(i); }      // (search results have none: the cursor stays)
 
     // Closed by the user (not making way for something else): the notes are then no longer this place's view.
     private void CloseByUser()

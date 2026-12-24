@@ -153,10 +153,24 @@ public class ViewFocusTests
         var said = new List<PanelView>(); l.ViewSwitched += p => said.Add(p.View);
         Press(Keys.Home); Assert.AreEqual("..", l.Current!.Name);
         l.OpenNotes(); Pump(100);
-        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("a.txt", l.Current!.Name, "on the first text");
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("..", l.Current!.Name, "not on a text: it is not picked for the user");
         l.ToggleFull(); Pump(100);
         Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
         CollectionAssert.AreEqual(new[] { PanelView.Notes, PanelView.List }, said);
+    });
+
+    [TestMethod] public void Notes_entered_on_a_folder_put_the_cursor_on_the_way_up() => WithPanels((l, r, dir) =>
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        l.Refresh2(); Until(() => l.Items.Any(x => x.Name == "sub"), "listed again");
+        foreach (var enter in new Action[] { l.OpenNotes, l.OpenByDivider })
+        {
+            l.Focus(); Press(Keys.Home); Press(Keys.Down); Assert.AreEqual("sub", l.Current!.Name);
+            enter(); Pump(100);
+            Assert.AreEqual("..", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
+            Assert.IsTrue(r.Enlargeable, "the divider may enlarge it");
+            l.CloseFull(); Pump(100);
+        }
     });
 
     [TestMethod] public void The_divider_opens_the_view_also_on_an_item_with_nothing_to_show() => WithPanels((l, r, dir) =>

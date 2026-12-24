@@ -83,10 +83,11 @@ public class ViewSessionTests
 
     [TestMethod] public void Where_notes_and_the_divider_put_the_cursor()
     {
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.Text));
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.New));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Empty));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Picture));
+        Assert.AreEqual(NotesCursor.Stays, ViewSession.NotesEntry(FullKind.Text, byUser: true));
+        Assert.AreEqual(NotesCursor.Stays, ViewSession.NotesEntry(FullKind.New, byUser: false));
+        Assert.AreEqual(NotesCursor.Up, ViewSession.NotesEntry(FullKind.Empty, byUser: true));
+        Assert.AreEqual(NotesCursor.Up, ViewSession.NotesEntry(FullKind.Picture, byUser: true));
+        Assert.AreEqual(NotesCursor.FirstText, ViewSession.NotesEntry(FullKind.Empty, byUser: false));
         Assert.IsTrue(ViewSession.DividerMoves(canNotes: true, FullKind.Empty));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: true, FullKind.Picture));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: false, FullKind.Empty));
@@ -94,6 +95,7 @@ public class ViewSessionTests
         Assert.IsTrue(ViewSession.CanEnlarge(FullKind.New));
         Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Picture));
         Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Empty));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.Empty, notes: true));
     }
 
     [TestMethod] public void The_button_goes_straight_to_what_the_cursor_item_is()

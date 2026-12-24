@@ -18,6 +18,9 @@ internal enum ViewKey { NotMine, Swallow, NewText, EditLarge, Close, Previous, N
 // Resized = the panels have a new width otherwise (the divider dragged, the window resized, a glide ended); Selected = the user has put the cursor on an item (or opened the view).
 internal enum NotesCause { Commanded, Unenlarged, Resized, Selected }
 
+// Where the cursor goes when the notes are entered.
+internal enum NotesCursor { Stays, Up, FirstText }
+
 // Ctrl+F3.
 internal enum LargeStep { Open, Enlarge, Close }
 
@@ -64,8 +67,8 @@ internal sealed class ViewSession
         _ => notes || oneColumn && cursor == FullKind.Text,
     };
 
-    // Only a text (or the offer of a new one) is enlarged.
-    public static bool CanEnlarge(FullKind shown) => shown is FullKind.Text or FullKind.New;
+    // Only a text (or the offer of a new one) is enlarged, and whatever the notes show.
+    public static bool CanEnlarge(FullKind shown, bool notes = false) => notes || shown is FullKind.Text or FullKind.New;
     // The enlarge button: over what may be enlarged, and as long as the view is large (it can always be taken back).
     public static bool OffersEnlarge(bool overOther, FullKind shown, bool enlarged) => overOther && (CanEnlarge(shown) || enlarged);
 
@@ -76,11 +79,13 @@ internal sealed class ViewSession
     // Up in the title of a new text: with nothing typed the last row of Notes does not hold the cursor.
     public static bool UpLeavesDraft(bool onNewRow, bool untitled, bool titleEmpty) => onNewRow && untitled && titleEmpty;
 
-    // Notes opens on the cursor item if it is a text or the offer of a new one, else on the first text.
-    public static bool NotesMoves(FullKind cursor) => cursor is not (FullKind.Text or FullKind.New);
+    // Entering the notes keeps the cursor on a text or the offer of a new one. From anything else: the user's goes to the way up (no text is picked for them);
+    // where a favorite arrives, nobody has put it anywhere, and it shows the first text.
+    public static NotesCursor NotesEntry(FullKind cursor, bool byUser) =>
+        cursor is FullKind.Text or FullKind.New ? NotesCursor.Stays : byUser ? NotesCursor.Up : NotesCursor.FirstText;
 
 
-    // The double click on the divider: where there are notes and the cursor item has nothing to show, it goes to the first of them; what it then shows is Notes.
+    // The double click on the divider: where there are notes and the cursor item has nothing to show, it enters them (the cursor on the way up).
     public static bool DividerMoves(bool canNotes, FullKind cursor) => canNotes && !FullView.Opens(cursor);
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>
