@@ -93,8 +93,8 @@ internal sealed partial class MainForm
     {
         pane.Focus();
         using var m = new NativeMenu();
+        m.Add("Notes", pane.OpenNotes, icon: MenuGlyph("\uE70B"));
         m.Add("Tiles", pane.ToggleTiles, icon: MenuGlyph("\uE80A"));
-        m.Add("Enlarged preview", pane.OpenPreviewLarge, icon: MenuGlyph("\uE890"));
         m.Show(Handle, screen);
     }
 

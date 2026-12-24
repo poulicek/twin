@@ -54,13 +54,13 @@ public class SettingsTests
 
     [TestMethod] public void A_favorite_keeps_its_view()
     {
-        var a = Load(); var p = new SavedPlaces(a); p.Add(@"C:\pics", null, tiles: true); p.Add(@"C:\docs", null);
+        var a = Load(); var p = new SavedPlaces(a); p.Add(@"C:\pics", null, PanelView.Tiles); p.Add(@"C:\docs", null);
         var other = Load(); var q = new SavedPlaces(other);
-        Assert.IsTrue(q.InTiles(@"C:\pics\")); Assert.IsFalse(q.InTiles(@"C:\docs"));
-        p.SetTiles(@"C:\docs", true); p.SetTiles(@"C:\pics", false); other.Refresh();
-        Assert.IsTrue(q.InTiles(@"C:\docs")); Assert.IsFalse(q.InTiles(@"C:\pics"));
-        p.SetTiles(@"C:\elsewhere", true); Assert.IsFalse(p.InTiles(@"C:\elsewhere"));      // only favorites have a view
-        p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteTiles.Contains(@"C:\docs"));
+        Assert.IsTrue(q.ViewOf(@"C:\pics\") == PanelView.Tiles); Assert.AreEqual(PanelView.List, q.ViewOf(@"C:\docs"));
+        p.SetView(@"C:\docs", PanelView.Notes); p.SetView(@"C:\pics", PanelView.List); other.Refresh();
+        Assert.AreEqual(PanelView.Notes, q.ViewOf(@"C:\docs")); Assert.AreEqual(PanelView.List, q.ViewOf(@"C:\pics"));
+        p.SetView(@"C:\elsewhere", PanelView.Tiles); Assert.AreEqual(PanelView.List, p.ViewOf(@"C:\elsewhere"));      // only favorites have a view
+        p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteNotes.Contains(@"C:\docs"));
     }
 
     [TestMethod] public void A_missing_favorite_keeps_its_number()

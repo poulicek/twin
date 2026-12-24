@@ -258,7 +258,7 @@ internal sealed partial class MainForm : ThemedForm
             p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus"); p.ColGit = !cols.Contains("nogit");
             p.ColumnsRequested += ShowColumns;
             p.ViewChoiceRequested += ShowViewChoice;
-            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetTiles(x.Path, x.Tiles); p.Intercept = HintKey;
+            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
         }
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
@@ -268,7 +268,7 @@ internal sealed partial class MainForm : ThemedForm
             _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
         };
-        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null, () => _active.ToggleFull() ? _active == _r : null, () => (_l.ShowsOther ? _l : _r).CloseShown()); Reshare(); };
+        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null, () => { _active.OpenByDivider(); return _active == _r; }, () => (_l.ShowsOther ? _l : _r).CloseShown()); Reshare(); };
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
@@ -327,7 +327,7 @@ internal sealed partial class MainForm : ThemedForm
     }
 
     private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) OpenFavorite(_active, p); else _active.ShowMessage("No favorite on this key"); }
-    private void OpenFavorite(PaneView pane, string path) => pane.Navigate(path, tiles: _saved.InTiles(path));
+    private void OpenFavorite(PaneView pane, string path) => pane.Navigate(path, view: _saved.ViewOf(path));
 
     // Other windows may have saved places meanwhile.
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); }
@@ -367,7 +367,7 @@ internal sealed partial class MainForm : ThemedForm
                 name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(p).DisplayName(p));
                 if (name == null) return;
             }
-            int n = _saved.Add(p, name?.Trim(), pane.Tiles);
+            int n = _saved.Add(p, name?.Trim(), pane.View);
             pane.ShowMessage(n <= 9 ? $"Favorite added: {FavKey(n)}" : "Favorite added (places menu)");
         }
         _l.Invalidate(); _r.Invalidate();

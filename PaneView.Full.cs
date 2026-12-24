@@ -24,21 +24,46 @@ internal sealed partial class PaneView
     // F3. False when the cursor item has nothing to show (the key then does what it usually does).
     public bool ToggleFull()
     {
-        if (_viewer != null) { CloseFull(); return true; }
+        if (_viewer != null) { CloseByUser(); return true; }
         if (!FullView.Opens(KindOf(Current))) return false;
+        OpenView();
+        return true;
+    }
+
+    private void OpenView()
+    {
         var v = Across?.Invoke() ?? this;
         v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
         _viewer = v; v._of = this; _inView = true; _qs = ""; _viewed = "";
         _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
-        return true;
     }
 
-    // The view button: the preview at once as wide as it can be, of the cursor item or else of the first one there is something to show of.
-    public void OpenPreviewLarge()
+    // The notes (view button, a favorite): the view at once as wide as it can be, on the cursor item if it is a text, else on the first that is one.
+    public void OpenNotes()
+    {
+        if (Current is not { } c || !Note(c)) MoveToFirst(Note);
+        if (_viewer == null) OpenView();
+        if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
+        _notes = true; SayView();
+    }
+
+    // The double click on the divider (the window enlarges): it opens the view everywhere, also with nothing to show. Where there are notes, that is them.
+    public void OpenByDivider()
     {
         if (_viewer != null) return;
-        if (Current is not { } c || !Viewable(c)) MoveTo(_items.FindIndex(Viewable));
-        if (ToggleFull() && _viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
+        if (!FullView.Opens(KindOf(Current))) MoveToFirst(_canNotes ? Note : Viewable);
+        OpenView();
+        if (_canNotes && KindOf(Current) is FullKind.Text or FullKind.New) { _notes = true; SayView(); }
+    }
+
+    private void MoveToFirst(Predicate<Entry> which) { if (_items.FindIndex(which) is var i and >= 0) MoveTo(i); }
+
+    // Closed by the user (not making way for something else): the notes are then no longer this place's view.
+    private void CloseByUser()
+    {
+        bool notes = _notes;
+        CloseFull();
+        if (notes) SayView();
     }
 
     // Closes the view of this panel's picture, wherever it is shown.
@@ -47,7 +72,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
-        _viewer = null; v._of = null; _inView = false; v._hoverView = ViewButton.None;
+        _viewer = null; v._of = null; _inView = false; _notes = false; v._hoverView = ViewButton.None;
         v.ResetPicture();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
@@ -57,7 +82,7 @@ internal sealed partial class PaneView
     }
 
     // Closes the view this panel shows.
-    public void CloseShown() => _of?.CloseFull();
+    public void CloseShown() => _of?.CloseByUser();
 
     // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
     private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
@@ -114,7 +139,7 @@ internal sealed partial class PaneView
         if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
         switch (keyData & Keys.KeyCode)
         {
-            case Keys.Escape: if ((keyData & Keys.Shift) != 0) return false; CloseFull(); return true;
+            case Keys.Escape: if ((keyData & Keys.Shift) != 0) return false; CloseByUser(); return true;
             case Keys.Up: case Keys.Left: StepFull(-1); return true;
             case Keys.Down: case Keys.Right: StepFull(1); return true;
             // A shown text is scrolled by the page keys; Home and End only where the list they would move in is covered.
@@ -241,7 +266,7 @@ internal sealed partial class PaneView
         if (b != ViewButton.None) _tip.Hide(this);
         switch (b)
         {
-            case ViewButton.Close: _of!.CloseFull(); return true;
+            case ViewButton.Close: _of!.CloseByUser(); return true;
             case ViewButton.Enlarge: _largeEdit = false; EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;

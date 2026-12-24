@@ -22,19 +22,24 @@ internal sealed class SavedPlaces(Settings s)
     private static int IndexOf(Settings x, string path) => x.Favorites.FindIndex(f => PaneLocation.Same(f, path));
     public bool IsFavorite(string path) => IndexOf(s, path) >= 0;
 
-    // The view a favorite opens in: tiles or the list.
-    public bool InTiles(string path) => s.FavoriteTiles.Any(t => PaneLocation.Same(t, path));
-    private static void Mark(Settings x, string path, bool tiles) { x.FavoriteTiles.RemoveAll(t => PaneLocation.Same(t, path)); if (tiles) x.FavoriteTiles.Add(path); }
-    public void SetTiles(string path, bool tiles) { if (IsFavorite(path) && InTiles(path) != tiles) s.Change(x => Mark(x, path, tiles)); }
+    // The view a favorite opens in.
+    public PanelView ViewOf(string path) => In(s.FavoriteNotes, path) ? PanelView.Notes : In(s.FavoriteTiles, path) ? PanelView.Tiles : PanelView.List;
+    private static bool In(List<string> paths, string path) => paths.Any(p => PaneLocation.Same(p, path));
+    private static void Mark(Settings x, string path, PanelView view)
+    {
+        foreach (var (list, its) in new[] { (x.FavoriteTiles, PanelView.Tiles), (x.FavoriteNotes, PanelView.Notes) })
+        { list.RemoveAll(p => PaneLocation.Same(p, path)); if (view == its) list.Add(path); }
+    }
+    public void SetView(string path, PanelView view) { if (IsFavorite(path) && ViewOf(path) != view) s.Change(x => Mark(x, path, view)); }
 
     // Returns its number.
-    public int Add(string path, string? name, bool tiles = false)
+    public int Add(string path, string? name, PanelView view = PanelView.List)
     {
-        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; Mark(x, path, tiles); });
+        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; Mark(x, path, view); });
         return IndexOf(s, path) + 1;
     }
 
-    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], false); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
+    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
 
     public List<Favorite> Favorites()
     {

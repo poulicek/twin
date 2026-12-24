@@ -41,8 +41,8 @@ internal sealed class SplitRatio(double saved)
     }
 
     // On the bar. Unequal widths become equal; an enlarged view ends with that (close()). Equal ones: the view is enlarged. viewLeft: the panel with the view is the left one;
-    // null = no view is open. Then open() opens one (and says where it is) and it is enlarged; null from it = there is nothing to view.
-    public void DoubleClick(bool? viewLeft, Func<bool?> open, Action close)
+    // null = no view is open. Then open() opens one (and says where it is) and it is enlarged.
+    public void DoubleClick(bool? viewLeft, Func<bool> open, Action close)
     {
         if (Now != 0.5)
         {
@@ -51,7 +51,7 @@ internal sealed class SplitRatio(double saved)
             if (enlarged) close();
         }
         else if (viewLeft is { } left) _left = left;
-        else if (open() is { } opened) _left = opened;
+        else _left = open();
     }
 
     public void Toggle(bool left)

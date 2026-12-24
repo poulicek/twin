@@ -1,13 +1,18 @@
 namespace Twin;
 
-// What the button right of the address bar does: it switches the panel to another view (tiles, the enlarged preview) and back. Nothing = there is no button;
-// Choose = both views fit here and a menu asks. A view that is on is left first. Pure; PaneView carries it out. Tests: tests/ViewSwitchTests.cs.
-internal enum ViewAction { Nothing, Tiles, LeaveTiles, Preview, ClosePreview, Choose }
+// What the button right of the address bar does: it switches the panel to another view and back. Tiles: pictures and videos as a gallery. Notes: the editable
+// texts, one of them enlarged beside the list. Nothing = there is no button; Choose = both fit here and a menu asks. A view that is on is left first.
+// Pure; PaneView carries it out. Tests: tests/ViewSwitchTests.cs.
+internal enum ViewAction { Nothing, Tiles, LeaveTiles, Notes, CloseNotes, Choose }
+
+// The view a panel is in, as a favorite remembers it.
+internal enum PanelView { List, Tiles, Notes }
 
 internal static class ViewSwitch
 {
-    public static ViewAction For(bool tiles, bool preview, bool canTiles, bool canPreview) =>
-        preview ? ViewAction.ClosePreview : tiles ? ViewAction.LeaveTiles
-        : canTiles ? canPreview ? ViewAction.Choose : ViewAction.Tiles
-        : canPreview ? ViewAction.Preview : ViewAction.Nothing;
+    // preview: this panel's view is open. canNotes: the list holds a text that can be edited.
+    public static ViewAction For(bool tiles, bool preview, bool canTiles, bool canNotes) =>
+        preview && canNotes ? ViewAction.CloseNotes : tiles ? ViewAction.LeaveTiles
+        : canTiles ? canNotes ? ViewAction.Choose : ViewAction.Tiles
+        : canNotes ? ViewAction.Notes : ViewAction.Nothing;
 }

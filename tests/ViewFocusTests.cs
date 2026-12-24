@@ -128,16 +128,43 @@ public class ViewFocusTests
         Press(Large); Assert.IsFalse(Big(), "a picture is not edited");
     });
 
-    // The view button: the preview at once enlarged, of the first item there is something to show of; closing it takes both back.
-    [TestMethod] public void The_view_button_opens_the_preview_enlarged() => WithPanels((l, r, _) =>
+    // The notes: the view at once enlarged, on the first text; the user's closing takes both back and is told, for a favorite to remember.
+    [TestMethod] public void Notes_open_enlarged_on_a_text_and_closing_them_is_a_switch_of_view() => WithPanels((l, r, _) =>
     {
         var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
         r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false); l.ViewClosed += split.ViewClosed;
+        var said = new List<PanelView>(); l.ViewSwitched += p => said.Add(p.View);
         Press(Keys.Home); Assert.AreEqual("..", l.Current!.Name);
-        l.OpenPreviewLarge(); Pump(100);
+        l.OpenNotes(); Pump(100);
         Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("a.txt", l.Current!.Name);
-        l.CloseFull(); Pump(100);
+        l.ToggleFull(); Pump(100);
         Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
+        CollectionAssert.AreEqual(new[] { PanelView.Notes, PanelView.List }, said);
+    });
+
+    [TestMethod] public void The_divider_opens_the_view_also_on_an_item_with_nothing_to_show() => WithPanels((l, r, dir) =>
+    {
+        foreach (var f in Directory.GetFiles(dir)) File.Delete(f);
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        l.Refresh2(); Until(() => l.Current?.Name != "a.txt", "listed again");
+        Press(Keys.End); Assert.AreEqual("sub", l.Current!.Name);
+        l.OpenByDivider(); Pump(100);
+        Assert.IsTrue(r.ShowsOther); Assert.AreEqual(PanelView.List, l.View);
+    });
+
+    // A favorite opens in its view: the notes, or else not them; neither is a switch by the user.
+    [TestMethod] public void A_place_opened_with_its_view_gets_the_notes_and_loses_them() => WithPanels((l, r, dir) =>
+    {
+        var notes = Directory.CreateDirectory(Path.Combine(dir, "notes")).FullName;
+        File.WriteAllText(Path.Combine(notes, "n.md"), "note");
+        var said = new List<PanelView>(); l.ViewSwitched += p => said.Add(p.View);
+        l.Navigate(notes, view: PanelView.Notes);
+        Until(() => r.ShowsOther && l.View == PanelView.Notes, "the notes are open");
+        Assert.AreEqual("n.md", l.Current!.Name);
+        said.Clear();
+        l.Navigate(dir, view: PanelView.List);
+        Until(() => !r.ShowsOther && l.View == PanelView.List, "closed again");
+        Assert.AreEqual(0, said.Count);
     });
 
     // The zoom works from F3 on; over a picture the list has the keys, so its own meanings come back with it.

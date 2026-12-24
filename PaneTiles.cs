@@ -15,7 +15,7 @@ internal sealed partial class PaneView
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
-    private bool _canTiles, _canPreview; private int _canCount = -1;      // is there something to show as tiles / in the preview here (ViewSwitch: the view button)
+    private bool _canTiles, _canNotes; private int _canCount = -1;      // is there something to show as tiles / notes here (ViewSwitch: the view button)
     private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
@@ -24,16 +24,17 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSwitch.For(Tiles, _viewer != null, _canTiles, _canPreview);
+    private ViewAction ViewDoes => ViewSwitch.For(Tiles, _viewer != null, _canTiles, _canNotes);
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     public void UpdateCanTiles()
     {
         _canCount = _items.Count;
         bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
-        bool view = !InZip && _items.Any(Viewable);
-        if (now == _canTiles && view == _canPreview) return;
-        _canTiles = now; _canPreview = view; SyncFwd();
+        bool notes = !InZip && _items.Any(Note);
+        if (now == _canTiles && notes == _canNotes) return;
+        _canTiles = now; _canNotes = notes; SyncFwd();
     }
+    private bool Note(Entry e) => KindOf(e) == FullKind.Text;
     private bool Viewable(Entry e) => KindOf(e) is FullKind.Picture or FullKind.Text;
 
     // The view button: what it does is ViewSwitch's rule.
@@ -43,13 +44,13 @@ internal sealed partial class PaneView
         switch (ViewDoes)
         {
             case ViewAction.Tiles or ViewAction.LeaveTiles: ToggleTiles(); break;
-            case ViewAction.Preview: OpenPreviewLarge(); break;
-            case ViewAction.ClosePreview: CloseFull(); break;
+            case ViewAction.Notes: OpenNotes(); break;
+            case ViewAction.CloseNotes: CloseByUser(); break;
             case ViewAction.Choose: ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2)))); break;
         }
     }
 
-    private string ViewGlyph => ViewDoes switch { ViewAction.Tiles => "\uE80A", ViewAction.Preview => "\uE890", ViewAction.Choose => "\uE8A9", _ => "\uE8FD" };
+    private string ViewGlyph => ViewDoes switch { ViewAction.Tiles => "\uE80A", ViewAction.Notes => "\uE70B", ViewAction.Choose => "\uE8A9", _ => "\uE8FD" };
 
     private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i])); return _grid; } }
 
@@ -57,9 +58,9 @@ internal sealed partial class PaneView
     {
         ViewAction.Tiles => "Tiles: only the pictures and videos (Ctrl + wheel changes their size)",
         ViewAction.LeaveTiles => "Back to the list (Backspace)",
-        ViewAction.Preview => "Enlarged preview",
-        ViewAction.ClosePreview => "Close preview (Esc)",
-        ViewAction.Choose => "View: tiles or enlarged preview",
+        ViewAction.Notes => "Notes",
+        ViewAction.CloseNotes => "Close notes (Esc)",
+        ViewAction.Choose => "View: notes or tiles",
         _ => "",
     };
 
@@ -78,14 +79,26 @@ internal sealed partial class PaneView
             if (!PaneLocation.Same(at, _path) || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile; a refresh of the same folder is no reason to give up)
             SizesToRead();      // (what arrived meanwhile and is known already)
         }
+        if (_notes) CloseFull();
         EnterTiles();
         SayView();
+    }
+
+    public PanelView View => _notes ? PanelView.Notes : Tiles ? PanelView.Tiles : PanelView.List;
+    private bool _notes;      // this panel's view is open as the notes
+
+    // A place that has its own view (a favorite) has arrived.
+    private void Apply(PanelView view)
+    {
+        if (view != PanelView.Notes && _notes) CloseFull();
+        if (view == PanelView.Tiles) ToggleTiles();
+        else if (view == PanelView.Notes && _canNotes) OpenNotes();
     }
 
     // The view the user has switched to (not one that ends by itself), for whoever remembers it: a favorite does.
     public event Action<PaneView>? ViewSwitched;
     private void SayView() { if (!InResults) ViewSwitched?.Invoke(this); }
-    private string? _wantTiles;      // the place being opened is to be shown as tiles
+    private (string Path, PanelView View)? _wantView;      // the view the place being opened is to be shown in
 
     private bool _entering;      // the sizes are being read before the tiles are shown
 
