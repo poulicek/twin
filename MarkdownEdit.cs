@@ -22,7 +22,7 @@ internal static class MarkdownEdit
         MdCmd.Divider => Divider(text, start + length),
         MdCmd.Table => MarkdownTable.New(text, start + length),
         MdCmd.Indent or MdCmd.Outdent => Level(text, start, length, cmd == MdCmd.Indent),
-        _ => Switched(text, start, length, cmd),
+        _ => Block(text, start, length, cmd),
     };
 
     private static bool Takes(string text, int start, int length, MdCmd cmd)
@@ -130,17 +130,6 @@ internal static class MarkdownEdit
     }
 
     // ---- headings, lists, quotes, levels ----
-    // One item changed between bullet and number, by the menu: it becomes a sub-list of the item before it.
-    private static MdChange? Switched(string text, int start, int length, MdCmd cmd)
-    {
-        if (Block(text, start, length, cmd) is not { } c) return null;
-        if (cmd is not (MdCmd.Bullet or MdCmd.Number) || text.AsSpan(start, length).Contains('\n')) return c;
-        var all = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
-        if (Under(all, c.SelStart) is not { } nested) return c;
-        var made = all.Remove(nested.Start, nested.Length).Insert(nested.Start, nested.Text);
-        return Change(text, made, nested.SelStart, c.SelLength);
-    }
-
     // The item at the cursor, moved under the one before it if that is one of the other kind at the same indent. Null: it is not.
     private static MdChange? Under(string text, int caret)
     {
@@ -199,7 +188,8 @@ internal static class MarkdownEdit
         bool off = Enumerable.Range(0, lines.Length).Where(i => !Skip(i)).All(i => Is(parts[i].Groups[2].Value));
 
         var made = new string[lines.Length];
-        int number = 0;
+        int number = 0;      // the first one is 0: it goes on from the item above (Renumbered)
+        bool first0 = true;
         for (int i = 0; i < lines.Length; i++)
         {
             string indent = parts[i].Groups[1].Value, mark = parts[i].Groups[2].Value, rest = lines[i][parts[i].Length..];
@@ -208,9 +198,10 @@ internal static class MarkdownEdit
             {
                 var now = off ? "" : cmd switch
                 {
-                    MdCmd.Bullet => "- ", MdCmd.Number => $"{++number}. ", MdCmd.Quote => "> ", MdCmd.Heading1 => "# ", MdCmd.Heading2 => "## ", _ => "### ",
+                    MdCmd.Bullet => "- ", MdCmd.Number => first0 ? "0. " : $"{++number + 1}. ", MdCmd.Quote => "> ", MdCmd.Heading1 => "# ", MdCmd.Heading2 => "## ", _ => "### ",
                 };
                 made[i] = (cmd is MdCmd.Bullet or MdCmd.Number ? indent : "") + now + rest;
+                first0 = false;
             }
         }
         var joined = string.Join("\n", made);

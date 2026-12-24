@@ -46,14 +46,13 @@ public class EmojiMarksTests
     }
 
     [TestMethod]
-    [DataRow("- |a", "1. |a")] [DataRow("- ✅ |a", "1. |a")] [DataRow("- x\n- |a", "- x\n- |a")]
+    [DataRow("- |a", "1. |a")] [DataRow("- ✅ |a", "1. |a")] [DataRow("- x\n- |a", "- x\n1. |a")]
     public void An_item_becomes_a_number_without_its_emoji(string s, string now)
     {
         int at = s.IndexOf('|'); var text = s.Remove(at, 1);
         var c = EmojiMarks.Number(text, at, 0)!.Value;
         var made = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text).Insert(c.SelStart, "|");
-        // (under an item of the other kind a sub-list starts, as with the command)
-        Assert.AreEqual(s.StartsWith("- x") ? "- x\n  1. |a" : now, made);
+        Assert.AreEqual(now, made);
     }
 
     [TestMethod] public void A_numbered_item_becomes_a_bulleted_one_for_the_mark()
