@@ -6,7 +6,7 @@ namespace Twin.Tests;
 // Which rows the right-click menu has in each kind of place, in which order, with which labels, and which are greyed. The expectations were taken from the
 // hand-written branches of MainForm.ShowQuick before QuickMenu replaced them, so they pin what the user has always seen. No window needed.
 [TestClass]
-public sealed class QuickMenuTests
+public sealed partial class QuickMenuTests
 {
     private static readonly string Zip = MakeZip();
     private static string MakeZip() { var f = Path.Combine(Directory.CreateTempSubdirectory("twin-qm-").FullName, "a.zip"); File.WriteAllText(f, ""); return f; }

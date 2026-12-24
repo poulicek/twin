@@ -18,6 +18,9 @@ internal enum QuickAct
 // One row: Text is the label with its shortcut ("Cut\tCtrl+X"); Git carries the entry of a Git row.
 internal sealed record QuickRow(QuickAct Act, string Text = "", bool Enabled = true, GitEntry? Git = null);
 
+// Which menu a right click asks for.
+internal enum MenuKind { None, Drive, Quick, Shell }
+
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
@@ -36,6 +39,26 @@ internal static class QuickMenu
         if (!onItem || cursor is not { IsItem: true }) return new();
         var items = marked();
         return items.Contains(cursor) ? items : new() { cursor };
+    }
+
+    // The quick menu is instant, the full Explorer menu (every shell extension) is slow and knows no online drive. The icon in the address bar asks for the menu
+    // of the drive the panel is on: none where the panel is not on one (online, an archive, search results, no root).
+    public static MenuKind Which(ContextKind asked, bool online, bool zip, bool results, bool onDrive)
+    {
+        if (asked == ContextKind.Drive) return online || zip || results || !onDrive ? MenuKind.None : MenuKind.Drive;
+        return asked == ContextKind.Quick || online ? MenuKind.Quick : MenuKind.Shell;
+    }
+
+    // Is there a row to sign out / are there Git rows to ask for? A drive has neither, and Git knows only the disk.
+    public static bool AsksSignOut(bool drive, bool online) => !drive && online;
+    public static bool AsksGit(bool drive, bool online, bool zip) => !drive && !online && !zip;
+
+    // What the Explorer menu is for: the items, none = the folder that is shown. Null = no menu, with the reason when there is one to say.
+    public static (IReadOnlyList<string>? Paths, string? Problem) Shell(string folder, IReadOnlyList<string> items)
+    {
+        if (items.Count == 0) return folder.Length == 0 ? (null, null) : ([folder], null);
+        bool one = items.Select(p => Path.GetDirectoryName(p.TrimEnd('\\'))).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
+        return one ? (items, null) : (null, "The Explorer menu works only for items of one folder");
     }
 
     public static List<QuickRow> For(QuickContext c)

@@ -110,13 +110,13 @@ internal sealed partial class MainForm
     // ---- context menus: the simple one is instant, the full Explorer menu (every shell extension) is slow ----------------
     private void ShowContext(PaneView pane, Point screen, ContextKind kind)
     {
-        if (kind == ContextKind.Drive)      // the icon in the address bar: the menu of the drive the panel is on
+        var root = System.IO.Path.GetPathRoot(pane.Path) ?? "";
+        switch (QuickMenu.Which(kind, pane.InOnline, pane.InZip, pane.InResults, root.Length > 0))
         {
-            if (pane.InOnline || pane.InZip || pane.InResults || System.IO.Path.GetPathRoot(pane.Path) is not { Length: > 0 } root) return;
-            ShowQuick(pane, screen, new Entry { IsDir = true, IsDrive = true, Name = root, Stem = root, Ext = "" });
-            return;
+            case MenuKind.Drive: ShowQuick(pane, screen, new Entry { IsDir = true, IsDrive = true, Name = root, Stem = root, Ext = "" }); break;
+            case MenuKind.Quick: ShowQuick(pane, screen); break;
+            case MenuKind.Shell: ShowShell(pane, screen, kind); break;
         }
-        if (kind == ContextKind.Quick || pane.InOnline) ShowQuick(pane, screen); else ShowShell(pane, screen, kind);
     }
 
     private void ShowQuick(PaneView pane, Point screen, Entry? driveEntry = null)
@@ -133,8 +133,8 @@ internal sealed partial class MainForm
         // which rows there are is QuickMenu's rule; here they are only drawn and run
         bool drive = onItem && cur!.IsDrive;
         var at = At(pane, targets, clip: true);
-        var account = !drive && pane.InOnline ? OnlineServices.SignedAccount(pane.Path) : null;
-        var git = drive || pane.InOnline || pane.InZip ? new List<GitEntry>() : GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf);
+        var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
+        var git = QuickMenu.AsksGit(drive, pane.InOnline, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
         var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name)));
         foreach (var row in rows)
         {
@@ -238,17 +238,12 @@ internal sealed partial class MainForm
     {
         if (pane.Where.Refusal is { } why) { pane.ShowMessage(why); return; }      // the shell knows neither archives nor OneDrive
         var cur = pane.Current;
-        List<string> paths;
         var items = QuickMenu.Aim(cur, kind != ContextKind.Directory && pane.ContextOnItem, pane.Targets);
-        if (items.Count == 0)
-        {
-            if (pane.Path.Length == 0) return;
-            paths = new List<string> { pane.Path };
-        }
-        else paths = items.Select(pane.PathOf).ToList();
-        if (paths.Select(p => Path.GetDirectoryName(p.TrimEnd('\\'))).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) { pane.ShowMessage("The Explorer menu works only for items of one folder"); return; }
+        var (paths, problem) = QuickMenu.Shell(pane.Path, items.Select(pane.PathOf).ToList());
+        if (problem != null) pane.ShowMessage(problem);
+        if (paths == null) return;
         Cursor = Cursors.AppStarting;
-        try { using var free = FolderWatch.LetGo(paths); if (ShellMenu.Show(Handle, paths, screen, (ModifierKeys & Keys.Shift) != 0)) RefreshBoth(); }
+        try { var list = paths.ToList(); using var free = FolderWatch.LetGo(list); if (ShellMenu.Show(Handle, list, screen, (ModifierKeys & Keys.Shift) != 0)) RefreshBoth(); }
         finally { Cursor = Cursors.Default; }
     }
 }
