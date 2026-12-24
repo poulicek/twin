@@ -400,10 +400,21 @@ internal sealed partial class MainForm : ThemedForm
         }
         _l.Visible = _r.Visible = _split.Visible = true; _l.Away = _r.Away = false;
         int lw = (int)((w - 2 * m - gap) * _glide.Shown);
-        _l.SetBounds(m, top, lw, ph);
-        _split.SetBounds(m + lw, top, gap, ph);
-        _r.SetBounds(m + lw + gap, top, w - 2 * m - lw - gap, ph);
+        Place(_l, m, top, lw, ph);
+        Place(_split, m + lw, top, gap, ph);
+        Place(_r, m + lw + gap, top, w - 2 * m - lw - gap, ph);
+        if (_glide.Moving) { _l.Update(); _split.Update(); _r.Update(); }
     }
+
+    // Moves without taking the old picture along: Windows would show it at the new place until the repaint, a flicker at the outer edge of a panel that grows to the left.
+    private static void Place(Control c, int x, int y, int w, int h)
+    {
+        const uint NoZOrder = 0x4, NoActivate = 0x10, NoCopyBits = 0x100;
+        if (!c.IsHandleCreated) c.SetBounds(x, y, w, h);
+        else if (c.Bounds != new Rectangle(x, y, w, h)) SetWindowPos(c.Handle, IntPtr.Zero, x, y, w, h, NoZOrder | NoActivate | NoCopyBits);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     // The division changed by itself (double click, enlarge button, view closed): the panels glide to it.
     private void Reshare()
