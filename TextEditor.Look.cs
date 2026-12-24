@@ -9,6 +9,7 @@ internal sealed partial class TextEditor
 {
     private List<string> _looks = new();      // the key of each line as it was last styled
     private int _revealed = -1;               // the line whose marks are seen (-1 = none)
+    private int _opened = -1;                 // in a table: which link of that line shows its address, the one the cursor is at (-1 = none)
     private List<MdLine> _lines = new();      // of the text _linesOf
     private string _linesOf = "\0";
     private List<int> _rules = new();         // where the drawn dividers start
@@ -22,11 +23,18 @@ internal sealed partial class TextEditor
         var lines = Lines();
         _marks.Follow(_linesOf);
         _folds.Follow(lines);
-        int reveal = _revealed;      // kept while something is being selected: over several lines, or with the mouse
-        if (_showing >= 0) reveal = LineAt(lines, _showing);
-        else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = -1;
-        else if (!Box.Held && !_box.SelectedText.Contains('\n')) reveal = LineAt(lines, _box.SelectionStart);
-        var keys = lines.Select((l, i) => (_folds.Hidden(i) ? "-" : i == reveal ? "*" : "") + l.Key).ToList();
+        PlanThumbs(lines);
+        int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
+        if (_showing >= 0) Reveal(_showing);
+        else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = opened = -1;
+        else if (!Box.Held && !_box.SelectedText.Contains('\n')) Reveal(_box.SelectionStart);
+        void Reveal(int at)
+        {
+            reveal = LineAt(lines, at);
+            var l = lines[reveal];
+            opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
+        }
+        var keys = lines.Select((l, i) => _folds.Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "")).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all)
@@ -35,7 +43,7 @@ internal sealed partial class TextEditor
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
         }
         bool was = _looks.Count - tail > head && _looks[^(tail + 1)].StartsWith('-');      // (the last of them was folded)
-        _looks = keys; _revealed = reveal;
+        _looks = keys; _revealed = reveal; _opened = opened;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
         // a selection beside hidden text is widened over it by the box: folded lines are painted with what follows, shown first and hidden last, and the
@@ -47,7 +55,7 @@ internal sealed partial class TextEditor
         {
             var folded = Enumerable.Range(head, keys.Count - tail - head).Where(_folds.Hidden).ToList();
             foreach (int i in folded) { Whole(lines[i]); _box.ShowAll(); }
-            for (int i = head; i < keys.Count - tail; i++) if (!_folds.Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2));
+            for (int i = head; i < keys.Count - tail; i++) if (!_folds.Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i));
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
             foreach (int i in folded) Hide(lines[i]);
@@ -77,15 +85,16 @@ internal sealed partial class TextEditor
     // Each table gets tab stops as wide as its widest cells: measured where the box has put the words.
     private void LineUpColumns(List<MdLine> lines)
     {
-        var stops = new List<(MdLine Row, int[] At)>();
+        var stops = new List<(MdLine Row, int[] At, int Room)>();
         // right after a repaint the box has not laid the text out and puts every character in one place: then it is made to paint first
         if (lines.Where((l, i) => l.Block == MdBlock.Table && l.Depth == 3 && !_folds.Hidden(i)).FirstOrDefault() is { } head && !Measurable(head)) _box.Refresh();
         for (int i = 0; i < lines.Count; i++)
         {
             if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3 || _folds.Hidden(i)) continue;
+            var numbers = Enumerable.Range(i, lines.Count - i).TakeWhile(k => lines[k].Block == MdBlock.Table && lines[k].Depth > 0 && (k == i || lines[k].Depth != 3)).Where(k => lines[k].Depth != 2).ToList();
             var rows = lines.Skip(i).TakeWhile((l, k) => l.Block == MdBlock.Table && l.Depth > 0 && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
             var widths = new List<int>();
-            foreach (var row in rows)
+            foreach (var (row, n) in rows.Zip(numbers))
             {
                 var bars = row.Runs.Where(r => r.Look == MdLook.Bar).Select(r => r.Start).ToList();
                 for (int c = 0; c + 1 < bars.Count; c++)
@@ -93,30 +102,31 @@ internal sealed partial class TextEditor
                     // from the pipe to the tab that ends the cell
                     int from = row.Start + bars[c], to = row.Start + Math.Max(bars[c] + 1, bars[c + 1] - 1);
                     // (tab stops are set for the ordinary size of the text)
-                    int wide = (int)Math.Ceiling((_box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X) * 100.0 / Zoom) + Px(18);
+                    int wide = (int)Math.Ceiling((_box.GetPositionFromCharIndex(to).X - _box.GetPositionFromCharIndex(from).X) * 100.0 / Zoom);
+                    wide = Math.Max(wide, Px(ThumbsWide(n, c) + 2 * Left)) + Px(18);
                     while (widths.Count <= c) widths.Add(Px(40));
                     widths[c] = Math.Max(widths[c], wide);
                 }
             }
             int at = Px(TableIndent(rows[0]));      // (tab stops count from the margin, not from a list's indent)
             var table = widths.Select(w => at += w).ToArray();
-            foreach (var row in rows) stops.Add((row, table));
+            foreach (var (row, n) in rows.Zip(numbers)) stops.Add((row, table, Room(n)));
         }
         if (stops.Count == 0) { _stops = ""; return; }
         if (!Measurable(stops[0].Row)) return;      // (nothing to measure by: the stops stay as they are)
         // selecting rows shows: only when a width or the set of rows changed
-        var now = $"{lines.Count}:" + string.Join(";", stops.Select(s => $"{lines.IndexOf(s.Row)}={string.Join(",", s.At)}"));
+        var now = $"{lines.Count}:" + string.Join(";", stops.Select(s => $"{lines.IndexOf(s.Row)}={string.Join(",", s.At)}+{s.Room}"));
         if (now == _stops) return;
         _stops = now;
         Painting(() => _box.Quietly(() =>      // (the rows it selects are no places of the cursor)
         {
             for (int i = 0; i < stops.Count; i++)
             {
-                var (row, at) = stops[i];
+                var (row, at, room) = stops[i];
                 bool first = row.Depth == 3, last = i + 1 >= stops.Count || stops[i + 1].Row.Depth == 3;
                 _box.Select(row.Start, row.Text.Length);
                 _box.SelectionTabs = at;
-                _box.Around(Twips(first ? Pad + Margin : Pad), Twips(last ? Pad + Margin : Pad));
+                _box.Around(Twips(first ? Pad + Margin : Pad), Twips((last ? Pad + Margin : Pad) + room));
             }
         }, frozen: false));
         _listStands = null;
@@ -175,11 +185,12 @@ internal sealed partial class TextEditor
             }
         }
         PlaceList();
-        while (_box.Controls.Count - (_list == null ? 0 : 1) < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
+        PlaceThumbs();
+        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
         int n0 = 0;
         foreach (Control line in _box.Controls)
         {
-            if (line == _list) continue;
+            if (line == _list || line is ThumbView) continue;
             int i = n0++;
             if (i >= wanted.Count) { line.Visible = false; continue; }
             if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
@@ -384,7 +395,8 @@ internal sealed partial class TextEditor
         _box.Format(null, 0, null, null, MdLook.Mark);
     }
 
-    private void Paint(MdLine l, bool reveal)
+    // `room`: below it, for thumbnails.
+    private void Paint(MdLine l, bool reveal, int room)
     {
         var p = Theme.P;
         bool table = l.Block == MdBlock.Table && l.Depth > 0, rule = table && l.Depth == 2;
@@ -399,6 +411,7 @@ internal sealed partial class TextEditor
         bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
         _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
+        if (room > 0 && !table) _box.Around(0, Twips(room));
         _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
         // a number or an emoji hangs before the column where the words of every item of this level begin, bulleted ones and further lines too
@@ -419,8 +432,11 @@ internal sealed partial class TextEditor
         {
             if (r.Length == 0) continue;
             _box.Select(l.Start + r.Start, r.Length);
-            // in a table nothing may take less room than it has in the source, or the columns would not line up: what is not seen is painted out
-            if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
+            // a link in a table: its address is not there but for the cursor at it (the columns go by what is seen)
+            if (table && r.Look == MdLook.Mark && Array.FindIndex(l.Hrefs, h => r.Start == h.Start || r.Start == h.Words + h.WordsLength && r.Start + r.Length == h.End) is var href and >= 0)
+                _box.Format(null, 0, p.Dim, null, reveal && href == _opened ? MdLook.None : MdLook.Mark);
+            // other marks in a table keep their room, so that a column does not jump when the cursor comes: they are painted out
+            else if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));

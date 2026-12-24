@@ -93,6 +93,7 @@ internal sealed partial class PaneView
             _editor.StatusChanged += () => { SyncTitle(); Invalidate(); };
             _editor.Enter += (_, _) => ViewEntered();
             _editor.Converted += Converted;
+            _editor.LinkOpened += OpenLink;
             _editor.EditLargeAsked += () => _of?.EditLarge();
             _editor.EditingEnded += EditingOver;
             _editor.CtrlWheel += () => base.OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0));      // (told as the wheel over this panel)

@@ -19,7 +19,7 @@ internal sealed class HelpDialog : ThemedForm
             }),
             new Sec("Shown by F3, while it is active (Tab, click)", new[]
             {
-                ("Ctrl+1 … 9", "Editing a text: emoji (in place of an item's bullet)"), ("Ctrl+Alt+1 … 3", "Editing Markdown: headings"), ("Ctrl + wheel", "Zoom"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"), ("Tab", "To the list and back"), ("Esc", "Close"),
+                ("Ctrl+1 … 9", "Editing a text: emoji (in place of an item's bullet)"), ("Ctrl+Alt+1 … 3", "Editing Markdown: headings"), ("Ctrl + click", "Editing Markdown: open the link (reading: a click)"), ("Ctrl + wheel", "Zoom"), ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"), ("Tab", "To the list and back"), ("Esc", "Close"),
             }),
         },
         new[]

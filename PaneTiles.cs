@@ -299,11 +299,7 @@ internal sealed partial class PaneView
         using (var b = new SolidBrush(Theme.Blend(p.Field, p.Text, 0.03))) g.FillPath(b, path);
         if (pic != null)
         {
-            var bmp = pic.Bmp; int turn = pic.Turn; float bw = pic.Width, bh = pic.Height;
-            float k = Math.Max(r.Width / bw, r.Height / bh);      // the picture fills the tile, the middle of it
-            using var tb = new TextureBrush(bmp, WrapMode.Clamp);
-            tb.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f); tb.RotateTransform(turn); tb.ScaleTransform(k, k); tb.TranslateTransform(-bmp.Width / 2f, -bmp.Height / 2f);
-            g.FillPath(tb, path);
+            pic.Fill(g, path, r);
         }
         else
         {

@@ -71,6 +71,7 @@ internal sealed partial class TextEditor
     // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
     private bool Pressed(Point p)
     {
+        if (PressedLink(p)) return true;
         if (PartAt(p) is not var (n, arrow)) return false;
         _box.Focus();
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }

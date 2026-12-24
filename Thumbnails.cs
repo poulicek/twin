@@ -14,6 +14,15 @@ internal sealed class Picture
     public Picture(Bitmap bmp, int turn) { Bmp = bmp; Turn = turn; }
     public int Width => Turn == 0 ? Bmp.Width : Bmp.Height;
     public int Height => Turn == 0 ? Bmp.Height : Bmp.Width;
+
+    // Upright, filling `path` (whose bounds are `r`) with the middle of it.
+    public void Fill(Graphics g, System.Drawing.Drawing2D.GraphicsPath path, Rectangle r)
+    {
+        float k = Math.Max(r.Width / (float)Width, r.Height / (float)Height);
+        using var paint = new TextureBrush(Bmp, System.Drawing.Drawing2D.WrapMode.Clamp);
+        paint.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f); paint.RotateTransform(Turn); paint.ScaleTransform(k, k); paint.TranslateTransform(-Bmp.Width / 2f, -Bmp.Height / 2f);
+        g.FillPath(paint, path);
+    }
 }
 
 // Where thumbnails and shapes come from: the shell and the online services in Twin (ShellThumbnail), a fake in the tests. Blocking calls for a pool thread.

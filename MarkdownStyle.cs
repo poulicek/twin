@@ -11,10 +11,17 @@ internal readonly record struct MdRun(int Start, int Length, MdLook Look);      
 
 internal readonly record struct MdSign(int Start, int Length, int End);      // the emoji a bulleted item begins with, shown in place of the bullet; End: behind the spaces after it
 
+// A link: all of it, the words that are seen, and where it leads. A bare address in the text is its own words.
+internal readonly record struct MdHref(int Start, int Length, int Words, int WordsLength, string Address)
+{
+    public int End => Start + Length;
+}
+
 internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, MdRun[] Runs, int In = 0, MdSign? Sign = null)      // In: a table inside so many list items
 {
     // Lines that look alike have equal keys (where they are does not matter).
     public string Key => $"{(int)Block}:{Depth}:{In}:{Text}";
+    public MdHref[] Hrefs { get; init; } = [];
 }
 
 // How Markdown source is shown formatted while it stays the very same text: for each line its kind and which stretches are marks, bold, italic, code or
@@ -38,7 +45,7 @@ internal static class MarkdownStyle
         foreach (var line in text.Split('\n'))
         {
             var t = line.TrimStart();
-            var runs = new List<MdRun>();
+            var runs = new List<MdRun>(); var hrefs = new List<MdHref>();
             var block = MdBlock.Text; int depth = 0, inside = 0; MdSign? sign = null;
             if (fence.Length > 0)
             {
@@ -52,7 +59,7 @@ internal static class MarkdownStyle
             {
                 block = h.Groups[1].Length switch { 1 => MdBlock.Heading1, 2 => MdBlock.Heading2, _ => MdBlock.Heading3 };
                 runs.Add(new(0, h.Length, MdLook.Mark));
-                Inline(line, h.Length, runs);
+                Inline(line, h.Length, runs, hrefs);
             }
             else if (Ruler.IsMatch(t.TrimEnd())) block = MdBlock.Rule;
             else if (t.StartsWith('|')) { block = MdBlock.Table; if (line.Length - t.Length >= 2) inside = levels.Count; }
@@ -66,19 +73,19 @@ internal static class MarkdownStyle
                 // the paragraph is indented and draws the dot: what made the level is never seen
                 if (bullet) runs.Add(new(0, i.Length, MdLook.Mark | MdLook.Stays));
                 else if (i.Groups[1].Length > 0) runs.Add(new(0, i.Groups[1].Length, MdLook.Mark | MdLook.Stays));
-                Inline(line, i.Length, runs);
+                Inline(line, i.Length, runs, hrefs);
                 if (bullet) sign = Sign(line, i.Length, runs);
             }
-            else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs); }
+            else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs, hrefs); }
             else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && (res[^1].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation || res[^1].In > 0))
             {
                 block = MdBlock.Continuation; depth = Math.Min(6, levels.Count - 1);
                 runs.Add(new(0, line.Length - t.Length, MdLook.Mark | MdLook.Stays));
-                Inline(line, line.Length - t.Length, runs);
+                Inline(line, line.Length - t.Length, runs, hrefs);
             }
-            else Inline(line, 0, runs);
+            else Inline(line, 0, runs, hrefs);
             if (t.Length > 0 && inside == 0 && block is not (MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)) levels.Clear();
-            res.Add(new(start, line, block, depth, runs.ToArray(), inside, sign));
+            res.Add(new(start, line, block, depth, runs.ToArray(), inside, sign) { Hrefs = hrefs.ToArray() });
             start += line.Length + 1;
         }
         Tables(res);
@@ -95,15 +102,15 @@ internal static class MarkdownStyle
             for (int k = i; k < res.Count && res[k].Block == MdBlock.Table; k++)
             {
                 var l = res[k];
-                var runs = new List<MdRun>();
+                var runs = new List<MdRun>(); var hrefs = new List<MdHref>();
                 if (k == i + 1) runs.Add(new(0, l.Text.Length, MdLook.Mark | MdLook.Stays));      // (Markdown wants the line; nothing is seen of it)
                 else
                 {
                     if (l.In > 0 && l.Text.Length > l.Text.TrimStart().Length) runs.Add(new(0, l.Text.Length - l.Text.TrimStart().Length, MdLook.Mark | MdLook.Stays));
-                    Inline(l.Text, 0, runs);
+                    Inline(l.Text, 0, runs, hrefs);
                     foreach (Match m in Bar.Matches(l.Text)) runs.Add(new(m.Index, 1, MdLook.Bar));
                 }
-                res[k] = l with { Depth = k == i ? 3 : k == i + 1 ? 2 : 1, Runs = runs.ToArray() };
+                res[k] = l with { Depth = k == i ? 3 : k == i + 1 ? 2 : 1, Runs = runs.ToArray(), Hrefs = hrefs.ToArray() };
             }
             while (i + 1 < res.Count && res[i + 1].Block == MdBlock.Table) i++;
         }
@@ -120,8 +127,8 @@ internal static class MarkdownStyle
         return new(at, emoji.Length, end);
     }
 
-    // Code first (nothing inside it counts), then links, then bold, italic and struck text.
-    private static void Inline(string line, int from, List<MdRun> runs)
+    // Code first (nothing inside it counts), then links and bare addresses, then bold, italic and struck text.
+    private static void Inline(string line, int from, List<MdRun> runs, List<MdHref> hrefs)
     {
         var rest = line.ToCharArray();
         Array.Fill(rest, ' ', 0, from);
@@ -138,7 +145,19 @@ internal static class MarkdownStyle
             runs.Add(new(m.Index, words.Index - m.Index, MdLook.Mark));
             runs.Add(new(words.Index, words.Length, MdLook.Link));
             runs.Add(new(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length, MdLook.Mark));
+            hrefs.Add(new(m.Index, m.Length, words.Index, words.Length, Title.Replace(m.Groups[2].Value.Trim(), "").TrimStart('<').TrimEnd('>')));
             Blank(m.Index, words.Index - m.Index); Blank(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length);
+        }
+        foreach (Match m in Bare.Matches(new string(rest)))
+        {
+            if (hrefs.Exists(h => m.Index < h.End && h.Start < m.Index + m.Length)) continue;
+            var address = m.Value;
+            // (what ends the sentence or closes the bracket around it is not the address's)
+            while (address.Length > 0 && (".,;:!?'*_~".Contains(address[^1]) || address[^1] == ')' && address.Count(c => c == ')') > address.Count(c => c == '('))) address = address[..^1];
+            if (address.EndsWith("//", StringComparison.Ordinal) || address.Length < 5) continue;
+            runs.Add(new(m.Index, address.Length, MdLook.Link));
+            hrefs.Add(new(m.Index, address.Length, m.Index, address.Length, address.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + address : address));
+            Blank(m.Index, address.Length);
         }
         for (int pass = 0; pass < 3; pass++)      // (bold around italic: found one after the other)
             foreach (Match m in Emphasis.Matches(new string(rest)))
@@ -162,6 +181,8 @@ internal static class MarkdownStyle
     internal static readonly Regex Item = new(@"^(\s*)(?:([-*+]|\d{1,3}[.)])([ \t]+)|(?<2>" + Dash + ")(?<3>))");
     private static readonly Regex Quote = new(@"^\s{0,3}>\s?(?:>\s?)*");
     private static readonly Regex CodeSpan = new(@"`[^`]+`");
-    private static readonly Regex Link = new(@"!?\[([^\]]*)\]\([^)]*\)");
+    private static readonly Regex Link = new(@"!?\[([^\]]*)\]\((<[^<>]*>[^()]*|(?:[^()]|\([^()]*\))*)\)");
+    private static readonly Regex Title = new(@"\s+(?:""[^""]*""|'[^']*')$");
+    private static readonly Regex Bare = new(@"(?<![\w@/.])(?:https?://|www\.)[^\s<>|""`\u0001]+", RegexOptions.IgnoreCase);
     private static readonly Regex Emphasis = new(@"(?<![\w*~])(\*\*\*|\*\*|\*|___|__|_|~~)(?=\S)(.+?)(?<=\S)\1(?![\w*~])");
 }

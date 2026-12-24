@@ -15,7 +15,7 @@ internal sealed partial class TextEditor
     public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
     public bool Typing => ContainsFocus && (_edits && !_box.ReadOnly || Finding);      // the keys are text
 
-    private void Lock() => _box.ReadOnly = _doc == null || !_edits;
+    private void Lock() => _box.ReadOnly = _doc == null || !_edits || _storing;
 
     // Edits the text and takes the keys. The cursor stays where it was (out of sight: it goes to what is seen), or goes `toEnd`. A text that cannot be edited only takes the keys.
     public void BeginEdit(bool toEnd = false)
@@ -32,7 +32,7 @@ internal sealed partial class TextEditor
     // Back to reading; what was typed is saved.
     public void EndEditing()
     {
-        if (!_edits || _converting) return;
+        if (!_edits || _converting || _storing) return;
         _box.Focus();      // (first: the replacing row goes)
         _edits = false;
         if (!_loading) Lock();

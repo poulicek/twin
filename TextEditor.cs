@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
 // and Markdown files are both formatted as Markdown (TextFile.IsMarkdown, TextEditor.Look); anything else would be shown as it is. It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
-// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom, links: TextEditor.Links, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -25,7 +25,7 @@ internal sealed partial class TextEditor : Control
     private int _load;                        // counts the files asked for: a late one is dropped
 
     public event Action? StatusChanged;
-    public event Action<string>? Lost;                  // what has to be told about the file that was left (where its text was kept)
+    public event Action<string>? Lost;                  // what has to be told: of the file that was left (where its text was kept), of files not attached
     public string Status { get; private set; } = "";
     public bool Changed => _doc?.Changed == true;       // there is something to discard
     internal RichTextBox Input => _box;
@@ -35,9 +35,10 @@ internal sealed partial class TextEditor : Control
     {
         _box.TextChanged += (_, _) => Typed();
         _box.SelectionChanged += (_, _) => CursorMoved();
-        _box.Released += () => { CursorMoved(); MenuByClick(); };
+        _box.Released += () => { CursorMoved(); MenuByClick(); OpenByClick(); };
         _box.Pressed = Pressed;
-        _box.Hand = p => PartAt(p) != null;
+        _box.Hand = p => PartAt(p) != null || Follows(LinkAt(p));
+        _pictures.Loaded += ThumbsLoaded;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
         _box.EmojiSeen = EmojiSeen;
@@ -61,7 +62,7 @@ internal sealed partial class TextEditor : Control
         Theme.Changed += Colors;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
 
     // The cursor is kept out of the unseen beginning of a list item, and its line shows its marks. Not while the mouse button is held: that would
     // break what is being selected.
@@ -94,6 +95,7 @@ internal sealed partial class TextEditor : Control
         var folds = path == _path ? _folds : new();
         int load = ++_load;
         _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
+        ForgetThumbs();
         Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
         var before = Pending(path);
         var (doc, why, shown) = await Task.Run(async () =>
@@ -230,6 +232,7 @@ internal sealed partial class TextEditor : Control
     public async Task Rename(string from, string to, Action move)
     {
         if (_converting) throw new IOException("The file is being converted");
+        if (_storing) throw new IOException("Files are being attached to it");
         var doc = _path == from ? _doc : null;
         void Go() { if (doc != null) doc.Move(TextStores.For(to), move); else move(); }
         if (OnlinePath.Is(from))
@@ -308,6 +311,7 @@ internal sealed partial class TextEditor : Control
         Clip(Rectangle.Intersect(_clip, seen));
         _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
         Clip(seen);
+        if (_thumbs.Count > 0) Restyle();      // (they stand in rows as wide as the text)
     }
 
     private Rectangle _clip;      // the part of the box that is seen
@@ -344,6 +348,7 @@ internal sealed partial class TextEditor : Control
         public event Action<Point>? MenuAsked;
         public Func<Point, bool>? Pressed, Hand;      // the left button went down there: true = the box does not hear of it; there it can be pressed
         public event Action<int>? Zooming;      // Ctrl + wheel
+        public Point ReleasedAt;      // where the button came up (or went down, when the box took the release itself)
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
 
         protected override void WndProc(ref Message m)
@@ -377,6 +382,7 @@ internal sealed partial class TextEditor : Control
             if (held) Dragging++;
             try { if (m.Msg == 0x0F /* WM_PAINT */) PaintWithEmoji(ref m); else base.WndProc(ref m); }
             finally { if (held) Dragging--; }
+            if (m.Msg is 0x201 or 0x202 or 0x203) ReleasedAt = new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16));
             switch (m.Msg)
             {
                 case 0x202 /* button up */: Released?.Invoke(); break;

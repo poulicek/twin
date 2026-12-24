@@ -1,0 +1,47 @@
+using System.Diagnostics;
+
+namespace Twin;
+
+// PaneView: opens what a link or thumbnail in a shown text leads to (TextEditor.Links), as Enter on the file would: a file with its program, a folder in
+// the list. A text may come from anybody, so what would run a program, and an address of another program, is asked about first.
+internal sealed partial class PaneView
+{
+    private async void OpenLink(LinkKind kind, string target)
+    {
+        var list = _of ?? this;
+        try
+        {
+            if (kind == LinkKind.Web) { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return; }
+            if (kind == LinkKind.Other)
+            {
+                if (DarkDialog.Confirm(FindForm()!, "Open link", $"The link opens another program:\n\n{target}", "Open")) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+                return;
+            }
+            if (OnlinePath.Is(target))
+            {
+                if (!OnlineServices.Of(target).Ready(target)) { list.ShowMessage("Not signed in"); return; }
+                List<Entry> listed;
+                using (list.Busy("Opening " + OnlinePath.Leaf(target) + "…")) listed = await Task.Run(() => OnlineServices.Of(target).Read(OnlinePath.Parent(target), null));
+                var e = listed.Find(x => x.Name.Equals(OnlinePath.Leaf(target), StringComparison.OrdinalIgnoreCase));
+                if (e == null) list.ShowMessage("Not found: " + target);
+                else if (e.IsDir) list.GoTo(target);
+                else if (MayRun(target)) list.OpenOnlineFile(e, target);
+                return;
+            }
+            var (file, folder) = await Task.Run(() => (File.Exists(target), Directory.Exists(target)));
+            if (folder) list.GoTo(target);
+            else if (!file) list.ShowMessage("Not found: " + target);
+            else if (MayRun(target)) Native.Open(target, System.IO.Path.GetDirectoryName(target));
+        }
+        catch (Exception ex) { list.ShowMessage(ex); }
+    }
+
+    private void GoTo(string folder)
+    {
+        if (_viewer != null) LeaveView();
+        Navigate(folder, "..");
+    }
+
+    private bool MayRun(string path) =>
+        !Native.Runs(path) || DarkDialog.Confirm(FindForm()!, "Open link", $"The link runs a program:\n\n{path}", "Run", danger: true);
+}

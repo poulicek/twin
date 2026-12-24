@@ -58,4 +58,20 @@ public class MarkdownStyleTests
         Assert.AreEqual(0, d[1].Runs.Length);
         Assert.AreEqual(4, d[1].Start);
     }
+
+    private static string Links(string line) => string.Join(" ; ", One(line).Hrefs.OrderBy(h => h.Start).Select(h => $"{line.Substring(h.Words, h.WordsLength)} -> {h.Address}"));
+
+    [TestMethod]
+    [DataRow("see [a b](http://x) and [c](d%20e.png \"title\")", "a b -> http://x ; c -> d%20e.png")] [DataRow("[a](b (1).png).", "a -> b (1).png")] [DataRow("[a](<b c>)", "a -> b c")]
+    [DataRow("go to https://x.org/a_b_(c), or (www.y.org).", "https://x.org/a_b_(c) -> https://x.org/a_b_(c) ; www.y.org -> https://www.y.org")]
+    [DataRow("[https://x.org](https://x.org)", "https://x.org -> https://x.org")] [DataRow("`https://x.org` https://", "")] [DataRow("**https://x.org**", "https://x.org -> https://x.org")]
+    [DataRow("- [a](b)", "a -> b")]
+    public void Links_and_bare_addresses(string line, string links) => Assert.AreEqual(links, Links(line));
+
+    [TestMethod] public void A_bare_address_has_no_marks_and_no_emphasis_in_it()
+    {
+        var l = One("https://x.org/_a_/*b*");
+        Assert.AreEqual(("", "https://x.org/_a_/*b"), (Marks(l), With(l, MdLook.Link)));
+        Assert.AreEqual(0, l.Runs.Count(r => r.Look == MdLook.Italic));
+    }
 }

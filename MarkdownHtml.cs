@@ -130,20 +130,12 @@ internal static class MarkdownHtml
         for (int i = a; i < b; i++)
         {
             if ((looks[i] & MdLook.Mark) != 0) continue;
-            var to = (looks[i] & MdLook.Link) != 0 ? Address(l.Text, i) : "";
+            var to = (looks[i] & MdLook.Link) != 0 ? l.Hrefs.FirstOrDefault(h => i >= h.Words && i < h.Words + h.WordsLength).Address ?? "" : "";
             if (looks[i] != look || to != href) { Flush(); look = looks[i]; href = to; }
             part.Append(l.Text[i]);
         }
         Flush();
         return res.ToString();
-    }
-
-    // of the link whose words stand at `at`
-    private static string Address(string line, int at)
-    {
-        int open = line.IndexOf("](", at, StringComparison.Ordinal);
-        int close = open < 0 ? -1 : line.IndexOf(')', open + 2);
-        return close < 0 ? "" : line[(open + 2)..close].Split(' ')[0];
     }
 
     // The bytes of the "HTML Format" clipboard format: a header with the places (in bytes) of the whole and of the fragment.

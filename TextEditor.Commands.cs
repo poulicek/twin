@@ -142,16 +142,6 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    // text is pasted as text, never with a look of its own
-    private void Paste()
-    {
-        if (!Writable || !Clipboard.ContainsText()) return;
-        var text = Clipboard.GetText().Replace("\r\n", "\n");
-        ClearCells();
-        if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ").Replace("|", "\\|")); return; }      // (into one cell)
-        Insert(_markdown ? MarkdownTable.ToView(text) : text);
-    }
-
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (SwitchKey(keyData)) return true;
@@ -242,7 +232,7 @@ internal sealed partial class TextEditor
         }
         _box.Focus();
         using var m = new NativeMenu();
-        if (!AddSpelling(m, click)) AddEditing(m);
+        if (!AddSpelling(m, click)) { AddLink(m, click); AddEditing(m); }
         m.Show(FindForm()?.Handle ?? Handle, screen);
     }
 

@@ -15,6 +15,7 @@ internal sealed partial class TextEditor
         if (percent == Zoom) return;
         Zoom = percent;
         Painting(() => _box.Quietly(() => _box.ZoomFactor = percent / 100f, frozen: false));
+        if (_thumbs.Count > 0) Restyle();
         if (_markdown) { _stops = ""; LineUpColumns(Lines()); }      // (letters do not grow evenly)
         PlaceRules(); UpdateBar(); Spell(); Light();
         Invalidate();
