@@ -180,6 +180,7 @@ internal sealed partial class PaneView : Control
         _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         _rowH = Px(26); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
         _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
+        _wSort = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width) + Px(13) + Px(18);
         ApplyEditTheme();
     }
 
@@ -210,19 +211,20 @@ internal sealed partial class PaneView : Control
     private bool ShowSize => (_cols & Cols.Size) != 0;          // friendly size (KB / MB)
     private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
-    private int Gutter => Tiles ? 0 : _items.Count > VisRows ? Px(12) : 0;
+    private int Gutter => GutterAt(RowsTop);
+    private int GutterAt(int top) => Tiles ? 0 : _items.Count > RowsFrom(top) ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
     private bool ShowGit => (_cols & Cols.Git) != 0;
 
-    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
+    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button and the header goes at the same width
     private Cols WantedCols()
     {
         bool results = InResults;
         var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
-        int room = Width - Px(20) - Gutter - Px(26) - Px(260);
+        int room = Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);      // (as if the header were there: it must not depend on what is decided here)
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
         int used = 0; var res = (Cols)0;
@@ -238,7 +240,7 @@ internal sealed partial class PaneView : Control
 
     private void Relayout()
     {
-        _gutter = Gutter; _cols = WantedCols();
+        _cols = WantedCols(); _gutter = Gutter;      // (in this order: whether there is a header decides how many rows fit)
         int x = Width - Px(20) - _gutter;
         _xAttr = ShowAttr ? x - _wAttr : x; if (ShowAttr) x = _xAttr;
         _xTime = ShowTime ? x - _wTime : x; if (ShowTime) x = _xTime;
@@ -250,11 +252,16 @@ internal sealed partial class PaneView : Control
         _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
         PlaceAddress();
+        if (_edit.Visible && _renaming && RowsTop != _editTop) { _edit.Top += RowsTop - _editTop; _editBox.Y += RowsTop - _editTop; }      // (the field of a name stays on its row)
+        _editTop = RowsTop;
     }
 
-    private int RowsTop => _barH + _hdrH;
+    private int _editTop;      // RowsTop as it was laid out last
+    private bool HasHeader => ListHeader.Shown(Tiles, _nameOnly, Width, SortingWidth);
+    private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
-    private int VisRows => Math.Max(1, RowsHeight / _rowH);
+    private int VisRows => RowsFrom(RowsTop);
+    private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (HandBack()) return; Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }

@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; var p = Theme.P;
-        if (Gutter != _gutter || WantedCols() != _cols) Relayout();
+        if (WantedCols() != _cols || Gutter != _gutter || _nameOnly != Narrow) Relayout();
         SyncFull();
         if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);
@@ -183,6 +183,7 @@ internal sealed partial class PaneView
 
     private void DrawHeader(Graphics g, Palette p)
     {
+        if (!HasHeader) return;
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
