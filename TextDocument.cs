@@ -20,7 +20,7 @@ internal sealed class TextDocument
 {
     public const int MaxBytes = 2 << 20;
 
-    private readonly ITextStore _store;
+    private ITextStore _store;
     private readonly byte[] _original;
     private byte[] _stored;                 // what the store has, as far as this document knows
     private readonly Encoding _encoding;
@@ -96,6 +96,9 @@ internal sealed class TextDocument
             catch (Exception ex) { return new(SaveResult.Failed, ex.Message); }
         }
     }
+
+    // The file gets another name (`move` does it): never during a save, and what is typed goes to `store` from then on. Blocks.
+    public void Move(ITextStore store, Action move) { lock (_saving) { move(); _store = store; } }
 
     // The last save. "" = the file has the text; else what is to be told, with where the copy of the text went.
     public string Finish(string name, string keepIn)

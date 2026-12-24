@@ -104,7 +104,7 @@ internal sealed partial class PaneView : Control
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
     public Entry? Current => _list.Current;
-    public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true;      // a text box has the keys
+    public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true || TitleFocused;      // a text box has the keys
     public bool QuickActive => _qs.Length > 0;
     public bool ContextOnItem { get; private set; }
     public string FilterText => _filterText;
@@ -138,7 +138,7 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _msgTimer = new() { Interval = 4000 };
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 400 };
     private readonly FolderWatch _watch;
-    private readonly List<(Rectangle R, string Path)> _crumbs = new();
+    private readonly List<(Rectangle R, string Path, string Tip)> _crumbs = new();      // Tip: what is not to be seen of it ("" = nothing)
     private int _hoverCrumb = -1, _hoverBtn = -1;
     private bool _dragThumb, _hoverThumb;
     private int _dragY, _dragTop;
@@ -186,6 +186,7 @@ internal sealed partial class PaneView : Control
     private void ApplyEditTheme()
     {
         var p = Theme.P;
+        BackColor = p.Back;      // (the field of the title is cleared with it)
         _edit.Font = _font;
         _edit.BackColor = _sbox.BackColor = p.Field;
         _edit.ForeColor = _sbox.ForeColor = p.Text;
@@ -209,19 +210,20 @@ internal sealed partial class PaneView : Control
     private bool ShowSize => (_cols & Cols.Size) != 0;          // friendly size (KB / MB)
     private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
-    private int Gutter => Tiles ? 0 : _items.Count > VisRows ? Px(12) : 0;
+    private int Gutter => GutterAt(RowsTop);
+    private int GutterAt(int top) => Tiles ? 0 : _items.Count > RowsFrom(top) ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
     private bool ShowGit => (_cols & Cols.Git) != 0;
 
-    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
+    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button and the header goes at the same width
     private Cols WantedCols()
     {
         bool results = InResults;
         var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
-        int room = Width - Px(20) - Gutter - Px(26) - Px(260);
+        int room = Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);      // (as if the header were there: it must not depend on what is decided here)
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
         int used = 0; var res = (Cols)0;
@@ -237,7 +239,7 @@ internal sealed partial class PaneView : Control
 
     private void Relayout()
     {
-        _gutter = Gutter; _cols = WantedCols();
+        _cols = WantedCols(); _gutter = Gutter;      // (in this order: whether there is a header decides how many rows fit)
         int x = Width - Px(20) - _gutter;
         _xAttr = ShowAttr ? x - _wAttr : x; if (ShowAttr) x = _xAttr;
         _xTime = ShowTime ? x - _wTime : x; if (ShowTime) x = _xTime;
@@ -249,11 +251,16 @@ internal sealed partial class PaneView : Control
         _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
         _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
         PlaceAddress();
+        if (_edit.Visible && _renaming && RowsTop != _editTop) { _edit.Top += RowsTop - _editTop; _editBox.Y += RowsTop - _editTop; }      // (the field of a name stays on its row)
+        _editTop = RowsTop;
     }
 
-    private int RowsTop => _barH + _hdrH;
+    private int _editTop;      // RowsTop as it was laid out last
+    private bool HasHeader => !_nameOnly;      // (list and tiles alike)
+    private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
-    private int VisRows => Math.Max(1, RowsHeight / _rowH);
+    private int VisRows => RowsFrom(RowsTop);
+    private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (HandBack()) return; Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }

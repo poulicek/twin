@@ -1,5 +1,17 @@
 namespace Twin.Tests;
 
+// What a place is called where only its own name is shown (the title, the way up in a narrow panel).
+[TestClass]
+public class PlaceTitleTests
+{
+    [TestMethod] public void The_way_up_is_named_by_where_it_leads()
+    {
+        static string Up(string path) => PaneLocation.TitleOf(PaneLocation.ParentOf(path)!);
+        Assert.AreEqual("a", Up(@"C:\a\b")); Assert.AreEqual(@"C:\", Up(@"C:\a")); Assert.AreEqual("This PC", Up(@"C:\"));
+        Assert.AreEqual("OneDrive", Up(@"onedrive:\a")); Assert.AreEqual("a", Up(@"onedrive:\a\b"));
+    }
+}
+
 // Where a panel goes and what its list keeps: overlapping requests, Back / Forward, cursor and marks.
 [TestClass]
 public class NavigationTests

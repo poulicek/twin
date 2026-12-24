@@ -11,7 +11,7 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private enum ViewButton { None, Close, Enlarge, Find, Edit, Discard, ZoomOut, ZoomReset, ZoomIn }
+    private enum ViewButton { None, Close, Enlarge, Find, Edit, Discard, New, ZoomOut, ZoomReset, ZoomIn }
     private Rectangle _rClose, _rEnlarge, _rFind, _rEdit;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
@@ -37,6 +37,7 @@ internal sealed partial class PaneView
     public void CloseFull()
     {
         if (_viewer is not { } v) return;
+        _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
         _viewer = null; v._of = null; _inView = false; v._hoverView = ViewButton.None;
         v.ResetPicture();
@@ -96,6 +97,7 @@ internal sealed partial class PaneView
     // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
     private bool FullKey(Keys keyData)
     {
+        if ((keyData is Keys.F2 or (Keys.Control | Keys.F2) || keyData == Keys.Enter && _inView) && NewText()) return true;      // (in the list Enter goes up)
         if (keyData == (Keys.Control | Keys.F2)) return EditLarge();
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
         if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
@@ -126,6 +128,7 @@ internal sealed partial class PaneView
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.KindOf(it);
+        _rNew = Rectangle.Empty;
         DrawViewHead(g, p, it?.Name ?? "", kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
@@ -139,6 +142,12 @@ internal sealed partial class PaneView
         if (sized) TextRenderer.DrawText(g, $"{it!.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         _picFit = Size.Empty;
         if (area.Width <= 0 || area.Height <= 0) return true;
+        if (kind == FullKind.New)
+        {
+            Thumbnails.Shared.OnScreen(_fullOwner, []);
+            DrawNew(g, p, area);
+            return true;
+        }
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -178,7 +187,7 @@ internal sealed partial class PaneView
         return true;
     }
 
-    private void DrawNothing(Graphics g, Palette p, Rectangle area) => TextRenderer.DrawText(g, "No thumbnail", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    private void DrawNothing(Graphics g, Palette p, Rectangle area) => TextRenderer.DrawText(g, "No preview", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
     // From the right: the ×, enlarge (with two panels), over a text find and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
@@ -192,12 +201,12 @@ internal sealed partial class PaneView
     }
     private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rFind, _rEdit }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
-    // The header, in the place of the list's address row: the item's name (the find bar lies over it while it is open) and the buttons; the × always closes the view.
+    // The header, in the place of the list's address row: the item's name (over a text that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
     {
         PlaceViewButtons(text);
         int top = _rClose.Top, left = Px(16), right = ViewButtonsLeft - Px(6);
-        if (right > left) TextRenderer.DrawText(g, name, _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
+        if (right > left && _title is not { Visible: true }) TextRenderer.DrawText(g, name, _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
         Gfx.Line(g, p.Stroke, Px(8), _barH - 1, Width - Px(8), _barH - 1);
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false)
         {
@@ -212,7 +221,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -226,6 +235,7 @@ internal sealed partial class PaneView
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
+            case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.ZoomOut or ViewButton.ZoomIn or ViewButton.ZoomReset: ClickZoom(b); break;
             default: return false;
         }
@@ -246,6 +256,7 @@ internal sealed partial class PaneView
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
+            ViewButton.New => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
             ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",

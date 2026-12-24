@@ -55,6 +55,18 @@ public class TextDocumentTests
         CollectionAssert.AreEqual(U("theirs"), s.Bytes);
     }
 
+    [TestMethod] public void Under_another_name_the_text_goes_on_and_can_still_be_taken_back()
+    {
+        var (s, d) = Open(U("a")); d.Edit("b");
+        var to = new Store(s.Bytes);
+        Assert.ThrowsExactly<IOException>(() => d.Move(to, () => throw new IOException("in use")));
+        d.Save(); Assert.AreEqual(1, s.Writes, "not renamed: the file it was");
+        d.Move(to, () => to.Bytes = s.Bytes);
+        d.Edit("c"); Assert.AreEqual(SaveResult.Saved, d.Save().Result);
+        CollectionAssert.AreEqual(U("c"), to.Bytes); Assert.AreEqual(1, s.Writes);
+        Assert.IsTrue(d.Changed); Assert.AreEqual("a", d.OriginalText);
+    }
+
     [TestMethod] public void What_cannot_be_saved_is_kept_as_a_copy()
     {
         var dir = Directory.CreateTempSubdirectory("twin-keep").FullName;

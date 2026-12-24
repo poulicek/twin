@@ -51,7 +51,7 @@ internal sealed partial class TextEditor
     // A text file gets its first Markdown: it is made a Markdown file, then changed.
     private async Task Convert(MdChange change)
     {
-        if (_converting || _doc is not { } doc) return;
+        if (_converting || _moving || _doc is not { } doc) return;
         _converting = true;
         _box.ReadOnly = true;      // (what was typed now would stay in the old text)
         try

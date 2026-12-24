@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; var p = Theme.P;
-        if (Gutter != _gutter || WantedCols() != _cols) Relayout();
+        if (WantedCols() != _cols || Gutter != _gutter || _nameOnly != Narrow) Relayout();
         SyncFull();
         if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);
@@ -151,7 +151,7 @@ internal sealed partial class PaneView
         {
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, cut, Px(4));
             Gfx.Glyph(g, "\uE712", _icons, cut, p.Dim);
-            if (live) _crumbs.Add((cut, parts[start - 1].Path));
+            if (live) _crumbs.Add((cut, parts[start - 1].Path, Native.Plain(parts[start - 1].Path)));
         }
         for (int i = start; i < parts.Count; i++)
         {
@@ -168,7 +168,7 @@ internal sealed partial class PaneView
             if (live && !moves && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
             TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), c, Gfx.Cell | keepClip);
             g.Restore(st);
-            if (live) _crumbs.Add((r, parts[i].Path));
+            if (live) _crumbs.Add((r, parts[i].Path, r.Width < widths[i] ? parts[i].Label : ""));
         }
         if (wiping && shownW < tailW + soft)      // the soft edge: the field colour fades in over the last `soft` pixels of what is uncovered
         {
@@ -183,6 +183,7 @@ internal sealed partial class PaneView
 
     private void DrawHeader(Graphics g, Palette p)
     {
+        if (!HasHeader) return;
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
@@ -263,11 +264,12 @@ internal sealed partial class PaneView
         }
         int tx = ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
-        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
+        string shown = it.IsUp && Narrow ? PaneLocation.TitleOf(_loc.Parent ?? "")      // (the address bar shows only this folder: the way up says where it leads)
+            : it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
-        if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, Search.Same))
+        if (cur && _qs.Length > 0 && !it.IsUp && it.Name.StartsWith(_qs, Search.Same))
         {
             var pre = shown.Substring(0, Math.Min(_qs.Length, shown.Length));
             int pw = NameText.Width(g, pre, _font);
