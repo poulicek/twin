@@ -275,6 +275,9 @@ internal sealed partial class TextEditor
     private const int Step = 5, Ink = 2;      // from one dot to the next, and how much of it is inked
     private enum Piece { Bar, Dots, Turn, Open, Folded }
 
+    // Of the lines under the item the cursor is on: the accent colour, as the cursor's row in the list.
+    internal static Color LitColor => Theme.P.Accent;
+
     // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. It paints nothing but them, also into a picture (which knows nothing of the shape).
     private sealed class ListLayer : Control
     {
@@ -338,9 +341,6 @@ internal sealed partial class TextEditor
             for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
             return _pictures[(what, size, line, paper)] = dots;
         }
-
-        // of the lines under the item the cursor is on: that of the marked items in the list
-        private static Color LitColor => Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.SelText, 0.75);
 
         private readonly Dictionary<(Piece, Size, Color, Color), List<(int X, int Y, Color Color)>> _pictures = new();
     }

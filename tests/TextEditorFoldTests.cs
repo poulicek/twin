@@ -203,7 +203,7 @@ public partial class TextEditorTests
         Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
     }, Tree);
 
-    // The lines under the item the cursor is on, and no others, have the colour of the list's marked items; while reading only once it was clicked into.
+    // The lines under the item the cursor is on, and no others, have the accent colour; while reading only once it was clicked into.
     [TestMethod] public void The_lines_under_the_active_item_are_coloured() => InWindow((editor, box) =>
     {
         // between two items of one level, on the line that joins them
@@ -212,7 +212,7 @@ public partial class TextEditorTests
             var p = At(box, word);
             using var picture = new Bitmap(box.Width, box.Height);
             box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
-            return (from x in Enumerable.Range(p.X - 20, 14) from y in Enumerable.Range(p.Y + 17, 6) let c = picture.GetPixel(x, y) where Math.Abs(c.R - c.B) > 60 select x).Any();
+            return (from x in Enumerable.Range(p.X - 20, 14) from y in Enumerable.Range(p.Y + 17, 6) where picture.GetPixel(x, y).ToArgb() == TextEditor.LitColor.ToArgb() select x).Any();
         }
         string All() => string.Join(" ", new[] { "a", "b", "d", "e" }.Where(Lit));
         void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Wait(Task.Delay(30)); }
