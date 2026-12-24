@@ -53,11 +53,11 @@ internal sealed partial class PaneView
 
     private void DrawBar(Graphics g, Palette p)
     {
-        DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
-        if (_fwdT > 0.02) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
+        if (!Covered) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
+        if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
         if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
-        if (_viewT > 0.02)      // the switch: a grid (to tiles) or a list (back); it slides in like the forward button when the place has pictures or videos
+        if (_viewT > 0.02 && !Covered)      // the switch: a grid (to tiles) or a list (back); it slides in like the forward button when the place has pictures or videos
         {
             if (Tiles) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
             DrawNav(g, p, _rView, _tiles ? "\uE8FD" : "\uE80A", true, 3, _viewT * _viewT);
@@ -83,7 +83,7 @@ internal sealed partial class PaneView
             bool both = _slideOld > _slideCommon && _slideNew > _slideCommon;
             double eOut = Ease(both ? Math.Min(1, _slide * 2) : _slide), eIn = Ease(both ? Math.Max(0, _slide * 2 - 1) : _slide);
             var stc = g.Save();
-            g.SetClip(new Rectangle(box.X + Px(2), box.Y + Px(2), _rCopy.X - box.X - Px(2), box.Height - Px(4)), CombineMode.Intersect);
+            g.SetClip(new Rectangle(box.X + Px(2), box.Y + Px(2), _crumbEnd - box.X - Px(2), box.Height - Px(4)), CombineMode.Intersect);
             DrawCrumbRow(g, p, box, _slideFrom, false, _slideCommon, 2, eOut);
             DrawCrumbRow(g, p, box, _loc, true, _slideCommon, 1, eIn);
             g.Restore(stc);
@@ -91,6 +91,7 @@ internal sealed partial class PaneView
         else DrawCrumbRow(g, p, box, _loc, true, 0, 0, 1);
 
         // right end of the address bar: the copy-path button while the mouse is over the bar, else a house for the home folder or a filled star for a favourite
+        if (Narrow) return;      // (no room for it)
         if (_path.Length > 0 && _hoverAddr)
         {
             if (_hoverIcon == 1) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
@@ -112,11 +113,11 @@ internal sealed partial class PaneView
         int sep = Px(16), pad = Px(7), ch = Px(22);
         int left = box.X + Px(9), iconX = left;
         left += _icon + Px(6);
-        int limit = _rCopy.X - Px(2);
+        int limit = _crumbEnd - Px(2);
         var widths = parts.Select(t => TextRenderer.MeasureText(g, t.Label, _font, Size.Empty, mf).Width + 2 * pad).ToList();
-        var row = CrumbLayout.Fit(widths, left, limit, sep, Px(24), Px(24));      // (the layout and the wipe are numbers: CrumbLayout)
+        var row = CrumbLayout.Fit(widths, left, limit, sep, Px(24), Px(24), Narrow);      // (the layout and the wipe are numbers: CrumbLayout)
         int start = row.Start, cy = box.Y + (box.Height - ch) / 2;
-        var cut = start > 0 ? new Rectangle(row.CutX, cy, Px(24), ch) : Rectangle.Empty;       // the "..." button
+        var cut = row.CutX >= 0 ? new Rectangle(row.CutX, cy, Px(24), ch) : Rectangle.Empty;       // the "..." button
         var rs = new Rectangle[parts.Count];
         for (int i = start; i < parts.Count; i++) rs[i] = new Rectangle(row.X[i], cy, row.W[i], ch);
         // what moves: everything from crumb `first` on (with the icon when nothing is common)
@@ -124,7 +125,7 @@ internal sealed partial class PaneView
         bool all = mode != 0 && common <= 0;
         // Only the uncovered slice of the part that changes is drawn: a clip, which TextRenderer obeys only with PreserveGraphicsClipping.
         int soft = Px(18);      // the soft edge of the wipe; it travels past the end so the last letters are uncovered gently too
-        var (x0, tailW, shownW) = CrumbLayout.Wipe(row, parts.Count, common, mode, e, box.X + Px(2), sep, soft, _rCopy.X);      // new part: uncovered from the left; old part: covered from the right
+        var (x0, tailW, shownW) = CrumbLayout.Wipe(row, parts.Count, common, mode, e, box.X + Px(2), sep, soft, _crumbEnd);      // new part: uncovered from the left; old part: covered from the right
         int by = box.Y + Px(2), bh = box.Height - Px(4);
         bool wiping = mode != 0 && shownW > 0 && tailW > 0;
         if (mode == 2 && !wiping) return;      // nothing of the old part is left to show
@@ -146,7 +147,8 @@ internal sealed partial class PaneView
             else if (path.Length == 0 || online) TextRenderer.DrawText(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
             g.Restore(sti);
         }
-        if (start > 0 && mode != 2)
+        if (Narrow && limit - left < Px(24)) return;      // (beside the view button in the narrowest panel: no room for a letter)
+        if (row.CutX >= 0 && mode != 2)
         {
             if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, cut, Px(4));
             Gfx.Glyph(g, "\uE712", _icons, cut, p.Dim);

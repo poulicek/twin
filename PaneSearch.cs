@@ -30,7 +30,7 @@ internal sealed partial class PaneView
         _sbox.TextChanged += (_, _) => { _sDebounce.Stop(); _sDebounce.Start(); UpdateSuggest(); };
         _sbox.KeyDown += (s, e) => { if (!SuggestKey(e)) SearchKey(s, e); };
         _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); _sugOff = false; UpdateSuggest(); };
-        _sbox.LostFocus += (_, _) => { HideSuggest(); Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); };      // nothing to show: close, like an address editor
+        _sbox.LostFocus += (_, _) => { HideSuggest(); Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); WhenLeft(_sbox, CloseBox); };      // nothing to show: close, like an address editor
         _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
         _sPump.Tick += (_, _) => PumpSearch();
     }
@@ -48,8 +48,7 @@ internal sealed partial class PaneView
         _sbox.BackColor = Theme.P.Field; _sbox.ForeColor = Theme.P.Text;
         _sbox.Visible = true;
         UpdateCue();
-        PlaceSearchBox();
-        _sbox.Focus(); _sbox.SelectAll();
+        FocusBox(); _sbox.SelectAll();
         Invalidate();
     }
 
@@ -90,15 +89,15 @@ internal sealed partial class PaneView
     {
         _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content };
         UpdateCue();
-        _sbox.Focus(); Invalidate(); UpdateSuggest();
+        FocusBox(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) { _sDebounce.Stop(); RunSearch(_sbox.Text); }
     }
 
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        _sbox.Visible = _of == null;      // (a child control would lie over a picture shown here)
-        int h = _sbox.PreferredHeight, left = Px(36), right = Px(28) * _rOpt.Length + Px(8);
+        _sbox.Visible = _of == null && (_boxOpen || _rAddr.Width >= Px(70));      // (a child control would lie over a picture shown here)
+        int h = _sbox.PreferredHeight, left = Px(36), right = _rOpt[0].IsEmpty ? Px(6) : Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
@@ -111,7 +110,7 @@ internal sealed partial class PaneView
         if (!_search) return;
         bool had = InResults;
         _sDebounce.Stop(); LeaveResults(); HideSuggest();
-        _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = "";
+        _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = ""; CloseBox();
         if (restore && had) BackToFolder();
         if (restore) Focus();
         Invalidate();
@@ -216,7 +215,7 @@ internal sealed partial class PaneView
         var box = _rAddr;
         bool[] on = { _query.Sub, _query.Content };
         string[] glyph = { "\uE8B7", "\uE8A5" };
-        for (int i = 0; i < _rOpt.Length; i++)
+        for (int i = 0; i < _rOpt.Length && !_rOpt[i].IsEmpty; i++)      // (a narrow bar has them only while the box is open and wide enough)
         {
             var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4));
             if (on[i]) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
