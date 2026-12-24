@@ -203,6 +203,35 @@ public partial class TextEditorTests
         Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
     }, Tree);
 
+    [TestMethod]
+    [DataRow(false)] [DataRow(true)]
+    public void An_item_is_selected_with_all_under_it(bool folded) => InWindow((editor, box) =>
+    {
+        void Pick(string word) { box.Select(box.Text.IndexOf(word), 0); editor.SelectBranch(); Wait(Task.Delay(20)); }
+        if (folded) { Click(box, "a", Arrow); Click(box, "e", Arrow); }
+        const string A = "- a\n  - b\n    - c\n  - d\n";
+        Pick("a");
+        Assert.AreEqual(A, box.SelectedText);
+        Assert.AreEqual(folded ? "a b c d e end" : "a b c d e f end", Rows(box), "unfolded to be selected");
+        DataObject? copied = null;
+        var was = TextEditor.ToClipboard; TextEditor.ToClipboard = d => copied = d;
+        try { editor.Copy(asSource: true); } finally { TextEditor.ToClipboard = was; }
+        Assert.AreEqual(A.Replace("\n", "\r\n"), copied!.GetText());
+        foreach (var key in new[] { Keys.Delete, Keys.Back })
+        {
+            Pick("a"); Key(editor, box, key);
+            Assert.AreEqual(Tree[A.Length..], box.Text, key.ToString());
+            Key(editor, box, Keys.Control | Keys.Z);
+            Assert.AreEqual(Tree, box.Text, "undone");
+        }
+        Pick("a"); Type(box, 'q');
+        Assert.AreEqual("q\n" + Tree[A.Length..], box.Text, "typed over");
+        Key(editor, box, Keys.Control | Keys.Z); if (box.Text != Tree) Key(editor, box, Keys.Control | Keys.Z);
+        Assert.AreEqual(Tree, box.Text);
+        Pick("e"); Key(editor, box, Keys.Tab);
+        Assert.AreEqual(A + "  - e\n    - f\nend", box.Text, "a level in");
+    }, Tree);
+
     [TestMethod] public void A_folded_table_comes_back_as_it_was() => InWindow((editor, box) =>
     {
         var text = box.Text;

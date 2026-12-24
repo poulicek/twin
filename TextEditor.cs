@@ -52,7 +52,7 @@ internal sealed partial class TextEditor : Control
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
         {
-            if (!char.IsControl(e.KeyChar) && !ClearCells() && _box.SelectionLength > 0) FoldKey(Keys.Delete);
+            if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
             if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
         };
         _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };

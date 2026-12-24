@@ -155,6 +155,15 @@ internal sealed partial class TextEditor
         return false;
     }
 
+    // Typing over a selection with something folded: it goes first, but for its last line end (as the box does it), so that the next line stays one of its own.
+    private void TypeOver()
+    {
+        int at = _box.SelectionStart, length = _box.SelectionLength;
+        if (!_markdown || !Writable || !_folds.Any || length == 0) return;
+        if (length > 1 && _box.Text[at + length - 1] == '\n') length--;
+        Make(new(at, length, "", at, 0));
+    }
+
     private void AddFolding(NativeMenu m)
     {
         if (!_markdown || _loading) return;
@@ -173,6 +182,19 @@ internal sealed partial class TextEditor
     internal void NewItem(bool under)
     {
         if (Writable && MarkdownEdit.NewItem(_box.Text, _box.SelectionStart, under) is { } c) Make(c);
+    }
+
+    // The item of the cursor's line with all that is under it, whole lines: deleted, nothing of them is left; copied, they are a list.
+    internal void SelectBranch()
+    {
+        var lines = Lines();
+        int n = LineAt(lines, _box.SelectionStart), last = MarkdownFolds.End(lines, n);
+        // (seen to its end: a selection that ends in hidden lines the box would widen over the bullet of the next item)
+        _folds.Follow(lines);
+        if (_folds.Hidden(last)) Fold(f => f.Show(last), n);
+        _box.Select(lines[n].Start, Math.Min(EndOf(last) + 1, _box.TextLength) - lines[n].Start);
+        _box.Focus();
+        UpdateBar();
     }
 
     // The arrow: pointing down (open) or right (folded), on the paper's colour.
