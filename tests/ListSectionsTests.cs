@@ -10,17 +10,55 @@ public class ListSectionsTests
 
     private static string Names(PaneList l) => string.Join(" ", l.Items.Select(x => x.Name));
 
-    [TestMethod] public void Folders_then_texts_then_the_rest_each_in_the_chosen_order()
+    private static Entry T(string name, int day) { var e = E(name); e.Created = new DateTime(2026, 1, day); e.Time = new DateTime(2026, 2, 30 - day > 28 ? 1 : 30 - day); return e; }
+
+    [TestMethod] public void Folders_then_texts_by_creation_newest_last_and_the_rest_is_put_aside()
     {
-        var l = new PaneList { SortKey = "size" };
-        l.Show(new() { E("a.png", size: 1), E("big.txt", size: 9), E("z", true), E("note.MD", size: 2), E("b.zip", size: 0) }, "a.png");
+        var l = new PaneList { SortKey = "name", SortDesc = true };
+        l.Show(new() { E("a.png"), T("a-new.txt", 9), E("d1", true), T("z-old.MD", 2), E("d2", true), E("b.zip") }, "a-new.txt");
         l.Sections = true;
-        Assert.AreEqual("z note.MD big.txt b.zip a.png", Names(l));
-        Assert.AreEqual("a.png", l.Current!.Name);
-        l.SortDesc = true; l.Sort();
-        Assert.AreEqual("z big.txt note.MD a.png b.zip", Names(l));
-        l.SortDesc = false; l.Sections = false;
-        Assert.AreEqual("z b.zip a.png note.MD big.txt", Names(l));
+        Assert.AreEqual("d2 d1 z-old.MD a-new.txt", Names(l));      // (the folders keep the chosen order)
+        Assert.AreEqual("a-new.txt", l.Current!.Name);
+        Assert.AreEqual(6, l.All.Count());
+        l.Sections = false; l.SortDesc = false;
+        l.Sort();
+        Assert.AreEqual("d1 d2 a.png a-new.txt b.zip z-old.MD", Names(l));
+    }
+
+    [TestMethod] public void Where_a_text_can_be_made_it_is_offered_at_the_bottom()
+    {
+        var l = new PaneList { Adds = true, Sections = true };
+        l.Show(new() { E("d", true), E("c.png") }, null);
+        Assert.AreEqual(2, l.Items.Count);
+        var add = l.Items[1];
+        Assert.IsTrue(add.IsAdd);
+        Assert.IsFalse(PaneList.Selectable(add));
+        Assert.AreEqual((0L, 0, 1), l.Summary(false));
+        Assert.AreEqual(3, l.Rows.Count);                            // an empty row parts it from the folders
+        l.Cursor = 1;
+        l.Renew(new() { E("d", true), E("n.txt") });
+        Assert.AreEqual("n.txt", l.Items[1].Name);
+        Assert.IsTrue(l.Current!.IsAdd);                             // the cursor stays on it
+        l.Sections = false;
+        Assert.AreEqual("d n.txt", Names(l));
+    }
+
+    [TestMethod] public void A_refresh_or_another_place_brings_nothing_back_from_before()
+    {
+        var l = new PaneList { Sections = true };
+        l.Show(new() { E("a.png"), E("a.txt") }, null);
+        l.Renew(new() { E("a.txt") });
+        Assert.AreEqual(1, l.All.Count());
+        l.Show(new() { E("b.png") }, null);
+        l.Sections = false;
+        Assert.AreEqual("b.png", Names(l));
+    }
+
+    [TestMethod] public void Search_results_keep_every_hit()
+    {
+        var l = new PaneList { Sections = true, Adds = true, Best = (a, b) => 0 };
+        l.Show(new() { E("a.png"), E("a.txt") }, null);
+        Assert.AreEqual("a.txt a.png", Names(l));
     }
 
     [TestMethod] public void An_empty_row_parts_two_sections()

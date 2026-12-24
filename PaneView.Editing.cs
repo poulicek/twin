@@ -26,7 +26,7 @@ internal sealed partial class PaneView
     public void BeginRename() => BeginRename(true);
     public void BeginRename(bool marked)
     {
-        if (Current is not { IsUp: false, IsDrive: false } c) return;
+        if (Current is not { IsItem: true, IsDrive: false } c) return;
         var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
         if (several.Count > 1) { BeginMultiRename(several); return; }
         _renaming = true; EnsureVisible();
@@ -71,7 +71,7 @@ internal sealed partial class PaneView
         ForgetKept(); CancelEdit(false);
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
-            () => _items.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            () => _list.All.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
             n => !online && new DiskPlace().Taken(folder, n),
             choices, folderPatterns ?? Array.Empty<string>(), filePatterns ?? Array.Empty<string>()));
         BeginNew(ses.Text);
@@ -237,7 +237,7 @@ internal sealed partial class PaneView
         var dir = _path; var place = Place();
         if (PlaceOperations.Vet(place, dir, name) is { } refused) { ShowMessage(refused.Message); return; }
         var made = _made.Add(dir, name, file == null);
-        if (!InResults) { _list.Renew(_items.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
+        if (!InResults) { _list.Renew(_list.All.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
         using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…");
         try
         {
@@ -254,7 +254,7 @@ internal sealed partial class PaneView
     }
 
     // The operations on the items of this panel's place; online, a name is taken when the list shown has it.
-    private IPlace Place() => InOnline ? new OnlinePlace(n => _items.Any(x => !x.IsUp && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase))) : new DiskPlace();
+    private IPlace Place() => InOnline ? new OnlinePlace(n => _list.All.Any(x => !x.IsUp && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase))) : new DiskPlace();
 
     private async Task RenameOnline(Entry e, string name)
     {

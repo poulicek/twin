@@ -122,7 +122,7 @@ internal sealed partial class MainForm
     private void ShowQuick(PaneView pane, Point screen, Entry? driveEntry = null)
     {
         var cur = driveEntry ?? pane.Current;
-        bool onItem = driveEntry != null || pane.ContextOnItem && cur != null && !cur.IsUp;
+        bool onItem = driveEntry != null || pane.ContextOnItem && cur is { IsItem: true };
         bool onUp = driveEntry == null && pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
         var targets = QuickMenu.Aim(cur, onItem, driveEntry != null ? () => new List<Entry>() : pane.Targets);
         bool single = targets.Count == 1;

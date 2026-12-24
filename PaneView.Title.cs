@@ -1,20 +1,20 @@
 namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file: with Enter, Tab or Down, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text offered on the way up (".."), which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Also the new text offered by the last row of Notes, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
     private string _titled = "";          // the file whose title it holds ("" = it is not shown)
-    private TextDraft? _draft;            // the new text shown, while the list is still on the ".." it was made from
+    private TextDraft? _draft;            // the new text shown, while the list is still on the row it was made from
     private bool _retitling;              // a rename is under way (online it takes a moment)
     private Task _opening = Task.CompletedTask;      // of the text shown
 
     private bool TitleFocused => _title?.ContainsFocus == true;
     private bool Untitled(string path) => _draft is { Path: null } d && d.Key == path;      // there is no file to name yet
 
-    // In the viewer: the new text is what is shown, though the cursor is on "..".
-    private bool Drafting => _draft is { } d && _of is { Current.IsUp: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
+    // In the viewer: the new text is what is shown, though the cursor is on the row that offers it.
+    private bool Drafting => _draft is { } d && _of is { Current.IsAdd: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
 
     // What the view of this panel's item shows.
     private FullKind ViewedKind => _viewer is { Drafting: true } ? FullKind.Text : KindOf(Current);
@@ -71,6 +71,8 @@ internal sealed partial class PaneView
         switch (key)
         {
             case Keys.Enter or Keys.Down or Keys.Tab: Then(ToText); return true;
+            case Keys.Up when _of is { } src && ViewSession.UpLeavesDraft(src.Current is { IsAdd: true }, Untitled(_titled), _title!.Text.Length == 0):
+                src.LeaveView(); src.HandleKey(Keys.Up); return true;
             case Keys.Escape: _title!.Text = Untitled(_titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_titled)); ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;
             case Keys.Control | Keys.F2: Then(() => _of?.EditLarge()); return true;
@@ -90,7 +92,7 @@ internal sealed partial class PaneView
         _retitling = true; _title.Input.ReadOnly = true;
         try
         {
-            var taken = online ? src._items.Where(x => !x.IsUp).Select(src.PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            var taken = online ? src._list.All.Where(x => !x.IsUp).Select(src.PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             if (Renaming.Problem([new(from, false, name)], taken == null ? null : taken.Contains) is { } problem) throw new IOException(problem);
             using var busy = online ? src.Busy("Renaming…") : null;
             if (!_opening.IsCompleted) await _opening;
@@ -112,12 +114,13 @@ internal sealed partial class PaneView
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
     }
 
-    // ---- a new text, offered where the view stands on the way up ----
+    // ---- a new text, offered on the last row of Notes ----
 
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()
     {
-        if (_viewer is not { Drafting: false } v || KindOf(Current) != FullKind.New) return false;
+        if (_viewer is not { } v || KindOf(Current) != FullKind.New) return false;
+        if (v.Drafting) { v.TypeTitle(); return true; }      // (it is offered already: back to its title)
         v.StartDraft(this);
         return true;
     }
@@ -126,7 +129,7 @@ internal sealed partial class PaneView
     private void StartDraft(PaneView src)
     {
         bool online = src.InOnline;
-        var taken = online ? src._items.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
+        var taken = online ? src._list.All.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
         var draft = new TextDraft(online ? new OnlinePlace(taken!.Contains) : new DiskPlace(), src._path);
         draft.Made += path => { if (IsHandleCreated) BeginInvoke(() => DraftMade(src, draft, path)); };
         _ = RenameByTitle();
@@ -161,7 +164,7 @@ internal sealed partial class PaneView
         else
         {
             var made = src._made.Add(draft.Dir, name, false); src._made.Finished(made);      // (the server may not list it yet)
-            src._list.Renew(src._items.Append(made.E).ToList());
+            src._list.Renew(src._list.All.Append(made.E).ToList());
             if (held) { src._list.Focus(PaneList.Key(made.E)); src.EnsureVisible(); }
             src.Invalidate(); src._nav.Refresh();
         }

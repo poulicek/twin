@@ -53,5 +53,5 @@ The item under one panel's cursor shown large, over the other panel (with one pa
 _Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)
 
 **Notes**:
-The view enlarged beside the list, on the texts of the folder.
+The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only.
 _Avoid_: notes mode, editor view

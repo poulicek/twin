@@ -24,7 +24,7 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes);
+    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, _canNotes ? KindOf(Current) : FullKind.Empty, Current is { IsDir: false } c && Media.Is(c));
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     public void UpdateCanTiles()
     {
@@ -90,7 +90,7 @@ internal sealed partial class PaneView
     {
         if (view != PanelView.Notes && _f3.Notes) CloseFull();
         if (view == PanelView.Tiles) ToggleTiles();
-        else if (view == PanelView.Notes && _canNotes) OpenNotes(stayOnUp: false);
+        else if (view == PanelView.Notes && _canNotes) OpenNotes(byUser: false);
     }
 
     // The view the user has switched to (not one that ends by itself), for whoever remembers it: a favorite does.
@@ -224,7 +224,8 @@ internal sealed partial class PaneView
     // where the editor of a name goes: over the foot of the tile
     private Rectangle EditRect()
     {
-        if (!Tiles) return new Rectangle(Px(30), RowY(_cursor), Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
+        int left = Current is { } c && NoteRow(c) ? Px(12) : Px(30);      // (a text of Notes has no icon)
+        if (!Tiles) return new Rectangle(left, RowY(_cursor), Math.Max(Px(120), _xNameEnd - left - Px(4)), _rowH);
         var r = TileRect(_cursor);
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
     }

@@ -14,6 +14,7 @@ internal sealed class PaneLocation
 
     public string Path { get; }
     public LocationKind Kind { get; }
+    public bool TakesNewText => Kind is LocationKind.Folder or LocationKind.Online;      // Notes offers one here
     public ArchiveAddress? Archive { get; }      // the archive file and the folder inside it ('/' separators)
 
     private PaneLocation(string path, LocationKind kind, ArchiveAddress? archive) { Path = path; Kind = kind; Archive = archive; }
@@ -136,7 +137,7 @@ internal sealed class PaneLocation
     public static Entry Make(ref FileSystemEntry fe)
     {
         bool dir = fe.IsDirectory;
-        var e = new Entry { IsDir = dir, Size = dir ? -1 : fe.Length, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
+        var e = new Entry { IsDir = dir, Size = dir ? -1 : fe.Length, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime, Created = fe.CreationTimeUtc.LocalDateTime };
         e.Rename(fe.FileName.ToString());
         return e;
     }

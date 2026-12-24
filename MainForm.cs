@@ -197,7 +197,7 @@ internal sealed partial class MainForm : ThemedForm
         foreach (var p in new[] { _l, _r })
         {
             p.IsEnlarged = pane => _ratio.Enlarged(pane == _l);
-            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); Reshare(); };
+            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); Enlarged(); };
             p.ViewClosed += () => { _ratio.ViewClosed(); Reshare(); };
             p.Across = () => _maxPane ? null : p == _l ? _r : _l;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
@@ -230,7 +230,18 @@ internal sealed partial class MainForm : ThemedForm
             _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
         };
-        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null, () => { _active.OpenByDivider(); return _active == _r; }, () => (_l.ShowsOther ? _l : _r).CloseShown()); Reshare(); };
+        _split.DoubleClicked += () =>
+        {
+            PaneView? Viewer() => _l.ShowsOther ? _l : _r.ShowsOther ? _r : null;
+            _ratio.DoubleClick(Viewer() is { } v ? v == _l : null, () =>
+            {
+                if (Viewer() == null) _active.OpenByDivider();
+                return Viewer() is { Enlargeable: true } now ? now == _l : null;
+            }, () => Viewer()!.CloseShown());
+            Enlarged();
+        };
+        // A command has shared the width anew: the panel with a view is told whether it is enlarged by it (the other one ignores that).
+        void Enlarged() { _l.Reshared(_ratio.Commanded(true)); _r.Reshared(_ratio.Commanded(false)); Reshare(); }
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
@@ -367,6 +378,16 @@ internal sealed partial class MainForm : ThemedForm
         moved |= Place(_r, m + lw + gap, top, w - 2 * m - lw - gap, ph);
         // Drawn at once, both panels and what is in them: a paint that waits its turn comes only when the mouse rests, and the panels would trail behind the divider.
         if (moved && Visible) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80 /* RDW_UPDATENOW | RDW_ALLCHILDREN */);
+        TellWidths();
+    }
+
+    // The panels have new widths that stay (not those of a glide on its way, nor of a minimized window): a list beside a view may have become narrow or wide.
+    private (int Left, int Right) _widths;
+    private void TellWidths()
+    {
+        if (_glide.Moving || WindowState == FormWindowState.Minimized || _widths == (_l.Width, _r.Width)) return;
+        _widths = (_l.Width, _r.Width);
+        _l.Resized(_ratio.Commanded(true)); _r.Resized(_ratio.Commanded(false));
     }
 
     // Moves without taking the old picture along: Windows would show it at the new place until the repaint, a flicker at the outer edge of a panel that grows to the left.
@@ -529,7 +550,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other);
         var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
-        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsUp: false } c ? c : null, Clipboard = clip && Clip.HasItems };
+        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems };
     }
 
     // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.

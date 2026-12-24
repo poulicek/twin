@@ -153,10 +153,24 @@ public class ViewFocusTests
         var said = new List<PanelView>(); l.ViewSwitched += p => said.Add(p.View);
         Press(Keys.Home); Assert.AreEqual("..", l.Current!.Name);
         l.OpenNotes(); Pump(100);
-        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("..", l.Current!.Name, "the way up offers a new note: the cursor stays");
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("..", l.Current!.Name, "not on a text: it is not picked for the user");
         l.ToggleFull(); Pump(100);
         Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
         CollectionAssert.AreEqual(new[] { PanelView.Notes, PanelView.List }, said);
+    });
+
+    [TestMethod] public void Notes_entered_on_a_folder_put_the_cursor_on_the_way_up() => WithPanels((l, r, dir) =>
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        l.Refresh2(); Until(() => l.Items.Any(x => x.Name == "sub"), "listed again");
+        foreach (var enter in new Action[] { l.OpenNotes, l.OpenByDivider })
+        {
+            l.Focus(); Press(Keys.Home); Press(Keys.Down); Assert.AreEqual("sub", l.Current!.Name);
+            enter(); Pump(100);
+            Assert.AreEqual("..", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
+            Assert.IsTrue(r.Enlargeable, "the divider may enlarge it");
+            l.CloseFull(); Pump(100);
+        }
     });
 
     [TestMethod] public void The_divider_opens_the_view_also_on_an_item_with_nothing_to_show() => WithPanels((l, r, dir) =>
@@ -166,7 +180,52 @@ public class ViewFocusTests
         l.Refresh2(); Until(() => l.Current?.Name != "a.txt", "listed again");
         Press(Keys.End); Assert.AreEqual("sub", l.Current!.Name);
         l.OpenByDivider(); Pump(100);
-        Assert.IsTrue(r.ShowsOther); Assert.AreEqual(PanelView.List, l.View);
+        Assert.IsFalse(r.ShowsOther, "only a text is enlarged");
+    });
+
+    [TestMethod] public void The_list_is_that_of_Notes_while_the_text_is_enlarged_or_the_list_is_narrow() => WithPanels((l, r, _) =>
+    {
+        bool Notes() => l.Items.Any(x => x.IsAdd);
+        Assert.IsTrue(l.ToggleFull()); Pump(100);
+        r.Resized(byCommand: false); Assert.IsFalse(Notes(), "wide");
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsTrue(Notes(), "narrowed by hand over a text");
+        l.Width = 440; r.Resized(byCommand: false); Assert.IsFalse(Notes());
+        r.Reshared(byCommand: true); Assert.IsTrue(Notes()); Assert.AreEqual(PanelView.Notes, l.View);
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsTrue(Notes(), "still one column");
+        l.Width = 440; r.Resized(byCommand: false); Assert.IsFalse(Notes(), "room for more than the names");
+        r.Reshared(byCommand: true); r.Reshared(byCommand: false); Assert.IsFalse(Notes());
+        // narrow, over a picture: not until the cursor is on a text
+        l.Focus(); Press(Keys.End); Assert.AreEqual("c.png", l.Current!.Name);
+        l.Width = 300; r.Resized(byCommand: false); Assert.IsFalse(Notes(), "over a picture");
+        l.Focus(); Press(Keys.Up); Assert.AreEqual("b.txt", l.Current!.Name); Assert.IsTrue(Notes());
+    });
+
+    [TestMethod] public void Marking_onto_the_row_of_a_new_text_does_not_edit_it() => WithPanels((l, r, _) =>
+    {
+        l.OpenNotes(); Pump(100); l.Focus();
+        Press(Keys.End); Press(Keys.Up); Assert.IsTrue(l.Current!.IsItem);
+        l.Focus(); Press(Keys.Insert); Pump(100);
+        Assert.IsTrue(l.Current!.IsAdd); Assert.IsTrue(l.Focused, "still in the list");
+    });
+
+    [TestMethod] public void A_name_typed_in_a_narrow_list_beside_the_view_selects_the_text() => WithPanels((l, r, _) =>
+    {
+        Press(Keys.End); Assert.IsTrue(l.ToggleFull()); Pump(100);
+        l.Focus(); l.Width = 300;
+        l.DebugType("b"); Pump(100);
+        Assert.AreEqual("b.txt", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
+    });
+
+    [TestMethod] public void The_row_of_a_new_text_is_edited_as_soon_as_the_cursor_is_on_it_and_Up_leaves_it() => WithPanels((l, r, dir) =>
+    {
+        l.OpenNotes(); Pump(100);
+        l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);
+        Until(() => Editor(r).Visible && r.ContainsFocus, "edited");
+        Press(Keys.Up); Assert.IsTrue(l.Focused, "back in the list"); Assert.IsFalse(l.Current!.IsAdd);
+        Assert.AreEqual(3, Directory.GetFiles(dir).Length, "nothing was made");
+        var rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
+        l.DebugClick(100, rowY + 10);
+        Until(() => Editor(r).Visible && r.ContainsFocus, "a click does the same");
     });
 
     [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>
@@ -306,46 +365,36 @@ public class ViewFocusTests
         Assert.IsTrue(File.Exists(Path.Combine(dir, "w.txt")), "closing the view, too"); Assert.IsTrue(l.Focused); Assert.IsFalse(TitleShown(r));
     });
 
-    [TestMethod] public void On_the_way_up_Enter_makes_a_text_file_from_the_view_but_goes_up_from_the_list() => WithPanels((l, r, dir) =>
+    [TestMethod] public void The_way_up_offers_nothing_F2_does_not_make_a_text_and_Enter_goes_up() => WithPanels((l, r, dir) =>
     {
         Press(Keys.Home); l.ToggleFull(); Pump(100);
-        Press(Keys.Enter); Until(() => TitleShown(r) && Title(r).ContainsFocus, "offered, its title has the keys");
-        Assert.AreEqual(dir, l.Path); Assert.AreEqual("", Title(r).Text); Assert.AreEqual(3, Directory.GetFiles(dir).Length, "no text, no file");
-        Press(Keys.Enter); Editor(r).Input.SelectedText = "x";
-        Until(() => File.Exists(Path.Combine(dir, "New text file.txt")), "made by the first save");
-        Until(() => l.Current!.Name == "New text file.txt", "the cursor goes to it");
-        Assert.AreEqual("New text file", Title(r).Text); Assert.IsTrue(Editor(r).Edits);
-        Press(Keys.Escape); Press(Keys.Escape); l.SwitchView(); Pump(60); Press(Keys.Home); l.SwitchView(); Until(() => !Editor(r).Visible, "on the way up again");
-        l.SwitchView(); Pump(60);
-        int files = Directory.GetFiles(dir).Length;
+        Press(Keys.F2); Pump(100);
+        Assert.IsFalse(r.Controls.OfType<TextEditor>().Any(x => x.Visible));
         Press(Keys.Enter); Until(() => l.Path != dir, "went up");
-        Assert.AreEqual(files, Directory.GetFiles(dir).Length);
+        Assert.AreEqual(3, Directory.GetFiles(dir).Length);
     });
 
-    [TestMethod] public void On_the_way_up_F2_makes_a_text_file_and_its_title_is_typed_first() => WithPanels((l, r, dir) =>
+    [TestMethod] public void On_the_row_of_Notes_a_new_text_has_its_title_typed_first() => WithPanels((l, r, dir) =>
     {
         File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");
-        Press(Keys.Home); Assert.IsTrue(l.Current!.IsUp);
-        Assert.IsTrue(l.ToggleFull()); Pump(100); Assert.IsTrue(r.ShowsOther);
-        Press(Keys.F2);
+        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);
         Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
         var title = Title(r); Pump(700);
-        Assert.IsTrue(title.ContainsFocus, "also a moment later"); Assert.AreEqual("", title.Text); Assert.IsTrue(l.Current!.IsUp);
+        Assert.IsTrue(title.ContainsFocus, "also a moment later"); Assert.AreEqual("", title.Text); Assert.IsTrue(l.Current!.IsAdd);
         title.Input.SelectedText = "Ideas"; Press(Keys.Enter);
         var e = Editor(r); Assert.IsTrue(e.Typing); Assert.AreEqual(4, Directory.GetFiles(dir).Length, "a title alone makes no file");
         e.Input.SelectedText = "one"; Press(Keys.Escape);
         Until(() => File.ReadAllText(Path.Combine(dir, "Ideas.txt")) == "one", "saved");
         Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt")));
         Assert.AreEqual(5, Directory.GetFiles(dir).Length);
+        Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
     });
 
     [TestMethod] public void A_new_text_left_empty_makes_no_file_and_one_left_at_once_is_still_made() => WithPanels((l, r, dir) =>
     {
-        Press(Keys.Home); l.ToggleFull(); Pump(100);
-        Press(Keys.F2); Until(() => TitleShown(r), "offered"); l.CloseFull(); Pump(300);
+        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Until(() => TitleShown(r), "offered"); l.CloseFull(); Pump(300);
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
-        l.Focus(); l.ToggleFull(); Pump(100);
-        Press(Keys.F2); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
+        l.Focus(); l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
         Editor(r).Input.SelectedText = "kept"; l.CloseFull();
         Until(() => File.Exists(Path.Combine(dir, "New text file.txt")) && File.ReadAllText(Path.Combine(dir, "New text file.txt")) == "kept", "saved on closing");
     });

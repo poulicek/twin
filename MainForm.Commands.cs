@@ -15,7 +15,7 @@ internal sealed partial class MainForm
     {
         try
         {
-            string? target = _active.Current is { IsUp: false, IsDrive: false } c ? _active.PathOf(c) : _active.Path;
+            string? target = _active.Current is { IsItem: true, IsDrive: false } c ? _active.PathOf(c) : _active.Path;
             if (string.IsNullOrEmpty(target)) { Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true }); return; }
             if (_active.ZipInfo is { } zi) target = zi.Zip;      // inside an archive: select the archive itself
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
@@ -174,7 +174,7 @@ internal sealed partial class MainForm
 
     private void CompareDirs()
     {
-        var (l, r) = (PaneList.DiffersFrom(_r.Items), PaneList.DiffersFrom(_l.Items));
+        var (l, r) = (PaneList.DiffersFrom(_r.AllItems), PaneList.DiffersFrom(_l.AllItems));
         _l.MarkFiles(l); _r.MarkFiles(r);
         _active.ShowMessage("Marked files that are missing, newer or different in the other panel");
     }
@@ -182,7 +182,7 @@ internal sealed partial class MainForm
     private void LocateInOther(bool towardRight)
     {
         var o = _active == _l ? _r : _l;
-        if (_active.Current is not { IsUp: false } c) return;
+        if (_active.Current is not { IsItem: true } c) return;
         var full = _active.PathOf(c);
         if (c.IsDir) o.Navigate(full); else o.Locate(full);
         // the arrow toward the other panel also activates it

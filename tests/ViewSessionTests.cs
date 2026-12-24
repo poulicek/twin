@@ -83,15 +83,63 @@ public class ViewSessionTests
 
     [TestMethod] public void Where_notes_and_the_divider_put_the_cursor()
     {
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.Text, stayOnUp: false));
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.New, stayOnUp: true));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.New, stayOnUp: false));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Picture, stayOnUp: true));
+        Assert.AreEqual(NotesCursor.Stays, ViewSession.NotesEntry(FullKind.Text, byUser: true));
+        Assert.AreEqual(NotesCursor.Stays, ViewSession.NotesEntry(FullKind.New, byUser: false));
+        Assert.AreEqual(NotesCursor.Up, ViewSession.NotesEntry(FullKind.Empty, byUser: true));
+        Assert.AreEqual(NotesCursor.Up, ViewSession.NotesEntry(FullKind.Picture, byUser: true));
+        Assert.AreEqual(NotesCursor.FirstText, ViewSession.NotesEntry(FullKind.Empty, byUser: false));
         Assert.IsTrue(ViewSession.DividerMoves(canNotes: true, FullKind.Empty));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: true, FullKind.Picture));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: false, FullKind.Empty));
-        Assert.IsTrue(ViewSession.DividerIsNotes(true, FullKind.New));
-        Assert.IsFalse(ViewSession.DividerIsNotes(true, FullKind.Picture));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.Text));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.New));
+        Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Picture));
+        Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Empty));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.Empty, notes: true));
+    }
+
+    [TestMethod] public void The_button_goes_straight_to_what_the_cursor_item_is()
+    {
+        Assert.AreEqual(ViewAction.Notes, ViewSession.Button(false, false, true, true, cursor: FullKind.Text));
+        Assert.AreEqual(ViewAction.Tiles, ViewSession.Button(false, false, true, true, cursor: FullKind.Picture, media: true));
+        Assert.AreEqual(ViewAction.Choose, ViewSession.Button(false, false, true, true, cursor: FullKind.Empty));
+        // With the view open but not as the notes: the same, and closing it for anything else.
+        Assert.AreEqual(ViewAction.Notes, ViewSession.Button(false, true, true, true, cursor: FullKind.Text));
+        Assert.AreEqual(ViewAction.Tiles, ViewSession.Button(false, true, true, true, cursor: FullKind.Picture, media: true));
+        Assert.AreEqual(ViewAction.CloseNotes, ViewSession.Button(false, true, true, true, cursor: FullKind.Empty));
+        Assert.AreEqual(ViewAction.CloseNotes, ViewSession.Button(false, true, true, true, notes: true, cursor: FullKind.Text));
+    }
+
+    [TestMethod]
+    [DataRow("Commanded", false, false, FullKind.Empty, true)]
+    [DataRow("Unenlarged", true, true, FullKind.Text, false)]
+    [DataRow("Resized", true, false, FullKind.Text, false)]
+    [DataRow("Resized", false, true, FullKind.Text, true)]
+    [DataRow("Resized", false, true, FullKind.Picture, false)]
+    [DataRow("Resized", true, true, FullKind.Empty, true)]
+    [DataRow("Selected", false, true, FullKind.Text, true)]
+    [DataRow("Selected", false, false, FullKind.Text, false)]
+    [DataRow("Selected", true, false, FullKind.Empty, true)]
+    public void When_the_view_is_Notes(string cause, bool notes, bool oneColumn, object cursor, bool then)
+    {
+        var why = Enum.Parse<NotesCause>(cause);
+        Assert.AreEqual(then, ViewSession.NotesAfter(why, notes, overOther: true, oneColumn, (FullKind)cursor));
+        Assert.AreEqual(notes, ViewSession.NotesAfter(why, notes, overOther: false, oneColumn, (FullKind)cursor), "over its own panel nothing changes");
+    }
+
+    [TestMethod] public void Enlarging_selecting_and_leaving_a_new_text()
+    {
+        Assert.IsTrue(ViewSession.OffersEnlarge(true, FullKind.Picture, enlarged: true));
+        Assert.IsFalse(ViewSession.OffersEnlarge(true, FullKind.Picture, false));
+        Assert.IsFalse(ViewSession.OffersEnlarge(false, FullKind.Text, false));
+        Assert.IsTrue(ViewSession.KeySelects(Keys.Down, moved: true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Shift | Keys.Down, true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Insert, true));
+        Assert.IsFalse(ViewSession.KeySelects(Keys.Space, true));
+        Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
+        Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
+        Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));
+        Assert.IsFalse(ViewSession.UpLeavesDraft(true, true, titleEmpty: false));
     }
 
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()

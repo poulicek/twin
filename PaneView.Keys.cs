@@ -23,6 +23,14 @@ internal sealed partial class PaneView
 
     private bool HandleKey(Keys keyData)
     {
+        var was = Current;
+        if (!ListKey(keyData)) return false;
+        if (ViewSession.KeySelects(keyData, Current != was)) Selected();
+        return true;
+    }
+
+    private bool ListKey(Keys keyData)
+    {
         var k = keyData & Keys.KeyCode;
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         if (_viewer != null && FullKey(keyData)) return true;
@@ -133,7 +141,7 @@ internal sealed partial class PaneView
     public void ShowProps()
     {
         var c = Current; var h = FindForm()!.Handle;
-        if (c != null && !c.IsUp) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
+        if (c is { IsItem: true }) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
     }
 
     public void CopyNames(bool full)
@@ -174,7 +182,12 @@ internal sealed partial class PaneView
         if (_qs.Length > 0)
         {
             int i = _items.FindIndex(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same));
-            if (i >= 0) { _cursor = i; EnsureVisible(); }
+            if (i >= 0)
+            {
+                bool moved = i != _cursor;
+                _cursor = i; EnsureVisible();
+                if (moved) Selected();
+            }
         }
         Invalidate();
     }

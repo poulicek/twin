@@ -59,7 +59,6 @@ internal sealed partial class PaneView
         if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
         {
-            if (ViewDoes is ViewAction.LeaveTiles or ViewAction.CloseNotes) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
             DrawNav(g, p, _rView, ViewGlyph, true, 3, _viewT * _viewT);
         }
         var box = _rAddr;
@@ -237,9 +236,13 @@ internal sealed partial class PaneView
         g.Restore(st);
     }
 
+    // A text of Notes (or the offer of a new one): its title alone, without icon and ending.
+    private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.NotesList);
+
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
     {
-        var rowR = new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
+        bool note = NoteRow(it);
+        var rowR = note ? new Rectangle(Px(6), y + Px(2), Width - Px(12) - _gutter, _rowH - Px(4)) : new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
         if (cur)
         {
             if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));
@@ -252,7 +255,8 @@ internal sealed partial class PaneView
         int ix = Px(12), iy = y + (_rowH - _icon) / 2;
         var ir = new Rectangle(ix, iy, _icon, _icon);
         if (it.IsUp) Gfx.Glyph(g, "", _icons, ir, p.Accent);
-        else
+        else if (it.IsAdd) Gfx.Glyph(g, "", _icons, ir, p.Accent);
+        else if (!note)
         {
             var bmp = ShellIcons.Get(it, it.IsNew ? "" : PathOf(it));
             if (bmp != null)
@@ -263,9 +267,9 @@ internal sealed partial class PaneView
             var cl = CloudOf(it);
             if (cl != Cloud.None && !_statusShown) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
-        int tx = ix + _icon + Px(8);
+        int tx = note && !it.IsAdd ? Px(16) : ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
-        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
+        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (note || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
@@ -277,7 +281,8 @@ internal sealed partial class PaneView
             Gfx.FillRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.55), new Rectangle(tx - Px(1), y + Px(4), pw + Px(2), _rowH - Px(8)), Px(3));
             caretX = tx + pw;
         }
-        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg);      // (digits of one width: names line up)
+        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, (it.IsAdd ? Width - Px(12) - _gutter : nameEnd) - tx), _rowH), it.IsAdd ? p.Dim : fg);      // (digits of one width: names line up)
+        if (it.IsAdd) return;
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
         if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
         else if (it.Folder is { Length: > 0 } fl)
