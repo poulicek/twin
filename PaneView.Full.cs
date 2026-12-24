@@ -46,7 +46,7 @@ internal sealed partial class PaneView
         if (Current is not { } c || !(Note(c) || stayOnUp && KindOf(c) == FullKind.New)) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
-        _notes = true; SayView();
+        _notes = true; Invalidate(); SayView();
     }
 
     // The double click on the divider (the window enlarges): it opens the view everywhere, also with nothing to show. Where there are notes, that is them.
@@ -167,7 +167,7 @@ internal sealed partial class PaneView
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.KindOf(it);
         _rNew = Rectangle.Empty;
-        DrawViewHead(g, p, it?.Name ?? "", kind == FullKind.Text);
+        DrawViewHead(g, p, it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
