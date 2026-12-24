@@ -104,18 +104,18 @@ public class ViewFocusTests
         Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused, "the list has the keys again");
     });
 
-    // The view stays the active one from file to file, whatever it shows.
-    [TestMethod] [DataRow(Keys.Right, Keys.Left)] [DataRow(Keys.Down, Keys.Up)] public void The_arrows_go_from_file_to_file_and_the_view_stays_active(Keys on, Keys back) => WithPanels((l, r, _) =>
+    // The first step from the view hands the keys to the list, which goes on from file to file.
+    [TestMethod] [DataRow(Keys.Right, Keys.Left)] [DataRow(Keys.Down, Keys.Up)] public void The_arrows_go_from_file_to_file_and_the_list_becomes_active(Keys on, Keys back) => WithPanels((l, r, _) =>
     {
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");
         var e = Editor(r);
         Press(Keys.F2); Press(Keys.Escape);
         Press(on); Until(() => e.Input.Text == "second", "the next text");
-        Assert.IsTrue(r.ContainsFocus); Assert.IsFalse(e.Edits);
+        Assert.IsTrue(l.Focused); Assert.IsFalse(ViewIsActive(l)); Assert.IsFalse(e.Edits);
         Press(on); Until(() => !e.Visible, "the picture");
         Assert.IsTrue(r.ShowsOther); Assert.AreEqual("c.png", l.Current!.Name); Assert.IsTrue(l.Focused);
-        Press(back); Until(() => r.ContainsFocus, "the text takes the keys again");
-        Assert.AreEqual("b.txt", l.Current!.Name);
+        Press(back); Until(() => e.Visible && e.Input.Text == "second", "the text again");
+        Assert.AreEqual("b.txt", l.Current!.Name); Assert.IsTrue(l.Focused);
     });
 
     // Ctrl+F2: editing and enlarging in one. What it enlarged goes back however the editing ends, what was large before does not.
@@ -244,7 +244,7 @@ public class ViewFocusTests
         Press(Keys.F2); Assert.AreEqual(110, r.Zoom); Assert.IsTrue(Editor(r).Edits);
         Press(Keys.F2); Press(Keys.Down); Until(() => Editor(r).Input.Text == "second", "the next text");
         Assert.AreEqual(110, r.Zoom); Assert.AreEqual(1.1f, Editor(r).Input.ZoomFactor, 0.01f);
-        Press(Keys.Control | Keys.D0); Assert.AreEqual(100, r.Zoom);
+        l.SwitchView(); Press(Keys.Control | Keys.D0); Assert.AreEqual(100, r.Zoom);
     });
 
     [TestMethod] public void The_view_stays_when_either_panel_goes_elsewhere_or_the_covered_one_gets_the_keys() => WithPanels((l, r, dir) =>

@@ -143,7 +143,9 @@ internal sealed partial class PaneView
 
     private void StepFull(int by)
     {
+        int was = _cursor;
         MoveTo(_cursor + by);
+        if (_cursor != was && _viewer != this) LeaveView();      // (the list is in sight: it is browsed from here on)
         if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
