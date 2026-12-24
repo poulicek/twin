@@ -216,8 +216,7 @@ internal sealed partial class MainForm : ThemedForm
             p.SearchForgotten += text => _s.Change(s => SearchSuggestions.Forget(s.RecentSearches, text));
             p.HistoryRequested += ShowNavHistory;
             p.ShowHidden = _s.ShowHidden;
-            var cols = _s.Columns.Split(',');
-            p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus"); p.ColGit = !cols.Contains("nogit");
+            p.Columns = ColumnSet.Parse(_s.Columns);
             p.ColumnsRequested += ShowColumns;
             p.ViewChoiceRequested += ShowViewChoice;
             p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;

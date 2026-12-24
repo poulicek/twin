@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; var p = Theme.P;
-        if (WantedCols() != _cols || Gutter != _gutter || _nameOnly != Narrow) Relayout();
+        if (Fit().Shown != _layout.Shown || Gutter != _gutter || _nameOnly != Narrow) Relayout();
         SyncFull();
         if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);
@@ -265,7 +265,7 @@ internal sealed partial class PaneView
                 g.DrawImage(bmp, ir); g.InterpolationMode = old;
             }
             var cl = CloudOf(it);
-            if (cl != Cloud.None && !_statusShown) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
+            if (cl != Cloud.None && !ShowStatus) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
         int tx = note && !it.IsAdd ? Px(16) : ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
@@ -291,7 +291,7 @@ internal sealed partial class PaneView
             int fx = tx + nw + Px(10), fw = nameEnd - fx - Px(2);
             if (fw > Px(30)) TextRenderer.DrawText(g, fl, _small, new Rectangle(fx, y, fw, _rowH), p.Dim, Gfx.Cell);
         }
-        if (_statusShown && !it.IsUp && !it.IsDrive && !it.IsNew && CloudOf(it) is var sc && sc != Cloud.None)
+        if (ShowStatus && !it.IsUp && !it.IsDrive && !it.IsNew && CloudOf(it) is var sc && sc != Cloud.None)
         {
             int sd = Px(12);
             DrawBadge(g, p, new Rectangle(_xStatus + Px(8), y + (_rowH - sd) / 2, sd, sd), sc, false);
@@ -303,18 +303,9 @@ internal sealed partial class PaneView
         }
         if (ShowExt && it.Ext.Length > 0 && !inSearch)
             TextRenderer.DrawText(g, it.Ext, _small, new Rectangle(_xExt + Px(6), y, _wExt - Px(8), _rowH), it.Sel ? fg : p.Dim, Gfx.Cell);
-        if (ShowSize)
-        {
-            string size = it.IsDir ? (it.IsDrive ? Native.FormatSize(it.Size) : (it.DirSize >= 0 ? Native.FormatSize(it.DirSize) : "")) : Native.FormatSize(it.Size);
-            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = it.IsNew ? "" : it.DirSize == FolderSize.Counting ? "…" : "<DIR>";
-            TextRenderer.DrawText(g, size, _small, new Rectangle(_xSize, y, _wSize - Px(8), _rowH), it.IsDir && it.DirSize < 0 && !it.IsDrive ? p.Dim : fg, Gfx.Cell | TextFormatFlags.Right);
-        }
-        if (ShowBytes)
-        {
-            string size = it.IsDir ? (it.IsDrive ? Native.FormatSize(it.Size) : (it.DirSize >= 0 ? it.DirSize.ToString("N0") : "")) : it.Size.ToString("N0");
-            if (it.IsDir && !it.IsDrive && it.DirSize < 0) size = it.DirSize == FolderSize.Counting ? "…" : "";
-            TextRenderer.DrawText(g, size, _small, new Rectangle(_xBytes, y, _wBytes - Px(8), _rowH), it.IsDir && it.DirSize < 0 && !it.IsDrive ? p.Dim : fg, Gfx.Cell | TextFormatFlags.Right);
-        }
+        var sizeColor = it.IsDir && it.DirSize < 0 && !it.IsDrive ? p.Dim : fg;
+        if (ShowSize) TextRenderer.DrawText(g, ColumnSet.SizeText(it, false), _small, new Rectangle(_xSize, y, _wSize - Px(8), _rowH), sizeColor, Gfx.Cell | TextFormatFlags.Right);
+        if (ShowBytes) TextRenderer.DrawText(g, ColumnSet.SizeText(it, true), _small, new Rectangle(_xBytes, y, _wBytes - Px(8), _rowH), sizeColor, Gfx.Cell | TextFormatFlags.Right);
         if (!it.IsUp && !it.IsDrive && !it.IsNew)
         {
             var sub = it.Sel ? fg : p.Dim;

@@ -17,13 +17,7 @@ internal sealed partial class PaneView
         if (pt.Y < _barH || pt.Y >= RowsTop) return "";
         if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Id ?? "";
         if (pt.X < _xNameEnd) return pt.X >= Px(26) ? "Name" : "";
-        if (ShowExt && pt.X < _xExt + _wExt) return "Ext";
-        if (ShowStatus && pt.X >= _xStatus && pt.X < _xStatus + _wStatus) return "Status";
-        if (ShowSize && pt.X >= _xSize && pt.X < _xSize + _wSize) return "Size";
-        if (ShowBytes && pt.X >= _xBytes && pt.X < _xBytes + _wBytes) return "Bytes";
-        if (ShowDate && pt.X >= _xDate && pt.X < _xDate + _wDate) return "Date";
-        if (ShowTime && pt.X >= _xTime && pt.X < _xTime + _wTime) return "Time";
-        return "";
+        return _layout.At(pt.X) is { } col and not (Col.Git or Col.Path or Col.Attr) ? col.ToString() : "";
     }
 
     // header title -> sort key (Bytes sorts like Size, Time like Date)

@@ -140,23 +140,21 @@ internal sealed partial class MainForm
     private void ShowColumns(PaneView pane, Point screen)
     {
         using var m = new NativeMenu();
-        void Item(string text, Func<bool> get, Action<bool> set) => m.Add(text, () =>
+        void Item(string text, Col col) => m.Add(text, () =>
         {
-            set(!get());
-            var cols = string.Join(",", new[] { _l.ColExt ? "ext" : "", _l.ColSize ? "size" : "", _l.ColBytes ? "bytes" : "", _l.ColDate ? "date" : "", _l.ColTime ? "time" : "", _l.ColAttr ? "attr" : "", _l.ColStatus ? "" : "nostatus", _l.ColGit ? "" : "nogit" }.Where(x => x.Length > 0));
-            _s.Change(s => s.Columns = cols);
-            _r.ColExt = _l.ColExt; _r.ColSize = _l.ColSize; _r.ColBytes = _l.ColBytes; _r.ColDate = _l.ColDate; _r.ColTime = _l.ColTime; _r.ColAttr = _l.ColAttr; _r.ColStatus = _l.ColStatus; _r.ColGit = _l.ColGit;
-            _l.ApplyColumns(); _r.ApplyColumns();
-        }, true, get());
+            var on = _l.Columns ^ col;
+            _s.Change(s => s.Columns = ColumnSet.Write(on));
+            foreach (var p in new[] { _l, _r }) { p.Columns = on; p.ApplyColumns(); }
+        }, true, (_l.Columns & col) != 0);
         m.Add("Name", () => { }, false, true);
-        Item("Extension", () => _l.ColExt, v => _l.ColExt = v);
-        Item("Size", () => _l.ColSize, v => _l.ColSize = v);
-        Item("Size in bytes", () => _l.ColBytes, v => _l.ColBytes = v);
-        Item("Date", () => _l.ColDate, v => _l.ColDate = v);
-        Item("Time", () => _l.ColTime, v => _l.ColTime = v);
-        Item("Attributes", () => _l.ColAttr, v => _l.ColAttr = v);
-        Item("OneDrive status", () => _l.ColStatus, v => _l.ColStatus = v);
-        if (Git.Available) Item("Git status", () => _l.ColGit, v => _l.ColGit = v);
+        Item("Extension", Col.Ext);
+        Item("Size", Col.Size);
+        Item("Size in bytes", Col.Bytes);
+        Item("Date", Col.Date);
+        Item("Time", Col.Time);
+        Item("Attributes", Col.Attr);
+        Item("OneDrive status", Col.Status);
+        if (Git.Available) Item("Git status", Col.Git);
         m.Show(Handle, screen);
     }
 

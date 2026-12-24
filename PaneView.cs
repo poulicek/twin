@@ -121,10 +121,8 @@ internal sealed partial class PaneView : Control
 
     private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
-    private bool _statusShown;
-    private int _xPath, _wPath;                         // search results: relative folder of each hit, in its own column when there is room
-    private int _xStatus, _wStatus, _xGit, _wGit, _xNameEnd;      // OneDrive status column: right of Ext, the name ends where Ext starts
-    private int _xExt, _xSize, _xBytes, _xDate, _xTime, _xAttr, _wExt, _wSize, _wBytes, _wDate, _wTime, _wAttr, _gutter;
+    private ColumnWidths _widths;
+    private int _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
     private readonly Rectangle[] _rOpt = new Rectangle[2];      // search mode: option toggles (subfolders, contents)
     private bool _hoverAddr;
@@ -183,7 +181,7 @@ internal sealed partial class PaneView : Control
         float s = DeviceDpi / 96f;
         _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         SizeRows(); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
-        _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
+        _widths = ColumnWidths.At(v => Px(v));
         ApplyEditTheme();
     }
 
@@ -200,59 +198,50 @@ internal sealed partial class PaneView : Control
     protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Metrics(); Relayout(); Invalidate(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); _view.Keep(); }
 
-    // Column visibility (shared by both panels, chosen from the header's context menu); narrow panels drop columns on their own.
-    public bool ColStatus = true, ColGit = true;
-    public bool ColExt = true, ColSize = true, ColBytes, ColDate = true, ColTime = true, ColAttr;
+    // The columns switched on (both panels have the same, chosen from the header's context menu); which of them fit, and where: ColumnSet.
+    public Col Columns = ColumnSet.Parse("ext,size,date,time");
     public event Action<PaneView, Point>? ColumnsRequested;
     public void ApplyColumns() { Relayout(); Invalidate(); }
-    // Columns drop out from the right (Attr, Time, Date, Bytes, [Path in results], Size, Status, Ext) until the name keeps at least MinName.
-    [Flags] private enum Cols { Ext = 1, Status = 2, Size = 4, Bytes = 8, Date = 16, Time = 32, Attr = 64, Path = 128, Git = 256 }
-    private Cols _cols;
-    private bool ShowAttr => (_cols & Cols.Attr) != 0;
-    private bool ShowTime => (_cols & Cols.Time) != 0;
-    private bool ShowDate => (_cols & Cols.Date) != 0;
-    private bool ShowSize => (_cols & Cols.Size) != 0;          // friendly size (KB / MB)
-    private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
+    private ColumnLayout _layout;
+    private bool ShowAttr => _layout.Has(Col.Attr);
+    private bool ShowTime => _layout.Has(Col.Time);
+    private bool ShowDate => _layout.Has(Col.Date);
+    private bool ShowSize => _layout.Has(Col.Size);          // friendly size (KB / MB)
+    private bool ShowBytes => _layout.Has(Col.Bytes);        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
     private int Gutter => Tiles ? 0 : _list.Rows.Count > VisRows ? Px(12) : 0;
-    private bool ShowExt => (_cols & Cols.Ext) != 0;
-    private bool ShowStatus => (_cols & Cols.Status) != 0;
-    private bool ShowPath => (_cols & Cols.Path) != 0;
-    private bool ShowGit => (_cols & Cols.Git) != 0;
+    private bool ShowExt => _layout.Has(Col.Ext);
+    private bool ShowStatus => _layout.Has(Col.Status);
+    private bool ShowPath => _layout.Has(Col.Path);
+    private bool ShowGit => _layout.Has(Col.Git);
+    private int _xExt => _layout.X(Col.Ext);
+    private int _xStatus => _layout.X(Col.Status);
+    private int _xGit => _layout.X(Col.Git);
+    private int _xSize => _layout.X(Col.Size);
+    private int _xBytes => _layout.X(Col.Bytes);
+    private int _xDate => _layout.X(Col.Date);
+    private int _xTime => _layout.X(Col.Time);
+    private int _xAttr => _layout.X(Col.Attr);
+    private int _xPath => _layout.X(Col.Path);
+    private int _xNameEnd => _layout.NameEnd;
+    private int _wExt => _widths.Ext;
+    private int _wStatus => _widths.Status;
+    private int _wGit => _widths.Git;
+    private int _wSize => _widths.Size;
+    private int _wBytes => _widths.Bytes;
+    private int _wDate => _widths.Date;
+    private int _wTime => _widths.Time;
+    private int _wAttr => _widths.Attr;
+    private int _wPath => _layout.W(Col.Path);
 
-    private bool _nameOnly;      // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
-    private Cols WantedCols()
-    {
-        bool results = InResults;
-        var want = (ColExt && !results && !_list.Sections ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
-            | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
-        int room = ColumnRoom;
-        var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
-        _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
-        int used = 0; var res = (Cols)0;
-        foreach (var (c, w) in order)
-        {
-            if ((want & c) == 0) continue;
-            if (used + w > room) break;                         // this one and everything right of it are hidden
-            used += w; res |= c;
-        }
-        if ((res & Cols.Path) != 0) _wPath = Math.Min(Px(380), Px(150) + room - used);      // the folder column also takes what the others leave over
-        return res;
-    }
+    // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
+    private bool _nameOnly => _layout.NameOnly;
+
+    private ColumnLayout Fit() => ColumnSet.Fit(ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 
     private void Relayout()
     {
-        _gutter = Gutter; _cols = WantedCols();
-        int x = Width - Px(20) - _gutter;
-        _xAttr = ShowAttr ? x - _wAttr : x; if (ShowAttr) x = _xAttr;
-        _xTime = ShowTime ? x - _wTime : x; if (ShowTime) x = _xTime;
-        _xDate = ShowDate ? x - _wDate : x; if (ShowDate) x = _xDate;
-        _xBytes = ShowBytes ? x - _wBytes : x; if (ShowBytes) x = _xBytes;
-        _xSize = ShowSize ? x - _wSize : x; if (ShowSize) x = _xSize;
-        _xGit = ShowGit ? x - _wGit : x; if (ShowGit) x = _xGit;
-        _statusShown = ShowStatus; _xStatus = _statusShown ? x - _wStatus : x; if (_statusShown) x = _xStatus;
-        _xPath = ShowPath ? x - _wPath : x; if (ShowPath) x = _xPath;
-        _xExt = ShowExt ? x - _wExt : x; _xNameEnd = _xExt;
+        _gutter = Gutter; _layout = Fit();
         PlaceAddress();
     }
 
