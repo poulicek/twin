@@ -52,7 +52,7 @@ internal sealed partial class PaneView
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
         _items.Insert(at, ne); _newEntry = ne; _cursor = at; _renaming = true; _qs = "";
         EnsureVisible(); Invalidate();
-        int y = RowsTop + (_cursor - _top) * _rowH;
+        int y = RowY(_cursor);
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
         _edit.Text = name;
         _edit.SelectAll();

@@ -13,6 +13,9 @@ internal sealed class PaneList
 
     public string SortKey = "name"; public bool SortDesc;
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
+    private bool _sections;                                                           // Notes: folders, texts, the rest (ListSections)
+    public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
+    public RowMap Rows => new(Items, _sections);
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;
@@ -151,7 +154,11 @@ internal sealed class PaneList
     }
 
     // ---- order ----
-    public void Sort() => Keep(l => l.Sort(Best != null && SortKey == "name" ? Best : Compare));
+    public void Sort() => Keep(l =>
+    {
+        Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
+        l.Sort(_sections ? (a, b) => a.IsUp != b.IsUp ? (a.IsUp ? -1 : 1) : ListSections.Of(a) is var s && s != ListSections.Of(b) ? s - ListSections.Of(b) : order(a, b) : order);
+    });
 
     private int Compare(Entry a, Entry b)
     {

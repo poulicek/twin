@@ -147,7 +147,7 @@ internal sealed partial class PaneView : Control
     public PaneView()
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
-        _view = new(() => _items.Count, () => VisRows, () => _cursor);
+        _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor));
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
@@ -211,7 +211,7 @@ internal sealed partial class PaneView : Control
     private bool ShowBytes => (_cols & Cols.Bytes) != 0;        // exact byte count
     // a vertical scrollbar takes its own strip instead of covering the right end of the rows
     private int Gutter => GutterAt(RowsTop);
-    private int GutterAt(int top) => Tiles ? 0 : _items.Count > RowsFrom(top) ? Px(12) : 0;
+    private int GutterAt(int top) => Tiles ? 0 : _list.Rows.Count > RowsFrom(top) ? Px(12) : 0;
     private bool ShowExt => (_cols & Cols.Ext) != 0;
     private bool ShowStatus => (_cols & Cols.Status) != 0;
     private bool ShowPath => (_cols & Cols.Path) != 0;
@@ -260,6 +260,9 @@ internal sealed partial class PaneView : Control
     private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => RowsFrom(RowsTop);
+    private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
+    // Notes opened or closed: the list goes into its sections or out of them.
+    private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; Relayout(); EnsureVisible(); Invalidate(); }
     private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------

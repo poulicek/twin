@@ -47,7 +47,7 @@ internal sealed partial class PaneView
         if (ViewSession.NotesMoves(KindOf(Current), stayOnUp)) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         Enlarge();
-        _f3.ShowNotes(); Invalidate(); SayView();
+        _f3.ShowNotes(); SyncSections(); Invalidate(); SayView();
     }
 
     // The double click on the divider (the window enlarges): as F3, but where there are notes and the cursor item has nothing to show, it goes to the first of them.
@@ -56,7 +56,7 @@ internal sealed partial class PaneView
         if (_viewer != null) return;
         if (ViewSession.DividerMoves(_canNotes, KindOf(Current))) MoveToFirst(Note);
         OpenView();
-        if (ViewSession.DividerIsNotes(_canNotes, KindOf(Current))) { _f3.ShowNotes(); SayView(); }
+        if (ViewSession.DividerIsNotes(_canNotes, KindOf(Current))) { _f3.ShowNotes(); SyncSections(); SayView(); }
     }
 
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
@@ -88,7 +88,7 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
-        _viewer = null; v._of = null; _f3.Closed(); v._hoverView = ViewButton.None;
+        _viewer = null; v._of = null; _f3.Closed(); v._hoverView = ViewButton.None; SyncSections();
         v.ResetPicture();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();

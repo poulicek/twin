@@ -9,7 +9,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
+    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // sortable header under the mouse ("" = none)
     private string HeaderAt(Point pt)
@@ -94,7 +94,7 @@ internal sealed partial class PaneView
         if (e.Button == MouseButtons.XButton2) { GoForward(); return; }
         if (_edit.Visible) CancelEdit(true);
         if (e.Button == MouseButtons.Left && _rProps.Contains(e.Location)) { _tip.Hide(this); if (_propsClick && e.Clicks == 1) ShowProps(); return; }      // (a double click opens one window)
-        if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowsTop + (now - _top) * _rowH + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
+        if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowY(now) + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
         if (e.Y < _barH)
         {
             if (e.Button == MouseButtons.Right && ButtonAt(e.Location) is var rb && rb is 0 or 1)
@@ -190,9 +190,11 @@ internal sealed partial class PaneView
         if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
+        var map = _list.Rows;
         for (int i = 0; i < _items.Count; i++)
-            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || i >= a && i <= b);
-        _cursor = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, _items.Count - 1));
+            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || map.RowOf(i) is var row && row >= a && row <= b);
+        int end = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, map.Count - 1));
+        _cursor = map.ItemAt(end) is var at and >= 0 ? at : map.ItemAt(end - 1);      // (between sections: the item above)
         Invalidate();
     }
 

@@ -224,7 +224,7 @@ internal sealed partial class PaneView
     // where the editor of a name goes: over the foot of the tile
     private Rectangle EditRect()
     {
-        if (!Tiles) return new Rectangle(Px(30), RowsTop + (_cursor - _top) * _rowH, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
+        if (!Tiles) return new Rectangle(Px(30), RowY(_cursor), Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
         var r = TileRect(_cursor);
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
     }
