@@ -7,7 +7,27 @@ namespace Twin.Tests;
 [TestClass]
 public class MarkdownHtmlTests
 {
-    private static string Html(string md) => MarkdownHtml.Of(md, 0, md.Length).Html;
+    private const string Empty = "<p><o:p>&nbsp;</o:p></p>";
+    private static string Html(string md, bool signs = false) => MarkdownHtml.Of(md, 0, md.Length, signs).Html.Replace(" style=\"margin:0\"", "").Replace(" style=\"margin:0 0 0 30pt\"", "");
+
+    // Word drops empty paragraphs and makes gaps around others: the empty lines have to be there, and nothing else may make a gap.
+    [TestMethod] public void Empty_lines_stay()
+    {
+        Assert.AreEqual("<p>a</p>" + Empty + Empty + "<p>b<br>c</p>", Html("a\n\n\nb\nc"));
+        Assert.AreEqual("<h1>T</h1>" + Empty + "<ul><li>a</li></ul>" + Empty + "<p>b</p>", Html("# T\n\n- a\n\nb"));
+        Assert.AreEqual("<pre>a\n\nb</pre>", Html("```\na\n\nb\n```"));
+        Assert.AreEqual("a\n\n\nb", MarkdownHtml.Of("a\n\n\nb", 0, 6).Plain);
+        Assert.AreEqual("<p style=\"margin:0\">a</p>", MarkdownHtml.Of("a", 0, 1).Html);
+    }
+
+    [TestMethod] public void A_list_goes_on_with_its_number_behind_an_empty_line() =>
+        Assert.AreEqual("<ol><li>a</li></ol>" + Empty + "<ol start=\"2\"><li>b</li><li>c</li></ol>", Html("1. a\n\n2. b\n3. c"));
+
+    [TestMethod] public void Items_with_an_emoji_for_a_bullet_are_marked_only_when_asked()
+    {
+        Assert.AreEqual("<ul><li>✅ a</li></ul>", Html("- ✅ a"));
+        Assert.AreEqual("<ul><li class=\"sign\">✅ a</li><li>b</li></ul>", Html("- ✅ a\n- b", true));
+    }
 
     [TestMethod] public void Blocks_and_looks()
     {

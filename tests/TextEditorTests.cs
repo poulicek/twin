@@ -168,6 +168,23 @@ public partial class TextEditorTests
         Assert.AreEqual("**word** two", File.ReadAllText(path));
     }, "word two", ".md");
 
+    [TestMethod] public void The_text_as_shown_is_saved_as_pdf() => OnItsThread((editor, path) =>
+    {
+        var to = Path.ChangeExtension(path, ".pdf");
+        var was = TextEditor.AskPdf;
+        try
+        {
+            TextEditor.AskPdf = (_, _) => null;
+            Wait(editor.SavePdf());
+            Assert.IsFalse(File.Exists(to));
+            TextEditor.AskPdf = (_, from) => { Assert.AreEqual(path, from); return to; };
+            Wait(editor.SavePdf());
+            Assert.IsTrue(new FileInfo(to).Length > 1000);
+            Assert.AreEqual("Saved as " + Path.GetFileName(to), editor.Status);
+        }
+        finally { TextEditor.AskPdf = was; }
+    }, "# a\n\nb", ".md");
+
     // Places beside hidden characters: what is inserted must land where the rule says.
     [TestMethod] public void A_command_beside_hidden_marks_changes_the_right_place() => OnItsThread((editor, _) =>
     {
