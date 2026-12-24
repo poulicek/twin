@@ -19,6 +19,8 @@ internal sealed class Entry
     public bool Sel;
     public bool IsShortcut;      // a folder that only points to another one (Google Drive): a search does not go into it
     public bool IsNew;      // placeholder row while a new folder is being named
+    public bool IsAdd;      // Notes: the row at the bottom that offers a new text (IsNew too: there is no such file)
+    public DateTime Created;      // (default = not known: Time stands for it)
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
@@ -103,6 +105,7 @@ internal sealed partial class PaneView : Control
     public bool ShowHidden { get; set; } = true;
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
+    public IEnumerable<Entry> AllItems => _list.All;      // also what Notes does not show
     public Entry? Current => _list.Current;
     public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true || TitleFocused;      // a text box has the keys
     public bool QuickActive => _qs.Length > 0;
@@ -178,7 +181,7 @@ internal sealed partial class PaneView : Control
     {
         float s = DeviceDpi / 96f;
         _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
-        _rowH = Px(26); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
+        SizeRows(); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
         _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
         ApplyEditTheme();
     }
@@ -221,7 +224,7 @@ internal sealed partial class PaneView : Control
     private Cols WantedCols()
     {
         bool results = InResults;
-        var want = (ColExt && !results ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
+        var want = (ColExt && !results && !_list.Sections ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
         int room = Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);      // (as if the header were there: it must not depend on what is decided here)
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
@@ -261,8 +264,9 @@ internal sealed partial class PaneView : Control
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => RowsFrom(RowsTop);
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
+    private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
     // Notes opened or closed: the list goes into its sections or out of them.
-    private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; Relayout(); EnsureVisible(); Invalidate(); }
+    private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
     private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
@@ -342,6 +346,7 @@ internal sealed partial class PaneView : Control
         {
             if (InResults) return;
             _dirGen++;
+            _list.Adds = Makes(a.Path);
             _list.Renew(Shape(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
@@ -366,6 +371,8 @@ internal sealed partial class PaneView : Control
         }
     }
 
+    private static bool Makes(string path) => PaneLocation.Of(path).Kind is LocationKind.Folder or LocationKind.Online;      // a new text can be made there
+
     private static List<Entry> WithUp(string path, List<Entry> items)
     {
         if (PaneLocation.ParentOf(path) != null) items.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
@@ -385,6 +392,7 @@ internal sealed partial class PaneView : Control
         SlideFrom(before, _loc);
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
+        _list.Adds = Makes(path);
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
@@ -438,6 +446,7 @@ internal sealed partial class PaneView : Control
     {
         if (e == null) return;
         if (e.IsUp) { if (_viewer != null) LeaveView(); GoUp(); return; }
+        if (e.IsAdd) { NewText(); return; }
         var full = PathOf(e);
         // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
         if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsZip(e))) LeaveView();
@@ -540,7 +549,7 @@ internal sealed partial class PaneView : Control
     private DirCloudCache? _syncCache;
     private DirCloudCache Syncs => _syncCache ??= new(new SyncScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
 
-    public Cloud CloudOf(Entry e) => CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing);
+    public Cloud CloudOf(Entry e) => e.IsAdd ? Cloud.None : CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing);
 
     public static string CloudText(Cloud c) => c switch
     {

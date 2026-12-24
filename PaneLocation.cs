@@ -136,7 +136,7 @@ internal sealed class PaneLocation
     public static Entry Make(ref FileSystemEntry fe)
     {
         bool dir = fe.IsDirectory;
-        var e = new Entry { IsDir = dir, Size = dir ? -1 : fe.Length, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime };
+        var e = new Entry { IsDir = dir, Size = dir ? -1 : fe.Length, Attr = fe.Attributes, Hidden = (fe.Attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0, Time = fe.LastWriteTimeUtc.LocalDateTime, Created = fe.CreationTimeUtc.LocalDateTime };
         e.Rename(fe.FileName.ToString());
         return e;
     }

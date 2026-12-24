@@ -14,7 +14,7 @@ internal sealed partial class PaneView
     private EditSession.RenameContext RnContext(List<Entry> items)
     {
         var (folders, files) = Patterns?.Invoke() ?? (new List<string>(), new List<string>());
-        return new(items, RnFolder, PathOf, () => InOnline ? _items.Where(x => !x.IsUp).Select(x => PathOf(x)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null, folders, files);
+        return new(items, RnFolder, PathOf, () => InOnline ? _list.All.Where(x => !x.IsUp).Select(x => PathOf(x)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null, folders, files);
     }
 
     // F2 with more than one marked item

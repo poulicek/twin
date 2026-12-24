@@ -133,7 +133,7 @@ internal sealed partial class PaneView
     public void ShowProps()
     {
         var c = Current; var h = FindForm()!.Handle;
-        if (c != null && !c.IsUp) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
+        if (c != null && !c.IsUp && !c.IsAdd) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
     }
 
     public void CopyNames(bool full)

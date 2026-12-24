@@ -15,11 +15,15 @@ internal sealed class PaneList
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
     private bool _sections;                                                           // Notes: folders, texts, the rest (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
+    public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts
+    private readonly List<Entry> _aside = new();                                      // Notes shows folders and texts: what else is there
+    private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = "New text file" };      // (no file can have this name)
+    public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
     public RowMap Rows => new(Items, _sections);
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;
-    public static bool Selectable(Entry e) => !e.IsUp && !e.IsDrive && !e.IsNew;
+    public static bool Selectable(Entry e) => !e.IsUp && !e.IsDrive && !e.IsNew;      // (the offered new text is IsNew, too)
 
     public int Find(string key)      // the exact name first: an archive can hold "a" and "A"
     {
@@ -30,19 +34,19 @@ internal sealed class PaneList
     public bool Focus(string? key) { if (key == null || Find(key) is not (var i and >= 0)) return false; _cursor = i; return true; }
     public bool Focus(Predicate<Entry> which) { int i = Items.FindIndex(which); if (i < 0) return false; _cursor = i; return true; }
 
-    public void Clear() { Items = new(); _cursor = 0; }
+    public void Clear() { Items = new(); _aside.Clear(); _cursor = 0; }
 
     // Another place: nothing is marked, the cursor is on `focus` or at the top.
-    public void Show(List<Entry> items, string? focus) { Items = items; _cursor = 0; Sort(); if (!Focus(focus)) _cursor = 0; }
+    public void Show(List<Entry> items, string? focus) { Items = items; _aside.Clear(); _cursor = 0; Sort(); if (!Focus(focus)) _cursor = 0; }
 
     // The same place, read again: marks, cursor and calculated folder sizes stay. An item that is gone leaves the cursor on its row.
     public void Renew(List<Entry> items)
     {
-        var old = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in Items) old.TryAdd(Key(e), e);
+        var old = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in Items.Concat(_aside)) old.TryAdd(Key(e), e);
         foreach (var e in items)
             if (old.TryGetValue(Key(e), out var o)) { e.Sel = o.Sel && Selectable(e); if (e.IsDir && o.IsDir && e.Time == o.Time) e.DirSize = o.DirSize; }
         var at = Current is { } c ? Key(c) : null; int row = _cursor;
-        Items = items; _cursor = 0; Sort();
+        Items = items; _aside.Clear(); _cursor = 0; Sort();
         if (!Focus(at)) Cursor = row;
     }
 
@@ -133,7 +137,7 @@ internal sealed class PaneList
         long size = 0; int files = 0, dirs = 0;
         foreach (var e in Items)
         {
-            if (e.IsUp || e.IsDrive || (markedOnly && !e.Sel)) continue;
+            if (e.IsUp || e.IsDrive || e.IsAdd || (markedOnly && !e.Sel)) continue;
             if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += e.Size; }
         }
         return (size, files, dirs);
@@ -149,7 +153,7 @@ internal sealed class PaneList
     // Comparing two folders: the files of this list that the other one lacks, or has older (2 s tolerance) or of another size.
     public static Func<Entry, bool> DiffersFrom(IEnumerable<Entry> other)
     {
-        var o = other.Where(e => !e.IsDir && !e.IsUp).DistinctBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(Key, StringComparer.OrdinalIgnoreCase);
+        var o = other.Where(e => !e.IsDir && !e.IsUp && !e.IsAdd).DistinctBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(Key, StringComparer.OrdinalIgnoreCase);
         return e => !o.TryGetValue(Key(e), out var x) || e.Time > x.Time.AddSeconds(2) || e.Size != x.Size;
     }
 
@@ -157,8 +161,31 @@ internal sealed class PaneList
     public void Sort() => Keep(l =>
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
-        l.Sort(_sections ? (a, b) => a.IsUp != b.IsUp ? (a.IsUp ? -1 : 1) : ListSections.Of(a) is var s && s != ListSections.Of(b) ? s - ListSections.Of(b) : order(a, b) : order);
+        l.Remove(_add); l.AddRange(_aside); _aside.Clear();
+        bool notes = _sections && Best == null;      // (search results keep every hit)
+        if (notes)
+        {
+            _aside.AddRange(l.Where(x => ListSections.Of(x) == 2 && !x.IsNew));
+            l.RemoveAll(x => ListSections.Of(x) == 2 && !x.IsNew);
+            foreach (var e in _aside) e.Sel = false;
+            if (Adds) l.Add(_add);
+        }
+        l.Sort(!_sections ? order : (a, b) =>
+        {
+            if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
+            int s = ListSections.Of(a), t = ListSections.Of(b);
+            if (s != t) return s - t;
+            if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
+            return notes && s == 1 ? Older(a, b) : order(a, b);
+        });
     });
+
+    // The texts of Notes: as they were made, the newest at the bottom.
+    private static int Older(Entry a, Entry b)
+    {
+        int r = (a.Created == default ? a.Time : a.Created).CompareTo(b.Created == default ? b.Time : b.Created);
+        return r != 0 ? r : ByName(a, b);
+    }
 
     private int Compare(Entry a, Entry b)
     {

@@ -29,7 +29,7 @@ internal static class GoogleDrive
 {
     private const string Api = "https://www.googleapis.com/drive/v3/", UploadApi = "https://www.googleapis.com/upload/drive/v3/";
     private const string FolderMime = "application/vnd.google-apps.folder", ShortcutMime = "application/vnd.google-apps.shortcut", AppsMime = "application/vnd.google-apps.";
-    private const string Fields = "id,name,mimeType,size,modifiedTime,shortcutDetails,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height)";
+    private const string Fields = "id,name,mimeType,size,modifiedTime,createdTime,shortcutDetails,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height)";
     private const int Chunk = 262144 * 32;                 // resumable uploads want multiples of 256 KiB
     private const int Small = 5 << 20;                     // up to this a file goes in one request
 
@@ -39,7 +39,7 @@ internal static class GoogleDrive
     internal static TimeSpan KeepFor = TimeSpan.FromMinutes(1);      // how long what a folder held is believed
 
     // Id = the item itself (renamed, moved, deleted), Target = what it shows (listed, downloaded: differs for a shortcut).
-    private sealed record Node(string Id, string Target, string Name, string Mime, bool IsDir, long Size, DateTime Time, string? ExportMime, string? Ext, int Width = 0, int Height = 0);
+    private sealed record Node(string Id, string Target, string Name, string Mime, bool IsDir, long Size, DateTime Time, string? ExportMime, string? Ext, int Width = 0, int Height = 0, DateTime Created = default);
     private static readonly Node RootNode = new("root", "root", "", FolderMime, true, -1, default, null, null);
     // "Shared with me" is no folder of Drive but a query; it is shown as a folder of the root, and nothing can be put into it or changed about it
     private const string SharedName = "Shared with me";
@@ -75,6 +75,7 @@ internal static class GoogleDrive
         bool dir = mime == FolderMime;
         long size = !dir && long.TryParse(Str(v, "size"), out var n) ? n : 0;
         var time = v.TryGetProperty("modifiedTime", out var mt) && mt.TryGetDateTime(out var dt) ? dt.ToLocalTime() : default;
+        var made = v.TryGetProperty("createdTime", out var ct) && ct.TryGetDateTime(out var cd) ? cd.ToLocalTime() : default;
         int mw = 0, mh = 0;      // the size of a picture or video, said by the listing itself (a picture turned a quarter has them the other way round)
         foreach (var kind in new[] { "imageMediaMetadata", "videoMediaMetadata" })
             if (v.TryGetProperty(kind, out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("width", out var w) && m.TryGetProperty("height", out var h) && w.TryGetInt32(out mw) && h.TryGetInt32(out mh))
@@ -82,7 +83,7 @@ internal static class GoogleDrive
                 if (m.TryGetProperty("rotation", out var rot) && rot.TryGetInt32(out var q) && q % 2 != 0) (mw, mh) = (mh, mw);
                 break;
             }
-        return new(id, target, name, mime, dir, dir ? -1 : size, time, export, ext, mw, mh);
+        return new(id, target, name, mime, dir, dir ? -1 : size, time, export, ext, mw, mh, made);
     }
 
     private static Entry Make(Node n)
@@ -90,6 +91,7 @@ internal static class GoogleDrive
         var e = new Entry { IsDir = n.IsDir };
         e.Rename(n.Name);
         e.Time = n.Time;
+        e.Created = n.Created;
         if (!n.IsDir) e.Size = n.Size;
         (e.Width, e.Height) = (n.Width, n.Height);
         return e;

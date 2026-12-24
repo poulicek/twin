@@ -180,7 +180,7 @@ internal sealed partial class PaneView
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = Drafting ? FullKind.Text : src.KindOf(it);
         _rNew = _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -253,11 +253,12 @@ internal sealed partial class PaneView
     private void DrawNewAndOpen(Graphics g, Palette p, Rectangle area)
     {
         const string fresh = "New text file";
-        var (glyph, text) = OpenButton(_of!.Current!);
-        var at = Middle(area, Math.Max(ButtonWidth(g, fresh), ButtonWidth(g, text)), 2);
-        (_rNew, _rOpen) = (at[0], at[1]);
+        bool up = _of!.Current!.IsUp;      // (the row of Notes that offers a new text has nothing to open)
+        var (glyph, text) = OpenButton(_of.Current!);
+        var at = Middle(area, Math.Max(ButtonWidth(g, fresh), up ? ButtonWidth(g, text) : 0), up ? 2 : 1);
+        (_rNew, _rOpen) = (at[0], up ? at[1] : Rectangle.Empty);
         DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh, enter: true);
-        DrawButton(g, p, _rOpen, ViewButton.Open, glyph, text, enter: false);
+        if (up) DrawButton(g, p, _rOpen, ViewButton.Open, glyph, text, enter: false);
     }
 
     private static (string Glyph, string Text) OpenButton(Entry it) => it.IsDir || it.IsDrive ? ("\uE838", "Open folder") : ("\uE8E5", "Open");

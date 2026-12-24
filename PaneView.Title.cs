@@ -1,7 +1,7 @@
 namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file: with Enter, Tab or Down, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text offered on the way up (".."), which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Also the new text offered on the way up ("..") and by the last row of Notes, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
@@ -14,7 +14,7 @@ internal sealed partial class PaneView
     private bool Untitled(string path) => _draft is { Path: null } d && d.Key == path;      // there is no file to name yet
 
     // In the viewer: the new text is what is shown, though the cursor is on "..".
-    private bool Drafting => _draft is { } d && _of is { Current.IsUp: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
+    private bool Drafting => _draft is { } d && _of is { Current: { IsUp: true } or { IsAdd: true }, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
 
     // What the view of this panel's item shows.
     private FullKind ViewedKind => _viewer is { Drafting: true } ? FullKind.Text : KindOf(Current);
@@ -90,7 +90,7 @@ internal sealed partial class PaneView
         _retitling = true; _title.Input.ReadOnly = true;
         try
         {
-            var taken = online ? src._items.Where(x => !x.IsUp).Select(src.PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            var taken = online ? src._list.All.Where(x => !x.IsUp).Select(src.PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
             if (Renaming.Problem([new(from, false, name)], taken == null ? null : taken.Contains) is { } problem) throw new IOException(problem);
             using var busy = online ? src.Busy("Renaming…") : null;
             if (!_opening.IsCompleted) await _opening;
@@ -112,7 +112,7 @@ internal sealed partial class PaneView
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
     }
 
-    // ---- a new text, offered where the view stands on the way up ----
+    // ---- a new text, offered where the view stands on the way up or on the last row of Notes ----
 
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()
@@ -126,7 +126,7 @@ internal sealed partial class PaneView
     private void StartDraft(PaneView src)
     {
         bool online = src.InOnline;
-        var taken = online ? src._items.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
+        var taken = online ? src._list.All.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
         var draft = new TextDraft(online ? new OnlinePlace(taken!.Contains) : new DiskPlace(), src._path);
         draft.Made += path => { if (IsHandleCreated) BeginInvoke(() => DraftMade(src, draft, path)); };
         _ = RenameByTitle();
@@ -161,7 +161,7 @@ internal sealed partial class PaneView
         else
         {
             var made = src._made.Add(draft.Dir, name, false); src._made.Finished(made);      // (the server may not list it yet)
-            src._list.Renew(src._items.Append(made.E).ToList());
+            src._list.Renew(src._list.All.Append(made.E).ToList());
             if (held) { src._list.Focus(PaneList.Key(made.E)); src.EnsureVisible(); }
             src.Invalidate(); src._nav.Refresh();
         }

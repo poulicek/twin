@@ -529,7 +529,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other);
         var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
-        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsUp: false } c ? c : null, Clipboard = clip && Clip.HasItems };
+        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsUp: false, IsAdd: false } c ? c : null, Clipboard = clip && Clip.HasItems };
     }
 
     // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.

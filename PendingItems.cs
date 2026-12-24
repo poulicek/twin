@@ -18,7 +18,7 @@ internal sealed class PendingItems
     // A new item has been named in dir; the request is running.
     public Item Add(string dir, string name, bool isDir)
     {
-        var e = new Entry { IsDir = isDir, Size = isDir ? -1 : 0, Time = DateTime.Now }; e.Rename(name);
+        var e = new Entry { IsDir = isDir, Size = isDir ? -1 : 0, Time = DateTime.Now, Created = DateTime.Now }; e.Rename(name);
         var it = new Item { Dir = dir, E = e };
         _items.Add(it);
         return it;

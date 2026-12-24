@@ -30,7 +30,7 @@ internal sealed partial class PaneView
     {
         _canCount = _items.Count;
         bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
-        bool notes = !InZip && _items.Any(Note);
+        bool notes = !InZip && _items.Any(x => Note(x) || x.IsAdd);      // (Notes open in a folder without texts can be closed, too)
         if (now == _canTiles && notes == _canNotes) return;
         _canTiles = now; _canNotes = notes; SyncFwd();
     }
@@ -224,7 +224,8 @@ internal sealed partial class PaneView
     // where the editor of a name goes: over the foot of the tile
     private Rectangle EditRect()
     {
-        if (!Tiles) return new Rectangle(Px(30), RowY(_cursor), Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
+        int left = Current is { } c && NoteRow(c) ? Px(12) : Px(30);      // (a text of Notes has no icon)
+        if (!Tiles) return new Rectangle(left, RowY(_cursor), Math.Max(Px(120), _xNameEnd - left - Px(4)), _rowH);
         var r = TileRect(_cursor);
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
     }
