@@ -33,6 +33,13 @@ public class MarkdownStyleTests
     [DataRow("- a ✅")] [DataRow("1. ✅ a")] [DataRow("✅ a")] [DataRow("- © a")] [DataRow("- ")]
     public void Other_lines_have_no_emoji_for_a_bullet(string line) => Assert.IsNull(One(line).Sign);
 
+    [TestMethod] public void A_dash_right_before_a_word_is_a_bullet()
+    {
+        Assert.AreEqual((MdBlock.Bullet, "-"), (One("-milk").Block, Marks(One("-milk"))));
+        Assert.AreEqual((MdBlock.Bullet, "  -", 1), (One("  -žluté").Block, Marks(One("  -žluté")), MarkdownStyle.Of("-one\n  -two")[1].Depth));
+        foreach (var other in new[] { "-5 °C", "--flag", "-> there", "-", "a -b" }) Assert.AreEqual(MdBlock.Text, One(other).Block, other);
+    }
+
     [TestMethod] public void Inline_marks_and_what_they_mark()
     {
         var l = One("a **bold** _it_ `co*de*` [words](http://x) ***both*** snake_case 2 * 3");

@@ -157,7 +157,9 @@ internal static class MarkdownStyle
     internal static readonly Regex Bar = new(@"(?<!\\)\|");
     private static readonly Regex Heading = new(@"^\s{0,3}(#{1,6})\s+");
     private static readonly Regex Ruler = new(@"^([-*_])(\s*\1){2,}$");
-    internal static readonly Regex Item = new(@"^(\s*)([-*+]|\d{1,3}[.)])([ \t]+)");
+    // A "-" right before a word is a bullet, too, as people write in text files (not "-5", "--", "->"): its space (group 3) is then empty.
+    internal const string Dash = @"-(?=[^\s\d\-=>|)])";
+    internal static readonly Regex Item = new(@"^(\s*)(?:([-*+]|\d{1,3}[.)])([ \t]+)|(?<2>" + Dash + ")(?<3>))");
     private static readonly Regex Quote = new(@"^\s{0,3}>\s?(?:>\s?)*");
     private static readonly Regex CodeSpan = new(@"`[^`]+`");
     private static readonly Regex Link = new(@"!?\[([^\]]*)\]\([^)]*\)");

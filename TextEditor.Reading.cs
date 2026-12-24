@@ -32,7 +32,7 @@ internal sealed partial class TextEditor
     // Back to reading; what was typed is saved.
     public void EndEditing()
     {
-        if (!_edits || _converting) return;
+        if (!_edits) return;
         _box.Focus();      // (first: the replacing row goes)
         _edits = false;
         if (!_loading) Lock();

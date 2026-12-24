@@ -41,7 +41,7 @@ internal static class MarkdownEdit
     private static int LineEnd(string t, int at) { int i = t.IndexOf('\n', at); return i < 0 ? t.Length : i; }
 
     // indent, then what makes the line a heading, an item or a quote
-    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|\d{1,3}[.)][ \t]+|>[ \t]?)?");
+    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|\d{1,3}[.)][ \t]+|>[ \t]?)?");
 
     // ---- bold, italic, strikethrough, code ----
     private const string Marks = "*_~`";
@@ -256,7 +256,7 @@ internal static class MarkdownEdit
             var m = Item.Match(lines[k]);
             if (!m.Success) continue;
             int other = m.Groups[1].Length;
-            if (deeper && other <= indent) { if (other == indent || other > indent - 1) now = other + m.Groups[2].Length + m.Groups[3].Length; break; }
+            if (deeper && other <= indent) { if (other == indent || other > indent - 1) now = other + m.Groups[2].Length + Math.Max(1, m.Groups[3].Length); break; }
             if (!deeper && other < indent) { now = other; break; }
         }
         if (!deeper && now < 0 && indent > 0) now = 0;
@@ -334,7 +334,7 @@ internal static class MarkdownEdit
             bool Ones(int k) => k >= 0 && k < lines.Length && Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Value == m.Groups[1].Value && o.Groups[2].Value.StartsWith("1", StringComparison.Ordinal) && o.Groups[2].Length == 2;
             mark = (Ones(owner) && (Ones(owner - 1) || Ones(owner + 1)) ? "1" : "0") + mark[^1..];
         }
-        var begin = m.Groups[1].Value + mark + m.Groups[3].Value + (task > 0 ? "[ ] " : emoji);
+        var begin = m.Groups[1].Value + mark + (m.Groups[3].Length > 0 ? m.Groups[3].Value : " ") + (task > 0 ? "[ ] " : emoji);
         var all = text[..caret] + "\n" + begin + text[caret..];
         var done = Renumbered(all, caret + 1);
         int at = caret + 1 + begin.Length;
@@ -346,7 +346,7 @@ internal static class MarkdownEdit
     {
         var lines = text.Split('\n');
         int owner = Owner(lines, MarkdownStyle.LineIndex(text, caret));
-        var s = "\n" + (owner < 0 ? "" : new string(' ', Item.Match(lines[owner]).Length));
+        var s = "\n" + (owner < 0 ? "" : new string(' ', Math.Max(2, Item.Match(lines[owner]).Length)));
         return new(caret, 0, s, caret + s.Length, 0);
     }
 

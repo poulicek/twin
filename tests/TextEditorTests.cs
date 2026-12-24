@@ -178,28 +178,18 @@ public class TextEditorTests
         Assert.AreEqual("- a\n- b\n  - c", editor.Input.Text);
     }, "- a\n- b\n  - c", ".md");
 
-    [TestMethod] public void Formatting_a_text_file_asks_and_makes_it_markdown() => OnItsThread((editor, path) =>
+    [TestMethod] public void A_text_file_is_formatted_like_Markdown_and_stays_a_text_file() => OnItsThread((editor, path) =>
     {
-        var md = Path.ChangeExtension(path, ".md");
-        var was = TextEditor.AskConvert;
-        try
-        {
-            editor.Input.Select(0, 4);
-            TextEditor.AskConvert = (_, _, _) => null;
-            Wait(editor.Format(MdCmd.Bold));
-            Assert.AreEqual("word two", editor.Input.Text);
-            Assert.IsFalse(File.Exists(md));
-            TextEditor.AskConvert = (_, _, _) => false;      // a copy
-            string now = "";
-            editor.Converted += (_, to) => now = to;
-            Wait(editor.Format(MdCmd.Bold));
-            Assert.AreEqual(md, now);
-            Wait(editor.Save());
-            Assert.AreEqual("word two", File.ReadAllText(path));
-            Assert.AreEqual("**word** two", File.ReadAllText(md));
-        }
-        finally { TextEditor.AskConvert = was; File.Delete(md); }
-    }, "word two");
+        var box = editor.Input;
+        foreach (var item in new[] { "one", "two" }) { box.Select(box.Text.IndexOf(item, StringComparison.Ordinal), 3); Assert.IsTrue(box.SelectionBullet, item); }
+        box.Select(2, 5); Assert.IsTrue(box.SelectionFont!.Bold);
+        Assert.IsFalse(editor.Changed, "a look is no change");
+        box.Select(box.Text.IndexOf("word", StringComparison.Ordinal), 4);
+        editor.Format(MdCmd.Bold);
+        Wait(editor.Save());
+        Assert.AreEqual("# Title\r\n- one\r\n-two\r\n\r\n**word**\r\n", File.ReadAllText(path));
+        Assert.IsFalse(File.Exists(Path.ChangeExtension(path, ".md")));
+    }, "# Title\r\n- one\r\n-two\r\n\r\nword\r\n");
 
     // The wheel moves the text at once, and no further than its ends.
     [TestMethod] public void The_wheel_scrolls_at_once_from_end_to_end() => OnItsThread((editor, _) =>

@@ -2,8 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Plain text is
-// shown as it is; Markdown is formatted (TextEditor.Look). Formatting a plain text makes it Markdown, after asking (TextEditor.Commands). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
+// A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
+// and Markdown files are both formatted as Markdown (TextFile.IsMarkdown, TextEditor.Look); anything else would be shown as it is. It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
 // (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the size of the text: TextEditor.Zoom). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
-    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _undoing;
+    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 

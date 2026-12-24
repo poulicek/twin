@@ -11,10 +11,10 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
     public const int PreviewBytes = 256 * 1024;
     private const FileAttributes Recall = (FileAttributes)0x440000;      // a file of a cloud service that is not on this disk: reading it fetches it
 
-    public static bool IsMarkdown(string path) => Path.GetExtension(path) is var x && (x.Equals(".md", StringComparison.OrdinalIgnoreCase) || x.Equals(".markdown", StringComparison.OrdinalIgnoreCase));
+    // Shown and edited as Markdown: a text file, too.
+    public static bool IsMarkdown(string path) => Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".txt";
 
-    public static bool Offers(Entry e, string path) =>
-        (e.Ext.Equals("txt", StringComparison.OrdinalIgnoreCase) || IsMarkdown(path)) && !SlowStorage(e.Attr);
+    public static bool Offers(Entry e, string path) => IsMarkdown(path) && !SlowStorage(e.Attr);
 
     private static bool SlowStorage(FileAttributes a) => (a & FileAttributes.Offline) != 0 && (a & Recall) == 0;
 

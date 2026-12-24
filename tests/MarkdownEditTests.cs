@@ -29,6 +29,20 @@ public class MarkdownEditTests
         return Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
     }
 
+    [TestMethod] public void An_item_without_a_space_behind_its_dash_is_edited_like_the_others()
+    {
+        static string After(string s, Func<string, int, MdChange?> rule)
+        {
+            var (t, at, _) = Read(s); var c = rule(t, at)!.Value;
+            return Show(t.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
+        }
+        Assert.AreEqual("-one\n- |", After("-one|", MarkdownEdit.Enter));
+        Assert.AreEqual("-one\n  |", After("-one|", (t, at) => MarkdownEdit.NewLine(t, at)));
+        Assert.AreEqual("|one", After("-|one", MarkdownEdit.Backspace));
+        Assert.AreEqual("-one\n  -t|wo", Done("-one\n-t|wo", MdCmd.Indent));
+        Assert.AreEqual("o|ne", Done("-o|ne", MdCmd.Bullet));
+    }
+
     [TestMethod] public void Bold_on_and_off()
     {
         Assert.AreEqual("a **[word]** b", Done("a [word] b", MdCmd.Bold));

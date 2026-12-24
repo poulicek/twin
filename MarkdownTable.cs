@@ -280,7 +280,7 @@ internal static class MarkdownTable
         int start = caret == 0 ? 0 : text.LastIndexOf('\n', caret - 1) + 1;
         var line = text[start..end];
         var item = MarkdownStyle.Item.Match(line);
-        var lead = item.Success ? new string(' ', item.Length) : line[..(line.Length - line.TrimStart().Length)];
+        var lead = item.Success ? new string(' ', Math.Max(2, item.Length)) : line[..(line.Length - line.TrimStart().Length)];
         bool empty = !item.Success && line.Trim().Length == 0;
         int from = empty ? start : end;
         var table = ViewLines(new Grid(0, 0, new() { Empty(2), Empty(2) }, new() { "---", "---" }, 0, 0, 0, lead));

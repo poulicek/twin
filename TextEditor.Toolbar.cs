@@ -10,7 +10,7 @@ internal sealed partial class TextEditor
         UpdateEmojiButton();
         bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
         if (!wanted) { _bar?.Hide(); return; }
-        if (_bar == null) { _bar = new FormatBar(c => _ = Format(c)) { Visible = false }; Controls.Add(_bar); }
+        if (_bar == null) { _bar = new FormatBar(c => Format(c)) { Visible = false }; Controls.Add(_bar); }
         _bar.Fill(MarkdownKeys.OnItem(_box.Text, _box.SelectionStart, _box.SelectionLength), Width - Px(16));
         // over the start of the selection; with no room there, under its end
         var from = _box.GetPositionFromCharIndex(_box.SelectionStart);
