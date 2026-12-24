@@ -40,6 +40,15 @@ internal sealed partial class MainForm
             m.Add(_saved.IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
             m.AddSeparator();
         }
+        var drives = DriveInfo.GetDrives();
+        var about = Promptly.Ask(drives, d => d.IsReady ? $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)" : "", late: "", failed: "");
+        foreach (var (d, more) in drives.Zip(about))
+        {
+            string label = d.Name.TrimEnd('\\') + more;
+            var root = d.Name;
+            m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase), icon: MenuGlyph("\uEDA2"));
+        }
+        m.AddSeparator();
         for (int n = 1; n <= 9; n++)
         {
             var p = _saved.Hot(n);
@@ -60,15 +69,6 @@ internal sealed partial class MainForm
         {
             m.AddSeparator();
             foreach (var x in extra) { var pp = x.Path; m.Add(x.Name, () => pane.Navigate(pp), isChecked: string.Equals(pp, cur, StringComparison.OrdinalIgnoreCase)); }
-        }
-        m.AddSeparator();
-        var drives = DriveInfo.GetDrives();
-        var about = Promptly.Ask(drives, d => d.IsReady ? $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)" : "", late: "", failed: "");
-        foreach (var (d, more) in drives.Zip(about))
-        {
-            string label = d.Name.TrimEnd('\\') + more;
-            var root = d.Name;
-            m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase), icon: MenuGlyph("\uEDA2"));
         }
         m.Show(Handle, screen);
     }
