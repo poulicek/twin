@@ -29,10 +29,55 @@ internal sealed partial class TextEditor
 
     private bool Writable => _doc != null && !_box.ReadOnly;
 
-    public void Format(MdCmd cmd)
+    // true = the text file becomes the Markdown one, false = a Markdown copy is made, null = neither
+    internal static Func<IWin32Window?, string, string, bool?> AskConvert = (owner, from, to) =>
+        DarkDialog.Ask(owner!, "Format as Markdown", $"Formatting is kept in Markdown.\n\nOverwrite: {from} becomes {to}\nCreate a copy: {to} is formatted, {from} stays as it is", "Overwrite", "Create a copy", false);
+
+    public event Action<string, string>? Converted;      // (the text file, the Markdown file now edited)
+
+    public Task Format(MdCmd cmd)
     {
-        if (!Writable || !_markdown) return;
-        if ((EmojiMarks.Command(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) ?? MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd)) is { } c) Make(c);
+        if (!Writable || !_markdown) return Task.CompletedTask;
+        if ((EmojiMarks.Command(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) ?? MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd)) is { } c)
+        {
+            if (TextFile.IsPlain(_path) && TextConvert.Adds(_box.Text, After(c))) return Convert(c);
+            Make(c);
+        }
+        return Task.CompletedTask;
+    }
+
+    private string After(MdChange c) => _box.Text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+
+    // A text file gets its first Markdown: it is made a Markdown file, then changed.
+    private async Task Convert(MdChange change)
+    {
+        if (_converting || _doc is not { } doc) return;
+        _converting = true;
+        _box.ReadOnly = true;      // (what was typed now would stay in the old text)
+        try
+        {
+            var path = _path;
+            var to = await Task.Run(() => TextConvert.Target(path));
+            if (doc != _doc || AskConvert(FindForm(), Name(path), Name(to)) is not { } overwrite || doc != _doc) return;
+            await Save();
+            if (doc != _doc || doc.Unsaved) return;      // (the status says why it was not saved)
+            // a file of this PC at once, so that no panel sees it half done
+            if (OnlinePath.Is(path)) await Task.Run(() => TextConvert.Make(path, to, overwrite)); else TextConvert.Make(path, to, overwrite);
+            var (made, why) = await Task.Run(() => TextDocument.Open(TextStores.For(to)));
+            if (doc != _doc) return;
+            if (made == null) { Say(why); return; }
+            (_doc, _path) = (made, to);
+            Lock();
+            Converted?.Invoke(path, to);
+            _box.Focus();
+            Make(change);      // (the box was locked: its text is the one the change was made for)
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { Say("Not converted: " + ex.Message); }
+        finally
+        {
+            _converting = false;
+            if (doc == _doc) Lock();      // (not converted: the same text goes on)
+        }
     }
 
     // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
@@ -118,7 +163,7 @@ internal sealed partial class TextEditor
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {
-            if (change is { } made) Make(made);
+            if (change is { } made) { if (TextFile.IsPlain(_path) && TextConvert.AddsTable(_box.Text, After(made))) _ = Convert(made); else Make(made); }
             return true;
         }
         switch (keyData)
@@ -140,7 +185,7 @@ internal sealed partial class TextEditor
         }
         if (EmojiMarks.Of(keyData) is var mark and >= 0) { PutEmoji(mark); return true; }
         foreach (var f in Formats)
-            if (f.Keys == keyData && !((keyData & Keys.Alt) != 0 && AltGr)) { Format(f.Cmd); return true; }
+            if (f.Keys == keyData && !((keyData & Keys.Alt) != 0 && AltGr)) { _ = Format(f.Cmd); return true; }
         switch (keyData)      // the box's own keys for a look of the text: the look is the file's
         {
             case Keys.Control | Keys.U: case Keys.Control | Keys.L: case Keys.Control | Keys.R: case Keys.Control | Keys.J: case Keys.Control | Keys.D5:

@@ -185,11 +185,53 @@ public class TextEditorTests
         box.Select(2, 5); Assert.IsTrue(box.SelectionFont!.Bold);
         Assert.IsFalse(editor.Changed, "a look is no change");
         box.Select(box.Text.IndexOf("word", StringComparison.Ordinal), 4);
-        editor.Format(MdCmd.Bold);
+        editor.Format(MdCmd.Bullet);      // (a list is no Markdown of its own: nothing is asked)
         Wait(editor.Save());
-        Assert.AreEqual("# Title\r\n- one\r\n-two\r\n\r\n**word**\r\n", File.ReadAllText(path));
+        Assert.AreEqual("# Title\r\n- one\r\n-two\r\n\r\n- word\r\n", File.ReadAllText(path));
         Assert.IsFalse(File.Exists(Path.ChangeExtension(path, ".md")));
     }, "# Title\r\n- one\r\n-two\r\n\r\nword\r\n");
+
+    [TestMethod] public void Adding_Markdown_to_a_text_file_asks_and_makes_it_markdown() => OnItsThread((editor, path) =>
+    {
+        var md = Path.ChangeExtension(path, ".md");
+        var was = TextEditor.AskConvert;
+        try
+        {
+            editor.Input.Select(0, 4);
+            TextEditor.AskConvert = (_, _, _) => null;
+            Wait(editor.Format(MdCmd.Bold));
+            Assert.AreEqual("word two\n- *", editor.Input.Text[..12]);
+            Assert.IsFalse(File.Exists(md)); Assert.IsFalse(editor.Input.ReadOnly);
+            TextEditor.AskConvert = (_, _, _) => false;      // a copy
+            string now = "";
+            editor.Converted += (_, to) => now = to;
+            Wait(editor.Format(MdCmd.Bold));
+            Assert.AreEqual(md, now);
+            Assert.AreEqual("word", editor.Input.SelectedText);
+            TextEditor.AskConvert = (_, _, _) => throw new InvalidOperationException("asked again");
+            Wait(editor.Format(MdCmd.Italic));
+            Wait(editor.Save());
+            Assert.AreEqual(Table, File.ReadAllText(path));
+            Assert.AreEqual("***word***" + Table[4..], File.ReadAllText(md));
+        }
+        finally { TextEditor.AskConvert = was; File.Delete(md); }
+    }, Table);
+
+    private const string Table = "word two\r\n- *it*\r\n\r\n| a longer cell | b |\r\n|---|---|\r\n| c | d |\r\n";
+
+    [TestMethod] public void Taking_Markdown_away_from_a_text_file_does_not_ask() => OnItsThread((editor, path) =>
+    {
+        var was = TextEditor.AskConvert;
+        try
+        {
+            TextEditor.AskConvert = (_, _, _) => throw new InvalidOperationException("asked");
+            editor.Input.Select(2, 4);
+            Wait(editor.Format(MdCmd.Bold));
+            Wait(editor.Save());
+            Assert.AreEqual("word", File.ReadAllText(path));
+        }
+        finally { TextEditor.AskConvert = was; }
+    }, "**word**");
 
     // Looks after every message of the box whether its cursor is shown.
     private sealed class CaretWatch : NativeWindow

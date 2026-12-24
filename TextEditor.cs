@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
-    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _undoing;
+    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 
