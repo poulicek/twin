@@ -59,7 +59,6 @@ internal sealed partial class PaneView
         if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
         {
-            if (ViewDoes is ViewAction.LeaveTiles or ViewAction.CloseNotes) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
             DrawNav(g, p, _rView, ViewGlyph, true, 3, _viewT * _viewT);
         }
         var box = _rAddr;

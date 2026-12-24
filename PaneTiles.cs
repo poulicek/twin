@@ -30,7 +30,7 @@ internal sealed partial class PaneView
     {
         _canCount = _items.Count;
         bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
-        bool notes = !InZip && _items.Any(x => Note(x) || x.IsAdd);      // (Notes open in a folder without texts can be closed, too)
+        bool notes = !InZip && _items.Any(Note);
         if (now == _canTiles && notes == _canNotes) return;
         _canTiles = now; _canNotes = notes; SyncFwd();
     }
