@@ -1,11 +1,11 @@
 namespace Twin;
 
 // Notes shows its list in two sections: folders in the chosen order, and the texts (what Notes opens: TextFile.IsMarkdown) by their creation, then the row that
-// offers a new one, with an empty row between the sections. The rest is put aside (PaneList); search results keep it, as a third section.
+// offers a new one, right under the folders. The rest is put aside (PaneList); search results keep it, as a third section with an empty row above it.
 // Which row an item is in and the other way round; without sections rows and items are the same. Pure. Tests: tests/ListSectionsTests.cs.
 internal static class ListSections
 {
-    private const int Folders = 0, Texts = 1, Rest = 2;
+    internal const int Folders = 0, Texts = 1, Rest = 2;
     public static int Of(Entry e) => e.IsUp || e.IsDir || e.IsDrive ? Folders : e.IsAdd || TextFile.IsMarkdown(e.Name) ? Texts : Rest;
 
     // What the list of Notes does not show (an item that is being named stays).
@@ -30,7 +30,7 @@ internal sealed class RowMap
         {
             if (items[i].IsNew && !items[i].IsAdd) continue;      // (an item being named stays in the section it was put in)
             int s = ListSections.Of(items[i]);
-            if (last >= 0 && s != last) _gaps.Add(i);
+            if (last > ListSections.Folders && s != last) _gaps.Add(i);      // (nothing parts the folders from what follows)
             last = s;
         }
     }

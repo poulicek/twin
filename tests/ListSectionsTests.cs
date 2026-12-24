@@ -34,7 +34,7 @@ public class ListSectionsTests
         Assert.IsTrue(add.IsAdd);
         Assert.IsFalse(PaneList.Selectable(add));
         Assert.AreEqual((0L, 0, 1), l.Summary(false));
-        Assert.AreEqual(3, l.Rows.Count);                            // an empty row parts it from the folders
+        Assert.AreEqual(2, l.Rows.Count);                            // right under the folders
         l.Cursor = 1;
         l.Renew(new() { E("d", true), E("n.txt") });
         Assert.AreEqual("n.txt", l.Items[1].Name);
@@ -61,12 +61,13 @@ public class ListSectionsTests
         Assert.AreEqual("a.txt a.png", Names(l));
     }
 
-    [TestMethod] public void An_empty_row_parts_two_sections()
+    [TestMethod] public void An_empty_row_parts_the_rest_of_search_results_from_the_texts_and_nothing_parts_the_folders()
     {
         var map = new RowMap(new() { E("d", true), E("a.txt"), E("b.txt"), E("c.png") }, true);
-        Assert.AreEqual(6, map.Count);
-        CollectionAssert.AreEqual(new[] { 0, 2, 3, 5 }, Enumerable.Range(0, 4).Select(map.RowOf).ToArray());
-        CollectionAssert.AreEqual(new[] { 0, -1, 1, 2, -1, 3, 4 }, Enumerable.Range(0, 7).Select(map.ItemAt).ToArray());
+        Assert.AreEqual(5, map.Count);
+        CollectionAssert.AreEqual(new[] { 0, 1, 2, 4 }, Enumerable.Range(0, 4).Select(map.RowOf).ToArray());
+        CollectionAssert.AreEqual(new[] { 0, 1, 2, -1, 3, 4 }, Enumerable.Range(0, 6).Select(map.ItemAt).ToArray());
+        Assert.AreEqual(2, new RowMap(new() { E("d", true), E("c.png") }, true).Count);
     }
 
     [TestMethod] public void Without_sections_or_with_one_rows_are_items()
