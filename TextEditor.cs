@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
-    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _undoing;
+    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _moving, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 
@@ -218,6 +218,32 @@ internal sealed partial class TextEditor : Control
         _ = Save();
     }
 
+    // The file `from` gets the name `to`; `move` does it. Shown here, the text, its undo and what it was when it was opened stay. A file of this PC is renamed before this returns,
+    // unless a save of it is still under way after it was left. Throws what `move` throws.
+    public async Task Rename(string from, string to, Action move)
+    {
+        if (_converting) throw new IOException("The file is being converted");
+        var doc = _path == from ? _doc : null;
+        void Go() { if (doc != null) doc.Move(TextStores.For(to), move); else move(); }
+        if (OnlinePath.Is(from))
+        {
+            _moving = true;
+            try
+            {
+                var task = Pending(from).ContinueWith(_ => Go(), TaskScheduler.Default);
+                if (doc != null) Saving[from] = (task.ContinueWith(_ => "", TaskScheduler.Default), doc);      // (the last save and closing Twin wait for it)
+                await task;
+            }
+            finally { _moving = false; }
+        }
+        else
+        {
+            if (doc == null && !Pending(from).IsCompleted) await Pending(from);
+            Go();
+        }
+        if (doc != null && doc == _doc) _path = to;
+    }
+
     // Done with the file: the last save goes on in the background; its result is "" or what has to be told.
     public Task<string> Finish()
     {
@@ -248,7 +274,7 @@ internal sealed partial class TextEditor : Control
             : $"{Name(s.Key)} not saved in time. Your text is in {s.Value.Doc.KeepCopy(Name(s.Key), KeepIn)}").Where(t => t.Length > 0));
     }
 
-    private void Say(string status) { Status = status; StatusChanged?.Invoke(); }
+    internal void Say(string status) { Status = status; StatusChanged?.Invoke(); }
 
     // ---- look ----
     private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);

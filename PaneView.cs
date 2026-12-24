@@ -104,7 +104,7 @@ internal sealed partial class PaneView : Control
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
     public Entry? Current => _list.Current;
-    public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true;      // a text box has the keys
+    public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true || TitleFocused;      // a text box has the keys
     public bool QuickActive => _qs.Length > 0;
     public bool ContextOnItem { get; private set; }
     public string FilterText => _filterText;
@@ -186,6 +186,7 @@ internal sealed partial class PaneView : Control
     private void ApplyEditTheme()
     {
         var p = Theme.P;
+        BackColor = p.Back;      // (the field of the title is cleared with it)
         _edit.Font = _font;
         _edit.BackColor = _sbox.BackColor = p.Field;
         _edit.ForeColor = _sbox.ForeColor = p.Text;

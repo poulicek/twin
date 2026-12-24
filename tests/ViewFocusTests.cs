@@ -180,4 +180,55 @@ public class ViewFocusTests
         Assert.IsTrue(l.Focused, "and the list keeps the keys");
         l.SwitchView(); Pump(60); Assert.IsTrue(r.ContainsFocus); Assert.IsFalse(Editor(r).Edits);
     });
+
+    private static FieldBox Title(PaneView p) => p.Controls.OfType<FieldBox>().Single(f => f.Visible);
+    private static bool TitleShown(PaneView p) => p.Controls.OfType<FieldBox>().Any(f => f.Visible);
+
+    [TestMethod] public void The_title_over_an_edited_text_renames_its_file_and_the_editing_goes_on() => WithPanels((l, r, dir) =>
+    {
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        Assert.IsFalse(TitleShown(r), "only read: just the name");
+        Press(Keys.F2);
+        var title = Title(r); Assert.AreEqual("a", title.Text);
+        e.Input.Text = "changed";      // (not saved yet)
+        title.Input.Focus(); Pump(50); Assert.IsTrue(r.Editing); Assert.IsTrue(r.ShowsOther);
+
+        title.Text = "b"; Press(Keys.Enter);
+        Assert.IsTrue(title.ContainsFocus, "taken: it stays to be corrected"); Assert.AreEqual("second", File.ReadAllText(Path.Combine(dir, "b.txt")));
+        Press(Keys.Escape); Assert.AreEqual("a", title.Text); Assert.IsTrue(e.ContainsFocus); Assert.IsTrue(e.Edits);
+
+        title.Input.Focus(); title.Text = "z"; Press(Keys.Enter);
+        Assert.IsTrue(e.ContainsFocus); Assert.IsTrue(e.Edits);
+        Assert.IsFalse(File.Exists(Path.Combine(dir, "a.txt")));
+        Until(() => File.ReadAllText(Path.Combine(dir, "z.txt")) == "changed", "saved under the new name");
+        Pump(700);      // (the list was read again)
+        Assert.AreEqual("z.txt", l.Current!.Name); Assert.AreEqual("changed", e.Input.Text); Assert.IsTrue(e.Edits); Assert.IsTrue(e.Changed, "it can still be taken back");
+
+        title.Input.Focus(); title.Text = "y"; e.Input.Focus();
+        Until(() => File.Exists(Path.Combine(dir, "y.txt")), "leaving the field renames, too");
+        title.Input.Focus(); title.Text = "x"; Press(Keys.F2);
+        Assert.IsFalse(e.Edits); Assert.IsFalse(TitleShown(r)); Assert.IsTrue(File.Exists(Path.Combine(dir, "x.txt")));
+
+        Press(Keys.F2); title.Input.Focus(); title.Text = "w"; l.CloseFull(); Pump(300);
+        Assert.IsTrue(File.Exists(Path.Combine(dir, "w.txt")), "closing the view, too"); Assert.IsTrue(l.Focused); Assert.IsFalse(TitleShown(r));
+    });
+
+    [TestMethod] public void On_the_way_up_F2_makes_a_text_file_and_its_title_is_typed_first() => WithPanels((l, r, dir) =>
+    {
+        File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");
+        Press(Keys.Home); Assert.IsTrue(l.Current!.IsUp);
+        Assert.IsTrue(l.ToggleFull()); Pump(100); Assert.IsTrue(r.ShowsOther);
+        Press(Keys.F2);
+        Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
+        var title = Title(r); Pump(700);
+        Assert.IsTrue(title.ContainsFocus, "also once the file is open"); Assert.AreEqual(title.Text, title.Input.SelectedText);
+        Assert.AreEqual(title.Text + ".txt", l.Current!.Name); Assert.AreNotEqual("New text file", title.Text);
+        title.Input.SelectedText = "Ideas"; Press(Keys.Enter);
+        var e = Editor(r); Assert.IsTrue(e.Typing); Assert.IsTrue(File.Exists(Path.Combine(dir, "Ideas.txt")));
+        e.Input.SelectedText = "one"; Press(Keys.Escape);
+        Until(() => File.ReadAllText(Path.Combine(dir, "Ideas.txt")) == "one", "saved");
+        Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt")));
+        Assert.AreEqual(5, Directory.GetFiles(dir).Length);
+    });
 }

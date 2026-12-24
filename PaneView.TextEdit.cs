@@ -13,8 +13,10 @@ internal sealed partial class PaneView
 
     private bool _inView;                 // the view of this panel's item is the active one, not the list
 
-    private bool EditorFocused => _editor?.ContainsFocus == true;
+    private bool EditorFocused => _editor?.ContainsFocus == true || TitleFocused;
     private bool TextShown => _editor is { Visible: true };
+    private void ViewEntered() { if (_of is { } src) { src._inView = true; src.Invalidate(); Invalidate(); } }      // (a click in the text or its title)
+
     // The editor reaches over the header, where its find bar opens (TextEditor.Head).
     private void PlaceText()
     {
@@ -22,6 +24,7 @@ internal sealed partial class PaneView
         PlaceViewButtons(true);
         _editor!.Head(_barH - top, new Size(Width - Px(8) - ViewButtonsLeft + Px(6), _btn));
         _editor.Bounds = new(Px(8), top, Math.Max(0, Width - Px(16)), Math.Max(0, Height - _statH - top - Px(4)));
+        PlaceTitle();
     }
 
     // Tab while the view is open goes between it and the list, not to the other panel.
@@ -51,6 +54,7 @@ internal sealed partial class PaneView
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
     public bool EditText()
     {
+        if (NewText()) return true;
         if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
         v.ShowText(PathOf(Current!), StampOf(Current!));
         _inView = true;
@@ -86,8 +90,8 @@ internal sealed partial class PaneView
         if (_editor == null)
         {
             _editor = new TextEditor { Visible = false };
-            _editor.StatusChanged += Invalidate;
-            _editor.Enter += (_, _) => { if (_of is { } src) { src._inView = true; src.Invalidate(); Invalidate(); } };      // (a click in it)
+            _editor.StatusChanged += () => { SyncTitle(); Invalidate(); };
+            _editor.Enter += (_, _) => ViewEntered();
             _editor.Converted += Converted;
             _editor.EditLargeAsked += () => _of?.EditLarge();
             _editor.EditingEnded += EditingOver;
@@ -99,8 +103,9 @@ internal sealed partial class PaneView
         _editor.Visible = true;
         if (path == _was) return;      // (the list still has the text file that became the one shown)
         _was = "";
-        if (_editing != path) { _editing = path; _stamp = stamp; _ = _editor.Open(path); }
+        if (_editing != path) { _ = RenameByTitle(); _editing = path; _stamp = stamp; _opening = _editor.Open(path); }
         else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
+        if (_fresh == path) { _fresh = ""; TypeTitle(); }
     }
 
     // A plain text became Markdown: the view stays on it, and the list moves its cursor there.
@@ -115,11 +120,13 @@ internal sealed partial class PaneView
     public async Task<string> EndEdit()
     {
         if (_editing.Length == 0 || _editor == null) return "";
+        _ = RenameByTitle();
         var src = _of; bool focused = EditorFocused;
         _editing = "";
         var last = _editor.Finish();
         if (focused) (src ?? this).Focus();      // (first: hidden, it would hand the keys to this panel, which would close the view)
         _editor.Visible = false;
+        SyncTitle();
         EditingOver();
         var problem = await last;
         if (problem.Length > 0 && !IsDisposed) (src ?? this).ShowMessage(problem, keep: true);

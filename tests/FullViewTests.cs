@@ -46,7 +46,15 @@ public class FullViewTests
         Assert.IsTrue(Opens(E("a.jpg", attr: FileAttributes.Offline | (FileAttributes)0x400000), Folder));
     }
 
-    [TestMethod] public void The_view_is_empty_on_folders_the_way_up_drives_and_files_with_nothing_to_show()
+    private static readonly Entry Up = new() { IsUp = true, IsDir = true, Name = ".." };
+    [TestMethod] public void On_the_way_up_a_new_text_file_is_offered()
+    {
+        Assert.AreEqual(FullKind.New, Kind(Up, Folder));
+        Assert.AreEqual(FullKind.New, Kind(Up, Online));
+        Assert.IsTrue(Opens(Up, Folder));
+    }
+
+    [TestMethod] public void The_view_is_empty_on_folders_drives_and_files_with_nothing_to_show()
     {
         Assert.AreEqual(FullKind.Empty, Kind(E("a.exe"), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(E("a.lnk"), Folder));
@@ -54,7 +62,7 @@ public class FullViewTests
         Assert.AreEqual(FullKind.Empty, Kind(E("a.jpg", attr: FileAttributes.Offline), Folder));      // (reading would fetch it)
         Assert.AreEqual(FullKind.Empty, Kind(E("d", dir: true), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(E("d.txt", dir: true), Folder));
-        Assert.AreEqual(FullKind.Empty, Kind(new Entry { IsUp = true, IsDir = true, Name = ".." }, Folder));
+        Assert.AreEqual(FullKind.Empty, Kind(Up, PaneLocation.Of("")));
         Assert.AreEqual(FullKind.Empty, Kind(new Entry { IsDrive = true, IsDir = true, Name = @"C:\" }, PaneLocation.Of("")));
         Assert.AreEqual(FullKind.Empty, Kind(new Entry { IsNew = true, Name = "a.jpg", Ext = "jpg" }, Folder));
         Assert.IsFalse(FullView.Opens(FullKind.Empty));

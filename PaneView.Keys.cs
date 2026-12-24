@@ -11,6 +11,7 @@ internal sealed partial class PaneView
     // ---- keyboard -----------------------------------------------------------------------------------------------
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (TitleFocused) return TitleKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
         if (_edit.Visible && keyData is Keys.Tab or (Keys.Shift | Keys.Tab)) { if (_ses != null) { _ses.Key(EditSession.EditKey.Tab); ShowSession(); } return true; }      // Tab confirms the suggestion, it does not leave the editor
         if (Editing) return base.ProcessCmdKey(ref msg, keyData);
         if (Intercept?.Invoke(keyData) == true) return true;
