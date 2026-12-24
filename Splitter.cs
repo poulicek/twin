@@ -40,8 +40,14 @@ internal sealed class SplitRatio(double saved)
         if (Math.Abs(Own - 0.5) < 0.012) Own = 0.5;      // sticky centre
     }
 
-    // On the bar. viewLeft: the panel with the view is the left one; null = no view is open: both the same.
-    public void DoubleClick(bool? viewLeft) { if (viewLeft is { } left) Toggle(left); else { _left = null; Own = 0.5; } }
+    // On the bar. viewLeft: the panel with the view is the left one; null = no view is open. Then open() opens one (and says where it is) and it is enlarged; null from it =
+    // there is nothing to view: both the same.
+    public void DoubleClick(bool? viewLeft, Func<bool?> open)
+    {
+        if (viewLeft is { } left) Toggle(left);
+        else if (open() is { } opened) _left = opened;
+        else { _left = null; Own = 0.5; }
+    }
 
     public void Toggle(bool left)
     {

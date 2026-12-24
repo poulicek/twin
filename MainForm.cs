@@ -268,7 +268,7 @@ internal sealed partial class MainForm : ThemedForm
             _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
         };
-        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null); Reshare(); };
+        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null, () => _active.ToggleFull() ? _active == _r : null); Reshare(); };
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 
