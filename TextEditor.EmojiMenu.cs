@@ -30,7 +30,7 @@ internal sealed partial class TextEditor
     {
         if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
-        var words = _box.GetPositionFromCharIndex(item.Words);
+        var words = _box.PlaceOf(item.Words);
         int size = Zoomed(20), y = words.Y + (Zoomed(19) - size) / 2;
         if (y < 0 || y + size > _box.ClientSize.Height) return null;
         // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
@@ -38,7 +38,7 @@ internal sealed partial class TextEditor
         if (item.Number >= 0)
         {
             int right = words.X - Zoomed(3);
-            left = Math.Min(_box.GetPositionFromCharIndex(item.Number).X - Zoomed(3), right - size);
+            left = Math.Min(_box.PlaceOf(item.Number).X - Zoomed(3), right - size);
             width = right - left;
         }
         return (new Rectangle(Math.Max(0, _box.Left + left), _box.Top + y, width, size), item.Mark, item.Number >= 0);

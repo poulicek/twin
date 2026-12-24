@@ -4,7 +4,7 @@ namespace Twin;
 
 // TextEditor: Markdown shown formatted (MarkdownStyle). Only the look of the characters changes, never the text. The marks are hidden, except on the line
 // the cursor is on while the editor has the focus, so that they can be edited there (what makes a list item's level never is). A divider is drawn over its
-// marks. Styling is kept out of the undo history.
+// marks, and the items of a list are joined by thin lines (MarkdownLinks). Styling is kept out of the undo history.
 internal sealed partial class TextEditor
 {
     private List<string> _looks = new();      // the key of each line as it was last styled
@@ -43,6 +43,7 @@ internal sealed partial class TextEditor
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
         }));
+        _listStands = null;
         LineUpColumns(lines);
         _relight = _lit; Light();
     }
@@ -108,11 +109,19 @@ internal sealed partial class TextEditor
                 _box.Around(Twips(first ? Pad + Margin : Pad), Twips(last ? Pad + Margin : Pad));
             }
         }, frozen: false));
+        _listStands = null;
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
-    // The lines that are no text: over the hidden marks of each divider, and the grid of each table. Each is a child of the box, so that the box never
-    // paints over it (no blinking).
+    private ListLayer? _list;
+    private List<MdLink> _links = new();      // of the lines _linksOf
+    private List<MdLine>? _linksOf;
+    private (List<MdLine> Lines, int Zoom, Color Back, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
+    private (int First, int Last) _listEnds;      // the lines of its first and last item
+
+    // The lines that are no text: over the hidden marks of each divider, the grid of each table and the lines of a list. They are children of the box, so
+    // that the box never paints over them (no blinking): one for each divider and grid line, one for all the list's lines together (moving many child
+    // windows made scrolling stutter).
     private void PlaceRules()
     {
         var wanted = new List<(Rectangle At, Color Color)>();
@@ -154,15 +163,152 @@ internal sealed partial class TextEditor
                 if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
             }
         }
-        while (_box.Controls.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
-        for (int i = 0; i < _box.Controls.Count; i++)
+        PlaceList();
+        while (_box.Controls.Count - (_list == null ? 0 : 1) < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
+        int n0 = 0;
+        foreach (Control line in _box.Controls)
         {
-            var line = _box.Controls[i];
+            if (line == _list) continue;
+            int i = n0++;
             if (i >= wanted.Count) { line.Visible = false; continue; }
             if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
             if (line.Bounds != wanted[i].At) line.Bounds = wanted[i].At;
             line.Visible = true;
         }
+    }
+
+    // The layer of the lists' lines reaches two screens above and below what is seen, and the box takes it along when it scrolls: as long as it covers
+    // the view nothing of it changes, so that scrolling stays smooth.
+    private void PlaceList()
+    {
+        var view = _box.ClientSize;
+        int margin = 2 * view.Height, top = _list?.Top ?? 0;
+        var size = new Size(view.Width, view.Height + 2 * margin);
+        if (_list == null || _list.Size != size || top > 0 || top + size.Height < view.Height) top = -margin;
+        // only scrolled: its first and last item still stand where they did in it, and so does all between them (what restyles the text says so)
+        (List<MdLine>, int, Color, Point, Point)? Stands()
+        {
+            if (_linesOf.Length != _box.TextLength || _listEnds.Last >= _lines.Count) return null;
+            Point In(int n) { var p = _box.PlaceOf(_lines[n].Start); return new(p.X, p.Y - top); }
+            return (_lines, Zoom, Theme.P.Back, In(_listEnds.First), In(_listEnds.Last));
+        }
+        if (_markdown && _list?.Top == top && _listStands != null && _listStands == Stands()) return;
+        var area = new Rectangle(new Point(0, top), size);
+        var parts = _markdown ? ListLines(area) : new();
+        if (_list == null && parts.Count > 0) _box.Controls.Add(_list = new ListLayer { Enabled = false });
+        _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22), area);
+        _listStands = _markdown && parts.Count > 0 ? Stands() : null;
+    }
+
+    // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
+    // the first one under an item.
+    private List<(Rectangle At, bool Turn)> ListLines(Rectangle area)
+    {
+        var parts = new List<(Rectangle At, bool Turn)>();
+        if (_linesOf.Length != _box.TextLength) return parts;
+        if (_linksOf != _lines) (_linksOf, _links) = (_lines, MarkdownLinks.Of(_lines));
+        if (_links.Count == 0) return parts;
+        // the first line that begins at or below a height (lines stand one under another)
+        int LineFrom(int y)
+        {
+            int low = 0, high = _lines.Count;
+            while (low < high) { int mid = (low + high) / 2; if (_box.PlaceOf(_lines[mid].Start).Y < y) low = mid + 1; else high = mid; }
+            return low;
+        }
+        int first = LineFrom(area.Top) - 1, last = LineFrom(area.Bottom), thin = Math.Max(1, Px(1));
+        var marks = new Dictionary<int, (int X, int Y, int Room)>();      // (an item ends one line and begins others)
+        (int X, int Y, int Room) Mark(int n) => marks.TryGetValue(n, out var m) ? m : marks[n] = Marked(_lines[n]);
+        void Add(Rectangle at, bool turn)
+        {
+            if (!turn) at.Intersect(area);
+            if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), turn));
+        }
+        _listEnds = (int.MaxValue, 0);
+        foreach (var link in _links)
+        {
+            if (link.To < first || link.From > last) continue;
+            _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
+            var (top, end) = (Mark(link.From), Mark(link.To));
+            int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
+            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), false); continue; }
+            int reach = end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            if (round <= 0) continue;
+            if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), false);
+            Add(new(x, end.Y - round, round, round + thin), true);
+            if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), false);
+        }
+        return parts;
+    }
+
+    // Where an item's bullet, number or emoji stands: the middle of its mark, and how far from there the lines end.
+    private (int X, int Y, int Room) Marked(MdLine l)
+    {
+        int words = MarkdownStyle.Item.Match(l.Text).Length;
+        // a bullet (and an emoji for it) stands before the words, a number where its line begins
+        var at = _box.PlaceOf(l.Start + (l.Block == MdBlock.Number ? l.Text.Length - l.Text.TrimStart().Length : l.Sign?.End ?? words));
+        int x = l.Block == MdBlock.Number ? at.X + Zoomed(3.5f) : at.X - (int)Math.Round(Box.BulletMiddle * DeviceDpi / 96 * Zoom / 100);
+        return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
+    }
+
+    // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. Turn: a rounded corner from the line
+    // above to the one on the right. It paints nothing but them, also into a picture (which knows nothing of the shape).
+    private sealed class ListLayer : Control
+    {
+        private List<(Rectangle At, bool Turn)> _parts = new();
+
+        public ListLayer() { SetStyle(ControlStyles.Opaque, true); Visible = false; }
+
+        public void Set(List<(Rectangle At, bool Turn)> parts, Color color, Rectangle area)
+        {
+            bool same = color == ForeColor && area.Size == Size && parts.SequenceEqual(_parts);
+            if (Bounds != area) Bounds = area;
+            Visible = parts.Count > 0;
+            if (same) return;
+            (_parts, ForeColor) = (parts, color);
+            using var path = new System.Drawing.Drawing2D.GraphicsPath(System.Drawing.Drawing2D.FillMode.Winding);
+            foreach (var (at, _) in parts) path.AddRectangle(at);
+            var old = Region;
+            Region = new Region(path);
+            old?.Dispose();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var seen = _parts.FindAll(p => p.At.IntersectsWith(e.ClipRectangle));
+            // pixel by pixel, all of one shade at once: a picture drawn through the layer's shape takes ten times as long
+            var turns = seen.Where(p => p.Turn).Select(p => p.At).ToArray();
+            foreach (var shade in turns.SelectMany(at => Corner(at.Size).Select(d => (d.Color, At: new Rectangle(at.X + d.X, at.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
+            {
+                using var ink = new SolidBrush(shade.Key);
+                e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
+            }
+            // (over the corners: a line to the next item goes past the one to the first under it)
+            var bars = seen.Where(p => !p.Turn).Select(p => p.At).ToArray();
+            using var brush = new SolidBrush(ForeColor);
+            if (bars.Length > 0) e.Graphics.FillRectangles(brush, bars);
+        }
+
+        // The pixels of a corner, remembered: a quarter of an ellipse as wide and high as twice the corner, meeting the straight lines.
+        private List<(int X, int Y, Color Color)> Corner(Size size)
+        {
+            var paper = Twin.Theme.P.Back;
+            if (_corners.TryGetValue((size, ForeColor, paper), out var dots)) return dots;
+            using var picture = new Bitmap(size.Width, size.Height);
+            using var g = Graphics.FromImage(picture);
+            int thick = Math.Max(1, size.Height - size.Width);
+            using var pen = new Pen(ForeColor, thick);
+            float half = thick / 2f;
+            g.Clear(paper);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.DrawArc(pen, half, half - size.Width, 2 * size.Width - thick, 2 * size.Width, 90, 90);
+            dots = new();
+            for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
+            return _corners[(size, ForeColor, paper)] = dots;
+        }
+
+        private readonly Dictionary<(Size, Color, Color), List<(int X, int Y, Color Color)>> _corners = new();
     }
 
     private static int LineAt(List<MdLine> lines, int at)
@@ -257,6 +403,14 @@ internal sealed partial class TextEditor
             SendMessageFormat(Handle, 0x444 /* EM_SETCHARFORMAT */, 1 /* the selection */, ref f);
         }
 
+        // As GetPositionFromCharIndex, which copies the whole text at every call: for the many places asked while scrolling.
+        public Point PlaceOf(int at)
+        {
+            var p = new Point();
+            SendMessagePlace(Handle, 0xD6 /* EM_POSFROMCHAR */, ref p, at);
+            return p;
+        }
+
         // Nothing of the selection is hidden.
         public void ShowAll()
         {
@@ -296,6 +450,7 @@ internal sealed partial class TextEditor
         [PreserveSig] int Range(int from, int to, out ITextRange range);
     }
 
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessagePlace(IntPtr h, int msg, ref Point p, nint at);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageFormat(IntPtr h, int msg, nint w, ref CharFormat f);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessagePoint(IntPtr h, int msg, nint w, ref Point p);
     [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessageOle(IntPtr h, int msg, nint w, ref IntPtr o);

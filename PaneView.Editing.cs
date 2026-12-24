@@ -151,7 +151,7 @@ internal sealed partial class PaneView
         var outcome = ses.Commit();
         if (outcome is EditSession.Refused { KeepOpen: true } stay) { ShowMessage(stay.Message); return; }      // all or none: the editor stays to be corrected
         _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
-        EndRnUi();
+        EndRnUi(); CloseBox();
         Focus();
         _nav.Release();
         DropNewEntry(); Invalidate();
@@ -189,13 +189,14 @@ internal sealed partial class PaneView
 
     public void BeginPathEdit()
     {
-        if (_search) { _sbox.Focus(); _sbox.SelectAll(); return; }
+        if (_search) { FocusBox(); _sbox.SelectAll(); return; }
         if (!InZip)      // the address bar is the search box: the path is selected, anything else typed searches
         {
             BeginSearch(); _sbox.Text = _path; _sbox.SelectAll();
             return;
         }
         _renaming = false;
+        OpenBox();
         ShowEdit(_rAddr);
         StartSession(EditSession.AddressItem(new(_path, t => Places.Resolve(t, _path), !(_path.Length == 0 || InZip || InOnline))));
     }
@@ -220,7 +221,7 @@ internal sealed partial class PaneView
     {
         if (!_edit.Visible) return;
         _edit.Visible = false;
-        EndRnUi();
+        EndRnUi(); CloseBox();
         DropNewEntry();
         if (focus) Focus();
         _nav.Release();

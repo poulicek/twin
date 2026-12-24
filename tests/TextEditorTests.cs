@@ -652,6 +652,68 @@ public class TextEditorTests
         Assert.IsTrue(under > last + 10, $"bottom line {under}, last words at {last}");
     }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", ".md");
 
+    // The lines of a list are one child over the text, taller than the view: the box takes it along when it scrolls, and it goes on covering the view.
+    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(400, 300);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        for (int i = 0; i < 20; i++)
+        {
+            var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
+            Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
+            editor.Wheel(-240); Wait(Task.Delay(100));
+        }
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
+
+    // They are made anew only when something has moved: after each change they are where a layer made from nothing has them.
+    [TestMethod] public void The_lines_of_a_list_follow_every_change() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(400, 500);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        string Seen()
+        {
+            var lines = Under(box).Single(c => c.Visible && c.Height > box.ClientSize.Height);
+            using var g = box.CreateGraphics(); using var shape = lines.Region!.Clone();
+            shape.Translate(0, lines.Top); shape.Intersect(new Rectangle(Point.Empty, box.ClientSize));
+            using var same = new System.Drawing.Drawing2D.Matrix();
+            return string.Join(" ", shape.GetRegionScans(same));
+        }
+        string last = "";
+        void Same(string after, bool moved = true)
+        {
+            Wait(Task.Delay(100));
+            var now = Seen();
+            if (moved) Assert.AreNotEqual(last, now, after + ": moved");
+            editor.Height += 40; Wait(Task.Delay(50)); editor.Height -= 40; Wait(Task.Delay(50));      // (another size: made anew)
+            Assert.AreEqual(last = Seen(), now, after);
+        }
+        Same("opened");
+        box.Focus();
+        // the marks of one long line take a row more, then those of another: what is below both stays, what is between them moves
+        int one = box.Text.IndexOf("[one", StringComparison.Ordinal), two = box.Text.IndexOf("[two", StringComparison.Ordinal);
+        // (the editor leaves the marks alone while a mouse button is down, and it may be: somebody works at this PC)
+        void Put(int at) { do { box.Select(0, 0); while (Control.MouseButtons != MouseButtons.None) Wait(Task.Delay(20)); box.Select(at, 0); } while (Control.MouseButtons != MouseButtons.None); }
+        Put(one); Same("cursor on the first");
+        Put(two); Same("cursor on the second");
+        box.Select(box.Text.IndexOf("middle", StringComparison.Ordinal), 0); box.SelectedText = "new\n- "; Same("typed");
+        box.Undo(); Same("undone");
+        editor.ZoomTo(150); Same("zoomed");
+        editor.Wheel(-120); Same("scrolled");
+    }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), ".md");
+
+    // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
+    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(400, 300);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        int painted = 0; editor.Paint += (_, _) => painted++;
+        for (int i = 1; i <= 10; i++) { editor.Wheel(-120); Assert.IsGreaterThanOrEqualTo(i, painted, $"step {i}"); }
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
+
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
     {

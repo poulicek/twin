@@ -47,6 +47,15 @@ public class SplitRatioTests
         s.ViewClosed(); Assert.AreEqual(0.7, s.Now);
     }
 
+    [TestMethod] public void An_enlarged_view_stays_enlarged_on_the_other_side()
+    {
+        var s = new SplitRatio(0.4);
+        s.Swapped(); Assert.AreEqual(0.4, s.Now, "the widths stay where they are");
+        s.Toggle(false); s.Swapped();
+        Assert.IsTrue(s.Enlarged(true)); Assert.AreEqual(0.4, s.Own);
+        s.Toggle(true); Assert.AreEqual(0.4, s.Now);
+    }
+
     [TestMethod] public void Dragged_to_the_limit_it_goes_back_to_the_centre()
     {
         var s = new SplitRatio(0.4);

@@ -51,4 +51,7 @@ internal sealed class SplitRatio(double saved)
     }
 
     public void ViewClosed() => _left = null;
+
+    // The panels changed sides: what was enlarged still is.
+    public void Swapped() => _left = !_left;
 }

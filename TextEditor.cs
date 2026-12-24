@@ -38,9 +38,8 @@ internal sealed partial class TextEditor : Control
         _box.Released += CursorMoved;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
-        _box.Painted += PlaceRules;
         _box.EmojiSeen = EmojiSeen;
-        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
+        _box.Scrolled += () => { MoveThumb(); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
@@ -298,7 +297,7 @@ internal sealed partial class TextEditor : Control
             ClearUndo();
         }
 
-        public event Action? Released, Painted, Scrolled;
+        public event Action? Released, Scrolled;      // Scrolled: also after every paint
         public event Action<Point>? MenuAsked;
         public event Action<int>? Zooming;      // Ctrl + wheel
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
@@ -332,7 +331,7 @@ internal sealed partial class TextEditor : Control
                 case 0x202 /* button up */: Released?.Invoke(); break;
                 case 0x201 or 0x203 when !Held: Released?.Invoke(); break;      // (the box took the release itself)
                 case 0x318 /* WM_PRINTCLIENT */: OverlayEmoji(m.WParam); break;
-                case 0x0F /* WM_PAINT */: Painted?.Invoke(); Scrolled?.Invoke(); break;
+                case 0x0F /* WM_PAINT */: Scrolled?.Invoke(); break;
                 case 0x115: Scrolled?.Invoke(); break;
             }
             if (ReadOnly && m.Msg is 0x0F or 0x07 or 0x101 or 0x201 or 0x202 or 0x203) Caret();

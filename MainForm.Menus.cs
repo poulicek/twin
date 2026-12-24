@@ -28,6 +28,12 @@ internal sealed partial class MainForm
         pane.Focus();
         using var m = new NativeMenu();
         var cur = pane.Path;
+        if (cur.Length > 0 && pane.Narrow)      // the address bar has no room for the path: it is here
+        {
+            foreach (var (label, path) in pane.Where.Crumbs()) m.Add(label, () => pane.Navigate(path), isChecked: PaneLocation.Same(path, cur));
+            m.Add("Copy path", pane.CopyPath);
+            m.AddSeparator();
+        }
         if (cur.Length > 0)
         {
             m.Add(_saved.IsFavorite(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(_saved.IsFavorite(cur) ? "\uE735" : "\uE734"));

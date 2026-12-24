@@ -55,7 +55,7 @@ internal sealed partial class TextEditor
     {
         public Func<List<(int Start, int Length, string Text, int Words)>>? EmojiSeen;      // (set by the editor)
 
-        private const float BulletMiddle = 13.3f;      // of the drawn bullet, before the item's words
+        public const float BulletMiddle = 13.3f;      // of the drawn bullet, before the item's words
 
         // One emoji in the window: its place, the middle and the line its picture stands on, and the picture.
         private readonly record struct Emoji(int Start, Point From, Rectangle At, int Middle, int Baseline, ColorEmoji.Glyph Glyph);
