@@ -136,7 +136,7 @@ internal sealed partial class TextEditor : Control
     {
         CloseFind();
         Tell(Finish());
-        _load++; _path = draft.Key; _draft = draft; _markdown = false; _loading = false;
+        _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
         ForgetThumbs();
         _box.Hold(true);
         try { Fill(""); _folds = new(); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
