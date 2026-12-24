@@ -20,6 +20,16 @@ internal sealed partial class TextEditor
         return new Rectangle(Width - Px(2) - w, y, w, h);
     }
 
+    private Rectangle _drawn;      // the thumb as it was last painted
+
+    // The thumb goes with the text, at once: a paint that waits its turn comes only when the wheel rests, and the thumb would jump.
+    private void MoveThumb()
+    {
+        if (Thumb() == _drawn) return;
+        Invalidate(Strip);
+        if (!_filling && !_styling) Update();
+    }
+
     private void ScrollTo(int thumbTop)
     {
         var t = Thumb();
@@ -31,7 +41,7 @@ internal sealed partial class TextEditor
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        var t = Thumb();
+        var t = _drawn = Thumb();
         if (t.IsEmpty) return;
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         Gfx.FillRound(e.Graphics, _hoverThumb || _grab >= 0 ? Twin.Theme.P.ThumbHot : Twin.Theme.P.Thumb, t, t.Width / 2);

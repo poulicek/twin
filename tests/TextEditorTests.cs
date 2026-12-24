@@ -643,13 +643,25 @@ public class TextEditorTests
         box.Focus();
         // the marks of one long line take a row more, then those of another: what is below both stays, what is between them moves
         int one = box.Text.IndexOf("[one", StringComparison.Ordinal), two = box.Text.IndexOf("[two", StringComparison.Ordinal);
-        box.Select(one, 0); Same("cursor on the first");
-        box.Select(two, 0); Same("cursor on the second");
+        // (the editor leaves the marks alone while a mouse button is down, and it may be: somebody works at this PC)
+        void Put(int at) { do { box.Select(0, 0); while (Control.MouseButtons != MouseButtons.None) Wait(Task.Delay(20)); box.Select(at, 0); } while (Control.MouseButtons != MouseButtons.None); }
+        Put(one); Same("cursor on the first");
+        Put(two); Same("cursor on the second");
         box.Select(box.Text.IndexOf("middle", StringComparison.Ordinal), 0); box.SelectedText = "new\n- "; Same("typed");
         box.Undo(); Same("undone");
         editor.ZoomTo(150); Same("zoomed");
         editor.Wheel(-120); Same("scrolled");
     }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), ".md");
+
+    // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
+    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(400, 300);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
+        int painted = 0; editor.Paint += (_, _) => painted++;
+        for (int i = 1; i <= 10; i++) { editor.Wheel(-120); Assert.IsGreaterThanOrEqualTo(i, painted, $"step {i}"); }
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
 
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
     [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>

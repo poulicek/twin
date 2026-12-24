@@ -39,7 +39,7 @@ internal sealed partial class TextEditor : Control
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
         _box.EmojiSeen = EmojiSeen;
-        _box.Scrolled += () => { Invalidate(Strip); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
+        _box.Scrolled += () => { MoveThumb(); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
