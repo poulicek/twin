@@ -15,7 +15,7 @@ internal sealed partial class PaneView
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
-    private bool _canTiles; private int _canCount = -1;      // is there something to show as tiles here (the view button is shown while there is)
+    private bool _canTiles, _canPreview; private int _canCount = -1;      // is there something to show as tiles / in the preview here (ViewSwitch: the view button)
     private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
@@ -24,17 +24,44 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
+    private ViewAction ViewDoes => ViewSwitch.For(Tiles, _viewer != null, _canTiles, _canPreview);
+    private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     public void UpdateCanTiles()
     {
         _canCount = _items.Count;
         bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
-        if (now == _canTiles) return;
-        _canTiles = now; SyncFwd();
+        bool view = !InZip && _items.Any(Viewable);
+        if (now == _canTiles && view == _canPreview) return;
+        _canTiles = now; _canPreview = view; SyncFwd();
     }
+    private bool Viewable(Entry e) => KindOf(e) is FullKind.Picture or FullKind.Text;
+
+    // The view button: what it does is ViewSwitch's rule.
+    public event Action<PaneView, Point>? ViewChoiceRequested;      // both fit: the window's menu asks
+    private void PressView()
+    {
+        switch (ViewDoes)
+        {
+            case ViewAction.Tiles or ViewAction.LeaveTiles: ToggleTiles(); break;
+            case ViewAction.Preview: OpenPreviewLarge(); break;
+            case ViewAction.ClosePreview: CloseFull(); break;
+            case ViewAction.Choose: ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2)))); break;
+        }
+    }
+
+    private string ViewGlyph => ViewDoes switch { ViewAction.Tiles => "\uE80A", ViewAction.Preview => "\uE890", ViewAction.Choose => "\uE8A9", _ => "\uE8FD" };
 
     private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i])); return _grid; } }
 
-    private string TileTip() => _tiles ? "Back to the list (Backspace)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)";
+    private string ViewTip() => ViewDoes switch
+    {
+        ViewAction.Tiles => "Tiles: only the pictures and videos (Ctrl + wheel changes their size)",
+        ViewAction.LeaveTiles => "Back to the list (Backspace)",
+        ViewAction.Preview => "Enlarged preview",
+        ViewAction.ClosePreview => "Close preview (Esc)",
+        ViewAction.Choose => "View: tiles or enlarged preview",
+        _ => "",
+    };
 
     // The tiles come only when the shapes of the pictures are known (a moment at most: what is not known by then is laid out again when it is),
     // otherwise the gallery would be drawn with squares and jump a moment later.

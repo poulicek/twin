@@ -128,6 +128,18 @@ public class ViewFocusTests
         Press(Large); Assert.IsFalse(Big(), "a picture is not edited");
     });
 
+    // The view button: the preview at once enlarged, of the first item there is something to show of; closing it takes both back.
+    [TestMethod] public void The_view_button_opens_the_preview_enlarged() => WithPanels((l, r, _) =>
+    {
+        var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
+        r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false); l.ViewClosed += split.ViewClosed;
+        Press(Keys.Home); Assert.AreEqual("..", l.Current!.Name);
+        l.OpenPreviewLarge(); Pump(100);
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("a.txt", l.Current!.Name);
+        l.CloseFull(); Pump(100);
+        Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
+    });
+
     // The zoom works from F3 on; over a picture the list has the keys, so its own meanings come back with it.
     [TestMethod] public void A_picture_is_zoomed_while_its_view_is_active() => WithPanels((l, r, dir) =>
     {

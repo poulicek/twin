@@ -257,6 +257,7 @@ internal sealed partial class MainForm : ThemedForm
             var cols = _s.Columns.Split(',');
             p.ColExt = cols.Contains("ext"); p.ColSize = cols.Contains("size"); p.ColBytes = cols.Contains("bytes"); p.ColDate = cols.Contains("date"); p.ColTime = cols.Contains("time"); p.ColAttr = cols.Contains("attr"); p.ColStatus = !cols.Contains("nostatus"); p.ColGit = !cols.Contains("nogit");
             p.ColumnsRequested += ShowColumns;
+            p.ViewChoiceRequested += ShowViewChoice;
             p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetTiles(x.Path, x.Tiles); p.Intercept = HintKey;
         }
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;

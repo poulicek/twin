@@ -52,16 +52,16 @@ internal sealed partial class PaneView : Control
     private bool _inCloud;
     private IDisposable? _loadBusy;      // indicator of the listing in progress
     private long _free = -1;
-    private double _fwdT, _viewT;                                      // 0..1: how far the forward button and the view button (tiles) have slid in
+    private double _fwdT, _viewT;                                      // 0..1: how far the forward button and the view button have slid in
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
     {
-        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; _viewT = _canTiles ? 1 : 0; return; }
+        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; _viewT = HasViewButton ? 1 : 0; return; }
         if (!_fwdTimer.Enabled) _fwdTimer.Start();
     }
     private void FwdTick()
     {
-        double target = _nav.Forward.Count > 0 ? 1 : 0, view = _canTiles ? 1 : 0;
+        double target = _nav.Forward.Count > 0 ? 1 : 0, view = HasViewButton ? 1 : 0;
         _fwdT = target > _fwdT ? Math.Min(target, _fwdT + 0.16) : Math.Max(target, _fwdT - 0.16);
         _viewT = view > _viewT ? Math.Min(view, _viewT + 0.16) : Math.Max(view, _viewT - 0.16);
         if (_fwdT == target && _viewT == view) _fwdTimer.Stop();

@@ -29,8 +29,16 @@ internal sealed partial class PaneView
         var v = Across?.Invoke() ?? this;
         v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
         _viewer = v; v._of = this; _inView = true; _qs = ""; _viewed = "";
-        _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); Invalidate(); v.Invalidate();
+        _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
         return true;
+    }
+
+    // The view button: the preview at once as wide as it can be, of the cursor item or else of the first one there is something to show of.
+    public void OpenPreviewLarge()
+    {
+        if (_viewer != null) return;
+        if (Current is not { } c || !Viewable(c)) MoveTo(_items.FindIndex(Viewable));
+        if (ToggleFull() && _viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
     }
 
     // Closes the view of this panel's picture, wherever it is shown.
@@ -44,7 +52,7 @@ internal sealed partial class PaneView
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
         v._tip.Hide(v); v._tipText = "";
-        v.PlaceSearchBox(); v.Invalidate(); Invalidate();
+        v.PlaceSearchBox(); v.Invalidate(); SyncFwd(); Invalidate();
         ViewClosed?.Invoke();
     }
 

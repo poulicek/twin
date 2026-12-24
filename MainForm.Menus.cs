@@ -88,6 +88,16 @@ internal sealed partial class MainForm
         m.Show(Handle, screen);
     }
 
+    // The view button where both fit.
+    private void ShowViewChoice(PaneView pane, Point screen)
+    {
+        pane.Focus();
+        using var m = new NativeMenu();
+        m.Add("Tiles", pane.ToggleTiles, icon: MenuGlyph("\uE80A"));
+        m.Add("Enlarged preview", pane.OpenPreviewLarge, icon: MenuGlyph("\uE890"));
+        m.Show(Handle, screen);
+    }
+
     private void ShowHistory()
     {
         var list = _active.History().Take(25).ToList();

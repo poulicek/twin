@@ -57,10 +57,10 @@ internal sealed partial class PaneView
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
 
         if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
-        if (_viewT > 0.02 && !Covered)      // the switch: a grid (to tiles) or a list (back); it slides in like the forward button when the place has pictures or videos
+        if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the enlarged preview, a choice of both, or back to the list; it slides in like the forward button
         {
-            if (Tiles) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
-            DrawNav(g, p, _rView, _tiles ? "\uE8FD" : "\uE80A", true, 3, _viewT * _viewT);
+            if (ViewDoes is ViewAction.LeaveTiles or ViewAction.ClosePreview) Gfx.FillRound(g, Color.FromArgb((int)(255 * _viewT * _viewT), Theme.Blend(p.Back, p.Accent, 0.22)), _rView, Px(5));
+            DrawNav(g, p, _rView, ViewGlyph, true, 3, _viewT * _viewT);
         }
         var box = _rAddr;
         Gfx.FillRound(g, p.Field, box, Px(6));
