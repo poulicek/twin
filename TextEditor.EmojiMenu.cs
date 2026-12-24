@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
     private void UpdateEmojiButton()
     {
         if (Marker() is not var (at, mark, number)) { _marker?.Hide(); return; }
-        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); }
+        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
         if (_marker.Visible) return;

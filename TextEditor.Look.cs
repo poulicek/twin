@@ -66,7 +66,7 @@ internal sealed partial class TextEditor
 
     // Room in a table: left of the words (the grid stands that far before the pipes), above and below them in a cell, and around the whole table.
     private const int Left = 4, Pad = 3, Margin = 6;
-    private static int Words(int level) => 32 + 20 * level;      // where the words of a list's items begin; before them the mark, and before that the arrow (TextEditor.Folds)
+    private static int Words(int level) => 32 + 28 * level;      // where the words of a list's items begin; before them the mark, and between that and the line of the level above the arrow (TextEditor.Folds)
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
     private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? Words(l.In - 1) : 0);
@@ -212,7 +212,7 @@ internal sealed partial class TextEditor
     }
 
     // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
-    // the first one under an item. And the arrows of the items that can be folded.
+    // the first one under an item. Past what is under an item the line to the next one is dotted. And the arrows of the items that can be folded.
     private List<(Rectangle At, Piece What)> ListLines(Rectangle area)
     {
         var parts = new List<(Rectangle At, Piece What)>();
@@ -232,6 +232,8 @@ internal sealed partial class TextEditor
         void Add(Rectangle at, Piece what)
         {
             if (what == Piece.Bar) at.Intersect(area);
+            // (cut by whole dots, so that they stay where they are when the layer is moved)
+            if (what == Piece.Dots) { int cut = Math.Max(0, area.Top - at.Y) / Step * Step; at = Rectangle.FromLTRB(at.X, at.Y + cut, at.Right, Math.Min(at.Bottom, area.Bottom)); if (at.Height <= 0) return; }
             if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), what));
         }
         _listEnds = (int.MaxValue, 0);
@@ -241,8 +243,8 @@ internal sealed partial class TextEditor
             _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
-            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), Piece.Bar); continue; }
-            int reach = _parents.BinarySearch(link.To) >= 0 ? Arrow(link.To).Left : end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar); continue; }
+            int reach = HasArrow(link.To) ? Arrow(link.To).Left : end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
             if (round <= 0) continue;
             if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar);
             Add(new(x, end.Y - round, round, round + thin), Piece.Turn);
@@ -252,7 +254,7 @@ internal sealed partial class TextEditor
         {
             if (n < first || n > last || _folds.Hidden(n)) continue;
             _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
-            Add(Arrow(n), _folds.Folded(n) ? Piece.Folded : Piece.Open);
+            if (HasArrow(n)) Add(Arrow(n), _folds.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
     }
@@ -267,8 +269,9 @@ internal sealed partial class TextEditor
         return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
     }
 
-    // Bar: a straight line. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it.
-    private enum Piece { Bar, Turn, Open, Folded }
+    // Bar: a straight line. Dots: a dotted one, down. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it.
+    private const int Step = 5, Ink = 2;      // from one dot to the next, and how much of it is inked
+    private enum Piece { Bar, Dots, Turn, Open, Folded }
 
     // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. It paints nothing but them, also into a picture (which knows nothing of the shape).
     private sealed class ListLayer : Control
@@ -304,7 +307,12 @@ internal sealed partial class TextEditor
                     e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
                 }
             }
+            var dotted = seen.Where(p => p.What == Piece.Dots).Select(p => p.At).ToArray();
+            if (dotted.Length > 0) using (var paper = new SolidBrush(Twin.Theme.P.Back)) e.Graphics.FillRectangles(paper, dotted);
             Dots(p => p == Piece.Turn);
+            // (only those to be painted: a line may be many screens long)
+            var dots = dotted.SelectMany(at => Enumerable.Range(0, (at.Height + Step - 1) / Step).Select(i => new Rectangle(at.X, at.Y + i * Step, at.Width, Math.Min(Ink, at.Height - i * Step)))).Where(d => d.IntersectsWith(e.ClipRectangle)).ToArray();
+            if (dots.Length > 0) using (var ink = new SolidBrush(Twin.Theme.Blend(Twin.Theme.P.Back, Twin.Theme.P.Text, 0.34))) e.Graphics.FillRectangles(ink, dots);
             // (over the corners: a line to the next item goes past the one to the first under it)
             var bars = seen.Where(p => p.What == Piece.Bar).Select(p => p.At).ToArray();
             using var brush = new SolidBrush(ForeColor);

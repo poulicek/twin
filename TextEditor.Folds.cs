@@ -1,12 +1,45 @@
 namespace Twin;
 
-// TextEditor: list items that have others under them are folded and unfolded by a small arrow before their mark, while reading and while editing. What is
+// TextEditor: list items that have others under them are folded and unfolded by a small arrow before their mark, while reading and while editing. A folded one
+// always has it, an unfolded one while the mouse is over its line. What is
 // folded says MarkdownFolds; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
 // delete by itself reaches into them. While editing, a click on an item's mark opens its menu (TextEditor.EmojiMenu).
 internal sealed partial class TextEditor
 {
     private MarkdownFolds _folds = new();
     private bool _menuDue;      // the button went down on an item's mark: the menu comes when it goes up
+
+    private int _hover = -1;    // the line the mouse is over
+
+    private bool HasArrow(int n) => _folds.Folded(n) || n == _hover && _parents.BinarySearch(n) >= 0;
+
+    private void Hover() => Hover(_box.PointToClient(MousePosition));
+
+    private void Hover(Point p)
+    {
+        if (Hovers(p)) PlaceRules();
+    }
+
+    // True: the mouse is over another line than before, and the arrows are to be placed anew.
+    private bool Hovers(Point p)
+    {
+        int n = -1;
+        if (_markdown && _box.ClientRectangle.Contains(p) && LineOver(p) is var over and >= 0 && p.Y >= _box.PlaceOf(_lines[over].Start).Y && p.Y < _box.Below(EndOf(over))) n = over;
+        if (n == _hover) return false;
+        bool shown = _hover >= 0 && _parents.Contains(_hover) || n >= 0 && _parents.Contains(n);
+        _hover = n;
+        if (shown) _listStands = null;
+        return shown;
+    }
+
+    // The line at a point (-1: the text is just changing).
+    private int LineOver(Point p)
+    {
+        if (_linesOf.Length != _box.TextLength || _lines.Count == 0) return -1;
+        int n = LineAt(_lines, _box.CharAt(p));
+        while (_folds.Hidden(n) && n + 1 < _lines.Count) n++;      // (for the box the row begins with the hidden lines before it)
+        return n;
+    }
 
     // The arrow of an item, in the box: before its mark, on the line that comes to it from the left.
     private Rectangle Arrow(int n)
@@ -25,10 +58,7 @@ internal sealed partial class TextEditor
     // The item whose arrow or (while editing) whose mark is at a point of the box.
     private (int Line, bool Arrow)? PartAt(Point p)
     {
-        if (!_markdown || _linesOf.Length != _box.TextLength || _lines.Count == 0) return null;
-        int n = LineAt(_lines, _box.CharAt(p));
-        while (_folds.Hidden(n) && n + 1 < _lines.Count) n++;      // (for the box the row begins with the hidden lines before it)
-        if (_lines[n].Block is not (MdBlock.Bullet or MdBlock.Number) || _folds.Hidden(n)) return null;
+        if (!_markdown || LineOver(p) is not (var n and >= 0) || _lines[n].Block is not (MdBlock.Bullet or MdBlock.Number) || _folds.Hidden(n)) return null;
         var arrow = Arrow(n);
         arrow.Inflate(Zoomed(3), Zoomed(5));
         if (arrow.Contains(p) && CanFold(n)) return (n, true);

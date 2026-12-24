@@ -41,7 +41,9 @@ internal sealed partial class TextEditor : Control
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
         _box.EmojiSeen = EmojiSeen;
-        _box.Scrolled += () => { MoveThumb(); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
+        _box.MouseMove += (_, e) => Hover(e.Location);
+        _box.MouseLeave += (_, _) => Hover();      // (onto the button over an item's mark it stays the same line)
+        _box.Scrolled += () => { MoveThumb(); if (_hover >= 0) Hovers(_box.PointToClient(MousePosition)); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);

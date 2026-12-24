@@ -56,6 +56,28 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tree);
 
+    [TestMethod] public void An_arrow_is_seen_on_a_folded_item_and_under_the_mouse() => InWindow((editor, box) =>
+    {
+        // something is drawn where the arrow of a first level item stands
+        bool Arrow(string word)
+        {
+            var p = At(box, word);
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            var paper = picture.GetPixel(box.ClientSize.Width - 5, p.Y + 5);
+            return (from x in Enumerable.Range(p.X - 30, 10) from y in Enumerable.Range(p.Y + 3, 12) where picture.GetPixel(x, y) != paper select x).Any();
+        }
+        void Move(string word) { var p = At(box, word); SendMessageW(box.Handle, 0x200, 0, (p.Y + 9) << 16 | (p.X + 100)); }      // (beside the words)
+        Move("end");
+        Assert.IsFalse(Arrow("a")); Assert.IsFalse(Arrow("e"));
+        Move("a");
+        Assert.IsTrue(Arrow("a")); Assert.IsFalse(Arrow("e"));
+        Move("b");
+        Assert.IsFalse(Arrow("a"));
+        Click(box, "a", TextEditorTests.Arrow); Move("end");
+        Assert.IsTrue(Arrow("a"), "folded"); Assert.IsFalse(Arrow("e"));
+    }, Tree);
+
     [TestMethod] public void A_folded_item_at_the_end_leaves_no_row() => InWindow((editor, box) =>
     {
         Click(box, "y", Arrow);
