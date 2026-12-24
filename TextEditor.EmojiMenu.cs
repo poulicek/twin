@@ -1,7 +1,7 @@
 namespace Twin;
 
-// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a bulleted item's words begin, its bullet (or the emoji
-// there) becomes one and opens a menu: bullet, number or one of them; on the last line Down opens it, too. The button stands where it covers no words,
+// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a list item's words begin, its mark (bullet,
+// emoji or number) becomes one and opens a menu: bullet, number or one of them; on the last line Down opens it, too. The button stands where it covers no words,
 // and never takes the focus.
 internal sealed partial class TextEditor
 {
@@ -16,24 +16,32 @@ internal sealed partial class TextEditor
 
     private void UpdateEmojiButton()
     {
-        if (Marker() is not var (at, emoji)) { _marker?.Hide(); return; }
+        if (Marker() is not var (at, mark, number)) { _marker?.Hide(); return; }
         if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); }
-        if (_marker.Emoji != emoji) { _marker.Emoji = emoji; _marker.Invalidate(); }
+        if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
         if (_marker.Visible) return;
         _marker.Show();
         _marker.BringToFront();
     }
 
-    // Over the bullet, with the emoji that stands there. Null: no button.
-    private (Rectangle At, string? Emoji)? Marker()
+    // Over the item's mark, showing it. Null: no button.
+    private (Rectangle At, string? Mark, bool Number)? Marker()
     {
         if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
         var words = _box.GetPositionFromCharIndex(item.Words);
         int size = Zoomed(20), y = words.Y + (Zoomed(19) - size) / 2;
         if (y < 0 || y + size > _box.ClientSize.Height) return null;
-        return (new Rectangle(Math.Max(0, _box.Left + words.X - Zoomed(13) - size / 2), _box.Top + y, size, size), item.Emoji);
+        // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
+        int left = words.X - Zoomed(13) - size / 2, width = size;
+        if (item.Number >= 0)
+        {
+            int right = words.X - 1;
+            left = Math.Min(_box.GetPositionFromCharIndex(item.Number).X - Zoomed(3), right - size);
+            width = right - left;
+        }
+        return (new Rectangle(Math.Max(0, _box.Left + left), _box.Top + y, width, size), item.Mark, item.Number >= 0);
     }
 
     private void Number()
@@ -98,7 +106,8 @@ internal sealed partial class TextEditor
     private sealed class EmojiButton : Control
     {
         private bool _over;
-        public string? Emoji;      // of the item; none: a face of Windows' icon font offers one
+        public string? Mark;      // of the item: its emoji or number; null: the plain bullet
+        public bool Number;
 
         public EmojiButton()
         {
@@ -116,13 +125,19 @@ internal sealed partial class TextEditor
             var all = new Rectangle(0, 0, Width - 1, Height - 1);
             Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _over ? 0.14 : 0.05), all, Px(5));
             Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, Px(5));
-            if (Emoji != null && ColorEmoji.Get(Emoji, Width - Px(4), Height - Px(4), p.Text) is { } glyph)
+            const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+            if (Number)
             {
-                g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);
-                return;
+                using var font = new Font(Ui.Text, Height * 0.65f, GraphicsUnit.Pixel);      // (as large as the text's)
+                TextRenderer.DrawText(g, Mark, font, ClientRectangle, p.Text, Middle);
             }
-            using var font = Ui.IconFont(Width * 3 / 5);
-            TextRenderer.DrawText(g, "\uE76E", font, ClientRectangle, p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(4), Height - Px(4), p.Text) is { } glyph)
+                g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);
+            else
+            {
+                using var dot = Dot(Height * 2 / 3, p.Text);
+                g.DrawImageUnscaled(dot, (Width - dot.Width) / 2, (Height - dot.Height) / 2);
+            }
         }
 
         protected override void OnMouseEnter(EventArgs e) { _over = true; Invalidate(); base.OnMouseEnter(e); }

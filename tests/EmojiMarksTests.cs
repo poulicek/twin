@@ -56,6 +56,14 @@ public class EmojiMarksTests
         Assert.AreEqual(s.StartsWith("- x") ? "- x\n  1. |a" : now, made);
     }
 
+    [TestMethod] public void A_numbered_item_becomes_a_bulleted_one_for_the_mark()
+    {
+        Assert.AreEqual("- 💡 |a", Put("1. |a", "💡"));
+        Assert.AreEqual("- |a", Put("1. |a", EmojiMarks.Bullet));
+        Assert.AreEqual("- 💡 |a", Put("1. |💡 a", "💡").Replace("|💡 ", "💡 |"));      // it has it already: it stays
+        Assert.IsNull(EmojiMarks.Number("1. a", 3, 0));      // it is one
+    }
+
     [TestMethod] public void A_selection_marks_every_item_it_reaches_and_loses_no_text()
     {
         Assert.AreEqual("- ✅ «a\n- ✅ b»\nc", Put("- «a\n- b»\nc", "✅"));
@@ -67,7 +75,7 @@ public class EmojiMarksTests
     [TestMethod] public void Elsewhere_it_is_typed_at_the_cursor()
     {
         Assert.AreEqual("ab💡|c", Put("ab|c", "💡"));
-        Assert.AreEqual("1. 💡|a", Put("1. |a", "💡"));
+        Assert.AreEqual("1. a💡|b", Put("1. a|b", "💡"));
         Assert.AreEqual("```\n- 💡|a\n```", Put("```\n- |a\n```", "💡"));
         Assert.AreEqual("- 💡|a", Put("- |a", "💡", markdown: false));      // a plain text: nothing means anything
         Assert.AreEqual("💡|", Put("«word»", "💡", markdown: false));      // typed over the selection
@@ -75,7 +83,7 @@ public class EmojiMarksTests
 
     [TestMethod]
     [DataRow("- |a", true)] [DataRow("  * |", true)] [DataRow("- ✅ |a", true)] [DataRow("- |✅ a", true)] [DataRow("- [ ] |a", true)]
-    [DataRow("- a|", false)] [DataRow("1. |a", false)] [DataRow("plain\n|", false)] [DataRow("```\n- |a\n```", false)]
+    [DataRow("- a|", false)] [DataRow("1. |a", true)] [DataRow("1. a|", false)] [DataRow("plain\n|", false)] [DataRow("```\n- |a\n```", false)]
     public void The_button_is_offered_where_an_items_words_begin(string s, bool offered)
     {
         int at = s.IndexOf('|');
