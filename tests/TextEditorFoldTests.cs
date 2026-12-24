@@ -126,6 +126,45 @@ public partial class TextEditorTests
         Assert.AreEqual(box.Text.IndexOf('e'), box.SelectionStart, "the cursor stays with the item");
     }, Tree);
 
+    // Folded and unfolded in any order, everything looks as before: items without words, too, all of whose text is hidden.
+    [TestMethod]
+    [DataRow("- a\n  - x\n  - \n  - \n    - \n      - \n    - \n  - \n- i\n  - **h**\n- ")]
+    [DataRow("- \n  - \n    - \n- \n  - ")]
+    [DataRow("1. \n   - \n     1. \n   - \n2. \n   - ✅ \n     - \n3. x")]
+    [DataRow("- a\n  - ✅ b\n    - \n\n  - c\n    more\n    - \n- \n  - d\nend")]
+    public void Folding_leaves_no_trace_in_the_look(string text) => InWindow((editor, box) =>
+    {
+        const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        void Fold(Action<MarkdownFolds> change) { typeof(TextEditor).GetMethod("Fold", Own)!.Invoke(editor, new object[] { change, 0 }); Wait(Task.Delay(10)); }
+        var lines = MarkdownStyle.Of(box.Text);
+        string Places() => string.Join(" ", lines.Select(l => box.GetPositionFromCharIndex(l.Start + l.Text.Length)));
+        foreach (bool editing in new[] { false, true })
+        {
+        if (editing) editor.BeginEdit(); else editor.EndEditing();
+        box.Select(MarkdownKeys.Place(box.Text, lines, 0), 0); Wait(Task.Delay(10));      // (a line that is never folded)
+        var (look, places) = (box.Rtf, Places());
+        void Same(string step) { Assert.AreEqual(places, Places(), step); Assert.AreEqual(look, box.Rtf, step); }
+        var parents = Enumerable.Range(0, lines.Count).Where(i => MarkdownFolds.Under(lines, i) != null).ToList();
+        foreach (int i in parents) { Fold(f => f.Toggle(i)); Fold(f => f.Toggle(i)); Same($"line {i}"); }
+        Fold(f => f.All(true)); Fold(f => f.All(false)); Same("all");
+        foreach (int i in parents) Fold(f => f.Toggle(i));
+        foreach (int i in parents) Fold(f => f.Toggle(i));
+        Same("from outside");
+        foreach (int i in parents) Fold(f => f.Toggle(i));
+        foreach (int i in Enumerable.Reverse(parents)) Fold(f => f.Toggle(i));
+        Same("from inside");
+        }
+        // typing in each line that is seen while the others are folded: the look is that of a text painted anew
+        Fold(f => f.All(true));
+        foreach (int start in lines.Where((l, i) => l.Depth == 0 && l.Text.Length > 0).Select(l => l.Start).Reverse())
+        {
+            box.Select(MarkdownKeys.Place(box.Text, MarkdownStyle.Of(box.Text), start), 0); Type(box, 'z');
+            var typed = box.Rtf;
+            typeof(TextEditor).GetMethod("Restyle", Own)!.Invoke(editor, new object[] { true });
+            Assert.AreEqual(box.Rtf, typed, $"typed at {start}");
+        }
+    }, text);
+
     // What the menu of an item's mark offers; a click on the mark puts the cursor where that menu works.
     [TestMethod] public void New_items_from_an_items_mark() => InWindow((editor, box) =>
     {

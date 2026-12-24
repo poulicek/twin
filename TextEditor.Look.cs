@@ -34,11 +34,14 @@ internal sealed partial class TextEditor
             while (head < keys.Count && head < _looks.Count && keys[head] == _looks[head]) head++;
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
         }
+        bool was = _looks.Count - tail > head && _looks[^(tail + 1)].StartsWith('-');      // (the last of them was folded)
         _looks = keys; _revealed = reveal;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
-        // a selection that begins right behind hidden lines is widened over them by the box: they are painted with what follows, shown first and hidden last
+        // a selection beside hidden text is widened over it by the box: folded lines are painted with what follows, shown first and hidden last, and the
+        // first line seen behind lines that are or were folded is painted, too (its unseen beginning is shown with them)
         while (head > 0 && _folds.Hidden(head - 1)) head--;
+        while (tail > 0 && (was || _folds.Hidden(keys.Count - tail - 1))) { tail--; was = false; }
         int from = lines[head].Start, to = lines[keys.Count - tail - 1].Start + lines[keys.Count - tail - 1].Text.Length;
         Painting(() => _box.Quietly(() =>
         {
