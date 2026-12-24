@@ -214,6 +214,18 @@ public class ViewFocusTests
         Assert.IsTrue(File.Exists(Path.Combine(dir, "w.txt")), "closing the view, too"); Assert.IsTrue(l.Focused); Assert.IsFalse(TitleShown(r));
     });
 
+    [TestMethod] public void On_the_way_up_Enter_makes_a_text_file_from_the_view_but_goes_up_from_the_list() => WithPanels((l, r, dir) =>
+    {
+        Press(Keys.Home); l.ToggleFull(); Pump(100);
+        Press(Keys.Enter); Until(() => TitleShown(r) && Title(r).ContainsFocus, "made, its title has the keys");
+        Assert.AreEqual(dir, l.Path); Assert.IsTrue(File.Exists(Path.Combine(dir, "New text file.txt")));
+        Press(Keys.Escape); Press(Keys.Escape); l.SwitchView(); Pump(60); Press(Keys.Home); l.SwitchView(); Until(() => !Editor(r).Visible, "on the way up again");
+        l.SwitchView(); Pump(60);
+        int files = Directory.GetFiles(dir).Length;
+        Press(Keys.Enter); Until(() => l.Path != dir, "went up");
+        Assert.AreEqual(files, Directory.GetFiles(dir).Length);
+    });
+
     [TestMethod] public void On_the_way_up_F2_makes_a_text_file_and_its_title_is_typed_first() => WithPanels((l, r, dir) =>
     {
         File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");

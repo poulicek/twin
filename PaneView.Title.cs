@@ -142,7 +142,7 @@ internal sealed partial class PaneView
         if (w > area.Width || h > area.Height) return;
         _rNew = new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
         Gfx.FillRound(g, _hoverView == ViewButton.New ? p.Hover : p.Field, _rNew, Px(5));
-        Gfx.StrokeRound(g, p.Stroke, _rNew, Px(5));
+        Gfx.StrokeRound(g, _of is { _inView: true, Focused: true } ? p.Accent : p.Stroke, _rNew, Px(5));      // (Enter presses it)
         Gfx.Glyph(g, "\uE710", _icons, new(_rNew.X + Px(10), _rNew.Y, Px(20), h), p.AccentText);
         TextRenderer.DrawText(g, text, _font, new Rectangle(_rNew.X + Px(36), _rNew.Y, words + Px(2), h), p.Text, Gfx.Cell);
     }

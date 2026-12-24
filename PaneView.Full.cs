@@ -97,7 +97,7 @@ internal sealed partial class PaneView
     // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
     private bool FullKey(Keys keyData)
     {
-        if (keyData is Keys.F2 or (Keys.Control | Keys.F2) && NewText()) return true;
+        if ((keyData is Keys.F2 or (Keys.Control | Keys.F2) || keyData == Keys.Enter && _inView) && NewText()) return true;      // (in the list Enter goes up)
         if (keyData == (Keys.Control | Keys.F2)) return EditLarge();
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return false;
         if ((keyData & Keys.Shift) != 0 && _viewer != this && (keyData & Keys.KeyCode) is Keys.Up or Keys.Down) return false;
@@ -256,7 +256,7 @@ internal sealed partial class PaneView
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
-            ViewButton.New => "New text file in this folder (F2)",
+            ViewButton.New => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
             ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",
