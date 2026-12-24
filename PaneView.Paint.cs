@@ -238,7 +238,7 @@ internal sealed partial class PaneView
     }
 
     // A text of Notes (or the offer of a new one): its title alone, without icon and ending.
-    private bool NoteRow(Entry e) => _list.Sections && !InResults && ListSections.Of(e) == 1;
+    private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.NotesList);
 
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
     {

@@ -21,6 +21,7 @@ internal sealed class Entry
     public bool IsNew;      // placeholder row while a new folder is being named
     public bool IsAdd;      // Notes: the row at the bottom that offers a new text (IsNew too: there is no such file)
     public DateTime Created;      // (default = not known: Time stands for it)
+    public bool IsItem => !IsUp && !IsAdd;      // something that is there: not the way up, not the offer of a new text
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
@@ -226,7 +227,7 @@ internal sealed partial class PaneView : Control
         bool results = InResults;
         var want = (ColExt && !results && !_list.Sections ? Cols.Ext : 0) | (results ? Cols.Path : 0) | (ColStatus && (_inCloud || InOnline) && !results ? Cols.Status : 0) | (ColGit && _git != null && !results ? Cols.Git : 0) | (ColSize ? Cols.Size : 0)
             | (ColBytes ? Cols.Bytes : 0) | (ColDate ? Cols.Date : 0) | (ColTime ? Cols.Time : 0) | (ColAttr ? Cols.Attr : 0);
-        int room = Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);      // (as if the header were there: it must not depend on what is decided here)
+        int room = ColumnRoom;
         var order = new (Cols c, int w)[] { (Cols.Ext, _wExt), (Cols.Status, _wStatus), (Cols.Git, _wGit), (Cols.Size, _wSize), (Cols.Path, Px(150)), (Cols.Bytes, _wBytes), (Cols.Date, _wDate), (Cols.Time, _wTime), (Cols.Attr, _wAttr) };
         _nameOnly = order.Where(o => (want & o.c) != 0).Select(o => o.w).FirstOrDefault(_wExt) > room;
         int used = 0; var res = (Cols)0;
@@ -267,7 +268,10 @@ internal sealed partial class PaneView : Control
     private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
     // Notes opened or closed: the list goes into its sections or out of them.
     private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
-    private bool OneColumn => Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260) < _wExt;      // (the whole list would show the names only, see WantedCols)
+    // What is left for columns beside a name of the least width (as if the header were there: it must not depend on what is decided by this).
+    private int ColumnRoom => Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260);
+    // For Notes: the whole list would show the names only. Measured by its first column, Ext, also while Notes hides that one.
+    private bool OneColumn => ColumnRoom < _wExt;
     private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------
@@ -347,7 +351,7 @@ internal sealed partial class PaneView : Control
         {
             if (InResults) return;
             _dirGen++;
-            _list.Adds = Makes(a.Path);
+            _list.Adds = PaneLocation.Of(a.Path).TakesNewText;
             _list.Renew(Shape(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
@@ -372,8 +376,6 @@ internal sealed partial class PaneView : Control
         }
     }
 
-    private static bool Makes(string path) => PaneLocation.Of(path).Kind is LocationKind.Folder or LocationKind.Online;      // a new text can be made there
-
     private static List<Entry> WithUp(string path, List<Entry> items)
     {
         if (PaneLocation.ParentOf(path) != null) items.Insert(0, new Entry { IsUp = true, IsDir = true, Name = "..", Stem = ".." });
@@ -393,7 +395,7 @@ internal sealed partial class PaneView : Control
         SlideFrom(before, _loc);
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
-        _list.Adds = Makes(path);
+        _list.Adds = PaneLocation.Of(path).TakesNewText;
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();

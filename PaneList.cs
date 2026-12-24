@@ -13,12 +13,13 @@ internal sealed class PaneList
 
     public string SortKey = "name"; public bool SortDesc;
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
-    private bool _sections;                                                           // Notes: folders, texts, the rest (ListSections)
+    private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
     public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts
     private readonly List<Entry> _aside = new();                                      // Notes shows folders and texts: what else is there
-    private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = "New text file" };      // (no file can have this name)
+    private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
     public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
+    public bool NotesList => _sections && Best == null;                               // search results keep every hit and their order
     public RowMap Rows => new(Items, _sections);
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
@@ -137,7 +138,7 @@ internal sealed class PaneList
         long size = 0; int files = 0, dirs = 0;
         foreach (var e in Items)
         {
-            if (e.IsUp || e.IsDrive || e.IsAdd || (markedOnly && !e.Sel)) continue;
+            if (!e.IsItem || e.IsDrive || (markedOnly && !e.Sel)) continue;
             if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += e.Size; }
         }
         return (size, files, dirs);
@@ -153,7 +154,7 @@ internal sealed class PaneList
     // Comparing two folders: the files of this list that the other one lacks, or has older (2 s tolerance) or of another size.
     public static Func<Entry, bool> DiffersFrom(IEnumerable<Entry> other)
     {
-        var o = other.Where(e => !e.IsDir && !e.IsUp && !e.IsAdd).DistinctBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(Key, StringComparer.OrdinalIgnoreCase);
+        var o = other.Where(e => !e.IsDir && e.IsItem).DistinctBy(Key, StringComparer.OrdinalIgnoreCase).ToDictionary(Key, StringComparer.OrdinalIgnoreCase);
         return e => !o.TryGetValue(Key(e), out var x) || e.Time > x.Time.AddSeconds(2) || e.Size != x.Size;
     }
 
@@ -162,11 +163,10 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        bool notes = _sections && Best == null;      // (search results keep every hit)
-        if (notes)
+        if (NotesList)
         {
-            _aside.AddRange(l.Where(x => ListSections.Of(x) == 2 && !x.IsNew));
-            l.RemoveAll(x => ListSections.Of(x) == 2 && !x.IsNew);
+            _aside.AddRange(l.Where(ListSections.PutAside));
+            l.RemoveAll(ListSections.PutAside);
             foreach (var e in _aside) e.Sel = false;
             if (Adds) l.Add(_add);
         }
@@ -176,7 +176,7 @@ internal sealed class PaneList
             int s = ListSections.Of(a), t = ListSections.Of(b);
             if (s != t) return s - t;
             if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
-            return notes && s == 1 ? Older(a, b) : order(a, b);
+            return ListSections.TextRow(a, NotesList) ? Older(a, b) : order(a, b);
         });
     });
 

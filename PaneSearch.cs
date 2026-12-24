@@ -20,7 +20,7 @@ internal sealed partial class PaneView
 
     public void SetSearchOptions(bool sub, bool content) { _query = _query with { Sub = sub, Content = content }; _keepOptions = true; }      // diagnostics
 
-    private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsUp: false, IsAdd: false } c ? PathOf(c) : null) : new(_path);
+    private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsItem: true } c ? PathOf(c) : null) : new(_path);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 

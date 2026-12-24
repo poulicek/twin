@@ -25,7 +25,7 @@ internal sealed partial class PaneView
     {
         var was = Current;
         if (!ListKey(keyData)) return false;
-        if (Current != was && (keyData & Keys.Shift) == 0) Selected();      // (marking passes over items, it selects none)
+        if (ViewSession.KeySelects(Current != was, (keyData & Keys.Shift) != 0)) Selected();
         return true;
     }
 
@@ -141,7 +141,7 @@ internal sealed partial class PaneView
     public void ShowProps()
     {
         var c = Current; var h = FindForm()!.Handle;
-        if (c != null && !c.IsUp && !c.IsAdd) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
+        if (c is { IsItem: true }) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
     }
 
     public void CopyNames(bool full)

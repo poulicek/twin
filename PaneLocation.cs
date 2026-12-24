@@ -14,6 +14,7 @@ internal sealed class PaneLocation
 
     public string Path { get; }
     public LocationKind Kind { get; }
+    public bool TakesNewText => Kind is LocationKind.Folder or LocationKind.Online;      // Notes offers one here
     public ArchiveAddress? Archive { get; }      // the archive file and the folder inside it ('/' separators)
 
     private PaneLocation(string path, LocationKind kind, ArchiveAddress? archive) { Path = path; Kind = kind; Archive = archive; }

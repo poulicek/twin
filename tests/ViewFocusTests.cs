@@ -344,7 +344,7 @@ public class ViewFocusTests
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
     });
 
-    [TestMethod] public void On_the_way_up_F2_makes_a_text_file_and_its_title_is_typed_first() => WithPanels((l, r, dir) =>
+    [TestMethod] public void On_the_row_of_Notes_a_new_text_has_its_title_typed_first() => WithPanels((l, r, dir) =>
     {
         File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");
         l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);

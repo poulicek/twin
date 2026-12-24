@@ -108,6 +108,36 @@ public class ViewSessionTests
         Assert.AreEqual(ViewAction.CloseNotes, ViewSession.Button(false, true, true, true, notes: true, cursor: FullKind.Text));
     }
 
+    [TestMethod]
+    [DataRow("Commanded", false, false, FullKind.Empty, true)]
+    [DataRow("Unenlarged", true, true, FullKind.Text, false)]
+    [DataRow("Dragged", true, false, FullKind.Text, false)]
+    [DataRow("Dragged", false, true, FullKind.Text, true)]
+    [DataRow("Dragged", false, true, FullKind.Picture, false)]
+    [DataRow("Dragged", true, true, FullKind.Empty, true)]
+    [DataRow("Selected", false, true, FullKind.Text, true)]
+    [DataRow("Selected", false, false, FullKind.Text, false)]
+    [DataRow("Selected", true, false, FullKind.Empty, true)]
+    public void When_the_view_is_Notes(string cause, bool notes, bool oneColumn, object cursor, bool then)
+    {
+        var why = Enum.Parse<NotesCause>(cause);
+        Assert.AreEqual(then, ViewSession.NotesAfter(why, notes, overOther: true, oneColumn, (FullKind)cursor));
+        Assert.AreEqual(notes, ViewSession.NotesAfter(why, notes, overOther: false, oneColumn, (FullKind)cursor), "over its own panel nothing changes");
+    }
+
+    [TestMethod] public void Enlarging_selecting_and_leaving_a_new_text()
+    {
+        Assert.IsTrue(ViewSession.OffersEnlarge(true, FullKind.Picture, enlarged: true));
+        Assert.IsFalse(ViewSession.OffersEnlarge(true, FullKind.Picture, false));
+        Assert.IsFalse(ViewSession.OffersEnlarge(false, FullKind.Text, false));
+        Assert.IsTrue(ViewSession.KeySelects(moved: true, shift: false));
+        Assert.IsFalse(ViewSession.KeySelects(true, shift: true));
+        Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
+        Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
+        Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));
+        Assert.IsFalse(ViewSession.UpLeavesDraft(true, true, titleEmpty: false));
+    }
+
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()
     {
         Assert.AreEqual(LargeStep.Open, ViewSession.Large(open: false, false, false));

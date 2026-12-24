@@ -14,6 +14,10 @@ internal enum PanelView { List, Tiles, Notes }
 // What a key is to the list while the view is open. NotMine = the list's own key; Swallow = nothing happens.
 internal enum ViewKey { NotMine, Swallow, NewText, EditLarge, Close, Previous, Next, PageUp, PageDown, Top, Bottom }
 
+// Why Notes may begin or end. Commanded = enlarged by a button or the double click; Unenlarged = the width was shared anew without that;
+// Dragged = the divider was dragged; Selected = the user has put the cursor on an item (or opened the view).
+internal enum NotesCause { Commanded, Unenlarged, Dragged, Selected }
+
 // Ctrl+F3.
 internal enum LargeStep { Open, Enlarge, Close }
 
@@ -47,14 +51,36 @@ internal sealed class ViewSession
     // Tab: true = from the view to the list, false = into the view (with one panel the view covers the list: always into it).
     public bool TabLeaves(bool overOther) => Active && overOther;
 
+    // ---- when the view is Notes (opening the notes by name, and the double click on the divider, always make it so) ----
+    // overOther: the view is over the other panel, else nothing changes. oneColumn: the list has room for the names only. cursor: what its item shows.
+    //   Commanded   Notes          Unenlarged   not Notes
+    //   Dragged     a wide list: not Notes; a narrow one: Notes beside a text, else as it was
+    //   Selected    a narrow list beside a text: Notes; else as it was
+    public static bool NotesAfter(NotesCause cause, bool notes, bool overOther, bool oneColumn, FullKind cursor) => !overOther ? notes : cause switch
+    {
+        NotesCause.Commanded => true,
+        NotesCause.Unenlarged => false,
+        NotesCause.Dragged => oneColumn && (notes || cursor == FullKind.Text),
+        _ => notes || oneColumn && cursor == FullKind.Text,
+    };
+
+    // Only a text (or the offer of a new one) is enlarged.
+    public static bool CanEnlarge(FullKind shown) => shown is FullKind.Text or FullKind.New;
+    // The enlarge button: over what may be enlarged, and as long as the view is large (it can always be taken back).
+    public static bool OffersEnlarge(bool overOther, FullKind shown, bool enlarged) => overOther && (CanEnlarge(shown) || enlarged);
+
+    // Which cursor moves select an item (and may begin Notes or a new text). Marking passes over items and selects none.
+    public static bool KeySelects(bool moved, bool shift) => moved && !shift;
+    public static bool ClickSelects(bool moved, bool onNewRow, bool marking) => !marking && (moved || onNewRow);      // (the row of a new text, clicked again, is edited again)
+    // Up in the title of a new text: with nothing typed the last row of Notes does not hold the cursor.
+    public static bool UpLeavesDraft(bool onNewRow, bool untitled, bool titleEmpty) => onNewRow && untitled && titleEmpty;
+
     // Notes opens on the cursor item if it is a text or the offer of a new one, else on the first text.
     public static bool NotesMoves(FullKind cursor) => cursor is not (FullKind.Text or FullKind.New);
 
+
     // The double click on the divider: where there are notes and the cursor item has nothing to show, it goes to the first of them; what it then shows is Notes.
     public static bool DividerMoves(bool canNotes, FullKind cursor) => canNotes && !FullView.Opens(cursor);
-    // Only a text (or the offer of a new one) is enlarged, by a button or the double click; enlarged so, the view is the notes. So it is where the list beside the
-    // view of a text has room for the names only.
-    public static bool CanEnlarge(FullKind cursor) => cursor is FullKind.Text or FullKind.New;
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>
         !open ? LargeStep.Open : overOther && !enlarged ? LargeStep.Enlarge : LargeStep.Close;

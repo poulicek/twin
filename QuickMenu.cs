@@ -33,7 +33,7 @@ internal static class QuickMenu
     // on an item, or on ".." (the folder shown).
     public static List<Entry> Aim(Entry? cursor, bool onItem, Func<List<Entry>> marked)
     {
-        if (!onItem || cursor == null || cursor.IsUp) return new();
+        if (!onItem || cursor is not { IsItem: true }) return new();
         var items = marked();
         return items.Contains(cursor) ? items : new() { cursor };
     }

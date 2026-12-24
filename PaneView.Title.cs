@@ -71,8 +71,7 @@ internal sealed partial class PaneView
         switch (key)
         {
             case Keys.Enter or Keys.Down or Keys.Tab: Then(ToText); return true;
-            // An empty new text on the last row of Notes does not hold the cursor: Up goes on in the list.
-            case Keys.Up when _of is { Current.IsAdd: true } src && Untitled(_titled) && _title!.Text.Length == 0:
+            case Keys.Up when _of is { } src && ViewSession.UpLeavesDraft(src.Current is { IsAdd: true }, Untitled(_titled), _title!.Text.Length == 0):
                 src.LeaveView(); src.HandleKey(Keys.Up); return true;
             case Keys.Escape: _title!.Text = Untitled(_titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_titled)); ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;

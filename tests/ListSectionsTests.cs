@@ -22,7 +22,7 @@ public class ListSectionsTests
         Assert.AreEqual(6, l.All.Count());
         l.Sections = false; l.SortDesc = false;
         l.Sort();
-        Assert.AreEqual("d1 d2 a.png a-new.txt b.zip z-old.MD".Split(' ').Length, l.Items.Count);
+        Assert.AreEqual("d1 d2 a.png a-new.txt b.zip z-old.MD", Names(l));
     }
 
     [TestMethod] public void Where_a_text_can_be_made_it_is_offered_at_the_bottom()

@@ -36,8 +36,8 @@ internal sealed partial class PaneView
     private void Selected()
     {
         if (_viewer is not { } v) return;
-        if (v != this && OneColumn && KindOf(Current) == FullKind.Text) SetNotes(true);
-        if (Current is { IsAdd: true }) NewText();
+        NotesBy(NotesCause.Selected, v != this);
+        if (Current is { IsAdd: true }) NewText();      // (the row of a new text is edited at once)
     }
 
     private void OpenView()
@@ -54,22 +54,18 @@ internal sealed partial class PaneView
         if (ViewSession.NotesMoves(KindOf(Current))) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         Enlarge();
-        _f3.ShowNotes(); SyncSections(); Invalidate(); SayView();
+        SetNotes(true);
     }
 
     // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(Drafting ? FullKind.Text : src.KindOf(src.Current));
+    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(ShownKind(src));
+    private FullKind ShownKind(PaneView src) => Drafting ? FullKind.Text : src.KindOf(src.Current);
 
-    // In the viewer: the window has shared the width anew. Enlarged by command, the view of the other panel is the notes; otherwise it is not.
-    public void Reshared(bool byCommand) { if (_of is { } src && src != this) src.SetNotes(byCommand); }
+    // In the viewer: the window has shared the width anew, or the divider was dragged (ViewSession.NotesAfter).
+    public void Reshared(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged, _of != this);
+    public void DividerDragged() => _of?.NotesBy(NotesCause.Dragged, _of != this);
 
-    // In the viewer: the divider was dragged. A list with room for more than the names is the whole one; one without, beside a text, that of Notes.
-    public void DividerDragged()
-    {
-        if (_of is not { } src || src == this) return;
-        if (!src.OneColumn) src.SetNotes(false);
-        else if (src.KindOf(src.Current) == FullKind.Text) src.SetNotes(true);
-    }
+    private void NotesBy(NotesCause cause, bool overOther) => SetNotes(ViewSession.NotesAfter(cause, _f3.Notes, overOther, OneColumn, KindOf(Current)));
 
     private void SetNotes(bool on)
     {
@@ -267,8 +263,7 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // The buttons in the middle of a view that has nothing to show: in place of a preview the one that opens the item, as Enter does in the list; on the way up
-    // the new text file (Enter presses that one there) and under it the folder above.
+    // The button in the middle of a view that has nothing to show: a file has Open (as Enter in the list), the row of Notes "New text file"; a folder, none.
     private Rectangle _rNew, _rOpen;
 
     private void DrawOpen(Graphics g, Palette p, Rectangle area, Entry? it)
@@ -276,31 +271,30 @@ internal sealed partial class PaneView
         if (it == null) return;
         if (it.IsDir || it.IsDrive) { TextRenderer.DrawText(g, "No preview", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding); return; }
         const string text = "Open";
-        _rOpen = Middle(area, ButtonWidth(g, text), 1)[0];
-        DrawButton(g, p, _rOpen, ViewButton.Open, "\uE8E5", text, enter: true);
+        _rOpen = Middle(area, ButtonWidth(g, text));
+        DrawButton(g, p, _rOpen, ViewButton.Open, "\uE8E5", text);
     }
 
     private void DrawNew(Graphics g, Palette p, Rectangle area)
     {
-        const string fresh = "New text file";
-        _rNew = Middle(area, ButtonWidth(g, fresh), 1)[0];
-        DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh, enter: true);
+        var fresh = TextTitle.Of(TextTitle.New);
+        _rNew = Middle(area, ButtonWidth(g, fresh));
+        DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh);
     }
     private int ButtonWidth(Graphics g, string text) => TextRenderer.MeasureText(g, text, _font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(48);
 
-    // Places for `count` buttons of one width, one under another in the middle; empty where there is no room for them.
-    private Rectangle[] Middle(Rectangle area, int w, int count)
+    // The place of a button of this width in the middle; empty where there is no room for it.
+    private Rectangle Middle(Rectangle area, int w)
     {
-        int h = Px(34), step = h + Px(8), all = count * step - Px(8), top = area.Y + (area.Height - all) / 2;
-        bool fits = w <= area.Width && all <= area.Height;
-        return Enumerable.Range(0, count).Select(i => fits ? new Rectangle(area.X + (area.Width - w) / 2, top + i * step, w, h) : Rectangle.Empty).ToArray();
+        int h = Px(34);
+        return w <= area.Width && h <= area.Height ? new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h) : Rectangle.Empty;
     }
 
-    private void DrawButton(Graphics g, Palette p, Rectangle r, ViewButton button, string glyph, string text, bool enter)
+    private void DrawButton(Graphics g, Palette p, Rectangle r, ViewButton button, string glyph, string text)
     {
         if (r.IsEmpty) return;
         Gfx.FillRound(g, _hoverView == button ? p.Hover : p.Field, r, Px(5));
-        Gfx.StrokeRound(g, enter && _of is { _f3.Active: true, Focused: true } ? p.Accent : p.Stroke, r, Px(5));
+        Gfx.StrokeRound(g, _of is { _f3.Active: true, Focused: true } ? p.Accent : p.Stroke, r, Px(5));
         Gfx.Glyph(g, glyph, _icons, new(r.X + Px(10), r.Y, Px(20), r.Height), p.AccentText);
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
@@ -311,7 +305,7 @@ internal sealed partial class PaneView
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(true);
-        _rEnlarge = Next(ShowsOther && (Enlargeable || IsEnlarged?.Invoke(this) == true));      // (what is large can always be taken back)
+        _rEnlarge = Next(_of is { } src && ViewSession.OffersEnlarge(src != this, ShownKind(src), IsEnlarged?.Invoke(this) == true));
         _rFind = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
         _rPdf = Next(text && _editor?.CanSavePdf == true);
