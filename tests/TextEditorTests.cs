@@ -191,6 +191,40 @@ public class TextEditorTests
         Assert.IsFalse(File.Exists(Path.ChangeExtension(path, ".md")));
     }, "# Title\r\n- one\r\n-two\r\n\r\nword\r\n");
 
+    // Looks after every message of the box whether its cursor is shown.
+    private sealed class CaretWatch : NativeWindow
+    {
+        public readonly List<string> Seen = new();
+        public static bool Shown { get { var i = new Gui { Size = System.Runtime.InteropServices.Marshal.SizeOf<Gui>() }; return GetGUIThreadInfo(GetCurrentThreadId(), ref i) && (i.Flags & 1) != 0; } }
+        protected override void WndProc(ref Message m) { base.WndProc(ref m); if (Shown) Seen.Add($"0x{m.Msg:X}"); }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct Gui { public int Size, Flags; public nint Active, Focus, Capture, Menu, Move, Caret; public int L, T, R, B; }
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref Gui info);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    }
+
+    // Going from file to file with the keys in a text only read never shows a cursor.
+    [TestMethod] public void No_cursor_flashes_while_another_file_is_opened_to_read() => OnItsThread((editor, path) =>
+    {
+        using var window = new Unseen { ClientSize = new Size(500, 307) };
+        editor.Size = window.ClientSize;
+        window.Controls.Add(editor); window.Show(); editor.Input.Focus(); Wait(Task.Delay(50));
+        Assert.IsTrue(CaretWatch.Shown, "one is there while editing");
+        editor.EndEditing(); Wait(Task.Delay(50));
+        Assert.IsFalse(CaretWatch.Shown);
+        var other = path + ".md";
+        var watch = new CaretWatch(); watch.AssignHandle(editor.Input.Handle);
+        try
+        {
+            File.WriteAllText(other, "# other\n- file");
+            Wait(editor.Open(other)); Wait(Task.Delay(50));
+            Wait(editor.Open(path)); Wait(Task.Delay(50));
+            Assert.AreEqual("", string.Join(" ", watch.Seen.Distinct()));
+            editor.BeginEdit(); Wait(Task.Delay(50));
+            Assert.IsTrue(CaretWatch.Shown, "and again when it is edited");
+        }
+        finally { watch.ReleaseHandle(); File.Delete(other); }
+    }, "# one\n- two");
+
     // The wheel moves the text at once, and no further than its ends.
     [TestMethod] public void The_wheel_scrolls_at_once_from_end_to_end() => OnItsThread((editor, _) =>
     {

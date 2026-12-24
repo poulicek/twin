@@ -334,7 +334,7 @@ internal sealed partial class TextEditor : Control
                 case 0x0F /* WM_PAINT */: Scrolled?.Invoke(); break;
                 case 0x115: Scrolled?.Invoke(); break;
             }
-            if (ReadOnly && m.Msg is 0x0F or 0x07 or 0x101 or 0x201 or 0x202 or 0x203) Caret();
+            if (ReadOnly) Caret();      // (after every message: many make the box show its cursor again, filling it most of all)
         }
 
         // Lines 1.2 apart, the whole text.

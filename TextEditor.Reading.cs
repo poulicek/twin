@@ -94,7 +94,7 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    // The box shows its cursor in a locked text, too: it is hidden there, once each time the box makes it.
+    // The box shows its cursor in a locked text, too: it is hidden there, each time the box shows it.
     private sealed partial class Box
     {
         private bool _caretHid;
