@@ -42,7 +42,7 @@ internal sealed partial class PaneView
     {
         if (_dropRow == NoDrop) return;
         var r = _dropRow == WholePanel ? new Rectangle(Px(3), RowsTop + 1, Width - Px(6), RowsHeight - 2)
-            : new Rectangle(Px(6), RowsTop + (_dropRow - _top) * _rowH + 1, Width - Px(12) - _gutter, _rowH - 2);
+            : new Rectangle(Px(6), RowY(_dropRow) + 1, Width - Px(12) - _gutter, _rowH - 2);
         if (_dropRow >= 0) Gfx.FillRound(g, Color.FromArgb(50, p.Accent), r, Px(5));
         Gfx.StrokeRound(g, p.Accent, r, Px(5), Px(2));
     }

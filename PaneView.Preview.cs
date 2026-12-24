@@ -43,7 +43,7 @@ internal sealed partial class PaneView
         double k = Math.Min(1.0, Math.Min((double)box / bw, (double)box / bh));
         int w = Math.Max(1, (int)(bw * k)), h = Math.Max(1, (int)(bh * k));
         int cw = w + 2 * pad, ch = h + 2 * pad;
-        int rowTop = RowsTop + (_cursor - _top) * _rowH;
+        int rowTop = RowY(_cursor);
         int x = Width - Px(18) - _gutter - cw;
         int y = rowTop + _rowH + Px(4);
         if (y + ch > RowsTop + RowsHeight) y = rowTop - Px(4) - ch;

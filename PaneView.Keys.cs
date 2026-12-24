@@ -182,7 +182,7 @@ internal sealed partial class PaneView
     private Point ContextAnchor()
     {
         if (Tiles) { var t = TileRect(_cursor); return PointToScreen(new Point(t.X + t.Width / 2, Math.Clamp(t.Bottom, RowsTop, Height))); }
-        int y = RowsTop + (_cursor - _top) * _rowH + _rowH;
+        int y = RowY(_cursor) + _rowH;
         return PointToScreen(new Point(Px(60), Math.Clamp(y, RowsTop, Height)));
     }
 

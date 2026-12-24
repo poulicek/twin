@@ -222,11 +222,13 @@ internal sealed partial class PaneView
         g.SetClip(Rectangle.Intersect(area, clip), CombineMode.Intersect);
         if (Tiles) { _previewRect = Rectangle.Empty; DrawTiles(g, p, clip); g.Restore(st); return; }
         bool on = Active && !InBox;
+        var map = _list.Rows;
         for (int r = 0; r < VisRows; r++)
         {
-            int i = _top + r; if (i >= _items.Count) break;
-            int y = RowsTop + r * _rowH;
+            if (_top + r >= map.Count) break;
+            int i = map.ItemAt(_top + r), y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
+            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
             DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
         }
         if (_band) DrawBand(g, p);
