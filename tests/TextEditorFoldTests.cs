@@ -1,0 +1,188 @@
+using System.Runtime.InteropServices;
+
+namespace Twin.Tests;
+
+// Folded list items in the editor: what is hidden, that the file knows nothing of it, and that nothing hidden is lost by what is done beside it.
+public partial class TextEditorTests
+{
+    private const string Tree = "- a\n  - b\n    - c\n  - d\n- e\n  - f\nend";
+
+    private static void InWindow(Action<TextEditor, RichTextBox> test, string text) => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); editor.Input.Focus(); Wait(Task.Delay(50));
+        test(editor, editor.Input);
+    }, text, ".md");
+
+    private static Point At(RichTextBox box, string word) => box.GetPositionFromCharIndex(box.Text.IndexOf(word, StringComparison.Ordinal));
+
+    // `left`: so far before the item's words
+    private static void Click(RichTextBox box, string word, int left)
+    {
+        var p = At(box, word);
+        nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X - left * box.DeviceDpi / 96) & 0xFFFF;
+        SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
+        Wait(Task.Delay(30));
+    }
+    private const int Arrow = 25;
+
+    // The rows as they are seen, by the words that stand in them.
+    private static string Rows(RichTextBox box)
+    {
+        var rows = new SortedDictionary<int, string>();
+        for (int i = 0; i < box.TextLength; i++)
+            if (char.IsLetter(box.Text[i]) && box.GetPositionFromCharIndex(i) is var p && box.GetPositionFromCharIndex(i + 1).X > p.X) rows[p.Y] = rows.GetValueOrDefault(p.Y) + box.Text[i];
+        return string.Join(" ", rows.Values);
+    }
+
+    [TestMethod] public void A_click_on_the_arrow_folds_and_unfolds_an_item() => InWindow((editor, box) =>
+    {
+        int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;
+        Assert.AreEqual("a b c d e f end", Rows(box));
+        editor.EndEditing();
+        Click(box, "a", Arrow);
+        Assert.AreEqual("a e f end", Rows(box));
+        Assert.AreEqual(below, At(box, "e").Y, 1, "no room is left");
+        Click(box, "e", Arrow);
+        Assert.AreEqual("a e end", Rows(box));
+        editor.BeginEdit();
+        Assert.AreEqual("a e end", Rows(box), "the same while editing");
+        Click(box, "a", Arrow);
+        Assert.AreEqual("a b c d e end", Rows(box));
+        Click(box, "b", Arrow);
+        Assert.AreEqual("a b d e end", Rows(box));
+        Assert.AreEqual(Tree, box.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
+    }, Tree);
+
+    [TestMethod] public void A_folded_item_at_the_end_leaves_no_row() => InWindow((editor, box) =>
+    {
+        Click(box, "y", Arrow);
+        Assert.AreEqual("x y", Rows(box));
+        int row = At(box, "y").Y - At(box, "x").Y;
+        Assert.IsTrue(box.GetPositionFromCharIndex(box.TextLength).Y - At(box, "y").Y <= row + 2);
+        editor.ToEnd();
+        Assert.AreEqual(box.Text.IndexOf('y') + 1, box.SelectionStart);
+        box.SelectedText = "!";
+        Assert.AreEqual("- x\n- y!\n  - z", box.Text);
+        Assert.AreEqual("x y", Rows(box));
+    }, "- x\n- y\n  - z");
+
+    [TestMethod] public void The_cursor_passes_folded_lines() => InWindow((editor, box) =>
+    {
+        Click(box, "a", Arrow);
+        int a = box.Text.IndexOf('a'), e = box.Text.IndexOf('e');
+        box.Select(a + 1, 0);
+        Key(editor, box, Keys.Right); Assert.AreEqual(e, box.SelectionStart, "right");
+        Key(editor, box, Keys.Left); Assert.AreEqual(a + 1, box.SelectionStart, "left");
+        Key(editor, box, Keys.Down); Assert.AreEqual(e + 1, box.SelectionStart, 1, "down");
+        Key(editor, box, Keys.Up); Assert.AreEqual(a + 1, box.SelectionStart, 1, "up");
+        Click(box, "a", Arrow);
+        box.Select(box.Text.IndexOf('c'), 0);
+        Click(box, "a", Arrow);
+        Assert.AreEqual(a + 1, box.SelectionStart, "out of what is folded");
+    }, Tree);
+
+    // What is hidden is changed only by what was meant for it.
+    [TestMethod] public void Editing_beside_folded_lines_keeps_them() => InWindow((editor, box) =>
+    {
+        Click(box, "a", Arrow);
+        box.Select(box.Text.IndexOf('a') + 1, 0);
+        Type(box, 'x');
+        Assert.AreEqual(Tree.Replace("- a", "- ax"), box.Text); Check(editor, box, "step 1");
+        Key(editor, box, Keys.Back);
+        Assert.AreEqual(Tree, box.Text); Check(editor, box, "step 2");
+        box.Select(box.Text.IndexOf('a'), 1); Key(editor, box, Keys.Delete);
+        Assert.AreEqual(Tree.Replace("- a", "- "), box.Text); Check(editor, box, "step 3");
+        Type(box, 'a');
+        Assert.AreEqual(Tree, box.Text); Check(editor, box, "step 4");
+        box.Select(box.Text.IndexOf('e'), 1); Key(editor, box, Keys.Back);
+        Assert.AreEqual(Tree.Replace("- e", "- "), box.Text); Check(editor, box, "step 5");
+        Type(box, 'e');
+        Assert.AreEqual(Tree, box.Text); Check(editor, box, "step 6");
+        box.Select(box.Text.IndexOf('e'), 1); Type(box, 'q');
+        Assert.AreEqual(Tree.Replace("- e", "- q"), box.Text); Check(editor, box, "step 7");
+        box.Select(box.Text.IndexOf('q'), 1); Type(box, 'e');
+        Assert.AreEqual("a e f end", Rows(box));
+        Check(editor, box, "typed over");
+        // the next item, not one among the hidden
+        box.Select(box.Text.IndexOf('a') + 1, 0); Key(editor, box, Keys.Enter);
+        Assert.AreEqual(Tree.Replace("- e", "- \n- e"), box.Text);
+        Type(box, 'n');
+        Assert.AreEqual("a n e f end", Rows(box));
+        Key(editor, box, Keys.Control | Keys.Z); Key(editor, box, Keys.Control | Keys.Z);
+        Assert.AreEqual(Tree, box.Text);
+        // deleting into them shows them first
+        box.Select(box.Text.IndexOf('a') + 1, 0); Key(editor, box, Keys.Delete);
+        Assert.AreEqual(Tree, box.Text); Assert.AreEqual("a b c d e f end", Rows(box));
+        Click(box, "e", Arrow);
+        box.Select(box.Text.IndexOf("end"), 0); Key(editor, box, Keys.Back);
+        Assert.AreEqual(Tree, box.Text); Assert.AreEqual("a b c d e f end", Rows(box));
+        // under a folded item it would be out of sight
+        Click(box, "a", Arrow);
+        box.Select(box.Text.IndexOf('e'), 0); Key(editor, box, Keys.Tab);
+        Assert.AreEqual("a b c d e f end", Rows(box));
+        Assert.AreEqual(box.Text.IndexOf('e'), box.SelectionStart, "the cursor stays with the item");
+    }, Tree);
+
+    // What the menu of an item's mark offers; a click on the mark puts the cursor where that menu works.
+    [TestMethod] public void New_items_from_an_items_mark() => InWindow((editor, box) =>
+    {
+        Click(box, "a", Arrow);
+        box.Select(box.Text.IndexOf('a'), 0);
+        editor.NewItem(under: false); Type(box, 'n');
+        Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
+        Assert.AreEqual("a n e f end", Rows(box));
+        box.Select(box.Text.IndexOf('a'), 0);
+        editor.NewItem(under: true); Type(box, 'm');
+        Assert.AreEqual(Tree.Replace("- e", "  - m\n- n\n- e"), box.Text);
+        Assert.AreEqual("a b c d m n e f end", Rows(box), "a new one is seen");
+        Key(editor, box, Keys.Control | Keys.Z); Key(editor, box, Keys.Control | Keys.Z);
+        Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
+    }, Tree);
+
+    [TestMethod] public void A_folded_table_comes_back_as_it_was() => InWindow((editor, box) =>
+    {
+        var text = box.Text;
+        int two = At(box, "two").X, end = At(box, "end").Y;
+        Click(box, "a", Arrow);
+        Assert.AreEqual("a end", Rows(box));
+        Click(box, "a", Arrow);
+        Assert.AreEqual((two, end), (At(box, "two").X, At(box, "end").Y));
+        Assert.AreEqual(text, box.Text); Assert.IsFalse(editor.Changed);
+    }, "- a\n  - b\n    | a longer cell | two |\n    |---|---|\n    | three | four |\n- end");
+
+    [TestMethod] public void The_folded_item_stays_in_place_in_a_long_text() => InWindow((editor, box) =>
+    {
+        for (int i = 0; i < 4; i++) editor.Page(1);
+        Wait(Task.Delay(50));
+        var word = "top" + Enumerable.Range(1, 60).First(i => At(box, $"top{i} ").Y > 60);
+        int y = At(box, word + " ").Y;
+        Click(box, word + " ", Arrow);
+        Assert.AreEqual(y, At(box, word + " ").Y, 1);
+        Click(box, word + " ", Arrow);
+        Assert.AreEqual(y, At(box, word + " ").Y, 1);
+    }, string.Join("\n", Enumerable.Range(1, 60).Select(i => $"- top{i} x\n  - one\n  - two")));
+
+    // What is folded under a is not seen, and the look is the one a text painted anew has.
+    private static void Check(TextEditor editor, RichTextBox box, string step)
+    {
+        Assert.AreEqual(0, Rows(box).Split(' ').Count(r => r is "b" or "c" or "d"), step);
+        var look = box.Rtf;
+        typeof(TextEditor).GetMethod("Restyle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, new object[] { true });
+        Assert.AreEqual(box.Rtf, look, step);
+    }
+
+    private static void Type(RichTextBox box, char c) { SendMessageW(box.Handle, 0x102, c, 0); Wait(Task.Delay(20)); }
+
+    // as the message loop does it: the editor's key first, else the box's own
+    private static void Key(TextEditor editor, RichTextBox box, Keys key)
+    {
+        var m = typeof(TextEditor).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        if (!(bool)m.Invoke(editor, new object[] { new Message(), key })!) { SendMessageW(box.Handle, 0x100, (nint)(key & Keys.KeyCode), 0); if (key == Keys.Back) SendMessageW(box.Handle, 0x102, 8, 0); }
+        Wait(Task.Delay(20));
+    }
+
+    [DllImport("user32.dll")] private static extern nint SendMessageW(nint h, int msg, nint w, nint l);
+}

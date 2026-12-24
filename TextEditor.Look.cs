@@ -21,11 +21,12 @@ internal sealed partial class TextEditor
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
         var lines = Lines();
         _marks.Follow(_linesOf);
+        _folds.Follow(lines);
         int reveal = _revealed;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) reveal = LineAt(lines, _showing);
         else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = -1;
         else if (!Box.Held && !_box.SelectedText.Contains('\n')) reveal = LineAt(lines, _box.SelectionStart);
-        var keys = lines.Select((l, i) => (i == reveal ? "*" : "") + l.Key).ToList();
+        var keys = lines.Select((l, i) => (_folds.Hidden(i) ? "-" : i == reveal ? "*" : "") + l.Key).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all)
@@ -36,12 +37,17 @@ internal sealed partial class TextEditor
         _looks = keys; _revealed = reveal;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
+        // a selection that begins right behind hidden lines is widened over them by the box: they are painted with what follows, shown first and hidden last
+        while (head > 0 && _folds.Hidden(head - 1)) head--;
         int from = lines[head].Start, to = lines[keys.Count - tail - 1].Start + lines[keys.Count - tail - 1].Text.Length;
         Painting(() => _box.Quietly(() =>
         {
-            for (int i = head; i < keys.Count - tail; i++) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2));
+            var folded = Enumerable.Range(head, keys.Count - tail - head).Where(_folds.Hidden).ToList();
+            foreach (int i in folded) { Whole(lines[i]); _box.ShowAll(); }
+            for (int i = head; i < keys.Count - tail; i++) if (!_folds.Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2));
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
+            foreach (int i in folded) Hide(lines[i]);
         }));
         _listStands = null;
         LineUpColumns(lines);
@@ -57,9 +63,10 @@ internal sealed partial class TextEditor
 
     // Room in a table: left of the words (the grid stands that far before the pipes), above and below them in a cell, and around the whole table.
     private const int Left = 4, Pad = 3, Margin = 6;
+    private static int Words(int level) => 32 + 20 * level;      // where the words of a list's items begin; before them the mark, and before that the arrow (TextEditor.Folds)
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
-    private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? 24 + 20 * (l.In - 1) : 0);
+    private static int TableIndent(MdLine l) => Left + 2 + (l.In > 0 ? Words(l.In - 1) : 0);
 
     // While the look is put on, what the box reports is neither typing nor the cursor moving.
     private void Painting(Action paint) => During(Own.Styling, paint);
@@ -69,10 +76,10 @@ internal sealed partial class TextEditor
     {
         var stops = new List<(MdLine Row, int[] At)>();
         // right after a repaint the box has not laid the text out and puts every character in one place: then it is made to paint first
-        if (lines.Find(l => l.Block == MdBlock.Table && l.Depth == 3) is { } head && !Measurable(head)) _box.Refresh();
+        if (lines.Where((l, i) => l.Block == MdBlock.Table && l.Depth == 3 && !_folds.Hidden(i)).FirstOrDefault() is { } head && !Measurable(head)) _box.Refresh();
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3) continue;
+            if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3 || _folds.Hidden(i)) continue;
             var rows = lines.Skip(i).TakeWhile((l, k) => l.Block == MdBlock.Table && l.Depth > 0 && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
             var widths = new List<int>();
             foreach (var row in rows)
@@ -115,6 +122,7 @@ internal sealed partial class TextEditor
 
     private ListLayer? _list;
     private List<MdLink> _links = new();      // of the lines _linksOf
+    private List<int> _parents = new();       // and the items there that have others under them
     private List<MdLine>? _linksOf;
     private (List<MdLine> Lines, int Zoom, Color Back, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
     private (int First, int Last) _listEnds;      // the lines of its first and last item
@@ -139,7 +147,7 @@ internal sealed partial class TextEditor
             for (int n = 0; n < _lines.Count; n++)
             {
                 var l = _lines[n];
-                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length) continue;
+                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || _folds.Hidden(n)) continue;
                 var top = _box.GetPositionFromCharIndex(l.Start);
                 if (top.Y > _box.ClientSize.Height) break;
                 // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
@@ -201,13 +209,13 @@ internal sealed partial class TextEditor
     }
 
     // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
-    // the first one under an item.
-    private List<(Rectangle At, bool Turn)> ListLines(Rectangle area)
+    // the first one under an item. And the arrows of the items that can be folded.
+    private List<(Rectangle At, Piece What)> ListLines(Rectangle area)
     {
-        var parts = new List<(Rectangle At, bool Turn)>();
+        var parts = new List<(Rectangle At, Piece What)>();
         if (_linesOf.Length != _box.TextLength) return parts;
-        if (_linksOf != _lines) (_linksOf, _links) = (_lines, MarkdownLinks.Of(_lines));
-        if (_links.Count == 0) return parts;
+        if (_linksOf != _lines) (_linksOf, _links, _parents) = (_lines, MarkdownLinks.Of(_lines), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList());
+        if (_links.Count == 0) return parts;      // (nor is there anything to fold)
         // the first line that begins at or below a height (lines stand one under another)
         int LineFrom(int y)
         {
@@ -218,24 +226,30 @@ internal sealed partial class TextEditor
         int first = LineFrom(area.Top) - 1, last = LineFrom(area.Bottom), thin = Math.Max(1, Px(1));
         var marks = new Dictionary<int, (int X, int Y, int Room)>();      // (an item ends one line and begins others)
         (int X, int Y, int Room) Mark(int n) => marks.TryGetValue(n, out var m) ? m : marks[n] = Marked(_lines[n]);
-        void Add(Rectangle at, bool turn)
+        void Add(Rectangle at, Piece what)
         {
-            if (!turn) at.Intersect(area);
-            if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), turn));
+            if (what == Piece.Bar) at.Intersect(area);
+            if (!at.IsEmpty && at.IntersectsWith(area)) parts.Add((new(at.X, at.Y - area.Top, at.Width, at.Height), what));
         }
         _listEnds = (int.MaxValue, 0);
         foreach (var link in _links)
         {
-            if (link.To < first || link.From > last) continue;
+            if (link.To < first || link.From > last || _folds.Hidden(link.To)) continue;      // (what is under a folded item: both ends or the lower one)
             _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
-            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), false); continue; }
-            int reach = end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), Piece.Bar); continue; }
+            int reach = _parents.BinarySearch(link.To) >= 0 ? Arrow(link.To).Left : end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
             if (round <= 0) continue;
-            if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), false);
-            Add(new(x, end.Y - round, round, round + thin), true);
-            if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), false);
+            if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar);
+            Add(new(x, end.Y - round, round, round + thin), Piece.Turn);
+            if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), Piece.Bar);
+        }
+        foreach (int n in _parents)
+        {
+            if (n < first || n > last || _folds.Hidden(n)) continue;
+            _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
+            Add(Arrow(n), _folds.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
     }
@@ -250,15 +264,17 @@ internal sealed partial class TextEditor
         return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
     }
 
-    // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. Turn: a rounded corner from the line
-    // above to the one on the right. It paints nothing but them, also into a picture (which knows nothing of the shape).
+    // Bar: a straight line. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it.
+    private enum Piece { Bar, Turn, Open, Folded }
+
+    // All the lines of the lists: one child over the box, cut to their shape, so that only they cover the text. It paints nothing but them, also into a picture (which knows nothing of the shape).
     private sealed class ListLayer : Control
     {
-        private List<(Rectangle At, bool Turn)> _parts = new();
+        private List<(Rectangle At, Piece What)> _parts = new();
 
         public ListLayer() { SetStyle(ControlStyles.Opaque, true); Visible = false; }
 
-        public void Set(List<(Rectangle At, bool Turn)> parts, Color color, Rectangle area)
+        public void Set(List<(Rectangle At, Piece What)> parts, Color color, Rectangle area)
         {
             bool same = color == ForeColor && area.Size == Size && parts.SequenceEqual(_parts);
             if (Bounds != area) Bounds = area;
@@ -277,30 +293,34 @@ internal sealed partial class TextEditor
         {
             var seen = _parts.FindAll(p => p.At.IntersectsWith(e.ClipRectangle));
             // pixel by pixel, all of one shade at once: a picture drawn through the layer's shape takes ten times as long
-            var turns = seen.Where(p => p.Turn).Select(p => p.At).ToArray();
-            foreach (var shade in turns.SelectMany(at => Corner(at.Size).Select(d => (d.Color, At: new Rectangle(at.X + d.X, at.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
+            void Dots(Func<Piece, bool> which)
             {
-                using var ink = new SolidBrush(shade.Key);
-                e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
+                foreach (var shade in seen.Where(p => which(p.What)).SelectMany(p => Picture(p.What, p.At.Size).Select(d => (d.Color, At: new Rectangle(p.At.X + d.X, p.At.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
+                {
+                    using var ink = new SolidBrush(shade.Key);
+                    e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
+                }
             }
+            Dots(p => p == Piece.Turn);
             // (over the corners: a line to the next item goes past the one to the first under it)
-            var bars = seen.Where(p => !p.Turn).Select(p => p.At).ToArray();
+            var bars = seen.Where(p => p.What == Piece.Bar).Select(p => p.At).ToArray();
             using var brush = new SolidBrush(ForeColor);
             if (bars.Length > 0) e.Graphics.FillRectangles(brush, bars);
+            Dots(p => p is Piece.Open or Piece.Folded);
         }
 
-        // The pixels of a corner, remembered.
-        private List<(int X, int Y, Color Color)> Corner(Size size)
+        // The pixels of a corner or an arrow, remembered.
+        private List<(int X, int Y, Color Color)> Picture(Piece what, Size size)
         {
             var paper = Twin.Theme.P.Back;
-            if (_corners.TryGetValue((size, ForeColor, paper), out var dots)) return dots;
-            using var picture = CornerPicture(size, ForeColor, paper);
+            if (_pictures.TryGetValue((what, size, ForeColor, paper), out var dots)) return dots;
+            using var picture = what == Piece.Turn ? CornerPicture(size, ForeColor, paper) : ArrowPicture(size, what == Piece.Folded, Twin.Theme.Blend(paper, Twin.Theme.P.Text, what == Piece.Folded ? 0.95 : 0.5), paper);
             dots = new();
             for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
-            return _corners[(size, ForeColor, paper)] = dots;
+            return _pictures[(what, size, ForeColor, paper)] = dots;
         }
 
-        private readonly Dictionary<(Size, Color, Color), List<(int X, int Y, Color Color)>> _corners = new();
+        private readonly Dictionary<(Piece, Size, Color, Color), List<(int X, int Y, Color Color)>> _pictures = new();
     }
 
     // A rounded corner from the top left to the bottom right, as thick as it is higher than wide.
@@ -330,6 +350,18 @@ internal sealed partial class TextEditor
         return Math.Max(0, i);
     }
 
+    // The line with its line end selected.
+    private void Whole(MdLine l) => _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));
+
+    // A line under a folded item: its text and line end hidden, and what the box still keeps room for (the end of the whole text) as low as can be.
+    private void Hide(MdLine l)
+    {
+        Whole(l);
+        _box.SelectionBullet = false;
+        _box.LineHeight(1, bare: true);
+        _box.Format(null, 0, null, null, MdLook.Mark);
+    }
+
     private void Paint(MdLine l, bool reveal)
     {
         var p = Theme.P;
@@ -340,18 +372,18 @@ internal sealed partial class TextEditor
         var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
         var back = l.Block == MdBlock.Code ? CodeBack : p.Back;
 
-        _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));      // (with its line end)
+        Whole(l);
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
         bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
         _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
-        _box.SelectionIndent = Px(table ? TableIndent(l) :l.Block is MdBlock.Bullet or MdBlock.Number ? 8 + 20 * l.Depth : l.Block == MdBlock.Continuation ? 24 + 20 * l.Depth : l.Block == MdBlock.Quote ? 14 : 0);
+        _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
         // a number or an emoji hangs before the column where the words of every item of this level begin, bulleted ones and further lines too
         int mark = l.Sign is { } sign ? SignWidth(l, sign, reveal) : l.Block == MdBlock.Number ? NumberWidth(l) : -1;
         if (mark >= 0)
         {
-            int column = Px(24 + 20 * l.Depth), first = Math.Max(0, column - mark);
+            int column = Px(Words(l.Depth)), first = Math.Max(0, column - mark);
             _box.SelectionIndent = first; _box.SelectionHangingIndent = column - first;
         }
 

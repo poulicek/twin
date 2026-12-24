@@ -75,6 +75,12 @@ internal sealed partial class TextEditor
         using var dot = Dot(Px(16), Theme.P.Text);
         using var one = Letters(Px(16), Theme.P.Text, "1.");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
+        if (item != null)
+        {
+            menu.Add("New item", () => NewItem(under: false));
+            menu.Add("New sub-item", () => NewItem(under: true));
+            menu.AddSeparator();
+        }
         menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         if (item != null)
