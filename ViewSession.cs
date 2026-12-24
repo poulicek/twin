@@ -30,6 +30,7 @@ internal sealed class ViewSession
     public void Activate() => Active = true;
     public void Deactivate() => Active = false;
     public void ShowNotes() => Notes = true;
+    public void HideNotes() => Notes = false;
     public void Closed() { Active = false; Notes = false; }
 
     // preview: this panel's view is open. canNotes: the list holds a text that can be edited.
@@ -46,7 +47,8 @@ internal sealed class ViewSession
 
     // The double click on the divider: where there are notes and the cursor item has nothing to show, it goes to the first of them; what it then shows is Notes.
     public static bool DividerMoves(bool canNotes, FullKind cursor) => canNotes && !FullView.Opens(cursor);
-    public static bool DividerIsNotes(bool canNotes, FullKind cursor) => canNotes && cursor is FullKind.Text or FullKind.New;
+    // Only a text (or the offer of a new one) is enlarged, by a button or the double click; enlarged so, the view is the notes. Dragging the divider never makes it so.
+    public static bool CanEnlarge(FullKind cursor) => cursor is FullKind.Text or FullKind.New;
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>
         !open ? LargeStep.Open : overOther && !enlarged ? LargeStep.Enlarge : LargeStep.Close;

@@ -245,7 +245,6 @@ internal sealed partial class PaneView
     {
         bool note = NoteRow(it);
         var rowR = note ? new Rectangle(Px(6), y + Px(2), Width - Px(12) - _gutter, _rowH - Px(4)) : new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
-        if (note && it.IsAdd && !cur) { using var dash = new Pen(p.Stroke) { DashStyle = DashStyle.Dash }; using var path = Gfx.Round(rowR, Px(7)); g.DrawPath(dash, path); }
         if (cur)
         {
             if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));

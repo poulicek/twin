@@ -166,7 +166,18 @@ public class ViewFocusTests
         l.Refresh2(); Until(() => l.Current?.Name != "a.txt", "listed again");
         Press(Keys.End); Assert.AreEqual("sub", l.Current!.Name);
         l.OpenByDivider(); Pump(100);
-        Assert.IsTrue(r.ShowsOther); Assert.AreEqual(PanelView.List, l.View);
+        Assert.IsFalse(r.ShowsOther, "only a text is enlarged");
+    });
+
+    [TestMethod] public void The_list_is_that_of_Notes_while_the_text_is_enlarged_and_a_drag_only_ends_it() => WithPanels((l, r, _) =>
+    {
+        bool Notes() => l.Items.Any(x => x.IsAdd);
+        Assert.IsTrue(l.ToggleFull()); Pump(100);
+        r.DividerDragged(); Assert.IsFalse(Notes(), "dragging never begins it");
+        r.Reshared(byCommand: true); Assert.IsTrue(Notes()); Assert.AreEqual(PanelView.Notes, l.View);
+        l.Width = 300; r.DividerDragged(); Assert.IsTrue(Notes(), "still one column");
+        l.Width = 440; r.DividerDragged(); Assert.IsFalse(Notes(), "room for more than the names");
+        r.Reshared(byCommand: true); r.Reshared(byCommand: false); Assert.IsFalse(Notes());
     });
 
     [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>

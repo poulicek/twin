@@ -267,6 +267,7 @@ internal sealed partial class PaneView : Control
     private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
     // Notes opened or closed: the list goes into its sections or out of them.
     private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
+    private bool OneColumn => Width - Px(20) - GutterAt(_barH + _hdrH) - Px(26) - Px(260) < _wExt;      // (the whole list would show the names only, see WantedCols)
     private int RowsFrom(int top) => Math.Max(1, (Height - top - _statH) / _rowH);
 
     // ---- focus / activation -------------------------------------------------------------------------------------

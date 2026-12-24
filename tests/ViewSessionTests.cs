@@ -90,8 +90,10 @@ public class ViewSessionTests
         Assert.IsTrue(ViewSession.DividerMoves(canNotes: true, FullKind.Empty));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: true, FullKind.Picture));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: false, FullKind.Empty));
-        Assert.IsTrue(ViewSession.DividerIsNotes(true, FullKind.New));
-        Assert.IsFalse(ViewSession.DividerIsNotes(true, FullKind.Picture));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.Text));
+        Assert.IsTrue(ViewSession.CanEnlarge(FullKind.New));
+        Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Picture));
+        Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Empty));
     }
 
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()

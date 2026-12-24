@@ -197,7 +197,7 @@ internal sealed partial class MainForm : ThemedForm
         foreach (var p in new[] { _l, _r })
         {
             p.IsEnlarged = pane => _ratio.Enlarged(pane == _l);
-            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); Reshare(); };
+            p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); pane.Reshared(_ratio.Commanded(pane == _l)); Reshare(); };
             p.ViewClosed += () => { _ratio.ViewClosed(); Reshare(); };
             p.Across = () => _maxPane ? null : p == _l ? _r : _l;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
@@ -229,8 +229,19 @@ internal sealed partial class MainForm : ThemedForm
             _ratio.Drag((double)(x - Px(8) - Px(5)) / Math.Max(1, ClientSize.Width - Px(16) - Px(10)));
             _glide.Jump(_ratio.Now);      // it follows the mouse
             PerformLayout();
+            _l.DividerDragged(); _r.DividerDragged();
         };
-        _split.DoubleClicked += () => { _ratio.DoubleClick(_l.ShowsOther ? true : _r.ShowsOther ? false : null, () => { _active.OpenByDivider(); return _active == _r; }, () => (_l.ShowsOther ? _l : _r).CloseShown()); Reshare(); };
+        _split.DoubleClicked += () =>
+        {
+            PaneView? Viewer() => _l.ShowsOther ? _l : _r.ShowsOther ? _r : null;
+            _ratio.DoubleClick(Viewer() is { } v ? v == _l : null, () =>
+            {
+                if (Viewer() == null) _active.OpenByDivider();
+                return Viewer() is { Enlargeable: true } now ? now == _l : null;
+            }, () => Viewer()!.CloseShown());
+            _l.Reshared(_ratio.Commanded(true)); _r.Reshared(_ratio.Commanded(false));
+            Reshare();
+        };
         _bar.Clicked += Do;
         _bar.Off = c => Commands.For(c, At(_active, none: true)).Can == Can.Never;
 

@@ -26,7 +26,7 @@ public class SplitRatioTests
     {
         var s = new SplitRatio(0.5);
         int closed = 0;
-        s.DoubleClick(left, () => throw new InvalidOperationException("the view is open already"), () => closed++);
+        s.DoubleClick(left, () => left, () => closed++);
         Assert.AreEqual(most, s.Now, 1e-9); Assert.IsTrue(s.Enlarged(left)); Assert.IsFalse(s.Enlarged(!left));
         Assert.AreEqual(0.5, s.Own, "what is saved");
         Assert.AreEqual(0, closed);
@@ -39,6 +39,20 @@ public class SplitRatioTests
         var s = new SplitRatio(0.5);
         s.DoubleClick(null, () => true, () => Assert.Fail("it has just been opened"));
         Assert.IsTrue(s.Enlarged(true)); Assert.AreEqual(0.5, s.Own);
+    }
+
+    [TestMethod] public void Where_nothing_may_be_enlarged_the_widths_stay()
+    {
+        var s = new SplitRatio(0.5);
+        s.DoubleClick(null, () => null, () => Assert.Fail("nothing to close"));
+        Assert.AreEqual(0.5, s.Now);
+    }
+
+    [TestMethod] public void Enlarged_by_command_is_not_dragged_that_far()
+    {
+        var s = new SplitRatio(0.4);
+        s.Toggle(true); Assert.IsTrue(s.Commanded(true)); Assert.IsFalse(s.Commanded(false));
+        s.Drag(1); Assert.IsTrue(s.Enlarged(true)); Assert.IsFalse(s.Commanded(true));
     }
 
     // Enlarged by the button from a division of the user's own.

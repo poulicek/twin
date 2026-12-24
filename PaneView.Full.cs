@@ -50,13 +50,30 @@ internal sealed partial class PaneView
         _f3.ShowNotes(); SyncSections(); Invalidate(); SayView();
     }
 
-    // The double click on the divider (the window enlarges): as F3, but where there are notes and the cursor item has nothing to show, it goes to the first of them.
+    // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
+    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(Drafting ? FullKind.Text : src.KindOf(src.Current));
+
+    // In the viewer: the window has shared the width anew. Enlarged by command, the view of the other panel is the notes; otherwise it is not.
+    public void Reshared(bool byCommand) { if (_of is { } src && src != this) src.SetNotes(byCommand); }
+
+    // In the viewer: the divider was dragged. The notes end where the list has room for more than the names; dragging never begins them.
+    public void DividerDragged() { if (_of is { _f3.Notes: true } src && src != this && !src.OneColumn) src.SetNotes(false); }
+
+    private void SetNotes(bool on)
+    {
+        if (on == _f3.Notes) return;
+        if (on) _f3.ShowNotes(); else _f3.HideNotes();
+        SyncSections(); Invalidate(); SayView();
+    }
+
+    // The double click on the divider (the window enlarges): the view of a text; where there are notes and the cursor item has nothing to show, of the first of them.
     public void OpenByDivider()
     {
         if (_viewer != null) return;
         if (ViewSession.DividerMoves(_canNotes, KindOf(Current))) MoveToFirst(Note);
+        if (!ViewSession.CanEnlarge(KindOf(Current))) return;
         OpenView();
-        if (ViewSession.DividerIsNotes(_canNotes, KindOf(Current))) { _f3.ShowNotes(); SyncSections(); SayView(); }
+        SetNotes(true);
     }
 
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
@@ -67,7 +84,7 @@ internal sealed partial class PaneView
             case LargeStep.Close: CloseByUser(); return;
             case LargeStep.Open: OpenByDivider(); break;
         }
-        Enlarge();
+        if (_viewer is { Enlargeable: true }) Enlarge();
     }
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
@@ -281,13 +298,13 @@ internal sealed partial class PaneView
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
 
-    // From the right: the ×, enlarge (with two panels), over a text find and, where it can be edited, edit and save as PDF.
+    // From the right: the ×, enlarge (with two panels, over a text or the offer of one), over a text find and, where it can be edited, edit and save as PDF.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(true);
-        _rEnlarge = Next(ShowsOther);
+        _rEnlarge = Next(ShowsOther && (Enlargeable || IsEnlarged?.Invoke(this) == true));      // (what is large can always be taken back)
         _rFind = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
         _rPdf = Next(text && _editor?.CanSavePdf == true);
