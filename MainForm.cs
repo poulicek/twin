@@ -8,7 +8,7 @@ internal sealed partial class MainForm : ThemedForm
 {
     private readonly Settings _s = Settings.Load();
     private readonly SavedPlaces _saved;
-    private readonly PaneView _l = new(), _r = new();
+    private PaneView _l = new(), _r = new();      // left and right (they change places: SwapPanels)
     private readonly KeyBar _bar = new();
     private bool _barWanted;                                   // Ctrl+B setting; the bar is still hidden when it would not fit
     private readonly SplitBar _split = new();
@@ -542,6 +542,15 @@ internal sealed partial class MainForm : ThemedForm
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsUp: false } c ? c : null, Clipboard = clip && Clip.HasItems };
     }
 
+    // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.
+    private void SwapPanels()
+    {
+        if (!_l.ShowsOther && !_r.ShowsOther) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
+        (_l, _r) = (_r, _l);
+        _ratio.Swapped(); PerformLayout();
+        _l.Invalidate(); _r.Invalidate();
+    }
+
     // Runs a command on the active panel (its keys and where it is available: Commands.cs).
     private void Do(Cmd c)
     {
@@ -581,7 +590,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.OpenInOther: Other.Navigate(_active.Path); break;
             case Cmd.LocateRight: LocateInOther(true); break;
             case Cmd.LocateLeft: LocateInOther(false); break;
-            case Cmd.SwapPanels: { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); break; }
+            case Cmd.SwapPanels: SwapPanels(); break;
             case Cmd.Compare: CompareDirs(); break;
             case Cmd.DirSizes: _active.CalcDirSizes(true); break;
             case Cmd.DirSizesMarked: _active.CalcDirSizes(false); break;
