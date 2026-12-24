@@ -49,10 +49,11 @@ internal sealed partial class PaneView
     {
         Gfx.StyleTip(_tip, () => _small, Px);
     }
-    private void UpdateTip(int btn, int icon)
+    private void UpdateTip(int btn, int icon, bool addr = false)
     {
         string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
         if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 6 => "Close search (Esc)", _ => "" };
+        if (addr && Narrow && !_search && _path.Length > 0) t = _path + (btn == 2 ? "\n" + t : "");      // the bar shows only a part of it
         if (t.Length == 0 && _hoverProps) t = _propsTip;
         if (t == _tipText) return;
         _tip.AutoPopDelay = _hoverProps ? 30000 : 8000;      // (the properties take longer to read)
@@ -61,7 +62,7 @@ internal sealed partial class PaneView
         _tip.SetToolTip(this, t.Length == 0 ? null : t);
     }
 
-    private int ButtonAt(Point p) => _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : _rPlaces.Contains(p) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
+    private int ButtonAt(Point p) => Covered ? -1 : _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : (Narrow ? !_search && _rAddr.Contains(p) : _rPlaces.Contains(p)) ? 2 : _canTiles && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
@@ -112,7 +113,7 @@ internal sealed partial class PaneView
             }
             if (!_rAddr.Contains(e.Location)) return;
             if (_search) for (int i = 0; i < _rOpt.Length; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
-            if (_path.Length > 0 && _rCopy.Contains(e.Location)) { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); return; }
+            if (_path.Length > 0 && _rCopy.Contains(e.Location)) { CopyPath(); return; }
             for (int i = 0; i < _crumbs.Count; i++)
                 if (_crumbs[i].R.Contains(e.Location)) { if (_crumbs[i].Path.Length > 0 || _path.Length == 0) Navigate(_crumbs[i].Path); return; }
             BeginPathEdit();
@@ -276,7 +277,7 @@ internal sealed partial class PaneView
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
         bool hp = _rProps.Contains(e.Location);
         if (hp != _hoverProps) { _hoverProps = hp; Invalidate(); }
-        UpdateTip(hb, hi);
+        UpdateTip(hb, hi, ha);
         string hh = HeaderAt(e.Location);
         if (hh != _hoverHdr) { _hoverHdr = hh; Invalidate(); }
         if (hc != _hoverCrumb || hb != _hoverBtn || ht != _hoverThumb || ha != _hoverAddr || hi != _hoverIcon)

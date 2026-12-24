@@ -23,6 +23,12 @@ public class CrumbLayoutTests
         Assert.AreEqual(0, r.Start); Assert.AreEqual(24, r.W[0]);      // (never narrower than the least)
     }
 
+    [TestMethod] public void A_narrow_bar_shows_the_last_crumb_alone()
+    {
+        var r = CrumbLayout.Fit(new[] { 50, 60, 70 }, 100, 150, 16, 24, 24, lastOnly: true);
+        Assert.AreEqual(2, r.Start); Assert.AreEqual(-1, r.CutX); Assert.AreEqual(100, r.X[2]); Assert.AreEqual(50, r.W[2]);
+    }
+
     [TestMethod] public void A_new_part_is_uncovered_from_the_left_and_an_old_one_covered_from_the_right()
     {
         var r = Fit(1000, 50, 60, 70);      // crumbs at 100, 166, 242; end 312
