@@ -39,9 +39,11 @@ internal sealed partial class PaneView
     }
 
     // The notes (view button, a favorite): the view at once as wide as it can be, on the cursor item if it is a text, else on the first that is one.
-    public void OpenNotes()
+    // stayOnUp: the user's cursor on ".." stays there (the view offers a new note); a favorite, where nobody has put the cursor, shows a note.
+    public void OpenNotes() => OpenNotes(stayOnUp: true);
+    private void OpenNotes(bool stayOnUp)
     {
-        if (Current is not { } c || !Note(c)) MoveToFirst(Note);
+        if (Current is not { } c || !(Note(c) || stayOnUp && KindOf(c) == FullKind.New)) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v);
         _notes = true; SayView();

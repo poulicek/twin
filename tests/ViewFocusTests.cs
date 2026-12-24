@@ -136,7 +136,7 @@ public class ViewFocusTests
         var said = new List<PanelView>(); l.ViewSwitched += p => said.Add(p.View);
         Press(Keys.Home); Assert.AreEqual("..", l.Current!.Name);
         l.OpenNotes(); Pump(100);
-        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("a.txt", l.Current!.Name);
+        Assert.IsTrue(r.ShowsOther); Assert.IsTrue(Big()); Assert.AreEqual("..", l.Current!.Name, "the way up offers a new note: the cursor stays");
         l.ToggleFull(); Pump(100);
         Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
         CollectionAssert.AreEqual(new[] { PanelView.Notes, PanelView.List }, said);

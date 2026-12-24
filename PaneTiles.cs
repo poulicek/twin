@@ -92,7 +92,7 @@ internal sealed partial class PaneView
     {
         if (view != PanelView.Notes && _notes) CloseFull();
         if (view == PanelView.Tiles) ToggleTiles();
-        else if (view == PanelView.Notes && _canNotes) OpenNotes();
+        else if (view == PanelView.Notes && _canNotes) OpenNotes(stayOnUp: false);
     }
 
     // The view the user has switched to (not one that ends by itself), for whoever remembers it: a favorite does.
