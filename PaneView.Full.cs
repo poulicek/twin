@@ -209,7 +209,7 @@ internal sealed partial class PaneView
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = Drafting ? FullKind.Text : src.KindOf(it);
         _rNew = _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, Drafting ? (_text.Draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_text.Draft.Title, _ => false)) : it == null ? "" : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);

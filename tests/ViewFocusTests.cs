@@ -20,6 +20,9 @@ public class ViewFocusTests
     internal static void Pump(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) { Application.DoEvents(); KeepKeys(); } }
     internal static void Until(Func<bool> done, string what) { for (int i = 0; i < 100 && !done(); i++) Pump(50); Assert.IsTrue(done(), what); }
 
+    // Does the file hold that text? Asked while it may still be under way: not there yet or being written is "no".
+    private static bool Holds(string path, string text) { try { return File.ReadAllText(path) == text; } catch (IOException) { return false; } }
+
     // As the message loop does it: to the control that has the keys, then up to the window.
     internal static bool Press(Keys key)
     {
@@ -352,7 +355,7 @@ public class ViewFocusTests
         title.Input.Focus(); title.Text = "z"; Press(Keys.Enter);
         Assert.IsTrue(e.ContainsFocus); Assert.IsTrue(e.Edits);
         Assert.IsFalse(File.Exists(Path.Combine(dir, "a.txt")));
-        Until(() => File.ReadAllText(Path.Combine(dir, "z.txt")) == "changed", "saved under the new name");
+        Until(() => Holds(Path.Combine(dir, "z.txt"), "changed"), "saved under the new name");
         Pump(700);      // (the list was read again)
         Assert.AreEqual("z.txt", l.Current!.Name); Assert.AreEqual("changed", e.Input.Text); Assert.IsTrue(e.Edits); Assert.IsTrue(e.Changed, "it can still be taken back");
 
@@ -384,7 +387,7 @@ public class ViewFocusTests
         title.Input.SelectedText = "Ideas"; Press(Keys.Enter);
         var e = Editor(r); Assert.IsTrue(e.Typing); Assert.AreEqual(4, Directory.GetFiles(dir).Length, "a title alone makes no file");
         e.Input.SelectedText = "one"; Press(Keys.Escape);
-        Until(() => File.ReadAllText(Path.Combine(dir, "Ideas.txt")) == "one", "saved");
+        Until(() => Holds(Path.Combine(dir, "Ideas.txt"), "one"), "saved");
         Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt")));
         Assert.AreEqual(5, Directory.GetFiles(dir).Length);
         Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
@@ -396,6 +399,6 @@ public class ViewFocusTests
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
         l.Focus(); l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
         Editor(r).Input.SelectedText = "kept"; l.CloseFull();
-        Until(() => File.Exists(Path.Combine(dir, "New text file.txt")) && File.ReadAllText(Path.Combine(dir, "New text file.txt")) == "kept", "saved on closing");
+        Until(() => Holds(Path.Combine(dir, "New text file.txt"), "kept"), "saved on closing");
     });
 }

@@ -6,9 +6,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
-    private string _editing = "";         // the file shown in it ("" = none)
-    private string _stamp = "";           // the version of it that was seen last
-    private string _was = "";             // the text file the shown Markdown was made from, until the list moves to it
+    private readonly ViewedText _text = new();      // which file it holds and what becomes of it
     private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
 
     private bool EditorFocused => _editor?.ContainsFocus == true || TitleFocused;
@@ -88,11 +86,12 @@ internal sealed partial class PaneView
         MakeEditor();
         PlaceText();
         _editor!.Visible = true;
-        if (path == _was) return;      // (the list still has the text file that became the one shown)
-        _was = "";
-        if (_editing != path) { _ = RenameByTitle(); _editing = path; _stamp = stamp; _opening = _editor.Open(path); }
-        else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
-        _draft = null;      // (the list shows the file it became, or another one)
+        if (_text.Leaves(path)) _ = RenameByTitle();
+        switch (_text.Show(path, stamp))
+        {
+            case ViewedText.Step.Open: _opening = _editor.Open(path); break;
+            case ViewedText.Step.Recheck: _ = _editor.Recheck(); break;
+        }
     }
 
     private void MakeEditor()
@@ -115,7 +114,7 @@ internal sealed partial class PaneView
     // A plain text became Markdown: the view stays on it, and the list moves its cursor there.
     private void Converted(string from, string to)
     {
-        (_editing, _was) = (to, from);
+        _text.Converted(from, to);
         (_of ?? this).Arrived(to);
         Invalidate();
     }
@@ -123,10 +122,10 @@ internal sealed partial class PaneView
     // The view moves on: the file is saved. The task ends with "" or what has to be told (it is shown here, too).
     public async Task<string> EndEdit()
     {
-        if (_editing.Length == 0 || _editor == null) return "";
+        if (_text.Path.Length == 0 || _editor == null) return "";
         _ = RenameByTitle();
         var src = _of; bool focused = EditorFocused;
-        _editing = ""; _draft = null;
+        _text.Leave();
         var last = _editor.Finish();
         if (focused) (src ?? this).Focus();      // (first: hidden, it would hand the keys to this panel, which would close the view)
         _editor.Visible = false;
