@@ -183,7 +183,6 @@ internal sealed partial class PaneView
 
     private void DrawHeader(Graphics g, Palette p)
     {
-        if (!HasHeader) return;
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
@@ -266,12 +265,11 @@ internal sealed partial class PaneView
         }
         int tx = ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
-        string shown = it.IsUp && Narrow && !_f3.Notes ? PaneLocation.TitleOf(_loc.Parent ?? "")      // (the address bar shows only this folder: the way up says where it leads; with the notes open their title does)
-            : it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
+        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
-        if (cur && _qs.Length > 0 && !it.IsUp && it.Name.StartsWith(_qs, Search.Same))
+        if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, Search.Same))
         {
             var pre = shown.Substring(0, Math.Min(_qs.Length, shown.Length));
             int pw = NameText.Width(g, pre, _font);
