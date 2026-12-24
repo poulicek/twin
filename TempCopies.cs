@@ -36,14 +36,14 @@ internal sealed class TempCopies
         return file;
     }
 
-    // An empty folder for copies that go somewhere else from here: "clip" (the clipboard), "transfer".
+    // An empty folder for copies that go somewhere else from here: "clip" (the clipboard), "transfer", "edit" and "new" (online saves and new files).
     public string NewFolder(string use) => Directory.CreateDirectory(Path.Combine(_root, use, Guid.NewGuid().ToString("N"))).FullName;
 
     // Deletes copies older than a day, except those open in a program, changed by the user, or on the clipboard (asked only when it matters).
     public void CleanUp(Func<IEnumerable<string>> clipboard)
     {
         string[]? clip = null;
-        foreach (var use in new[] { "open", "clip", "drag", "transfer", "pdf", "zip", "online" })      // the last two: up to version 1.6; "drag": up to 1.16
+        foreach (var use in new[] { "open", "clip", "drag", "transfer", "pdf", "edit", "new", "zip", "online" })      // the last two: up to version 1.6; "drag": up to 1.16
         {
             var area = new DirectoryInfo(Path.Combine(_root, use));
             if (!area.Exists) continue;

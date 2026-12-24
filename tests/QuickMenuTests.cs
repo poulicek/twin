@@ -17,6 +17,17 @@ public sealed class QuickMenuTests
     private static Situation S(string path, bool results = false, bool clip = true, Situation? other = null, params Entry[] items) => new(PaneLocation.Of(path), results, items, items.FirstOrDefault(), other, clip);
     private static readonly Situation Other = S(@"C:\other");
     private static readonly string Win = @"C:\x", Cloud = @"onedrive:\x", Gdrive = @"gdrive:\x";
+    [TestMethod]
+    public void AMenuIsForTheMarkedItemsOnlyWhenTheyHoldTheCursor()
+    {
+        List<Entry> marked = new() { File1, File2 };
+        CollectionAssert.AreEqual(marked, QuickMenu.Aim(File2, true, () => marked));
+        CollectionAssert.AreEqual(new[] { Folder }, QuickMenu.Aim(Folder, true, () => marked));
+        Assert.AreEqual(0, QuickMenu.Aim(File1, false, () => marked).Count);
+        Assert.AreEqual(0, QuickMenu.Aim(new Entry { IsUp = true }, true, () => marked).Count);
+        Assert.AreEqual(0, QuickMenu.Aim(null, true, () => marked).Count);
+    }
+
     private static string In(string zip) => zip + @"\in";
 
     // "Open | Cut - | ¦ | ...": rows in order, "-" after a greyed one, "¦" a separator (several in a row, or at an end, draw as none)

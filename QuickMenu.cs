@@ -29,6 +29,15 @@ internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, stri
 // (tests/QuickMenuTests.cs), so a new kind of place adds rows here instead of a branch in MainForm.
 internal static class QuickMenu
 {
+    // The items a context menu is for: the marked ones when the cursor item is among them, else the cursor item alone; none when the click was not
+    // on an item, or on ".." (the folder shown).
+    public static List<Entry> Aim(Entry? cursor, bool onItem, Func<List<Entry>> marked)
+    {
+        if (!onItem || cursor == null || cursor.IsUp) return new();
+        var items = marked();
+        return items.Contains(cursor) ? items : new() { cursor };
+    }
+
     public static List<QuickRow> For(QuickContext c)
     {
         var rows = new List<QuickRow>();

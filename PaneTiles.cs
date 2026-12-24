@@ -4,7 +4,7 @@ namespace Twin;
 
 // The tiles view of a panel: only the pictures and videos of the folder (or of the search results), as a gallery of thumbnails. The list holds just those while it
 // is on (so marks, sorting, F5 / F6 / F8 and dragging work as they always do) and the folders are not shown, so nothing can be entered. Another place resets it
-// (`Show`). The layout is TileGrid's (rows of tiles that keep the shape of their picture; the sizes come from MediaSize), the thumbnails are Thumbs' (loaded in the
+// (`Show`). The layout is TileGrid's (rows of tiles that keep the shape of their picture; the sizes come from MediaSize), the thumbnails are Thumbnails' (loaded in the
 // background, a few at a time, only what is on the screen).
 internal sealed partial class PaneView
 {

@@ -124,8 +124,7 @@ internal sealed partial class MainForm
         var cur = driveEntry ?? pane.Current;
         bool onItem = driveEntry != null || pane.ContextOnItem && cur != null && !cur.IsUp;
         bool onUp = driveEntry == null && pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
-        List<Entry> targets = new();
-        if (onItem) { targets = driveEntry != null ? new List<Entry>() : pane.Targets(); if (!targets.Contains(cur!)) targets = new List<Entry> { cur! }; }
+        var targets = QuickMenu.Aim(cur, onItem, driveEntry != null ? () => new List<Entry>() : pane.Targets);
         bool single = targets.Count == 1;
         using var m = new NativeMenu();
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
@@ -240,17 +239,13 @@ internal sealed partial class MainForm
         if (pane.Where.Refusal is { } why) { pane.ShowMessage(why); return; }      // the shell knows neither archives nor OneDrive
         var cur = pane.Current;
         List<string> paths;
-        if (kind == ContextKind.Directory || cur == null || cur.IsUp || !pane.ContextOnItem)
+        var items = QuickMenu.Aim(cur, kind != ContextKind.Directory && pane.ContextOnItem, pane.Targets);
+        if (items.Count == 0)
         {
             if (pane.Path.Length == 0) return;
             paths = new List<string> { pane.Path };
         }
-        else
-        {
-            var t = pane.Targets();
-            if (!t.Contains(cur)) t = new List<Entry> { cur };
-            paths = t.Select(pane.PathOf).ToList();
-        }
+        else paths = items.Select(pane.PathOf).ToList();
         if (paths.Select(p => Path.GetDirectoryName(p.TrimEnd('\\'))).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) { pane.ShowMessage("The Explorer menu works only for items of one folder"); return; }
         Cursor = Cursors.AppStarting;
         try { using var free = FolderWatch.LetGo(paths); if (ShellMenu.Show(Handle, paths, screen, (ModifierKeys & Keys.Shift) != 0)) RefreshBoth(); }

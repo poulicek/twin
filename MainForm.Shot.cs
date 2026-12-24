@@ -7,6 +7,51 @@ namespace Twin;
 // The windowless --shot family: draws the window into a picture.
 internal sealed partial class MainForm
 {
+    private Point? _testClick;
+    private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
+    private int _testBusy;
+    private bool _testHint, _testDlg, _testFavKey;
+    private string? _testNewDir;
+    private string? _testType, _testSearch, _testAddr;
+    private int _testSearchBack;
+
+    // What the command line asks a test for. --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
+    // panes loaded, then exits (screen capture is useless while the session is locked). Returns that file (null: a normal start) and the other arguments.
+    private string? StartDiagnostics(string[] args, out string[] left)
+    {
+        string? shot = null; Size? shotSize = null;
+        var rest = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
+            else if (args[i] == "--click" && i + 1 < args.Length) { var xy = args[++i].Split(','); _testClick = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
+            else if (args[i] == "--drop" && i + 2 < args.Length) { _testDrop = args[++i].Split(','); _testDropFiles = args[++i].Split('|'); }      // x,y,keys,commit(0/1)[,zip to open] file|file
+            else if (args[i] == "--size" && i + 1 < args.Length) { var wh = args[++i].Split(','); shotSize = new Size(int.Parse(wh[0]), int.Parse(wh[1])); }
+            else if (args[i] == "--newdir" && i + 1 < args.Length) _testNewDir = args[++i];
+            else if (args[i] == "--type" && i + 1 < args.Length) _testType = args[++i];
+            else if (args[i] == "--search" && i + 1 < args.Length) _testSearch = args[++i];
+            else if (args[i] == "--addr" && i + 1 < args.Length) _testAddr = args[++i];
+            else if (args[i] == "--searchback") _testSearchBack = 1;
+            else if (args[i] == "--scontent") _argContent = true;
+            else if (args[i] == "--nosub") _argNoSub = true;
+            else if (args[i] == "--favkey") _testFavKey = true;
+            else if (args[i] == "--busytest") _testBusy = 1;
+            else if (args[i] == "--hint") _testHint = true;
+            else if (args[i] == "--dlg") _testDlg = true;
+            else if (args[i] == "--light") _s.Theme = "light";
+            else if (args[i] == "--dark") _s.Theme = "dark";
+            else rest.Add(args[i]);
+        }
+        left = rest.ToArray();
+        if (shot != null)
+        {
+            _s.KeepFile = true;      // a picture must not change the user's settings
+            _s.X = int.MinValue; _s.Maximized = false; _s.W = shotSize?.Width ?? 1100; _s.H = shotSize?.Height ?? 680;
+            Shown += (_, _) => RunShot(shot);
+        }
+        return shot;
+    }
+
     private void RunShot(string shot)
     {
         var t = new System.Windows.Forms.Timer { Interval = 1500 };

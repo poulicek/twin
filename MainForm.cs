@@ -21,12 +21,6 @@ internal sealed partial class MainForm : ThemedForm
     private readonly System.Diagnostics.Stopwatch _glideClock = System.Diagnostics.Stopwatch.StartNew();
     private readonly PanelCount _panels;
     private bool _maxPane => _panels.Single;      // one panel is shown
-    private Point? _testClick;
-    private string[]? _testDrop; private string[] _testDropFiles = Array.Empty<string>();
-    private int _testBusy;
-    private bool _testHint, _testDlg, _testFavKey;
-    private string? _testNewDir;
-    private string? _testType, _testSearch, _testAddr;
     private bool _argContent, _argNoSub;
     private readonly HintOverlay _hint = new();
     private readonly System.Windows.Forms.Timer _hintTimer = new() { Interval = 60 };
@@ -40,7 +34,6 @@ internal sealed partial class MainForm : ThemedForm
     // slow start). Therefore: the first show is held back until both panels have their first listing; on the first message that
     // sees the window visible, the whole client area (panel areas included) is filled with the theme colours in one GDI call;
     // then everything is painted synchronously inside the show (WM_WINDOWPOSCHANGED with SWP_SHOWWINDOW).
-    private int _testSearchBack;
     private bool _ready = true, _held, _filled;
     private int _firstLoads;
     [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr rgn, uint flags);
@@ -149,38 +142,7 @@ internal sealed partial class MainForm : ThemedForm
             "Client ID", "Client secret", "Continue", "Open Google Cloud console", () => OnlineAuth.OpenBrowser("https://console.cloud.google.com/auth/clients"),
             (id, secret) => !id.EndsWith(".apps.googleusercontent.com", StringComparison.OrdinalIgnoreCase) ? "That does not look like a client ID. It ends with .apps.googleusercontent.com"
                 : secret.Length < 10 ? "The client secret is missing. It is shown next to the client ID when you create the client." : null)) : null;
-        // Diagnostics: --shot <png> [--light|--dark] [--size W,H] [--find mask] [--click x,y] renders the window to a PNG after the
-        // panes loaded, then exits (screen capture is useless while the session is locked).
-        string? shot = null; Size? shotSize = null;
-        var rest = new List<string>();
-        for (int i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "--shot" && i + 1 < args.Length) shot = args[++i];
-            else if (args[i] == "--click" && i + 1 < args.Length) { var xy = args[++i].Split(','); _testClick = new Point(int.Parse(xy[0]), int.Parse(xy[1])); }
-            else if (args[i] == "--drop" && i + 2 < args.Length) { _testDrop = args[++i].Split(','); _testDropFiles = args[++i].Split('|'); }      // x,y,keys,commit(0/1)[,zip to open] file|file
-            else if (args[i] == "--size" && i + 1 < args.Length) { var wh = args[++i].Split(','); shotSize = new Size(int.Parse(wh[0]), int.Parse(wh[1])); }
-            else if (args[i] == "--newdir" && i + 1 < args.Length) _testNewDir = args[++i];
-            else if (args[i] == "--type" && i + 1 < args.Length) _testType = args[++i];
-            else if (args[i] == "--search" && i + 1 < args.Length) _testSearch = args[++i];
-            else if (args[i] == "--addr" && i + 1 < args.Length) _testAddr = args[++i];
-            else if (args[i] == "--searchback") _testSearchBack = 1;
-            else if (args[i] == "--scontent") _argContent = true;
-            else if (args[i] == "--nosub") _argNoSub = true;
-            else if (args[i] == "--favkey") _testFavKey = true;
-            else if (args[i] == "--busytest") _testBusy = 1;
-            else if (args[i] == "--hint") _testHint = true;
-            else if (args[i] == "--dlg") _testDlg = true;
-            else if (args[i] == "--light") _s.Theme = "light";
-            else if (args[i] == "--dark") _s.Theme = "dark";
-            else rest.Add(args[i]);
-        }
-        args = rest.ToArray();
-        if (shot != null)
-        {
-            _s.KeepFile = true;      // a picture must not change the user's settings
-            _s.X = int.MinValue; _s.Maximized = false; _s.W = shotSize?.Width ?? 1100; _s.H = shotSize?.Height ?? 680;
-            Shown += (_, _) => RunShot(shot);
-        }
+        var shot = StartDiagnostics(args, out args);
         ShellNew.Prefetch();
         _ready = shot != null;
         if (!_ready) { var ft = new System.Windows.Forms.Timer { Interval = 2500 }; ft.Tick += (_, _) => { ft.Stop(); ShowWhenReady(); }; ft.Start(); }      // safety: never stay hidden

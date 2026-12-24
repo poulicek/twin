@@ -113,6 +113,9 @@ public sealed class TempCopiesTests
     public void AnUnreadableClipboardKeepsItsFiles() { var a = _temp.NewFolder("clip"); Age(); _temp.CleanUp(() => throw new InvalidOperationException("busy")); Assert.IsTrue(Directory.Exists(a)); }
 
     [TestMethod]
+    public void CopiesLeftByASaveThatNeverEndedGo() { var a = _temp.NewFolder("edit"); var b = _temp.NewFolder("new"); File.WriteAllText(a + "\\text", "x"); File.WriteAllText(b + "\\n.txt", ""); Age(); CleanUp(); Assert.IsFalse(Directory.Exists(a)); Assert.IsFalse(Directory.Exists(b)); }
+
+    [TestMethod]
     public void EmptyFoldersGo() { var a = _temp.NewFolder("drag"); Age(); CleanUp(); Assert.IsFalse(Directory.Exists(a)); }
 
     [TestMethod]
