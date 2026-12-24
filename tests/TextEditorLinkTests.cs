@@ -41,6 +41,7 @@ public partial class TextEditorTests
     [TestMethod] public void A_thumbnail_stands_under_the_words_of_its_item_and_leads_to_the_file() => WithMedia((editor, _) =>
     {
         var box = editor.Input;
+        for (int i = 0; i < 100 && editor.ThumbsShown.Count < 4; i++) Wait(Task.Delay(50));      // (they come from the background)
         Assert.AreEqual(4, editor.ThumbsShown.Count);
         foreach (var (word, next, n) in new[] { ("pic", "- two", 0), ("two", "  - deep", 1), ("deep", "after", 2) })
         {

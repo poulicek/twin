@@ -11,8 +11,8 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private enum ViewButton { None, Close, Enlarge, Find, Edit, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn }
-    private Rectangle _rClose, _rEnlarge, _rFind, _rEdit;   // the buttons of the view's header (empty = not there)
+    private enum ViewButton { None, Close, Enlarge, Find, Edit, Pdf, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn }
+    private Rectangle _rClose, _rEnlarge, _rFind, _rEdit, _rPdf;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
     public event Action<PaneView>? EnlargeToggled;
@@ -277,7 +277,7 @@ internal sealed partial class PaneView
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
 
-    // From the right: the ×, enlarge (with two panels), over a text find and, where it can be edited, edit.
+    // From the right: the ×, enlarge (with two panels), over a text find and, where it can be edited, edit and save as PDF.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
@@ -286,8 +286,9 @@ internal sealed partial class PaneView
         _rEnlarge = Next(ShowsOther);
         _rFind = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
+        _rPdf = Next(text && _editor?.CanSavePdf == true);
     }
-    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rFind, _rEdit }.Where(r => !r.IsEmpty).Min(r => r.Left);
+    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rFind, _rEdit, _rPdf }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
     // The header, in the place of the list's address row: the item's name (over a text that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
@@ -303,13 +304,14 @@ internal sealed partial class PaneView
             else if (_hoverView == b) Gfx.FillRound(g, p.Hover, r, Px(5));
             Gfx.Glyph(g, glyph, font, r, on ? p.AccentText : p.Text);
         }
+        Button(_rPdf, ViewButton.Pdf, "\uEA90", _icons);
         Button(_rEdit, ViewButton.Edit, "\uE70F", _icons, _editor?.Edits == true);
         Button(_rFind, ViewButton.Find, "\uE721", _icons, _editor?.Finds == true);
         Button(_rEnlarge, ViewButton.Enlarge, IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740", _icons);
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -322,6 +324,7 @@ internal sealed partial class PaneView
             case ViewButton.Enlarge: _largeEdit = false; EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
+            case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
             case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Open: _of!.Open(_of.Current); return true;
@@ -344,6 +347,7 @@ internal sealed partial class PaneView
             ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
+            ViewButton.Pdf => "Save as PDF…",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
             ViewButton.New => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.Open => _of is { _inView: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",

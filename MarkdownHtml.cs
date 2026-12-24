@@ -5,10 +5,16 @@ using System.Text.RegularExpressions;
 namespace Twin;
 
 // A stretch of Markdown source as what Word and the like paste formatted (HTML) and as its words alone. Of what was selected only its look comes from the
-// marks around it, so a word inside **bold** stays bold. Pure; TextEditor puts it on the clipboard. Tests: tests/MarkdownHtmlTests.cs.
+// marks around it, so a word inside **bold** stays bold. Lines of text, empty ones too, are one paragraph with line breaks:
+// Word, merging formatting, gives each paragraph the spacing of its document. Nothing else makes a gap, as in the text shown.
+// Pure; TextEditor puts it on the clipboard, TextPdf on a page. Tests: tests/MarkdownHtmlTests.cs.
 internal static class MarkdownHtml
 {
-    public static (string Html, string Plain) Of(string text, int start, int length)
+    private const string Tight = " style=\"margin:0\"";
+    private const string Nothing = "<o:p>&nbsp;</o:p>";      // (as Word writes it: an empty line at a paragraph's end would be dropped)
+
+    // signs: an item that begins with an emoji is marked (class "sign"), to be drawn without a bullet
+    public static (string Html, string Plain) Of(string text, int start, int length, bool signs = false)
     {
         int end = start + length;
         var all = MarkdownStyle.Of(text);
@@ -26,15 +32,17 @@ internal static class MarkdownHtml
 
         var lists = new Stack<string>();
         string open = "";      // "p", "blockquote", "pre" or "table"
-          void Close()
+        bool empty = false;    // the last line of the open "p" is an empty one
+        void Close()
         {
+            if (open == "p" && empty) html.Append(Nothing);
             if (open.Length > 0) html.Append($"</{open}>");
             open = "";
         }
-        void Lists(int levels, string tag)
+        void Lists(int levels, string tag, int first = 1)
         {
             while (lists.Count > levels || lists.Count == levels && levels > 0 && lists.Peek() != tag) html.Append($"</{lists.Pop()}>");
-            while (lists.Count < levels) { lists.Push(tag); html.Append($"<{tag}>"); }
+            while (lists.Count < levels) { lists.Push(tag); html.Append($"<{tag}{(first != 1 && lists.Count == levels ? $" start=\"{first}\"" : "")}{Tight}>"); }
         }
         foreach (var l in lines)
         {
@@ -47,16 +55,17 @@ internal static class MarkdownHtml
             switch (l.Block)
             {
                 case MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3:
-                    Close(); int n = l.Block - MdBlock.Heading1 + 1; html.Append($"<h{n}>{Inline(l, a, b)}</h{n}>"); break;
+                    Close(); int n = l.Block - MdBlock.Heading1 + 1; html.Append($"<h{n}{Tight}>{Inline(l, a, b)}</h{n}>"); break;
                 case MdBlock.Bullet or MdBlock.Number:
-                    Close(); Lists(l.Depth + 1, l.Block == MdBlock.Bullet ? "ul" : "ol");
-                    var number = l.Block == MdBlock.Number ? NumberMark.Match(l.Text).Length : 0;      // (the list numbers itself)
-                    html.Append($"<li>{Inline(l, Math.Max(a, number), Math.Max(b, number))}</li>"); break;
-                case MdBlock.Continuation when html.ToString().EndsWith("</li>", StringComparison.Ordinal):
+                    var mark = l.Block == MdBlock.Number ? NumberMark.Match(l.Text) : Match.Empty;
+                    int number = mark.Length;      // (the list numbers itself, from its first number on)
+                    Close(); Lists(l.Depth + 1, l.Block == MdBlock.Bullet ? "ul" : "ol", mark.Success ? int.Parse(mark.Groups[1].Value) : 1);
+                    html.Append($"<li{(signs && l.Sign != null ? " class=\"sign\"" : "")}{Tight}>{Inline(l, Math.Max(a, number), Math.Max(b, number))}</li>"); break;
+                case MdBlock.Continuation when html.Length >= 5 && html.ToString(html.Length - 5, 5) == "</li>":
                     html.Length -= 5; html.Append($"<br>{Inline(l, a, b)}</li>"); break;
                 case MdBlock.Rule: Close(); html.Append("<hr>"); break;
                 case MdBlock.Code:
-                    if (open != "pre") { Close(); html.Append("<pre>"); open = "pre"; } else html.Append('\n');
+                    if (open != "pre") { Close(); html.Append($"<pre{Tight}>"); open = "pre"; } else html.Append('\n');
                     html.Append(Encode(words)); break;
                 case MdBlock.Table:
                     if (open != "table") { Close(); html.Append("<table border=\"1\" style=\"border-collapse:collapse\">"); open = "table"; }
@@ -65,12 +74,13 @@ internal static class MarkdownHtml
                     foreach (var (from, to) in Cells(l)) html.Append($"<td>{Inline(l, from, to).Replace("\\|", "|")}</td>");
                     html.Append("</tr>"); break;
                 case MdBlock.Quote:
-                    if (open != "blockquote") { Close(); html.Append("<blockquote>"); open = "blockquote"; } else html.Append("<br>");
+                    if (open != "blockquote") { Close(); html.Append("<blockquote style=\"margin:0 0 0 30pt\">"); open = "blockquote"; } else html.Append("<br>");
                     html.Append(Inline(l, a, b)); break;
                 default:
-                    if (l.Text.Trim().Length == 0) { Close(); break; }
-                    if (open != "p") { Close(); html.Append("<p>"); open = "p"; } else html.Append("<br>");
-                    html.Append(Inline(l, a, b)); break;
+                    if (open != "p") { Close(); html.Append($"<p{Tight}>"); open = "p"; } else html.Append("<br>");
+                    empty = l.Text.Trim().Length == 0;
+                    if (!empty) html.Append(Inline(l, a, b));
+                    break;
             }
         }
         Lists(0, "");
@@ -108,7 +118,7 @@ internal static class MarkdownHtml
         return string.Join("\n", parts);
     }
 
-    private static readonly Regex NumberMark = new(@"^\s*\d{1,3}[.)]\s+");
+    private static readonly Regex NumberMark = new(@"^\s*(\d{1,3})[.)]\s+");
 
     // Between the pipes of a row, without the spaces around the words.
     private static IEnumerable<(int From, int To)> Cells(MdLine l)
@@ -172,7 +182,7 @@ internal static class MarkdownHtml
     public static byte[] Clip(string fragment)
     {
         const string header = "Version:0.9\r\nStartHTML:{0:D10}\r\nEndHTML:{1:D10}\r\nStartFragment:{2:D10}\r\nEndFragment:{3:D10}\r\n";
-        const string before = "<html><head><meta charset=\"utf-8\"></head><body><!--StartFragment-->", after = "<!--EndFragment--></body></html>";
+        const string before = "<html xmlns:o=\"urn:schemas-microsoft-com:office:office\"><head><meta charset=\"utf-8\"></head><body><!--StartFragment-->", after = "<!--EndFragment--></body></html>";
         int head = string.Format(header, 0, 0, 0, 0).Length, from = head + before.Length, to = from + Encoding.UTF8.GetByteCount(fragment);
         return Encoding.UTF8.GetBytes(string.Format(header, head, to + after.Length, from, to) + before + fragment + after);
     }

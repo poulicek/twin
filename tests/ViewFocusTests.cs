@@ -70,6 +70,23 @@ public class ViewFocusTests
 
     private static TextEditor Editor(PaneView p) => p.Controls.OfType<TextEditor>().Single();
 
+    [TestMethod] public void The_button_over_a_text_saves_it_as_pdf_and_is_not_over_a_picture() => WithPanels((l, r, dir) =>
+    {
+        Rectangle Button() => (Rectangle)typeof(PaneView).GetField("_rPdf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!;
+        Assert.IsTrue(l.ToggleFull());
+        Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Input.Text == "first", "shown");
+        r.Refresh();
+        Assert.IsFalse(Button().IsEmpty);
+        string asked = ""; var was = TextEditor.AskPdf;
+        TextEditor.AskPdf = (_, path) => { asked = path; return null; };
+        try { r.DebugClick(Button().X + Button().Width / 2, Button().Y + Button().Height / 2); Pump(50); }
+        finally { TextEditor.AskPdf = was; }
+        Assert.AreEqual(Path.Combine(dir, "a.txt"), asked);
+        l.Navigate(dir, "c.png");
+        Until(() => l.Current?.Name == "c.png", "moved");
+        Until(() => { r.Refresh(); return Button().IsEmpty; }, "no button over a picture");
+    });
+
     [TestMethod] public void F3_activates_the_text_without_editing_F2_edits_and_Esc_goes_back_step_by_step() => WithPanels((l, r, dir) =>
     {
         Assert.IsTrue(l.ToggleFull());

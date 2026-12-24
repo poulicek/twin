@@ -43,7 +43,7 @@ internal sealed class TempCopies
     public void CleanUp(Func<IEnumerable<string>> clipboard)
     {
         string[]? clip = null;
-        foreach (var use in new[] { "open", "clip", "drag", "transfer", "zip", "online" })      // the last two: up to version 1.6; "drag": up to 1.16
+        foreach (var use in new[] { "open", "clip", "drag", "transfer", "pdf", "zip", "online" })      // the last two: up to version 1.6; "drag": up to 1.16
         {
             var area = new DirectoryInfo(Path.Combine(_root, use));
             if (!area.Exists) continue;
@@ -65,6 +65,7 @@ internal sealed class TempCopies
     private static bool Untouched(string use, List<FileInfo> files) => use switch
     {
         "open" => files.All(ReadOnly),
+        "pdf" => true,                                                                          // the page and the browser's profile (TextPdf)
         "zip" => files.All(f => f.LastWriteTimeUtc < f.CreationTimeUtc),                        // unpacked with the time from the archive
         "online" => files.Count <= 1 && !files.Any(Changed),
         _ => !files.Any(Changed),
