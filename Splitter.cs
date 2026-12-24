@@ -41,10 +41,15 @@ internal sealed class SplitRatio(double saved)
     }
 
     // On the bar. viewLeft: the panel with the view is the left one; null = no view is open. Then open() opens one (and says where it is) and it is enlarged; null from it =
-    // there is nothing to view: both the same.
-    public void DoubleClick(bool? viewLeft, Func<bool?> open)
+    // there is nothing to view: both the same. An enlarged view goes back to the size before and close() ends it.
+    public void DoubleClick(bool? viewLeft, Func<bool?> open, Action close)
     {
-        if (viewLeft is { } left) Toggle(left);
+        if (viewLeft is { } left)
+        {
+            bool back = Enlarged(left);
+            Toggle(left);      // (first: what closing ends must not find it enlarged and toggle it again)
+            if (back) close();
+        }
         else if (open() is { } opened) _left = opened;
         else { _left = null; Own = 0.5; }
     }

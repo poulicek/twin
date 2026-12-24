@@ -18,24 +18,26 @@ public class SplitRatioTests
     [TestMethod] public void A_double_click_with_nothing_to_view_makes_both_the_same()
     {
         var s = new SplitRatio(0.3);
-        s.DoubleClick(null, () => null);
+        s.DoubleClick(null, () => null, () => Assert.Fail("there is no view to close"));
         Assert.AreEqual(0.5, s.Own); Assert.AreEqual(0.5, s.Now);
     }
 
-    [TestMethod] [DataRow(true, 0.85)] [DataRow(false, 0.15)] public void With_a_view_it_is_enlarged_as_far_as_dragging_goes_and_back(bool left, double most)
+    [TestMethod] [DataRow(true, 0.85)] [DataRow(false, 0.15)] public void With_a_view_it_is_enlarged_as_far_as_dragging_goes_and_back_closing_it(bool left, double most)
     {
         var s = new SplitRatio(0.4);
-        s.DoubleClick(left, () => throw new InvalidOperationException("the view is open already"));
+        int closed = 0;
+        s.DoubleClick(left, () => throw new InvalidOperationException("the view is open already"), () => closed++);
+        Assert.AreEqual(0, closed);
         Assert.AreEqual(most, s.Now, 1e-9); Assert.IsTrue(s.Enlarged(left)); Assert.IsFalse(s.Enlarged(!left));
         Assert.AreEqual(0.4, s.Own, "what is saved");
-        s.DoubleClick(left, () => null);
-        Assert.AreEqual(0.4, s.Now); Assert.IsFalse(s.Enlarged(left));
+        s.DoubleClick(left, () => null, () => closed++);
+        Assert.AreEqual(0.4, s.Now); Assert.IsFalse(s.Enlarged(left)); Assert.AreEqual(1, closed);
     }
 
     [TestMethod] [DataRow(0.4)] [DataRow(0.85)] public void A_double_click_without_a_view_opens_one_and_enlarges_it(double own)      // 0.85: dragged to that side before, it must not shrink
     {
         var s = new SplitRatio(own);
-        s.DoubleClick(null, () => true);
+        s.DoubleClick(null, () => true, () => Assert.Fail("it has just been opened"));
         Assert.IsTrue(s.Enlarged(true)); Assert.AreEqual(own, s.Own);
     }
 

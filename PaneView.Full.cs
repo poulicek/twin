@@ -48,6 +48,9 @@ internal sealed partial class PaneView
         ViewClosed?.Invoke();
     }
 
+    // Closes the view this panel shows.
+    public void CloseShown() => _of?.CloseFull();
+
     // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
     private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
 
@@ -252,7 +255,7 @@ internal sealed partial class PaneView
         _tipText = on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
-            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before (double-click the divider)" : "Enlarge preview (double-click the divider)",
+            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview (double-click the divider)",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
