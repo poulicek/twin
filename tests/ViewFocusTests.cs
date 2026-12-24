@@ -166,6 +166,16 @@ public class ViewFocusTests
         Press(Large); Assert.IsFalse(r.ShowsOther, "closed from the list");
     });
 
+    // F3 opens on every item; with nothing to show there the view stays with the list's cursor on that item.
+    [TestMethod] public void F3_opens_the_view_also_on_an_item_with_nothing_to_show() => WithPanels((l, r, dir) =>
+    {
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        l.Navigate(dir, "sub"); Until(() => l.Current?.Name == "sub", "listed with the folder");
+        Assert.IsTrue(l.ToggleFull()); Pump(100);
+        Assert.IsTrue(r.ShowsOther); Assert.AreEqual("sub", l.Current!.Name);
+        Assert.IsTrue(l.ToggleFull()); Assert.IsFalse(r.ShowsOther);
+    });
+
     // A favorite opens in its view: the notes, or else not them; neither is a switch by the user.
     [TestMethod] public void A_place_opened_with_its_view_gets_the_notes_and_loses_them() => WithPanels((l, r, dir) =>
     {

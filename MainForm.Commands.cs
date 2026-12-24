@@ -25,13 +25,6 @@ internal sealed partial class MainForm
 
     private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
 
-    // F3: the "Open with" dialog for the file under the cursor; a folder opens in File Explorer.
-    private void OpenWithSelected()
-    {
-        if (_active.Current is { IsDir: false, IsUp: false } c) Native.OpenWith(Handle, _active.PathOf(c));
-        else if (_active.Current is { IsDir: true, IsUp: false } d) OpenInExplorer(_active.PathOf(d));      // folders and drives
-    }
-
     private void EditFile(string? path = null)
     {
         if (path == null) { if (_active.Current is not { IsDir: false } c) return; path = _active.PathOf(c); }

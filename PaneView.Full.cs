@@ -11,7 +11,7 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private enum ViewButton { None, Close, Enlarge, Find, Edit, Discard, New, ZoomOut, ZoomReset, ZoomIn }
+    private enum ViewButton { None, Close, Enlarge, Find, Edit, Discard, Action, ZoomOut, ZoomReset, ZoomIn }
     private Rectangle _rClose, _rEnlarge, _rFind, _rEdit;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
@@ -21,11 +21,11 @@ internal sealed partial class PaneView
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
     private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc, PathOf(e));
-    // F3. False when the cursor item has nothing to show (the key then does what it usually does).
+    // F3: opens on every item (one with nothing to show gets the button that opens it), again closes. False = the list is empty.
     public bool ToggleFull()
     {
         if (_viewer != null) { CloseByUser(); return true; }
-        if (!FullView.Opens(KindOf(Current))) return false;
+        if (Current == null) return false;
         OpenView();
         return true;
     }
@@ -49,11 +49,11 @@ internal sealed partial class PaneView
         _notes = true; Invalidate(); SayView();
     }
 
-    // The double click on the divider (the window enlarges): it opens the view everywhere, also with nothing to show. Where there are notes, that is them.
+    // The double click on the divider (the window enlarges): as F3, but where there are notes and the cursor item has nothing to show, it goes to the first of them.
     public void OpenByDivider()
     {
         if (_viewer != null) return;
-        if (!FullView.Opens(KindOf(Current))) MoveToFirst(_canNotes ? Note : Viewable);
+        if (_canNotes && !FullView.Opens(KindOf(Current))) MoveToFirst(Note);
         OpenView();
         if (_canNotes && KindOf(Current) is FullKind.Text or FullKind.New) { _notes = true; SayView(); }
     }
@@ -176,7 +176,7 @@ internal sealed partial class PaneView
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.KindOf(it);
-        _rNew = Rectangle.Empty;
+        _rAction = Rectangle.Empty;
         DrawViewHead(g, p, it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
@@ -193,13 +193,13 @@ internal sealed partial class PaneView
         if (kind == FullKind.New)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            DrawNew(g, p, area);
+            DrawAction(g, p, area, "\uE710", "New text file");
             return true;
         }
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            DrawNothing(g, p, area);
+            DrawOpen(g, p, area, it);
             return true;
         }
 
@@ -217,7 +217,7 @@ internal sealed partial class PaneView
         var pic = local && media && it.Width == 0 ? null : Thumbnails.Shared.Full(_fullOwner, it, path, px, near);
         if (pic == null)
         {
-            if (Thumbnails.Shared.Missing(it, path, px)) DrawNothing(g, p, area);
+            if (Thumbnails.Shared.Missing(it, path, px)) DrawOpen(g, p, area, it);
             else Gfx.Glyph(g, "\uE91B", _iconsBig, area, p.Dim);
             return true;
         }
@@ -235,7 +235,24 @@ internal sealed partial class PaneView
         return true;
     }
 
-    private void DrawNothing(Graphics g, Palette p, Rectangle area) => TextRenderer.DrawText(g, "No preview", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    // In place of a preview there is none of: the button that opens the item, as Enter does in the list.
+    private void DrawOpen(Graphics g, Palette p, Rectangle area, Entry? it)
+    {
+        if (it != null) DrawAction(g, p, area, it.IsDir || it.IsDrive ? "\uE838" : "\uE8E5", it.IsDir || it.IsDrive ? "Open folder" : "Open");
+    }
+
+    // The one button in the middle of a view.
+    private Rectangle _rAction;
+    private void DrawAction(Graphics g, Palette p, Rectangle area, string glyph, string text)
+    {
+        int words = TextRenderer.MeasureText(g, text, _font, Size.Empty, TextFormatFlags.NoPadding).Width, w = words + Px(48), h = Px(34);
+        if (w > area.Width || h > area.Height) return;
+        _rAction = new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        Gfx.FillRound(g, _hoverView == ViewButton.Action ? p.Hover : p.Field, _rAction, Px(5));
+        Gfx.StrokeRound(g, _of is { _inView: true, Focused: true } ? p.Accent : p.Stroke, _rAction, Px(5));      // (Enter presses it)
+        Gfx.Glyph(g, glyph, _icons, new(_rAction.X + Px(10), _rAction.Y, Px(20), h), p.AccentText);
+        TextRenderer.DrawText(g, text, _font, new Rectangle(_rAction.X + Px(36), _rAction.Y, words + Px(2), h), p.Text, Gfx.Cell);
+    }
 
     // From the right: the ×, enlarge (with two panels), over a text find and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
@@ -269,7 +286,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rDiscard.Contains(at) ? ViewButton.Discard : _rAction.Contains(at) ? ViewButton.Action : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -283,7 +300,7 @@ internal sealed partial class PaneView
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
-            case ViewButton.New: _of!.NewText(); return true;
+            case ViewButton.Action: if (_of!.KindOf(_of.Current) == FullKind.New) _of.NewText(); else _of.Open(_of.Current); return true;
             case ViewButton.ZoomOut or ViewButton.ZoomIn or ViewButton.ZoomReset: ClickZoom(b); break;
             default: return false;
         }
@@ -304,7 +321,8 @@ internal sealed partial class PaneView
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
-            ViewButton.New => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
+            ViewButton.Action when _of!.KindOf(_of.Current) != FullKind.New => _of is { _inView: true } ? "Open (Enter)" : "Open",
+            ViewButton.Action => _of is { _inView: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
             ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",

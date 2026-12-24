@@ -1,6 +1,6 @@
 namespace Twin;
 
-// What the F3 view shows of an item: Empty = nothing ("No preview": a folder, a file of another kind); New = the way up (".."), where a new text file is offered.
+// What the F3 view shows of an item: Empty = nothing (a folder, a file of another kind: a button opens it); New = the way up (".."), where a new text file is offered.
 internal enum FullKind { Empty, Picture, Text, New }
 
 // The large view (F3: a thumbnail, or the text of a text or Markdown file): what it shows of an item and where it opens. Pure; PaneView.Full carries it out. Tests: tests/FullViewTests.cs.
@@ -16,6 +16,6 @@ internal static class FullView
         return TextFile.Offers(e, p) ? FullKind.Text : (thumbnails ?? Thumbnails.Shared).Offers(e, p) ? FullKind.Picture : FullKind.Empty;
     }
 
-    // F3 opens the view only where there is something to show; once open it stays on every item.
+    // Is there something to show (or to offer: a new text file).
     public static bool Opens(FullKind kind) => kind != FullKind.Empty;
 }

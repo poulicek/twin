@@ -5,7 +5,7 @@ internal sealed class KeyBar : Control
 {
     private static readonly (string Key, string Label, Cmd Cmd)[] Cells = new[]
     {
-        (Keys.F1, "Help"), (Keys.F2, "Rename"), (Keys.F3, "Open with"), (Keys.F4, "Share"), (Keys.F5, "Copy"), (Keys.F6, "Move"), (Keys.F7, "New"), (Keys.F8, "Delete"),
+        (Keys.F1, "Help"), (Keys.F2, "Rename"), (Keys.F3, "View"), (Keys.F4, "Share"), (Keys.F5, "Copy"), (Keys.F6, "Move"), (Keys.F7, "New"), (Keys.F8, "Delete"),
     }.Select(c => (c.Item1.ToString(), c.Item2, Commands.Find(c.Item1)!.Value)).Append((Commands.Key(Cmd.Previews), "Preview", Cmd.Previews)).ToArray();
 
     public event Action<Cmd>? Clicked;

@@ -2,7 +2,7 @@ namespace Twin;
 
 internal enum Cmd
 {
-    Help, Rename, OpenWith, Share, Copy, Move, New, NewFile, Delete, DeleteForever, Edit, Reveal,
+    Help, Rename, View, OpenWith, Share, Copy, Move, New, NewFile, Delete, DeleteForever, Edit, Reveal,
     Cut, ClipCopy, Paste, Compress, Extract,
     SwitchPanel, PlacesLeft, PlacesRight, Places, ChangeDir, Search, History, OpenInExplorer, Refresh,
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
@@ -41,7 +41,8 @@ internal static class Commands
     {
         new(Cmd.Help, new[] { Keys.F1 }),
         new(Cmd.Rename, new[] { Keys.F2, S | Keys.F6 }, On.Cursor, Not.Zip | Not.Drives),
-        new(Cmd.OpenWith, new[] { Keys.F3 }, On.Cursor, Not.Zip | Not.Online),
+        new(Cmd.View, new[] { Keys.F3 }),
+        new(Cmd.OpenWith, Array.Empty<Keys>(), On.Cursor, Not.Zip | Not.Online),      // (menus only)
         new(Cmd.Share, new[] { Keys.F4 }, On.Items, Not.Zip | Not.Online | Not.Drives),
         new(Cmd.Copy, new[] { Keys.F5 }, On.Items, Not.Drives),
         new(Cmd.Move, new[] { Keys.F6 }, On.Items, Not.Drives, TwoPanels: true),
@@ -165,14 +166,14 @@ internal static class Commands
     }
 
     // "Ctrl+Shift+E" (the main key), and all keys of a command: "Del · F8"
-    public static string Key(Cmd c) => Text(ByCmd[c].Keys[0]);
+    public static string Key(Cmd c) => ByCmd[c].Keys is [var first, ..] ? Text(first) : "";
     public static string AllKeys(Cmd c) => string.Join(" · ", ByCmd[c].Keys.Select(Text));
 
     // the letter of a Ctrl+letter command (the Ctrl card shows just that)
     public static string Letter(Cmd c) => (ByCmd[c].Keys[0] & Keys.KeyCode).ToString();
 
     // "Delete\tDel": a menu item's text with its key
-    public static string Menu(string text, Cmd c) => text + "\t" + Key(c);
+    public static string Menu(string text, Cmd c) => Key(c) is { Length: > 0 } key ? text + "\t" + key : text;
 
     private static string Text(Keys k)
     {

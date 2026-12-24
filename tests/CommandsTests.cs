@@ -24,7 +24,7 @@ public sealed class CommandsTests
     [DataRow(nameof(Cmd.New), "y--y-")] [DataRow(nameof(Cmd.Paste), "y-yy-")] [DataRow(nameof(Cmd.NewFile), "y----")]
     [DataRow(nameof(Cmd.Copy), "yyyyD")] [DataRow(nameof(Cmd.ClipCopy), "yyyyD")] [DataRow(nameof(Cmd.Move), "yyyyD")] [DataRow(nameof(Cmd.Cut), "yy-yD")]
     [DataRow(nameof(Cmd.Rename), "yy-yD")] [DataRow(nameof(Cmd.Delete), "yyyyD")] [DataRow(nameof(Cmd.DeleteForever), "yyyyD")]
-    [DataRow(nameof(Cmd.OpenWith), "yy--y")] [DataRow(nameof(Cmd.Share), "yy--D")] [DataRow(nameof(Cmd.Edit), "yy--D")]
+    [DataRow(nameof(Cmd.View), "yyyyy")] [DataRow(nameof(Cmd.OpenWith), "yy--y")] [DataRow(nameof(Cmd.Share), "yy--D")] [DataRow(nameof(Cmd.Edit), "yy--D")]
     [DataRow(nameof(Cmd.Compress), "y---D")] [DataRow(nameof(Cmd.Properties), "yy--y")] [DataRow(nameof(Cmd.CopyPath), "yyyyD")] [DataRow(nameof(Cmd.CopyName), "yyyyD")]
     [DataRow(nameof(Cmd.DirSizes), "yy---")] [DataRow(nameof(Cmd.DirSizesMarked), "yy---")] [DataRow(nameof(Cmd.Search), "yyyyy")] [DataRow(nameof(Cmd.Terminal), "yy---")] [DataRow(nameof(Cmd.Compare), "yyy--")]
     [DataRow(nameof(Cmd.Reveal), "yyy-y")] [DataRow(nameof(Cmd.OpenInExplorer), "yyy--")] [DataRow(nameof(Cmd.LocateLeft), "yyy-y")] [DataRow(nameof(Cmd.LocateRight), "yyy-y")] [DataRow(nameof(Cmd.DriveInfo), "yyy--")]
@@ -95,7 +95,7 @@ public sealed class CommandsTests
     {
         foreach (var c in Enum.GetValues<Cmd>())
         {
-            Assert.IsTrue(Commands.Key(c).Length > 0);
+            Assert.AreEqual(c != Cmd.OpenWith, Commands.Key(c).Length > 0, c.ToString());      // (Open with: menus only)
             foreach (var p in Places(File1)) Assert.AreEqual(Commands.For(c, p).Ok, Commands.For(c, p).Why.Length == 0, c.ToString());
         }
         Assert.AreEqual("Ctrl+/", Commands.Key(Cmd.Terminal)); Assert.AreEqual(Cmd.Properties, Commands.Find(Keys.Alt | Keys.Enter));
