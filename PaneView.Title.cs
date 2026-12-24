@@ -1,20 +1,20 @@
 namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file: with Enter, Tab or Down, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text offered on the way up ("..") and by the last row of Notes, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Also the new text offered by the last row of Notes, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
     private string _titled = "";          // the file whose title it holds ("" = it is not shown)
-    private TextDraft? _draft;            // the new text shown, while the list is still on the ".." it was made from
+    private TextDraft? _draft;            // the new text shown, while the list is still on the row it was made from
     private bool _retitling;              // a rename is under way (online it takes a moment)
     private Task _opening = Task.CompletedTask;      // of the text shown
 
     private bool TitleFocused => _title?.ContainsFocus == true;
     private bool Untitled(string path) => _draft is { Path: null } d && d.Key == path;      // there is no file to name yet
 
-    // In the viewer: the new text is what is shown, though the cursor is on "..".
-    private bool Drafting => _draft is { } d && _of is { Current: { IsUp: true } or { IsAdd: true }, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
+    // In the viewer: the new text is what is shown, though the cursor is on the row that offers it.
+    private bool Drafting => _draft is { } d && _of is { Current.IsAdd: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
 
     // What the view of this panel's item shows.
     private FullKind ViewedKind => _viewer is { Drafting: true } ? FullKind.Text : KindOf(Current);
@@ -115,7 +115,7 @@ internal sealed partial class PaneView
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
     }
 
-    // ---- a new text, offered where the view stands on the way up or on the last row of Notes ----
+    // ---- a new text, offered on the last row of Notes ----
 
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()

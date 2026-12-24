@@ -83,10 +83,10 @@ public class ViewSessionTests
 
     [TestMethod] public void Where_notes_and_the_divider_put_the_cursor()
     {
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.Text, stayOnUp: false));
-        Assert.IsFalse(ViewSession.NotesMoves(FullKind.New, stayOnUp: true));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.New, stayOnUp: false));
-        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Picture, stayOnUp: true));
+        Assert.IsFalse(ViewSession.NotesMoves(FullKind.Text));
+        Assert.IsFalse(ViewSession.NotesMoves(FullKind.New));
+        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Empty));
+        Assert.IsTrue(ViewSession.NotesMoves(FullKind.Picture));
         Assert.IsTrue(ViewSession.DividerMoves(canNotes: true, FullKind.Empty));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: true, FullKind.Picture));
         Assert.IsFalse(ViewSession.DividerMoves(canNotes: false, FullKind.Empty));

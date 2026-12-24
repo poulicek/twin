@@ -49,11 +49,9 @@ internal sealed partial class PaneView
     }
 
     // The notes (view button, a favorite): the view at once as wide as it can be, on the cursor item if it is a text, else on the first that is one.
-    // stayOnUp: the user's cursor on ".." stays there (the view offers a new note); a favorite, where nobody has put the cursor, shows a note.
-    public void OpenNotes() => OpenNotes(stayOnUp: true);
-    private void OpenNotes(bool stayOnUp)
+    public void OpenNotes()
     {
-        if (ViewSession.NotesMoves(KindOf(Current), stayOnUp)) MoveToFirst(Note);
+        if (ViewSession.NotesMoves(KindOf(Current))) MoveToFirst(Note);
         if (_viewer == null) OpenView();
         Enlarge();
         _f3.ShowNotes(); SyncSections(); Invalidate(); SayView();
@@ -211,7 +209,7 @@ internal sealed partial class PaneView
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = Drafting ? FullKind.Text : src.KindOf(it);
         _rNew = _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);

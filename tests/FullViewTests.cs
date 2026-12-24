@@ -47,11 +47,12 @@ public class FullViewTests
     }
 
     private static readonly Entry Up = new() { IsUp = true, IsDir = true, Name = ".." };
-    [TestMethod] public void On_the_way_up_a_new_text_file_is_offered()
+    [TestMethod] public void A_new_text_file_is_offered_by_the_row_of_Notes_not_on_the_way_up()
     {
-        Assert.AreEqual(FullKind.New, Kind(Up, Folder));
-        Assert.AreEqual(FullKind.New, Kind(Up, Online));
-        Assert.IsTrue(Opens(Up, Folder));
+        var add = new Entry { IsAdd = true, IsNew = true, Name = "<new>" };
+        Assert.AreEqual(FullKind.New, Kind(add, Folder));
+        Assert.AreEqual(FullKind.New, Kind(add, Online));
+        Assert.AreEqual(FullKind.Empty, Kind(Up, Folder));
     }
 
     [TestMethod] public void The_view_is_empty_on_folders_drives_and_files_with_nothing_to_show()
