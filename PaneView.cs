@@ -138,7 +138,7 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _msgTimer = new() { Interval = 4000 };
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 400 };
     private readonly FolderWatch _watch;
-    private readonly List<(Rectangle R, string Path)> _crumbs = new();
+    private readonly List<(Rectangle R, string Path, string Tip)> _crumbs = new();      // Tip: what is not to be seen of it ("" = nothing)
     private int _hoverCrumb = -1, _hoverBtn = -1;
     private bool _dragThumb, _hoverThumb;
     private int _dragY, _dragTop;
@@ -180,7 +180,6 @@ internal sealed partial class PaneView : Control
         _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         _rowH = Px(26); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
         _wStatus = Px(56); _wGit = Px(40); _wExt = Px(56); _wSize = Px(74); _wBytes = Px(92); _wDate = Px(96); _wTime = Px(52); _wAttr = Px(46);
-        _wSort = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width) + Px(13) + Px(18);
         ApplyEditTheme();
     }
 
@@ -257,7 +256,7 @@ internal sealed partial class PaneView : Control
     }
 
     private int _editTop;      // RowsTop as it was laid out last
-    private bool HasHeader => ListHeader.Shown(Tiles, _nameOnly, Width, SortingWidth);
+    private bool HasHeader => !_nameOnly;      // (list and tiles alike)
     private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => RowsFrom(RowsTop);

@@ -49,11 +49,12 @@ internal sealed partial class PaneView
     {
         Gfx.StyleTip(_tip, () => _small, Px);
     }
-    private void UpdateTip(int btn, int icon, bool addr = false)
+    private void UpdateTip(int btn, int icon, bool addr = false, int crumb = -1)
     {
         string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => TileTip(), _ => "" };
         if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 6 => "Close search (Esc)", _ => "" };
         if (addr && Narrow && !_search && _path.Length > 0) t = _path + (btn == 2 ? "\n" + t : "");      // the bar shows only a part of it
+        if (t.Length == 0 && crumb >= 0) t = _crumbs[crumb].Tip;      // "...": the path left out; a shortened name: the whole of it
         if (t.Length == 0 && _hoverProps) t = _propsTip;
         if (t == _tipText) return;
         _tip.AutoPopDelay = _hoverProps ? 30000 : 8000;      // (the properties take longer to read)
@@ -277,7 +278,7 @@ internal sealed partial class PaneView
         bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
         bool hp = _rProps.Contains(e.Location);
         if (hp != _hoverProps) { _hoverProps = hp; Invalidate(); }
-        UpdateTip(hb, hi, ha);
+        UpdateTip(hb, hi, ha, hc);
         string hh = HeaderAt(e.Location);
         if (hh != _hoverHdr) { _hoverHdr = hh; Invalidate(); }
         if (hc != _hoverCrumb || hb != _hoverBtn || ht != _hoverThumb || ha != _hoverAddr || hi != _hoverIcon)

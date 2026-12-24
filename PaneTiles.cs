@@ -194,13 +194,12 @@ internal sealed partial class PaneView
     // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
     private static readonly (string Text, string Id, string Key)[] Sorts = { ("Name", "Name", "name"), ("Type", "Ext", "ext"), ("Date", "Date", "date"), ("Size", "Size", "size") };
 
-    private int _wSort;      // the width of a segment (Metrics), one for all: nothing moves when the order changes
-    private int SortingWidth => Sorts.Length * _wSort + 2 * (Px(12) + Px(2));      // all of them with their frame and the margins; a narrower panel has no header
-
     // the segments (Id is the name of the list's column it stands for: the same click and hover code serves both)
     private List<(string Text, string Id, string Key, Rectangle R)> TileChips()
     {
-        int seg = _wSort, h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int seg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, f).Width) + Px(13) + Px(18);      // one width for all: nothing moves when the order changes
+        int h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
         return Sorts.Select((t, i) => (t.Text, t.Id, t.Key, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
