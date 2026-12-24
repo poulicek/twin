@@ -16,14 +16,15 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - No packages in the app. Use what Windows offers before drawing something new.
 - **Docs are part of the change.** When you add, move, split or remove a module or a behaviour, update its line in ARCHITECTURE.md / PROJECT_CONTEXT.md in the same commit. State what is true now; no history.
 - **Every worktree is tried on its own.** Test builds are made with `tools\Test-Build.ps1` from that worktree's branch alone: never merge or combine branches for a build. Merge into `main` only when the user explicitly asks for it.
-- **Launch a test build after each round that changes the app**, without being asked: tests pass, commit, then `tools\Test-Build.ps1 -Name <short session name> -Launch`. `-Launch` closes the previous test builds of the same worktree, so only the newest stays open; when it warns that one is still open, tell the user and do not kill it.
+- **Launch a test build after each round that changes the app**, without being asked: the tests of what changed pass, commit, then `tools\Test-Build.ps1 -Name <short session name> -Launch`. `-Launch` closes the previous test builds of the same worktree, so only the newest stays open; when it warns that one is still open, tell the user and do not kill it.
 - **A branch merged into `main` is deleted** right after the merge, as part of it: `git switch --detach` in the worktree that has it checked out, then `git branch -d <branch>` from the `main` checkout (never `-D`: a refusal means it is not merged). Work that goes on in that worktree starts a new branch from `main`. Local branches only; a branch on GitHub is deleted only when asked.
+- **All tests run only for a release.** Otherwise run just the test classes of what you changed (`--filter`), also before a commit, a test build or a merge. A new test is run with them; do not widen the run to be sure, say what was not run.
 - Commit after each round; push and release only when asked. Nothing personal in the repo (names, employer, local paths).
 
 ## Stack and commands
 
 - .NET 10 WinForms, no packages in the app. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 is suppressed (no designer).
-- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); one test or class: add `--filter "FullyQualifiedName~Variables_are_filled_in"`. There is no linter.
+- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); that is all of them, for a release. Day to day add `--filter "FullyQualifiedName~TextEditorTests|FullyQualifiedName~Variables_are_filled_in"` (classes or single tests). There is no linter.
 - A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
 - Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
 - Build to try: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Build.ps1 -Name <short session name> -Launch`. It goes to `bin\test\<name>\` and shows `[<name>]` in the window title; the installed Twin stays as it is.
