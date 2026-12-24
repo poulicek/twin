@@ -76,6 +76,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 
 ## Releases and updates
 
+- Tests with a real window: an error inside a window's event fails the test instead of opening the WinForms error box (`tests/WindowErrors.cs`).
 - Test builds (`tools/Test-Build.ps1`, `TestBuild.cs`): one branch by itself in `bin\test\<name>\`, the name first in the window title. `-Launch` closes the open test builds of the same checkout first (as the user would, never killed). They never update themselves, but share `settings.json` and the sign-ins with the installed Twin.
 - Public repo `poulicek/twin` (MIT), branch `main`. Commit after each round; push and release only when asked.
 - Everything in the repo is about the project only: no personal names, employer, local paths or anecdotes (those go in the git-ignored `CLAUDE.local.md`). Commits use the repo-local identity and the GitHub noreply address.
