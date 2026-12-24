@@ -274,7 +274,7 @@ internal sealed partial class TextEditor
         if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));
         m.Add("Select all\tCtrl+A", _box.SelectAll);
         if (Writable) m.Add("Check spelling", SwitchSpelling, isChecked: CheckSpelling);
-        m.Add("Save as PDF…", () => _ = SavePdf(), _doc != null && !_savingPdf);      // (not of a text shown in part)
+        m.Add("Save as PDF…", () => _ = SavePdf(), CanSavePdf && !_savingPdf);
         if (Changed) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
     }
 }

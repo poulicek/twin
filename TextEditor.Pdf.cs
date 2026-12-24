@@ -1,9 +1,10 @@
 namespace Twin;
 
-// TextEditor: "Save as PDF…" in the right-click menu. The whole text as it is shown now, folded and unsaved lines too (made by TextPdf).
+// TextEditor: "Save as PDF…" in the right-click menu and the button in the view's header. The whole text as it is shown now, folded and unsaved lines too (made by TextPdf).
 internal sealed partial class TextEditor
 {
     private bool _savingPdf;
+    public bool CanSavePdf => _doc != null || _loading;      // (not a text shown in part; while it opens nobody knows yet)
 
     // Asks where: Windows' own dialog, in the folder of the file (an online one: where it was last).
     internal static Func<IWin32Window?, string, string?> AskPdf = (owner, path) =>

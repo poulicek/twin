@@ -5,12 +5,13 @@ using System.Text.RegularExpressions;
 namespace Twin;
 
 // A stretch of Markdown source as what Word and the like paste formatted (HTML) and as its words alone. Of what was selected only its look comes from the
-// marks around it, so a word inside **bold** stays bold. Every empty line is a paragraph of its own and nothing else makes a gap, as in the text shown.
+// marks around it, so a word inside **bold** stays bold. Lines of text, empty ones too, are one paragraph with line breaks:
+// Word, merging formatting, gives each paragraph the spacing of its document. Nothing else makes a gap, as in the text shown.
 // Pure; TextEditor puts it on the clipboard, TextPdf on a page. Tests: tests/MarkdownHtmlTests.cs.
 internal static class MarkdownHtml
 {
     private const string Tight = " style=\"margin:0\"";
-    private const string EmptyLine = "<p" + Tight + "><o:p>&nbsp;</o:p></p>";      // (as Word writes it: it drops a paragraph with nothing in it, and makes this one empty)
+    private const string Nothing = "<o:p>&nbsp;</o:p>";      // (as Word writes it: an empty line at a paragraph's end would be dropped)
 
     // signs: an item that begins with an emoji is marked (class "sign"), to be drawn without a bullet
     public static (string Html, string Plain) Of(string text, int start, int length, bool signs = false)
@@ -31,8 +32,10 @@ internal static class MarkdownHtml
 
         var lists = new Stack<string>();
         string open = "";      // "p", "blockquote", "pre" or "table"
+        bool empty = false;    // the last line of the open "p" is an empty one
         void Close()
         {
+            if (open == "p" && empty) html.Append(Nothing);
             if (open.Length > 0) html.Append($"</{open}>");
             open = "";
         }
@@ -74,9 +77,10 @@ internal static class MarkdownHtml
                     if (open != "blockquote") { Close(); html.Append("<blockquote style=\"margin:0 0 0 30pt\">"); open = "blockquote"; } else html.Append("<br>");
                     html.Append(Inline(l, a, b)); break;
                 default:
-                    if (l.Text.Trim().Length == 0) { Close(); html.Append(EmptyLine); break; }
                     if (open != "p") { Close(); html.Append($"<p{Tight}>"); open = "p"; } else html.Append("<br>");
-                    html.Append(Inline(l, a, b)); break;
+                    empty = l.Text.Trim().Length == 0;
+                    if (!empty) html.Append(Inline(l, a, b));
+                    break;
             }
         }
         Lists(0, "");

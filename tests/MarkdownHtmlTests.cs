@@ -11,10 +11,11 @@ public class MarkdownHtmlTests
     private static string Html(string md, bool signs = false) => MarkdownHtml.Of(md, 0, md.Length, signs).Html.Replace(" style=\"margin:0\"", "").Replace(" style=\"margin:0 0 0 30pt\"", "");
 
     // Word drops empty paragraphs and makes gaps around others: the empty lines have to be there, and nothing else may make a gap.
+    // Lines are breaks in one paragraph: merging formatting, Word gives every paragraph the document's own spacing.
     [TestMethod] public void Empty_lines_stay()
     {
-        Assert.AreEqual("<p>a</p>" + Empty + Empty + "<p>b<br>c</p>", Html("a\n\n\nb\nc"));
-        Assert.AreEqual("<h1>T</h1>" + Empty + "<ul><li>a</li></ul>" + Empty + "<p>b</p>", Html("# T\n\n- a\n\nb"));
+        Assert.AreEqual("<p>a<br><br><br>b<br>c</p>", Html("a\n\n\nb\nc"));
+        Assert.AreEqual("<h1>T</h1>" + Empty + "<ul><li>a</li></ul><p><br>b<br><o:p>&nbsp;</o:p></p><h1>c</h1>", Html("# T\n\n- a\n\nb\n\n# c"));
         Assert.AreEqual("<pre>a\n\nb</pre>", Html("```\na\n\nb\n```"));
         Assert.AreEqual("a\n\n\nb", MarkdownHtml.Of("a\n\n\nb", 0, 6).Plain);
         Assert.AreEqual("<p style=\"margin:0\">a</p>", MarkdownHtml.Of("a", 0, 1).Html);
