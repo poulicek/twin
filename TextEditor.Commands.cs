@@ -61,6 +61,9 @@ internal sealed partial class TextEditor
             if (doc != _doc || AskConvert(FindForm(), TextSaves.Name(path), TextSaves.Name(to)) is not { } overwrite || doc != _doc) return;
             await Save();
             if (doc != _doc || doc.Unsaved) return;      // (the status says why it was not saved)
+            // a new text that is still empty gets its file now, to be converted
+            if (_draft is { } draft) { await Task.Run(() => draft.Create([])); if (doc != _doc) return; Adopt(); }
+            path = _path;
             // a file of this PC at once, so that no panel sees it half done
             if (OnlinePath.Is(path)) await Task.Run(() => TextConvert.Make(path, to, overwrite)); else TextConvert.Make(path, to, overwrite);
             var (made, why) = await Task.Run(() => TextDocument.Open(TextStores.For(to)));

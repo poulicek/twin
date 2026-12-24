@@ -37,7 +37,7 @@ internal sealed partial class PaneView
     {
         if (_viewer is not { } v) return;
         _f3.Activate();
-        if (KindOf(Current) == FullKind.Text) { v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
+        if (ViewedKind == FullKind.Text) { if (!v.Drafting) v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
         else Focus();
         Invalidate(); v.Invalidate();
     }
@@ -53,8 +53,8 @@ internal sealed partial class PaneView
     public bool EditText()
     {
         if (NewText()) return true;
-        if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
-        v.ShowText(PathOf(Current!), StampOf(Current!));
+        if (_viewer is not { } v || ViewedKind != FullKind.Text) return false;
+        if (!v.Drafting) v.ShowText(PathOf(Current!), StampOf(Current!));
         _f3.Activate();
         v._editor!.BeginEdit(toEnd: true);
         return true;
@@ -63,7 +63,7 @@ internal sealed partial class PaneView
     // Ctrl+F2 over a text: edits it with all the room there is, or ends both. False = no text is shown.
     private bool EditLarge()
     {
-        if (_viewer is not { } v || KindOf(Current) != FullKind.Text) return false;
+        if (_viewer is not { } v || ViewedKind != FullKind.Text) return false;
         EnterView();
         var e = v._editor!;
         var step = v._f3.EditLarge(e.Edits, e.CanEdit, v.ShowsOther, v.IsEnlarged?.Invoke(v) != false);
@@ -82,6 +82,18 @@ internal sealed partial class PaneView
 
     private void ShowText(string path, string stamp)
     {
+        MakeEditor();
+        PlaceText();
+        _editor!.Visible = true;
+        if (path == _was) return;      // (the list still has the text file that became the one shown)
+        _was = "";
+        if (_editing != path) { _ = RenameByTitle(); _editing = path; _stamp = stamp; _opening = _editor.Open(path); }
+        else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
+        _draft = null;      // (the list shows the file it became, or another one)
+    }
+
+    private void MakeEditor()
+    {
         if (_editor == null)
         {
             _editor = new TextEditor { Visible = false };
@@ -95,13 +107,6 @@ internal sealed partial class PaneView
             _editor.Lost += problem => (_of ?? this).ShowMessage(problem, keep: true);
             Controls.Add(_editor);
         }
-        PlaceText();
-        _editor.Visible = true;
-        if (path == _was) return;      // (the list still has the text file that became the one shown)
-        _was = "";
-        if (_editing != path) { _ = RenameByTitle(); _editing = path; _stamp = stamp; _opening = _editor.Open(path); }
-        else if (_stamp != stamp) { _stamp = stamp; _ = _editor.Recheck(); }
-        if (_fresh == path) { _fresh = ""; TypeTitle(); }
     }
 
     // A plain text became Markdown: the view stays on it, and the list moves its cursor there.
@@ -118,7 +123,7 @@ internal sealed partial class PaneView
         if (_editing.Length == 0 || _editor == null) return "";
         _ = RenameByTitle();
         var src = _of; bool focused = EditorFocused;
-        _editing = "";
+        _editing = ""; _draft = null;
         var last = _editor.Finish();
         if (focused) (src ?? this).Focus();      // (first: hidden, it would hand the keys to this panel, which would close the view)
         _editor.Visible = false;

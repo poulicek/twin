@@ -120,6 +120,7 @@ internal sealed partial class PaneView
     private void Follow()
     {
         if (_of is not { } src) return;
+        if (Drafting) { Invalidate(); return; }
         if (src.Current is not { } it || src.KindOf(it) != FullKind.Text) _ = EndEdit();
         else
         {
@@ -142,7 +143,9 @@ internal sealed partial class PaneView
 
     private void StepFull(int by)
     {
+        int was = _cursor;
         MoveTo(_cursor + by);
+        if (_cursor != was && _viewer != this) LeaveView();      // (the list is in sight: it is browsed from here on)
         if (KindOf(Current) == FullKind.Picture) Thumbnails.Shared.Urgent(Current!, PathOf(Current!));
     }
 
@@ -150,7 +153,7 @@ internal sealed partial class PaneView
     private bool FullKey(Keys keyData)
     {
         var v = _viewer!;
-        switch (_f3.Key(keyData, KindOf(Current), v == this, v.TextShown))
+        switch (_f3.Key(keyData, ViewedKind, v == this, v.TextShown))
         {
             case ViewKey.NewText: return NewText();
             case ViewKey.EditLarge: return EditLarge();
@@ -175,9 +178,9 @@ internal sealed partial class PaneView
         var area = new Rectangle(Px(8), _barH + Px(8), Width - Px(16), Height - _barH - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
-        var kind = src.KindOf(it);
+        var kind = Drafting ? FullKind.Text : src.KindOf(it);
         _rNew = _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, Drafting ? (_draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_draft.Title, _ => false)) : it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._loc.Parent ?? "") : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);

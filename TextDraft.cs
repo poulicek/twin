@@ -1,0 +1,38 @@
+namespace Twin;
+
+// A new text that has no file yet: the store of its TextDocument. The first save makes the file, named by the title typed so far (TextTitle.Draft); from then
+// on it is that file's store. An empty text is never saved, so it makes nothing. Tests: tests/TextTitleTests.cs.
+internal sealed class TextDraft(IPlace place, string dir) : ITextStore
+{
+    private readonly object _making = new();
+    private ITextStore? _file;
+    private volatile string? _path;
+
+    public string Dir => dir;
+    public string Key { get; } = OnlinePath.Join(dir, TextTitle.New);      // stands for the file in the editor until there is one
+    public volatile string Title = "";      // as typed over the text
+    public string? Path => _path;           // null = no file yet
+    public event Action<string>? Made;      // (on the thread that saves)
+
+    public bool ReadOnly => false;
+    public byte[] Read(int limit) => _file?.Read(limit) ?? [];
+    public void Write(byte[] bytes) { if (!Create(bytes)) _file!.Write(bytes); }
+
+    // Makes the file with these bytes; false = it is there already.
+    public bool Create(byte[] bytes)
+    {
+        string path;
+        lock (_making)
+        {
+            if (_file != null) return false;
+            var name = TextTitle.Draft(Title, n => place.Taken(dir, n));
+            void Fill(string at) { using var f = new FileStream(at, FileMode.CreateNew); f.Write(bytes); }
+            if (PlaceOperations.Make(place, dir, name, false, Fill) is { } no) throw new IOException(no.Message);
+            path = OnlinePath.Join(dir, name);
+            _file = TextStores.For(path);
+            _path = path;
+        }
+        Made?.Invoke(path);
+        return true;
+    }
+}

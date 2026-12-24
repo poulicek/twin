@@ -1,16 +1,23 @@
 namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file: with Enter, Tab or Down, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text file offered on the way up (".."), which opens with its title ready to be typed. Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Also the new text offered on the way up (".."), which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
     private string _titled = "";          // the file whose title it holds ("" = it is not shown)
-    private string _fresh = "";           // a file just made: once it is shown its title is typed
+    private TextDraft? _draft;            // the new text shown, while the list is still on the ".." it was made from
     private bool _retitling;              // a rename is under way (online it takes a moment)
     private Task _opening = Task.CompletedTask;      // of the text shown
 
     private bool TitleFocused => _title?.ContainsFocus == true;
+    private bool Untitled(string path) => _draft is { Path: null } d && d.Key == path;      // there is no file to name yet
+
+    // In the viewer: the new text is what is shown, though the cursor is on "..".
+    private bool Drafting => _draft is { } d && _of is { Current.IsUp: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
+
+    // What the view of this panel's item shows.
+    private FullKind ViewedKind => _viewer is { Drafting: true } ? FullKind.Text : KindOf(Current);
 
     // Shown while the text is edited and the find bar does not lie there.
     private void SyncTitle()
@@ -28,9 +35,15 @@ internal sealed partial class PaneView
             _title = new FieldBox { Visible = false };
             _title.Enter += (_, _) => ViewEntered();
             _title.Input.LostFocus += (_, _) => WhenLeft(_title.Input, () => _ = RenameByTitle());
+            _title.Input.TextChanged += (_, _) => { if (_draft is { } d && d.Key == _titled) d.Title = _title.Text; };
             Controls.Add(_title);
         }
-        if (!_retitling && _titled != _editing) { _titled = _editing; _title.Text = TextTitle.Of(OnlinePath.Leaf(_titled)); }
+        if (!_retitling && _titled != _editing)
+        {
+            _titled = _editing;
+            _title.Input.PlaceholderText = Untitled(_titled) ? TextTitle.Of(TextTitle.New) : "";
+            _title.Text = Untitled(_titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_titled));
+        }
         PlaceTitle();
         if (!_title.Visible) { _title.Visible = true; _title.BringToFront(); }
     }
@@ -58,7 +71,7 @@ internal sealed partial class PaneView
         switch (key)
         {
             case Keys.Enter or Keys.Down or Keys.Tab: Then(ToText); return true;
-            case Keys.Escape: _title!.Text = TextTitle.Of(OnlinePath.Leaf(_titled)); ToText(); return true;
+            case Keys.Escape: _title!.Text = Untitled(_titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_titled)); ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;
             case Keys.Control | Keys.F2: Then(() => _of?.EditLarge()); return true;
             default: return false;
@@ -68,7 +81,7 @@ internal sealed partial class PaneView
     // The file gets the name typed as its title; the text goes on as it is. False = it could not. A file of this PC is renamed before this returns, so that no list sees it half done.
     private async Task<bool> RenameByTitle()
     {
-        if (_title == null || _titled.Length == 0 || _retitling) return true;
+        if (_title == null || _titled.Length == 0 || _retitling || Untitled(_titled)) return true;
         string from = _titled, old = OnlinePath.Leaf(from);
         if (TextTitle.Name(_title.Text, old) is not { } name) { if (_title.Text != TextTitle.Of(old)) _title.Text = TextTitle.Of(old); return true; }
         var src = _of ?? this; bool online = OnlinePath.Is(from);
@@ -99,37 +112,59 @@ internal sealed partial class PaneView
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
     }
 
-    // ---- a new text file, offered where the view stands on the way up ----
-    private bool _makingText;
+    // ---- a new text, offered where the view stands on the way up ----
 
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()
     {
-        if (_viewer == null || KindOf(Current) != FullKind.New) return false;
-        if (!_makingText) _ = MakeText();
+        if (_viewer is not { Drafting: false } v || KindOf(Current) != FullKind.New) return false;
+        v.StartDraft(this);
         return true;
     }
 
-    private async Task MakeText()
+    // In the viewer.
+    private void StartDraft(PaneView src)
     {
-        _makingText = true;
-        string dir = _path; bool online = InOnline; var place = Place();
-        var name = Transfer.FreeName(TextTitle.New, false, n => place.Taken(dir, n), first: true);
-        void Make() { if (PlaceOperations.Make(place, dir, name, false, p => File.Create(p).Dispose()) is { } no) throw new IOException(no.Message); }
-        try
+        bool online = src.InOnline;
+        var taken = online ? src._items.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
+        var draft = new TextDraft(online ? new OnlinePlace(taken!.Contains) : new DiskPlace(), src._path);
+        draft.Made += path => { if (IsHandleCreated) BeginInvoke(() => DraftMade(src, draft, path)); };
+        _ = RenameByTitle();
+        MakeEditor();
+        _draft = draft; _was = ""; _editing = draft.Key; _stamp = ""; _opening = Task.CompletedTask;
+        PlaceText();
+        _editor!.Visible = true;
+        _editor.OpenDraft(draft);
+        TypeTitle();
+        Invalidate();
+    }
+
+    // The first save has made the file: the list gets it, and its cursor goes there unless the text was left meanwhile.
+    private void DraftMade(PaneView src, TextDraft draft, string path)
+    {
+        if (IsDisposed || src.IsDisposed) return;
+        var name = OnlinePath.Leaf(path);
+        bool held = _draft == draft && _editing == draft.Key;
+        if (held)
         {
-            using var busy = online ? Busy("Creating the file…") : null;
-            if (online) await Task.Run(Make); else Make();
-            bool here = !InResults && PaneLocation.Same(dir, _path);
-            if (here && _viewer is { } v && KindOf(Current) == FullKind.New) v._fresh = PathOf(new Entry { Name = name });
-            if (!online || !here) { Arrived(OnlinePath.Join(dir, name)); return; }
-            var made = _made.Add(dir, name, false); _made.Finished(made);      // (the server may not list it yet)
-            bool go = _viewer?._fresh.Length > 0;
-            _list.Renew(_items.Append(made.E).ToList());
-            if (go) { _list.Focus(PaneList.Key(made.E)); EnsureVisible(); }
-            Invalidate(); _nav.Refresh();
+            _editor!.Adopt();
+            _editing = path;
+            if (_titled == draft.Key)
+            {
+                _titled = path;
+                _title!.Input.PlaceholderText = "";
+                if (!TitleFocused || _title.Text.Length == 0) _title.Text = TextTitle.Of(name);      // (what is being typed renames it when left)
+            }
         }
-        catch (Exception ex) { ShowMessage(ex); }
-        finally { _makingText = false; }
+        bool here = !src.InResults && PaneLocation.Same(draft.Dir, src._path);
+        if (!OnlinePath.Is(path) || !here) { if (held || !here) src.Arrived(path); else src.Refresh2(); }
+        else
+        {
+            var made = src._made.Add(draft.Dir, name, false); src._made.Finished(made);      // (the server may not list it yet)
+            src._list.Renew(src._items.Append(made.E).ToList());
+            if (held) { src._list.Focus(PaneList.Key(made.E)); src.EnsureVisible(); }
+            src.Invalidate(); src._nav.Refresh();
+        }
+        Invalidate();
     }
 }
