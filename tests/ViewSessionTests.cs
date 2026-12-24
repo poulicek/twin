@@ -96,6 +96,18 @@ public class ViewSessionTests
         Assert.IsFalse(ViewSession.CanEnlarge(FullKind.Empty));
     }
 
+    [TestMethod] public void The_button_goes_straight_to_what_the_cursor_item_is()
+    {
+        Assert.AreEqual(ViewAction.Notes, ViewSession.Button(false, false, true, true, cursor: FullKind.Text));
+        Assert.AreEqual(ViewAction.Tiles, ViewSession.Button(false, false, true, true, cursor: FullKind.Picture, media: true));
+        Assert.AreEqual(ViewAction.Choose, ViewSession.Button(false, false, true, true, cursor: FullKind.Empty));
+        // With the view open but not as the notes: the same, and closing it for anything else.
+        Assert.AreEqual(ViewAction.Notes, ViewSession.Button(false, true, true, true, cursor: FullKind.Text));
+        Assert.AreEqual(ViewAction.Tiles, ViewSession.Button(false, true, true, true, cursor: FullKind.Picture, media: true));
+        Assert.AreEqual(ViewAction.CloseNotes, ViewSession.Button(false, true, true, true, cursor: FullKind.Empty));
+        Assert.AreEqual(ViewAction.CloseNotes, ViewSession.Button(false, true, true, true, notes: true, cursor: FullKind.Text));
+    }
+
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()
     {
         Assert.AreEqual(LargeStep.Open, ViewSession.Large(open: false, false, false));

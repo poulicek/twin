@@ -33,11 +33,16 @@ internal sealed class ViewSession
     public void HideNotes() => Notes = false;
     public void Closed() { Active = false; Notes = false; }
 
-    // preview: this panel's view is open. canNotes: the list holds a text that can be edited.
-    public static ViewAction Button(bool tiles, bool preview, bool canTiles, bool canNotes) =>
-        preview && canNotes ? ViewAction.CloseNotes : tiles ? ViewAction.LeaveTiles
-        : canTiles ? canNotes ? ViewAction.Choose : ViewAction.Tiles
-        : canNotes ? ViewAction.Notes : ViewAction.Nothing;
+    // preview: this panel's view is open; notes: as the notes. canNotes: the list holds a text that can be edited. cursor and media (a picture or video)
+    // say what the cursor is on: where both views fit, the button goes straight to its one.
+    public static ViewAction Button(bool tiles, bool preview, bool canTiles, bool canNotes, bool notes = false, FullKind cursor = FullKind.Empty, bool media = false)
+    {
+        bool text = cursor == FullKind.Text;
+        if (preview && canNotes) return notes ? ViewAction.CloseNotes : text ? ViewAction.Notes : media && canTiles ? ViewAction.Tiles : ViewAction.CloseNotes;
+        if (tiles) return ViewAction.LeaveTiles;
+        if (canTiles) return !canNotes ? ViewAction.Tiles : text ? ViewAction.Notes : media ? ViewAction.Tiles : ViewAction.Choose;
+        return canNotes ? ViewAction.Notes : ViewAction.Nothing;
+    }
 
     // Tab: true = from the view to the list, false = into the view (with one panel the view covers the list: always into it).
     public bool TabLeaves(bool overOther) => Active && overOther;
@@ -47,7 +52,8 @@ internal sealed class ViewSession
 
     // The double click on the divider: where there are notes and the cursor item has nothing to show, it goes to the first of them; what it then shows is Notes.
     public static bool DividerMoves(bool canNotes, FullKind cursor) => canNotes && !FullView.Opens(cursor);
-    // Only a text (or the offer of a new one) is enlarged, by a button or the double click; enlarged so, the view is the notes. Dragging the divider never makes it so.
+    // Only a text (or the offer of a new one) is enlarged, by a button or the double click; enlarged so, the view is the notes. So it is where the list beside the
+    // view of a text has room for the names only.
     public static bool CanEnlarge(FullKind cursor) => cursor is FullKind.Text or FullKind.New;
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>

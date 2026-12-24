@@ -140,12 +140,16 @@ internal sealed partial class PaneView
         if (e.Button == MouseButtons.Left && e.Y >= RowsTop && e.Y < RowsTop + RowsHeight && (idx < 0 || idx >= _items.Count || e.X < Px(6))) { BeginBand(e); return; }
         if (idx < 0 || idx >= _items.Count) return;
         _qs = "";
+        bool selected = false;
         if (e.Button == MouseButtons.Left)
         {
+            var was = Current;
             if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, InZip, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
+            selected = (ModifierKeys & (Keys.Control | Keys.Shift)) == 0 && (Current != was || Current is { IsAdd: true });
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         EnsureVisible(); Invalidate();
+        if (selected) Selected();
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

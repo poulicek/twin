@@ -28,7 +28,16 @@ internal sealed partial class PaneView
         if (_viewer != null) { CloseByUser(); return true; }
         if (Current == null) return false;
         OpenView();
+        Selected();
         return true;
+    }
+
+    // The user has put the cursor somewhere. Over a text a list that has room for the names only is that of Notes; the row that offers a new text is edited at once.
+    private void Selected()
+    {
+        if (_viewer is not { } v) return;
+        if (v != this && OneColumn && KindOf(Current) == FullKind.Text) SetNotes(true);
+        if (Current is { IsAdd: true }) NewText();
     }
 
     private void OpenView()
@@ -56,8 +65,13 @@ internal sealed partial class PaneView
     // In the viewer: the window has shared the width anew. Enlarged by command, the view of the other panel is the notes; otherwise it is not.
     public void Reshared(bool byCommand) { if (_of is { } src && src != this) src.SetNotes(byCommand); }
 
-    // In the viewer: the divider was dragged. The notes end where the list has room for more than the names; dragging never begins them.
-    public void DividerDragged() { if (_of is { _f3.Notes: true } src && src != this && !src.OneColumn) src.SetNotes(false); }
+    // In the viewer: the divider was dragged. A list with room for more than the names is the whole one; one without, beside a text, that of Notes.
+    public void DividerDragged()
+    {
+        if (_of is not { } src || src == this) return;
+        if (!src.OneColumn) src.SetNotes(false);
+        else if (src.KindOf(src.Current) == FullKind.Text) src.SetNotes(true);
+    }
 
     private void SetNotes(bool on)
     {
@@ -213,7 +227,7 @@ internal sealed partial class PaneView
         if (kind == FullKind.New)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            DrawNewAndOpen(g, p, area);
+            DrawNew(g, p, area);
             return true;
         }
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
@@ -262,23 +276,18 @@ internal sealed partial class PaneView
     private void DrawOpen(Graphics g, Palette p, Rectangle area, Entry? it)
     {
         if (it == null) return;
-        var (glyph, text) = OpenButton(it);
+        if (it.IsDir || it.IsDrive) { TextRenderer.DrawText(g, "No preview", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding); return; }
+        const string text = "Open";
         _rOpen = Middle(area, ButtonWidth(g, text), 1)[0];
-        DrawButton(g, p, _rOpen, ViewButton.Open, glyph, text, enter: true);
+        DrawButton(g, p, _rOpen, ViewButton.Open, "\uE8E5", text, enter: true);
     }
 
-    private void DrawNewAndOpen(Graphics g, Palette p, Rectangle area)
+    private void DrawNew(Graphics g, Palette p, Rectangle area)
     {
         const string fresh = "New text file";
-        bool up = _of!.Current!.IsUp;      // (the row of Notes that offers a new text has nothing to open)
-        var (glyph, text) = OpenButton(_of.Current!);
-        var at = Middle(area, Math.Max(ButtonWidth(g, fresh), up ? ButtonWidth(g, text) : 0), up ? 2 : 1);
-        (_rNew, _rOpen) = (at[0], up ? at[1] : Rectangle.Empty);
+        _rNew = Middle(area, ButtonWidth(g, fresh), 1)[0];
         DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh, enter: true);
-        if (up) DrawButton(g, p, _rOpen, ViewButton.Open, glyph, text, enter: false);
     }
-
-    private static (string Glyph, string Text) OpenButton(Entry it) => it.IsDir || it.IsDrive ? ("\uE838", "Open folder") : ("\uE8E5", "Open");
     private int ButtonWidth(Graphics g, string text) => TextRenderer.MeasureText(g, text, _font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(48);
 
     // Places for `count` buttons of one width, one under another in the middle; empty where there is no room for them.

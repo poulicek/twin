@@ -24,7 +24,7 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes);
+    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, KindOf(Current), Current is { IsDir: false } c && Media.Is(c));
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     public void UpdateCanTiles()
     {

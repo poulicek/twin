@@ -169,15 +169,33 @@ public class ViewFocusTests
         Assert.IsFalse(r.ShowsOther, "only a text is enlarged");
     });
 
-    [TestMethod] public void The_list_is_that_of_Notes_while_the_text_is_enlarged_and_a_drag_only_ends_it() => WithPanels((l, r, _) =>
+    [TestMethod] public void The_list_is_that_of_Notes_while_the_text_is_enlarged_or_the_list_is_narrow() => WithPanels((l, r, _) =>
     {
         bool Notes() => l.Items.Any(x => x.IsAdd);
         Assert.IsTrue(l.ToggleFull()); Pump(100);
-        r.DividerDragged(); Assert.IsFalse(Notes(), "dragging never begins it");
+        r.DividerDragged(); Assert.IsFalse(Notes(), "wide");
+        l.Width = 300; r.DividerDragged(); Assert.IsTrue(Notes(), "narrowed by hand over a text");
+        l.Width = 440; r.DividerDragged(); Assert.IsFalse(Notes());
         r.Reshared(byCommand: true); Assert.IsTrue(Notes()); Assert.AreEqual(PanelView.Notes, l.View);
         l.Width = 300; r.DividerDragged(); Assert.IsTrue(Notes(), "still one column");
         l.Width = 440; r.DividerDragged(); Assert.IsFalse(Notes(), "room for more than the names");
         r.Reshared(byCommand: true); r.Reshared(byCommand: false); Assert.IsFalse(Notes());
+        // narrow, over a picture: not until the cursor is on a text
+        l.Focus(); Press(Keys.End); Assert.AreEqual("c.png", l.Current!.Name);
+        l.Width = 300; r.DividerDragged(); Assert.IsFalse(Notes(), "over a picture");
+        l.Focus(); Press(Keys.Up); Assert.AreEqual("b.txt", l.Current!.Name); Assert.IsTrue(Notes());
+    });
+
+    [TestMethod] public void The_row_of_a_new_text_is_edited_as_soon_as_the_cursor_is_on_it_and_Up_leaves_it() => WithPanels((l, r, dir) =>
+    {
+        l.OpenNotes(); Pump(100);
+        l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);
+        Until(() => Editor(r).Visible && r.ContainsFocus, "edited");
+        Press(Keys.Up); Assert.IsTrue(l.Focused, "back in the list"); Assert.IsFalse(l.Current!.IsAdd);
+        Assert.AreEqual(3, Directory.GetFiles(dir).Length, "nothing was made");
+        var rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
+        l.DebugClick(100, rowY + 10);
+        Until(() => Editor(r).Visible && r.ContainsFocus, "a click does the same");
     });
 
     [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>

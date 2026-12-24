@@ -71,6 +71,9 @@ internal sealed partial class PaneView
         switch (key)
         {
             case Keys.Enter or Keys.Down or Keys.Tab: Then(ToText); return true;
+            // An empty new text on the last row of Notes does not hold the cursor: Up goes on in the list.
+            case Keys.Up when _of is { Current.IsAdd: true } src && Untitled(_titled) && _title!.Text.Length == 0:
+                src.LeaveView(); src.HandleKey(Keys.Up); return true;
             case Keys.Escape: _title!.Text = Untitled(_titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_titled)); ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;
             case Keys.Control | Keys.F2: Then(() => _of?.EditLarge()); return true;
@@ -117,7 +120,8 @@ internal sealed partial class PaneView
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()
     {
-        if (_viewer is not { Drafting: false } v || KindOf(Current) != FullKind.New) return false;
+        if (_viewer is not { } v || KindOf(Current) != FullKind.New) return false;
+        if (v.Drafting) { v.TypeTitle(); return true; }      // (it is offered already: back to its title)
         v.StartDraft(this);
         return true;
     }

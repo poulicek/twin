@@ -23,6 +23,14 @@ internal sealed partial class PaneView
 
     private bool HandleKey(Keys keyData)
     {
+        var was = Current;
+        if (!ListKey(keyData)) return false;
+        if (Current != was && (keyData & Keys.Shift) == 0) Selected();      // (marking passes over items, it selects none)
+        return true;
+    }
+
+    private bool ListKey(Keys keyData)
+    {
         var k = keyData & Keys.KeyCode;
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         if (_viewer != null && FullKey(keyData)) return true;
