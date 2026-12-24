@@ -186,11 +186,12 @@ internal sealed partial class TextEditor
         }
         PlaceList();
         PlaceThumbs();
-        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
+        PlaceMissing();
+        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count - _missing.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
         int n0 = 0;
         foreach (Control line in _box.Controls)
         {
-            if (line == _list || line is ThumbView) continue;
+            if (line == _list || line is ThumbView or MissingMark) continue;
             int i = n0++;
             if (i >= wanted.Count) { line.Visible = false; continue; }
             if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
@@ -431,6 +432,15 @@ internal sealed partial class TextEditor
         foreach (var r in l.Runs)
         {
             if (r.Length == 0) continue;
+            // behind the words of a link to a missing file: room for its mark (before the rest is hidden, the box selects nothing inside hidden text)
+            if (r.Look == MdLook.Mark && Array.FindIndex(l.Hrefs, h => r.Start == MarkAt(h) && r.Start + r.Length == h.End) is var gone and >= 0 && !(reveal && (!table || gone == _opened)) && Missing(l.Hrefs[gone].Address))
+            {
+                _box.Select(l.Start + r.Start, MarkRoom);
+                _box.Format("Consolas", 0, p.Back, null, MdLook.None);
+                _box.Select(l.Start + r.Start + MarkRoom, r.Length - MarkRoom);
+                _box.Format(null, 0, null, null, MdLook.Mark);
+                continue;
+            }
             _box.Select(l.Start + r.Start, r.Length);
             // a link in a table: its address is not there but for the cursor at it (the columns go by what is seen)
             if (table && r.Look == MdLook.Mark && Array.FindIndex(l.Hrefs, h => r.Start == h.Start || r.Start == h.Words + h.WordsLength && r.Start + r.Length == h.End) is var href and >= 0)
@@ -439,12 +449,9 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
-            else _box.Format(null, 0, r.Look == MdLook.Link ? Missing(l.Hrefs.FirstOrDefault(h => h.Words == r.Start).Address ?? "") ? MissingColor : p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
+            else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
     }
-
-    // Of a link to a file that is not there.
-    internal static Color MissingColor => Theme.Blend(Theme.P.Danger, Theme.P.Text, Theme.Dark ? 0.25 : 0);
 
     private int Wide(string text, string face)
     {

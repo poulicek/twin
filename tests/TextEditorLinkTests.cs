@@ -133,21 +133,27 @@ public partial class TextEditorTests
     [TestMethod] public void A_link_to_a_file_that_is_not_there_is_marked_until_it_is() => WithMedia((editor, path) =>
     {
         var box = editor.Input;
-        Color Of(string word) { box.Select(box.Text.IndexOf(word, StringComparison.Ordinal), 2); return box.SelectionColor; }
         var file = Path.Combine(Path.GetDirectoryName(path)!, "twin-gone.txt");
-        Assert.AreEqual(TextEditor.MissingColor.ToArgb(), Of("gone").ToArgb());
-        Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("pic").ToArgb()); Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("web").ToArgb());
+        editor.EndEditing(); Wait(Task.Delay(100));
+        // behind its words, and before those that follow
+        void Marked()
+        {
+            var mark = editor.MissingShown.Single();
+            Assert.IsTrue(mark.Left >= box.GetPositionFromCharIndex(box.Text.IndexOf("gone", StringComparison.Ordinal) + 4).X, $"{mark}");
+            Assert.IsTrue(mark.Right <= box.GetPositionFromCharIndex(box.Text.IndexOf("after", StringComparison.Ordinal)).X, $"{mark}");
+        }
+        Marked();
         try
         {
             File.WriteAllText(file, "x");
             editor.LookAgain(); Wait(Task.Delay(700));
-            Assert.AreEqual(Theme.P.Accent.ToArgb(), Of("gone").ToArgb());
+            Assert.AreEqual(0, editor.MissingShown.Count);
         }
         finally { File.Delete(file); }
         editor.LookAgain(); Wait(Task.Delay(700));
-        Assert.AreEqual(TextEditor.MissingColor.ToArgb(), Of("gone").ToArgb());
+        Marked();
         Assert.IsFalse(editor.Changed);
-    }, $"- [gone](twin-gone.txt)\n- {Pic}\n- [web](http://x.org)");
+    }, $"- [gone](twin-gone.txt) after\n- {Pic}\n- [web](http://x.org)");
 
     // Of any link, in a line of its own, a list or a table.
     [TestMethod]
