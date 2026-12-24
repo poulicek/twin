@@ -419,6 +419,21 @@ public class TextEditorTests
         Assert.AreEqual(top, Top(editor));
     }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
 
+    // Numbered items' words, wrapped ones too, begin in the column of bulleted items' words, on every level.
+    [TestMethod] public void Numbers_and_bullets_share_the_words_column() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(300, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        Point At(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal));
+        foreach (var other in new[] { "one", "ten" }) Assert.AreEqual(At("plain").X, At(other).X, 1.01, other);
+        Assert.AreEqual(At("under").X, At("deep").X, 1.01, "nested");
+        int wrapped = box.Text.IndexOf("ten", StringComparison.Ordinal);
+        while (box.GetPositionFromCharIndex(wrapped).Y == At("ten").Y) wrapped++;
+        Assert.AreEqual(At("plain").X, box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
+    }, "- plain\n1. one\n10. ten " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n  - under\n  2. deep", ".md");
+
     // Backspace on the empty last line of a text takes it away, and nothing else happens.
     [TestMethod] [DataRow(".txt")] [DataRow(".md")]
     public void The_empty_last_line_can_be_taken_away(string ext) => OnItsThread((editor, _) =>
