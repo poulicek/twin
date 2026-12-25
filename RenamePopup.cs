@@ -29,6 +29,12 @@ internal sealed class RenamePopup : Form
 
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } }
+    // (the style alone does not keep a click from activating it: the field would lose the focus and take the list away with it)
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x21) { m.Result = 3; return; }      // WM_MOUSEACTIVATE: MA_NOACTIVATE
+        base.WndProc(ref m);
+    }
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

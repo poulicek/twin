@@ -107,6 +107,25 @@ public class ViewFocusTests
         Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused, "the list has the keys again");
     });
 
+    [TestMethod] public void The_title_offers_the_remembered_names_and_takes_a_typed_ending() => WithPanels((l, r, dir) =>
+    {
+        string used = "";
+        l.Patterns = () => (new List<string>(), new List<string> { "[Name] [C]" }); l.PatternUsed += (p, _) => used = p;
+        l.ToggleFull(); Until(() => r.ContainsFocus, "active");
+        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        Press(Keys.F2);
+        var title = r.Controls.OfType<FieldBox>().Single().Input;
+        title.Focus(); Pump(100);
+        Press(Keys.Down); Assert.AreEqual("[Name] [C]", title.Text);
+        Press(Keys.Enter); Pump(100);
+        Assert.IsTrue(File.Exists(Path.Combine(dir, "a 1.txt")), "renamed");
+        Assert.AreEqual("a 1", title.Text); Assert.AreEqual("[Name] [C]", used);
+        title.Focus(); Pump(100);
+        title.Text = "plan.md";
+        Press(Keys.Enter); Pump(100);
+        Assert.IsTrue(File.Exists(Path.Combine(dir, "plan.md"))); Assert.AreEqual("plan", title.Text);
+    });
+
     // The first step from the view hands the keys to the list, which goes on from file to file.
     [TestMethod] [DataRow(Keys.Right, Keys.Left)] [DataRow(Keys.Down, Keys.Up)] public void The_arrows_go_from_file_to_file_and_the_list_becomes_active(Keys on, Keys back) => WithPanels((l, r, _) =>
     {

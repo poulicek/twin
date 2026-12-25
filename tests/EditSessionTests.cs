@@ -258,6 +258,16 @@ public class EditSessionRenameTests
         var s = Many(E("a", true), E("b", true)); Type(s, "Trip [C]"); Assert.AreEqual(("Trip [C]", true), ((EditSession.RenameMany)s.Commit()).Remember);
         s = Many(E("a", true), E("b.txt")); Type(s, "Trip [C]"); Assert.AreEqual(("Trip [C]", false), ((EditSession.RenameMany)s.Commit()).Remember);
     }
+
+    [TestMethod] public void A_title_previews_without_the_ending_unless_it_changes()
+    {
+        var e = new Entry { Name = "a.txt", Stem = "a", Ext = "txt" };
+        var s = EditSession.TitleItem(new(new[] { e }, _ => @"C:\x", _ => @"C:\x\a.txt", () => null, new List<string>(), new List<string>()), "a");
+        s.Typed("[Name] [C]", 10, 0);
+        Assert.AreEqual(new EditSession.Preview("a", "a 1", false), s.View.Preview.Single());
+        s.Typed("[Name].md", 9, 0);
+        Assert.AreEqual(new EditSession.Preview("a.txt", "a.md", false), s.View.Preview.Single());
+    }
 }
 
 [TestClass]
