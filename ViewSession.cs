@@ -14,7 +14,7 @@ internal enum PanelView { List, Tiles, Notes }
 // What a key is to the list while the view is open. NotMine = the list's own key; Swallow = nothing happens.
 internal enum ViewKey { NotMine, Swallow, NewText, EditLarge, Close, Previous, Next, PageUp, PageDown, Top, Bottom }
 
-// Why Notes may begin or end. Commanded = enlarged by a button or the double click; Unenlarged = the width was shared anew without that;
+// Why Notes may begin or end. Commanded = enlarged by a key or the double click; Unenlarged = the width was shared anew without that;
 // Resized = the panels have a new width otherwise (the divider dragged, the window resized, a glide ended); Selected = the user has put the cursor on an item (or opened the view).
 internal enum NotesCause { Commanded, Unenlarged, Resized, Selected }
 
@@ -69,8 +69,6 @@ internal sealed class ViewSession
 
     // Only a text (or the offer of a new one) is enlarged, and whatever the notes show.
     public static bool CanEnlarge(FullKind shown, bool notes = false) => notes || shown is FullKind.Text or FullKind.New;
-    // The enlarge button: over what may be enlarged, and as long as the view is large (it can always be taken back).
-    public static bool OffersEnlarge(bool overOther, FullKind shown, bool enlarged) => overOther && (CanEnlarge(shown) || enlarged);
 
     // Which cursor moves select an item (and may begin Notes or a new text): by a key, a click or a typed name. Marking (Shift, Insert, Space) passes over items
     // and selects none.
@@ -107,8 +105,6 @@ internal sealed class ViewSession
         _enlargedForEdit = false;
         return back;
     }
-
-    public void EnlargedByHand() => _enlargedForEdit = false;
 
     // While the view is over the other panel the keys of the list work as usual (Shift + arrows mark, too); over this panel only the arrows move the hidden cursor.
     // textShown: the view shows the editor. cursor: what the item under the cursor shows.

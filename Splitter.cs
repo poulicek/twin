@@ -53,7 +53,7 @@ internal sealed class SplitRatio(double saved)
         else _left = enlarge();      // (null: there is nothing that may be)
     }
 
-    // Enlarged by the button or the double click, not dragged there.
+    // Enlarged by a key or the double click, not dragged there.
     public bool Commanded(bool left) => _left == left;
 
     public void Toggle(bool left)

@@ -55,7 +55,7 @@ public class SplitRatioTests
         s.Drag(1); Assert.IsTrue(s.Enlarged(true)); Assert.IsFalse(s.Commanded(true));
     }
 
-    // Enlarged by the button from a division of the user's own.
+    // Enlarged by command from a division of the user's own.
     [TestMethod] public void A_double_click_on_an_enlarged_view_ends_in_equal_widths()
     {
         var s = new SplitRatio(0.4);
