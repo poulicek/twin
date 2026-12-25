@@ -360,7 +360,7 @@ internal sealed partial class PaneView
         int y = Height - _statH;
         Gfx.Line(g, p.Stroke, Px(8), y, Width - Px(8), y);
         string text; Color col = p.Dim; bool isProps = false;
-        if (_busy > 0) { text = _msg.Length > 0 ? _msg : _busyText; col = p.AccentText; }
+        if (_busy > 0) { text = _msg.Length > 0 ? _msg : _downloads.Count > 0 ? _downloads.Values.Last().Text : _busyText; col = p.AccentText; }
         else if (_msg.Length > 0) { text = _msg; col = p.SelText; }
         else if (_results is { } found) { text = SearchStatus(found); col = p.AccentText; }
         else if (_qs.Length > 0) { text = "Search: " + _qs; col = p.AccentText; }

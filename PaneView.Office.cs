@@ -19,6 +19,38 @@ internal sealed partial class PaneView
             }
             catch { }      // (no address, or Office did not start: the copy below)
         }
-        OpenCopy("Downloading " + e.Name + "…", () => OnlineServices.Of(full).CopyToOpen(full, e.Time));
+        DownloadToOpen(e, full);
+    }
+
+    private readonly Dictionary<string, OpenDownload> _downloads = new(StringComparer.OrdinalIgnoreCase);      // on their way, by path
+
+    // The temporary copy, with its percent in the status line and in Windows' progress window; Esc or Cancel there stops it.
+    private async void DownloadToOpen(Entry e, string full)
+    {
+        if (_downloads.ContainsKey(full)) return;      // (Enter again while it is on its way)
+        var download = new OpenDownload(e.Name, () => { if (IsHandleCreated) try { BeginInvoke(() => Invalidate()); } catch (InvalidOperationException) { } });
+        _downloads.Add(full, download);
+        using var busy = Busy(download.Text);
+        try
+        {
+            var service = OnlineServices.Of(full);
+            var tmp = await ProgressWindow.Run(FindForm()?.Handle ?? Handle, ProgressWindow.Doing.Copying, OnlinePath.Parent(full), System.IO.Path.GetTempPath(), 1, window =>
+            {
+                download.Window = window;
+                using (OnlineTransport.Watch(download)) return service.CopyToOpen(full, e.Time);
+            });
+            if (download.Cancelled) throw new OperationCanceledException();      // (asked for after the last piece had arrived)
+            Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!);
+        }
+        catch (OperationCanceledException) { ShowMessage("Download cancelled"); }
+        catch (Exception ex) { ShowMessage(ex); }
+        finally { _downloads.Remove(full); Invalidate(); }
+    }
+
+    private bool StopDownloads()
+    {
+        if (_downloads.Count == 0) return false;
+        foreach (var d in _downloads.Values) d.Stop();
+        return true;
     }
 }
