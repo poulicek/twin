@@ -7,9 +7,9 @@ public sealed class OpenDownloadTests
     public void SaysThePercentAndTellsOnlyWhenTheWordsChange()
     {
         int told = 0; var d = new OpenDownload("a.rar", () => told++);
-        Assert.AreEqual("Downloading a.rar… (Esc cancels)", d.Text);
+        Assert.AreEqual("Downloading a.rar…", d.Text);
         d.Report(420, 1000); d.Report(421, 1000);
-        Assert.AreEqual("Downloading a.rar… 42 % (Esc cancels)", d.Text); Assert.AreEqual(1, told);
+        Assert.AreEqual("Downloading a.rar… 42 %", d.Text); Assert.AreEqual(1, told);
     }
 
     [TestMethod]
@@ -17,7 +17,7 @@ public sealed class OpenDownloadTests
     {
         var d = new OpenDownload("a.txt", () => { });
         d.Report(2048, 0);
-        Assert.AreEqual($"Downloading a.txt… {Native.FormatSize(2048)} (Esc cancels)", d.Text);
+        Assert.AreEqual($"Downloading a.txt… {Native.FormatSize(2048)}", d.Text);
     }
 
     private sealed class Window : IWorkProgress { public bool Cancelled { get; set; } public long Done; public void Report(long done, long total) => Done = done; }

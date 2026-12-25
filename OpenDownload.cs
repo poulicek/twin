@@ -20,5 +20,5 @@ internal sealed class OpenDownload(string name, Action changed) : IWorkProgress
 
     // the percent where the server says the size, else what has arrived
     private static string Words(string name, long done, long total) =>
-        "Downloading " + name + "…" + (total > 0 ? $" {done * 100 / total} %" : done > 0 ? " " + Native.FormatSize(done) : "") + " (Esc cancels)";
+        "Downloading " + name + "…" + (total > 0 ? $" {done * 100 / total} %" : done > 0 ? " " + Native.FormatSize(done) : "");
 }
