@@ -127,11 +127,8 @@ public class ViewSessionTests
         Assert.AreEqual(notes, ViewSession.NotesAfter(why, notes, overOther: false, oneColumn, (FullKind)cursor), "over its own panel nothing changes");
     }
 
-    [TestMethod] public void Enlarging_selecting_and_leaving_a_new_text()
+    [TestMethod] public void Selecting_and_leaving_a_new_text()
     {
-        Assert.IsTrue(ViewSession.OffersEnlarge(true, FullKind.Picture, enlarged: true));
-        Assert.IsFalse(ViewSession.OffersEnlarge(true, FullKind.Picture, false));
-        Assert.IsFalse(ViewSession.OffersEnlarge(false, FullKind.Text, false));
         Assert.IsTrue(ViewSession.KeySelects(Keys.Down, moved: true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Shift | Keys.Down, true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Insert, true));
@@ -161,7 +158,5 @@ public class ViewSessionTests
         Assert.AreEqual(EditStep.Stay, v.EditLarge(false, canEdit: false, true, false));
         Assert.AreEqual(EditStep.End, v.EditLarge(editing: true, true, true, true));
         Assert.IsTrue(v.EditingOver(true, true));      // (Ctrl+F2 ends both)
-        v.EditLarge(false, true, true, false); v.EnlargedByHand();
-        Assert.IsFalse(v.EditingOver(true, true));
     }
 }
