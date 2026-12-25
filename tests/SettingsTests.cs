@@ -20,6 +20,12 @@ public class SettingsTests
         pa.Remove(@"C:\one"); b.Refresh(); Assert.IsFalse(pb.IsFavorite(@"C:\one"));
     }
 
+    [TestMethod] public void The_file_is_written_as_the_plain_serializer_writes_it()
+    {
+        Load().Change(s => { s.Favorites.Add(@"C:\\Příliš <a>"); s.HotPaths["3"] = @"C:\hot"; s.OnlineMounts.Add(new() { Name = "A" }); s.FilePatterns.Add(new() { Text = "[Y]", Uses = 2, Last = new DateTime(2020, 1, 2, 3, 4, 5) }); });
+        Assert.AreEqual(System.Text.Json.JsonSerializer.Serialize(Load(), new System.Text.Json.JsonSerializerOptions { WriteIndented = true }), File.ReadAllText(_file));
+    }
+
     [TestMethod] public void A_damaged_file_is_put_aside()
     {
         File.WriteAllText(_file, "{ \"Favorites\": [ \"C:\\\\x\""); var s = Load();

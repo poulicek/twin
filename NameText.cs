@@ -31,8 +31,23 @@ internal static class NameText
         return t;
     }
 
+    // Runs are measured once: a name full of digits has many, and all names are drawn again at every step of the cursor. By font object (a new size is a new
+    // font), started anew when there are too many. Only the UI thread draws names.
+    private static readonly Dictionary<Font, Dictionary<string, int>> Widths = new(ReferenceEqualityComparer.Instance);
+    private static int _measured;
+    private const int MostMeasured = 20000;
+
     // Width of a run including a trailing space (a measure of text alone leaves it out).
-    private static int Wide(Graphics g, string run, Font f) => TextRenderer.MeasureText(g, run + "|", f, Size.Empty, Measure).Width - TextRenderer.MeasureText(g, "|", f, Size.Empty, Measure).Width;
+    private static int Wide(Graphics g, string run, Font f)
+    {
+        if (Widths.TryGetValue(f, out var known) && known.TryGetValue(run, out int w)) return w;
+        w = Measured(g, run, f);
+        if (++_measured > MostMeasured) { Widths.Clear(); _measured = 1; known = null; }
+        if (known == null) Widths[f] = known = new(StringComparer.Ordinal);
+        return known[run] = w;
+    }
+
+    private static int Measured(Graphics g, string run, Font f) => TextRenderer.MeasureText(g, run + "|", f, Size.Empty, Measure).Width - TextRenderer.MeasureText(g, "|", f, Size.Empty, Measure).Width;
 
     public static int Width(Graphics g, string text, Font f)
     {

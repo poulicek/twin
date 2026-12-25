@@ -34,7 +34,7 @@ internal sealed partial class PaneView
         if (now == _canTiles && notes == _canNotes) return;
         _canTiles = now; _canNotes = notes; SyncFwd();
     }
-    private bool Note(Entry e) => KindOf(e) == FullKind.Text;
+    private bool Note(Entry e) => FullView.IsText(e, _loc);
 
     // The view button: what it does is ViewSession's rule.
     public event Action<PaneView, Point>? ViewChoiceRequested;      // both fit: the window's menu asks

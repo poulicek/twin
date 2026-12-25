@@ -4,11 +4,19 @@ internal static class Program
 {
     private static void CleanTemp() { try { TempCopies.Default.CleanUp(Clip.Files); } catch { } }
 
+    // What the first window needs and any thread can load, while this one reads the settings.
+    private static void Warm()
+    {
+        new Thread(Ui.Warm) { IsBackground = true }.Start();
+        new Thread(ShellIcons.Warm) { IsBackground = true }.Start();
+    }
+
     [STAThread]
     private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
         if (Diagnostics.Run(args)) return;
+        Warm();
         // An unexpected error must never take the file manager down: log it, tell the user, keep running.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>

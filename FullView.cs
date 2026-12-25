@@ -11,10 +11,17 @@ internal static class FullView
     public static FullKind KindOf(Entry e, PaneLocation at, string? path = null, Thumbnails? thumbnails = null)
     {
         if (e.IsAdd) return at.TakesNewText ? FullKind.New : FullKind.Empty;
-        if (e is not { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } || at.Kind is not (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc)) return FullKind.Empty;
+        if (!Asked(e, at)) return FullKind.Empty;
+        if (IsText(e, at)) return FullKind.Text;
         var p = path ?? System.IO.Path.Combine(at.Path, e.Name);
-        return TextFile.Offers(e, p) ? FullKind.Text : (thumbnails ?? Thumbnails.Shared).Offers(e, p) ? FullKind.Picture : FullKind.Empty;
+        return (thumbnails ?? Thumbnails.Shared).Offers(e, p) ? FullKind.Picture : FullKind.Empty;
     }
+
+    // KindOf(...) == Text, without asking Windows for a thumbnail handler (the registry, for every kind of file): cheap enough for every item of a large folder.
+    public static bool IsText(Entry e, PaneLocation at) => Asked(e, at) && TextFile.Offers(e, e.Name);
+
+    private static bool Asked(Entry e, PaneLocation at) =>
+        e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false, IsAdd: false } && at.Kind is (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc);
 
     // Is there something to show (or to offer: a new text file).
     public static bool Opens(FullKind kind) => kind != FullKind.Empty;
