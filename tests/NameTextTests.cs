@@ -1,6 +1,6 @@
 namespace Twin.Tests;
 
-[TestClass]
+[TestClass, DoNotParallelize]      // (names are drawn on the UI thread only: what NameText remembers is not shared between threads)
 public class NameTextTests
 {
     private static string Show(string s) => string.Join("|", NameText.Runs(s).Select(r => (r.Digits ? "#" : "") + r.Text));
