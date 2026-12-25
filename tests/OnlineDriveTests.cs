@@ -257,6 +257,11 @@ public class OnlineDriveTests
 public static class AllTests
 {
     public static string NoSignIn = "";
-    [AssemblyInitialize] public static void Before(TestContext _) => OnlineAuth.StoreDir = NoSignIn = Directory.CreateTempSubdirectory("twin-nobody").FullName;
+    [AssemblyInitialize] public static void Before(TestContext context)
+    {
+        OnlineAuth.StoreDir = NoSignIn = Directory.CreateTempSubdirectory("twin-nobody").FullName;
+        // Tests beside each other hold every thread the pool starts with, and what they wait for in the background would get one only a second later.
+        ThreadPool.GetMinThreads(out _, out int io); ThreadPool.SetMinThreads(64, io);
+    }
     [AssemblyCleanup] public static void After() => Directory.Delete(NoSignIn, true);
 }

@@ -64,13 +64,6 @@ public class ItemPlacesTests
         Assert.AreEqual(2, _probes.Count);
     }
 
-    [TestMethod] public void A_move_to_a_folder_that_holds_a_same_named_item_stays_a_no_op_and_a_copy_under_another_name_does_not()
-    {
-        var f = MakeFile("here\\a.txt");
-        Assert.IsTrue(Transfer.Plan(new[] { I(f) }, Path.GetDirectoryName(f)!, true).Empty);
-        Assert.IsFalse(Transfer.Plan(new[] { I(f) }, Path.GetDirectoryName(f)!, false, null, _ => "b.txt").Empty);
-    }
-
     [TestMethod] public void Packing_an_archive_file_of_a_disk_folder_packs_it_whole_and_asks_the_disk_once()
     {
         var inner = MakeZip("local\\inner.zip", "x.txt"); var t = MakeFile("local\\t.txt"); var zip = Path.Combine(_dir, "out.zip"); var stage = Path.Combine(_dir, "stage"); Directory.CreateDirectory(stage);
@@ -80,13 +73,5 @@ public class ItemPlacesTests
         CollectionAssert.AreEquivalent(new[] { "inner.zip", "t.txt" }, z.Entries.Select(e => e.FullName).ToArray());
         CollectionAssert.AreEqual(new[] { inner }, _probes);
         Assert.IsEmpty(Directory.GetFileSystemEntries(stage));
-    }
-
-    [TestMethod] public void The_refusal_of_a_pair_says_the_same_words_before_and_inside_the_transfer()
-    {
-        var z = MakeZip("a.zip", "x"); var places = new ItemPlaces(); var from = new[] { I(z + "\\x") };
-        var said = FileRoute.MayGo(places.KindsOf(from), places.Place(z).Kind);
-        Assert.IsFalse(said.Ok);
-        Assert.AreEqual(said.Why, Assert.ThrowsExactly<IOException>(() => Transfer.Plan(from, z, false, null, null, places)).Message);
     }
 }

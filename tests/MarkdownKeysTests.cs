@@ -27,7 +27,7 @@ public class MarkdownKeysTests
     public void Plain_text_keeps_the_box_keys_but_Shift_Tab_and_Shift_Enter()
     {
         Assert.IsNull(Press("abc", 3, Keys.Enter));
-        Assert.IsNull(Press("abc", 3, Keys.Tab, 0) is "abc" ? "" : null);
+        Assert.IsNull(Press("abc", 1, Keys.Tab)); Assert.AreEqual("| abc\t| \t|\n|---|---|", Press("abc", 3, Keys.Tab));      // (behind a typed line: a table)
         Assert.IsNull(Press("abc", 1, Keys.Back));
         Assert.AreEqual("abc", Press("  abc", 4, Keys.Shift | Keys.Tab));
         Assert.AreEqual("a\nc", Press("abc", 1, Keys.Shift | Keys.Enter, 1));

@@ -27,7 +27,12 @@ public partial class TextEditorTests
             {
                 using var window = new Unseen { ClientSize = new Size(600, 500) };
                 editor.Size = window.ClientSize;
-                window.Controls.Add(editor); window.Show(); Wait(Task.Delay(300));
+                window.Controls.Add(editor); window.Show();
+                // what the links lead to is asked for in the background: wait until it is known
+                var files = System.Text.RegularExpressions.Regex.Matches(content, @"\]\(([^)]+)\)").Select(m => m.Groups[1].Value).Where(a => !a.StartsWith("http")).ToList();
+                int there = files.Count(a => a == PicFile);
+                Until(() => files.TrueForAll(a => a == PicFile || editor.Missing(a)) && editor.ThumbsShown.Count(t => !t.Seen.IsEmpty) == there, "the linked files are known");
+                Wait(Task.Delay(30));
                 test(editor, path);
             }, content, ext);
         }
@@ -36,12 +41,11 @@ public partial class TextEditorTests
 
     private static Point On(TextEditor e, string word) { var p = e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal) + 1); return new(p.X + 2, p.Y + 8); }
 
-    private const string Pic = "[pic](Attachments/twin-test.png)";
+    private const string PicFile = "Attachments/twin-test.png", Pic = $"[pic]({PicFile})";
 
     [TestMethod] public void A_thumbnail_stands_under_the_words_of_its_item_and_leads_to_the_file() => WithMedia((editor, _) =>
     {
         var box = editor.Input;
-        for (int i = 0; i < 100 && editor.ThumbsShown.Count < 4; i++) Wait(Task.Delay(50));      // (they come from the background)
         Assert.AreEqual(4, editor.ThumbsShown.Count);
         foreach (var (word, next, n) in new[] { ("pic", "- two", 0), ("two", "  - deep", 1), ("deep", "after", 2) })
         {
@@ -90,8 +94,10 @@ public partial class TextEditorTests
     {
         nint at = p.Y << 16 | p.X;
         Send(e.Input.Handle, 0x201, 1, at); Send(e.Input.Handle, 0x202, 0, at);
-        Wait(Task.Delay(SystemInformation.DoubleClickTime + 100));
+        Wait(Task.Delay(30));
     }
+    // A second click so soon after one that opened something would be a double click, which opens nothing.
+    private static void NoDoubleClick() => Wait(Task.Delay(SystemInformation.DoubleClickTime + 50));
 
     [TestMethod] public void A_click_opens_a_link_while_reading_and_a_thumbnail_always() => WithMedia((editor, _) =>
     {
@@ -102,8 +108,8 @@ public partial class TextEditorTests
         var thumb = editor.ThumbsShown.Single().Seen;
         ClickOn(editor, new(thumb.X + 20, thumb.Y + 20));
         Assert.AreEqual("twin-test.png", string.Join(",", opened));
-        editor.EndEditing(); Wait(Task.Delay(100));
-        ClickOn(editor, On(editor, "words"));
+        editor.EndEditing(); NoDoubleClick();
+        ClickOn(editor, On(editor, "words")); NoDoubleClick();
         ClickOn(editor, On(editor, "plain"));
         thumb = editor.ThumbsShown.Single().Seen;
         ClickOn(editor, new(thumb.X + 20, thumb.Y + 20));
@@ -120,7 +126,7 @@ public partial class TextEditorTests
             var files = new[] { "x 1.png", "y.pdf" }.Select(n => Path.Combine(dir, Guid.NewGuid().ToString("N") + n)).ToList();
             foreach (var f in files) { File.WriteAllText(f, "x"); made.Add(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileName(f))); }
             box.Select(box.Text.Length, 0);
-            Wait(editor.Attach(files.ConvertAll(Attachment.File))); Wait(Task.Delay(300));
+            Wait(editor.Attach(files.ConvertAll(Attachment.File))); Until(() => editor.ThumbsShown.Count > 0, "the picture is shown"); Wait(Task.Delay(30));
             var links = files.Select(f => LinkTarget.Write(Path.GetFileName(f))).ToList();
             Assert.AreEqual($"- one\n  {links[0]}\n  {links[1]}", box.Text);
             Assert.IsTrue(made.TrueForAll(File.Exists)); Assert.IsFalse(box.ReadOnly);
@@ -147,11 +153,10 @@ public partial class TextEditorTests
         try
         {
             File.WriteAllText(file, "x");
-            editor.LookAgain(); Wait(Task.Delay(700));
-            Assert.AreEqual(0, editor.MissingShown.Count);
+            editor.LookAgain(); Until(() => editor.MissingShown.Count == 0, "it has come");
         }
         finally { File.Delete(file); }
-        editor.LookAgain(); Wait(Task.Delay(700));
+        editor.LookAgain(); Until(() => editor.MissingShown.Count == 1, "it is gone again");
         Marked();
         Assert.IsFalse(editor.Changed);
     }, $"- [gone](twin-gone.txt) after\n- {Pic}\n- [web](http://x.org)");

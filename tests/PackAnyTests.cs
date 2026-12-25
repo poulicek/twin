@@ -37,17 +37,6 @@ public sealed class PackAnyTests
         Assert.IsEmpty(Directory.GetFileSystemEntries(stage));      // (nothing needed a copy first)
     }
 
-    [TestMethod] public void An_archive_file_on_the_disk_is_an_item_like_any_file()
-    {
-        var inner = Path.Combine(_dir, "local\\inner.zip"); Directory.CreateDirectory(Path.GetDirectoryName(inner)!);
-        using (var za = ZipFile.Open(inner, ZipArchiveMode.Create)) za.CreateEntry("x.txt");
-        var t = File_("local\\t.txt", "t"); var zip = Path.Combine(_dir, "out.zip"); var stage = Path.Combine(_dir, "stage"); Directory.CreateDirectory(stage);
-        Transfer.Pack(new[] { I(inner), I(t) }, stage, zip, _cloud);
-        using var z = ZipFile.OpenRead(zip);
-        CollectionAssert.AreEquivalent(new[] { "inner.zip", "t.txt" }, z.Entries.Select(e => e.FullName).ToArray());      // (the archive is packed whole, not opened)
-        Assert.IsEmpty(Directory.GetFileSystemEntries(stage));
-    }
-
     [TestMethod] public void Items_of_OneDrive_are_copied_to_the_stage_first()
     {
         File_("cloud\\Docs\\x.txt", "cloud"); File_("cloud\\Docs\\sub\\y.txt", "deep"); File_("cloud\\top.txt", "t");

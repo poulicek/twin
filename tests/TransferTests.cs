@@ -241,7 +241,7 @@ public sealed class TransferTests
     }
 
     [TestMethod]
-    public void AlreadyThere() { Make("cloud", "a.txt=1"); Assert.IsTrue(Transfer.Plan(Items("onedrive:\\", "a.txt"), "onedrive:\\", true, _cloud).Empty); }
+    public void AlreadyThere() { var local = Make("local", "a.txt=1"); Assert.IsTrue(Transfer.Plan(Items(local, "a.txt"), local, true).Empty); Make("cloud", "a.txt=1"); Assert.IsTrue(Transfer.Plan(Items("onedrive:\\", "a.txt"), "onedrive:\\", true, _cloud).Empty); }
 
     [TestMethod]
     public void AFolderIntoItself() { Make("cloud", "d\\sub\\a.txt=1"); var r = Go(Items("onedrive:\\", "d"), "onedrive:\\d\\sub", move: true); Assert.HasCount(1, r.Failed); Assert.AreEqual("d\\sub\\a.txt=1", Show(_dir + "\\cloud")); }
