@@ -86,13 +86,14 @@ internal sealed partial class TextEditor : Control
     // Shows the file from its top. The task ends when it is there.
     public async Task Open(string path)
     {
-        if (path != _path)
+        bool other = path != _path || _draft != null;      // (a file can have the name a new text stands under)
+        if (other)
         {
             CloseFind();
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
         Tell(Finish());
-        var folds = path == _path ? _folds : new();
+        var folds = other ? new() : _folds;
         int load = ++_load;
         bool book = EpubText.Is(path);
         _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;

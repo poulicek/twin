@@ -66,7 +66,7 @@ internal sealed partial class TextEditor
         {
             var l = lines[n];
             if (l.Hrefs.Length == 0 || _folds.Hidden(n)) continue;
-            bool table = l.Block == MdBlock.Table && l.Depth > 0;
+            bool table = l.InTable;
             var here = new List<MediaThumb>();
             foreach (var h in l.Hrefs)
             {
@@ -109,7 +109,7 @@ internal sealed partial class TextEditor
                 var l = _lines[n];
                 int start = _box.PlaceOf(l.Start).Y;
                 if (start > near.Bottom) { foreach (var t in line) t.Seen = Rectangle.Empty; continue; }
-                bool table = l.Block == MdBlock.Table && l.Depth > 0;
+                bool table = l.InTable;
                 // the line ends where the next one that is seen begins; its room is the last of it
                 int next = table ? RowUnder(_lines, n) : n + 1;
                 bool last = table && EndsTable(_lines, next);

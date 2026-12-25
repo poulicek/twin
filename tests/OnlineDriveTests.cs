@@ -159,6 +159,19 @@ public class OnlineDriveTests
         finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = AllTests.NoSignIn; OnlineAuth.Http = http; Directory.Delete(dir, true); }
     }
 
+    [TestMethod] public void A_sign_in_service_that_answers_with_an_error_page_is_no_connection()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-page").FullName; var http = OnlineAuth.Http;
+        File.WriteAllBytes(dir + "\\online.dat", System.Security.Cryptography.ProtectedData.Protect("r\nA"u8.ToArray(), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        OnlineAuth.StoreDir = dir;
+        try
+        {
+            OnlineAuth.Http = new HttpClient(new Fake((_, _) => new(HttpStatusCode.BadGateway) { Content = new StringContent("<html>Bad gateway</html>") }));
+            Assert.IsTrue(Assert.ThrowsExactly<OnlineException>(() => OnlineAuth.GetToken()).Offline);
+        }
+        finally { OnlineAuth.SignOut(); OnlineAuth.StoreDir = AllTests.NoSignIn; OnlineAuth.Http = http; Directory.Delete(dir, true); }
+    }
+
     [TestMethod] public void A_dragged_file_keeps_its_date()
     {
         var dir = Directory.CreateTempSubdirectory("twin-down").FullName;

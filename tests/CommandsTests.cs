@@ -121,6 +121,14 @@ public sealed class CommandsTests
         Assert.AreEqual("Ctrl+/", Commands.Key(Cmd.Terminal)); Assert.AreEqual(Cmd.Properties, Commands.Find(Keys.Alt | Keys.Enter));
     }
 
+    // 1920 x 1080 at 150 %: the room is smaller than the table, and nothing of it may be cut.
+    [TestMethod] public void F1_is_scaled_to_fit_the_screen()
+    {
+        var room = new Size(1860, 940);
+        float s = HelpDialog.Fit(1.5f, new Size(2140, 1180), room);
+        Assert.IsTrue(s < 1.5f && 2140 * s / 1.5f <= room.Width && 1180 * s / 1.5f <= room.Height, s.ToString());
+    }
+
     // Each column of F1 is as wide as its longest row: one long sentence pushes the last column off the screen.
     [TestMethod] public void Every_line_of_F1_is_short()
     {

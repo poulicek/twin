@@ -220,7 +220,7 @@ internal sealed partial class TextEditor
         return base.ProcessCmdKey(ref msg, keyData);
     }
 
-    private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { Block: MdBlock.Table, Depth: > 0 };
+    private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { InTable: true };
 
     private bool Plain => _markdown && Writable && _box.SelectionLength == 0;      // (no selection in Markdown)
     private static bool AltGr => (GetAsyncKeyState((int)Keys.RMenu) & 0x8000) != 0;

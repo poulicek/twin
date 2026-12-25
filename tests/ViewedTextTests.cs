@@ -52,6 +52,16 @@ public class ViewedTextTests
         Assert.AreEqual("", t.Path);
     }
 
+    // A file can have the very name a new text is offered under.
+    [TestMethod] public void A_file_of_the_name_of_an_offered_text_is_another_text()
+    {
+        var t = new ViewedText(); var d = Draft();
+        t.Offer(d);
+        Assert.IsTrue(t.Leaves(d.Key));
+        Assert.AreEqual(ViewedText.Step.Open, t.Show(d.Key, "1"));
+        Assert.IsNull(t.Draft);
+    }
+
     [TestMethod] public void A_rename_by_the_title_is_followed()
     {
         var t = new ViewedText();

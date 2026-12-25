@@ -105,8 +105,8 @@ internal sealed partial class TextEditor
         for (int i = 0; i < lines.Count; i++)
         {
             if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3 || _folds.Hidden(i)) continue;
-            var numbers = Enumerable.Range(i, lines.Count - i).TakeWhile(k => lines[k].Block == MdBlock.Table && lines[k].Depth > 0 && (k == i || lines[k].Depth != 3)).Where(k => lines[k].Depth != 2).ToList();
-            var rows = lines.Skip(i).TakeWhile((l, k) => l.Block == MdBlock.Table && l.Depth > 0 && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
+            var numbers = Enumerable.Range(i, lines.Count - i).TakeWhile(k => lines[k].InTable && (k == i || lines[k].Depth != 3)).Where(k => lines[k].Depth != 2).ToList();
+            var rows = lines.Skip(i).TakeWhile((l, k) => l.InTable && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
             var widths = new List<int>();
             foreach (var (row, n) in rows.Zip(numbers))
             {
@@ -169,7 +169,7 @@ internal sealed partial class TextEditor
     private void Paint(MdLine l, bool reveal, int room)
     {
         var p = Theme.P;
-        bool table = l.Block == MdBlock.Table && l.Depth > 0, rule = table && l.Depth == 2;
+        bool table = l.InTable, rule = table && l.Depth == 2;
         float size = rule ? 1f : l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence || l.Block == MdBlock.Table && !table;

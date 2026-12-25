@@ -46,6 +46,7 @@ internal sealed class SavedPlaces(Settings s)
     private static bool Gone(string path)
     {
         if (OnlinePath.Is(path) || Path.GetPathRoot(path) is not { Length: > 0 } root || !Directory.Exists(root)) return false;
+        if (ZipPath.Split(path) != null) return false;      // (a folder inside an archive that is there; not found inside shows as dimmed)
         try { File.GetAttributes(path); return false; }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return true; }
     }

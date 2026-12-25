@@ -361,6 +361,18 @@ internal static class GoogleDrive
         var top = Resolve(root); var who = Who(root);
         string? topId = top.Id == "root" ? Str(Get(Api + "files/root?fields=id", who), "id") : top.Target;
         var up = new Dictionary<string, (string? Parent, string Name)>();      // what is known of the folders above the hits
+        // Names as the folders list them: of several items of one name a hit must say which it is.
+        var listed = new Dictionary<string, Dictionary<string, string>>();      // folder id -> item id -> shown name
+        string Shown(string folder, string id, string plain)
+        {
+            if (!listed.TryGetValue(folder, out var names))
+            {
+                listed[folder] = names = new();
+                try { foreach (var k in Children(new Node(folder, folder, "", FolderMime, true, -1, default, null, null), who)) names[k.Id] = k.Name; }
+                catch (OnlineException ex) when (ex.Data["status"] is 403 or 404) { }      // not ours to list
+            }
+            return names.GetValueOrDefault(id, plain);
+        }
         string? page = null;
         var q = $"(name contains '{Q(text)}' or fullText contains '{Q(text)}') and trashed=false";
         do
@@ -368,12 +380,11 @@ internal static class GoogleDrive
             var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({Fields},parents)") + "&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
             if (j.TryGetProperty("files", out var files))
             {
-                var found = files.EnumerateArray().Select(v => (Node: ToNode(v), Parent: v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null)).ToList();
-                // hits of one name in one folder are numbered as that folder lists them
-                var shown = found.GroupBy(h => h.Parent ?? "").SelectMany(g => Numbered(g.Select(h => h.Node).ToList())).ToDictionary(n => n.Id);
-                foreach (var hit in found)
+                foreach (var v in files.EnumerateArray())
                 {
-                    var e = Make(shown[hit.Node.Id]); var parent = hit.Parent;
+                    var n = ToNode(v);
+                    string? parent = v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null;
+                    var folder = parent; var chain = new List<(string Id, string Name)>();      // the folders between `root` and the hit
                     var names = new List<string>(); bool below = false;
                     for (int guard = 0; parent != null && guard < 64; guard++)
                     {
@@ -384,10 +395,14 @@ internal static class GoogleDrive
                             catch (OnlineException ex) when (ex.Data["status"] is 403 or 404) { f = (null, ""); }      // not ours to see
                             up[parent] = f;
                         }
-                        names.Insert(0, f.Name); parent = f.Parent;
+                        chain.Insert(0, (parent, f.Name)); parent = f.Parent;
                     }
-                    e.Folder = below ? string.Join("\\", names) : "";
-                    if (below) yield return e;
+                    if (!below) continue;
+                    var above = topId!;
+                    foreach (var (id, plain) in chain) { names.Add(Shown(above, id, plain)); above = id; }
+                    var e = Make(n with { Name = Shown(folder!, n.Id, n.Name) });
+                    e.Folder = string.Join("\\", names);
+                    yield return e;
                 }
             }
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
@@ -424,7 +439,8 @@ internal static class GoogleDrive
         var dest = Writable(Resolve(destDir)); var who = Who(destDir);
         // the user was asked about replacing it; Drive lets two items have one name, so it goes to the trash only once the copy is there (never the item itself)
         var old = TryResolve(OnlinePath.Join(destDir, name)) is { IsDir: false } o && o.Id != src.Id ? o : null;
-        var drive = DriveName(name, src);
+        // a number added here is not the file's name
+        var drive = DriveName(src.Own != null && name == OnlinePath.Leaf(it.Path) ? src.Own : name, src);
         if (move)
         {
             var from = Resolve(OnlinePath.Parent(it.Path));

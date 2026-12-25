@@ -30,6 +30,12 @@ public class MarkdownHtmlTests
         Assert.AreEqual("<ul><li class=\"sign\">✅ a</li><li>b</li></ul>", Html("- ✅ a\n- b", true));
     }
 
+    [TestMethod] public void A_line_that_only_starts_like_a_table_keeps_its_pipes()
+    {
+        var html = MarkdownHtml.Of("|x| = y", 0, 7).Html;
+        Assert.IsFalse(html.Contains("<table"), html); StringAssert.Contains(html, "|x| = y");
+    }
+
     [TestMethod] public void Blocks_and_looks()
     {
         Assert.AreEqual("<h2>T</h2><p><b>b</b> <i>i</i> <s>s</s> <a href=\"http://x\">l</a></p>", Html("## T\n**b** *i* ~~s~~ [l](http://x)"));

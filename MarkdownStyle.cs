@@ -22,6 +22,8 @@ internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, 
     // Lines that look alike have equal keys (where they are does not matter).
     public string Key => $"{(int)Block}:{Depth}:{In}:{Text}";
     public MdHref[] Hrefs { get; init; } = [];
+    // A row of a real table. A line that only starts with "|" is MdBlock.Table too, and is shown as it is typed.
+    public bool InTable => Block == MdBlock.Table && Depth > 0;
 }
 
 // How Markdown source is shown formatted while it stays the very same text: for each line its kind and which stretches are marks, bold, italic, code or
@@ -145,7 +147,7 @@ internal static class MarkdownStyle
             runs.Add(new(m.Index, words.Index - m.Index, MdLook.Mark));
             runs.Add(new(words.Index, words.Length, MdLook.Link));
             runs.Add(new(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length, MdLook.Mark));
-            hrefs.Add(new(m.Index, m.Length, words.Index, words.Length, Title.Replace(m.Groups[2].Value.Trim(), "").TrimStart('<').TrimEnd('>')));
+            hrefs.Add(new(m.Index, m.Length, words.Index, words.Length, LinkTarget.Absolute(Title.Replace(m.Groups[2].Value.Trim(), "").TrimStart('<').TrimEnd('>'))));
             Blank(m.Index, words.Index - m.Index); Blank(words.Index + words.Length, m.Index + m.Length - words.Index - words.Length);
         }
         foreach (Match m in Bare.Matches(new string(rest)))
@@ -156,7 +158,7 @@ internal static class MarkdownStyle
             while (address.Length > 0 && (".,;:!?'*_~".Contains(address[^1]) || address[^1] == ')' && address.Count(c => c == ')') > address.Count(c => c == '('))) address = address[..^1];
             if (address.EndsWith("//", StringComparison.Ordinal) || address.Length < 5) continue;
             runs.Add(new(m.Index, address.Length, MdLook.Link));
-            hrefs.Add(new(m.Index, address.Length, m.Index, address.Length, address.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + address : address));
+            hrefs.Add(new(m.Index, address.Length, m.Index, address.Length, LinkTarget.Absolute(address)));
             Blank(m.Index, address.Length);
         }
         for (int pass = 0; pass < 3; pass++)      // (bold around italic: found one after the other)

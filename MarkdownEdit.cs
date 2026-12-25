@@ -31,7 +31,7 @@ internal static class MarkdownEdit
         int a = MarkdownStyle.LineIndex(text, start), b = MarkdownStyle.LineIndex(text, start + Math.Max(0, length - 1));
         var touched = lines.GetRange(a, b - a + 1);
         if (touched.Any(l => MarkdownStyle.IsCode(l.Block))) return false;
-        if (!touched.Any(l => l.Block == MdBlock.Table && l.Depth > 0)) return true;
+        if (!touched.Any(l => l.InTable)) return true;
         return cmd is MdCmd.Bold or MdCmd.Italic or MdCmd.Strike or MdCmd.Code or MdCmd.Link && !MarkdownStyle.Bar.IsMatch(text.Substring(start, length)) && a == b;
     }
 

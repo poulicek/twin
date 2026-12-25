@@ -24,9 +24,8 @@ internal static class TextFind
     }
 
     private static bool Seen(MdLine l, int at, string what) =>
-        !(InTable(l) && what.Contains('\t')) && !l.Runs.Any(r => (r.Look & (MdLook.Stays | MdLook.Bar)) != 0 && r.Start < at + what.Length && at < r.Start + r.Length);
+        !(l.InTable && what.Contains('\t')) && !l.Runs.Any(r => (r.Look & (MdLook.Stays | MdLook.Bar)) != 0 && r.Start < at + what.Length && at < r.Start + r.Length);
 
-    private static bool InTable(MdLine l) => l.Block == MdBlock.Table && l.Depth > 0;
 
     // The number of the first hit at or after `from`, or of the last one before it; past the end it goes on at the other one. -1 = there are none.
     public static int Next(List<int> hits, int from, bool back)
@@ -46,7 +45,7 @@ internal static class TextFind
         foreach (int at in hits)
         {
             while (lines != null && line + 1 < lines.Count && lines[line + 1].Start <= at) line++;
-            now.Append(text, done, at - done).Append(lines != null && InTable(lines[line]) ? Cell(with) : with);
+            now.Append(text, done, at - done).Append(lines != null && lines[line].InTable ? Cell(with) : with);
             done = at + length;
         }
         return new(start, done - start, now.ToString(), start + now.Length, 0);

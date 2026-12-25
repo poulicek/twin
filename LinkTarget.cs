@@ -8,6 +8,9 @@ internal enum LinkKind { None, Web, File, Other }
 // Where the address of a link in a Markdown text leads, and how the name of a file is written as one. Pure. Tests: tests/LinkTargetTests.cs.
 internal static class LinkTarget
 {
+    // "www.…" is an address of the web, also without its scheme (asked where links are read: MarkdownStyle).
+    public static string Absolute(string address) => address.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? "https://" + address : address;
+
     // `note`: the file the link is in (local or online); a relative address counts from its folder. A File's target is a full path of the same kind.
     public static (LinkKind Kind, string Target) Of(string address, string note)
     {

@@ -14,19 +14,22 @@ internal sealed class ViewedText
     public enum Step { Nothing, Open, Recheck }
 
     // Does showing `path` leave the file shown? (What is typed as its title is carried out first.)
-    public bool Leaves(string path) => path != _was && path != Path;
+    public bool Leaves(string path) => path != _was && (path != Path || Offered(path));
+
+    // A new text that is not made yet stands under a name a file of the list can have: that file is another text.
+    private bool Offered(string path) => Draft is { } d && d.Key == path && d.Path != d.Key && Path == d.Key;
 
     // The list's cursor is on `path`, of the version `stamp`: what the editor has to do for it.
     public Step Show(string path, string stamp)
     {
         if (path == _was) return Step.Nothing;      // (the list still has the text file that became the one shown)
         _was = "";
-        var step = path != Path ? Step.Open : stamp != _stamp ? Step.Recheck : Step.Nothing;
+        var step = path != Path || Offered(path) ? Step.Open : stamp != _stamp ? Step.Recheck : Step.Nothing;
         (Path, _stamp, Draft) = (path, stamp, null);      // (the list shows the file a new text became, or another one)
         return step;
     }
 
-    public void Offer(TextDraft draft) => (Draft, Path, _was, _stamp) = (draft, draft.Key, "", "");
+    public void Offer(TextDraft draft) => (Draft, Path, _was, _stamp, Titled) = (draft, draft.Key, "", "", "");
 
     // The first save has made the file of a new text. True = it is still the text shown.
     public bool Made(TextDraft draft, string path, out bool titled)

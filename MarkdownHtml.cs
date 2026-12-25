@@ -67,7 +67,7 @@ internal static class MarkdownHtml
                 case MdBlock.Code:
                     if (open != "pre") { Close(); html.Append($"<pre{Tight}>"); open = "pre"; } else html.Append('\n');
                     html.Append(Encode(words)); break;
-                case MdBlock.Table:
+                case MdBlock.Table when l.InTable:
                     if (open != "table") { Close(); html.Append("<table border=\"1\" style=\"border-collapse:collapse\">"); open = "table"; }
                     if (l.Depth == 2) break;      // (the rule line)
                     html.Append("<tr>");

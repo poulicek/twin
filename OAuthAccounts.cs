@@ -304,7 +304,10 @@ internal sealed class OAuthAccounts(OAuthProvider p)
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { throw new OnlineException($"No connection to the {p.SignInService} sign-in service", offline: true); }
         using (r)
         {
-            using var doc = JsonDocument.Parse(r.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            JsonDocument parsed;
+            try { parsed = JsonDocument.Parse(r.Content.ReadAsStringAsync().GetAwaiter().GetResult()); }
+            catch (JsonException) { throw new OnlineException($"No connection to the {p.SignInService} sign-in service", offline: true); }      // (an error page of something on the way)
+            using var doc = parsed;
             var root = doc.RootElement;
             if (!r.IsSuccessStatusCode)
             {

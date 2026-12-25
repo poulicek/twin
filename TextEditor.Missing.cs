@@ -32,7 +32,7 @@ internal sealed partial class TextEditor
                     Point from = _box.PlaceOf(l.Start + MarkAt(h)), to = _box.PlaceOf(l.Start + MarkAt(h) + MarkRoom);
                     if (from.Y < -height || from.Y > 2 * height) continue;
                     int size = Zoomed(12), room = to.Y == from.Y && to.X > from.X ? to.X - from.X : Zoomed(14);      // (else: the last one before a wrap)
-                    int pad = l.Block == MdBlock.Table && l.Depth > 0 ? Zoomed(Pad + (l.Depth == 3 ? TableMargin : 0)) : 0;
+                    int pad = l.InTable ? Zoomed(Pad + (l.Depth == 3 ? TableMargin : 0)) : 0;
                     int row = LetterRow(l.Block);
                     if (used == _missing.Count) { var made = new MissingMark { Enabled = false, Visible = false }; _missing.Add(made); _box.Controls.Add(made); }
                     var mark = _missing[used++];

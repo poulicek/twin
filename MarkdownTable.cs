@@ -35,7 +35,7 @@ internal static class MarkdownTable
     {
         if (!IsRow(lines[line])) return null;      // (most lines: no need to look at the whole text)
         var all = MarkdownStyle.Of(string.Join("\n", lines));
-        bool Row(int i) => all[i].Block == MdBlock.Table && all[i].Depth > 0;
+        bool Row(int i) => all[i].InTable;
         if (!Row(line)) return null;
         int a = line, b = line;
         while (all[a].Depth != 3) a--;

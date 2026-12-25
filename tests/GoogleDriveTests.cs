@@ -112,6 +112,8 @@ public class GoogleDriveTests
         string Text(string name) { using var s = new StreamReader(GoogleDrive.OpenRead(@"gdrive:\Docs\" + name)); return s.ReadToEnd(); }
         Assert.AreEqual("a (2).txt,a.txt", string.Join(",", GoogleDrive.Read(@"gdrive:\Docs", null).Select(e => e.Name)));
         Assert.AreEqual("OLD", Text("a.txt")); Assert.AreEqual("YOUNG", Text("a (2).txt"));
+        OnlineServices.Cloud.Copy(new OnlineItem(@"gdrive:\Docs\a (2).txt", false, default), @"gdrive:\", "a (2).txt", move: true);
+        StringAssert.Contains(_log.Last(x => x.StartsWith("PATCH ")), "\"name\":\"a.txt\"");      // the number is Twin's, not the file's name
         gone = true;
         Assert.AreEqual("YOUNG", Text("a (2).txt"));      // (a move of both goes on after the first is deleted)
     }
@@ -286,6 +288,18 @@ public class GoogleDriveTests
             u.Contains("/files/zz?") ? Ok("{\"id\":\"zz\",\"name\":\"Other\",\"mimeType\":\"" + Folder + "\"}") : Tree(u));
         var hits = OnlineServices.Of(@"gdrive:\Docs").Search(@"gdrive:\Docs", "x").ToList();
         Assert.AreEqual("x1.txt", string.Join(",", hits.Select(h => h.Name))); Assert.AreEqual("Sub", hits[0].Folder);
+    }
+
+    [TestMethod] public void A_hit_of_a_name_that_is_there_twice_leads_to_the_one_found()
+    {
+        string Made(string id, string name, int day, string mime = "text/plain") => F(id, name, mime).TrimEnd('}') + $",\"createdTime\":\"2024-01-0{day}T00:00:00Z\"}}";
+        string Hit(string file, string parent) => file.TrimEnd('}') + $",\"parents\":[\"{parent}\"]}}";
+        Answers((u, _) =>
+            u.Contains("fullText contains 'x'") ? Ok(Page(Hit(Made("young", "scan.pdf", 2), "d1"), Hit(Made("in", "x.txt", 1), "p2"))) :      // only the newer file, and one inside the newer folder
+            u.Contains("/files/p2?") ? Ok("{\"id\":\"p2\",\"name\":\"Photos\",\"mimeType\":\"" + Folder + "\",\"parents\":[\"d1\"]}") :
+            u.Contains("'d1' in parents") ? Ok(Page(Made("old", "scan.pdf", 1), Made("young", "scan.pdf", 2), Made("p1", "Photos", 1, Folder), Made("p2", "Photos", 2, Folder))) : Tree(u));
+        var hits = OnlineServices.Of(@"gdrive:\Docs").Search(@"gdrive:\Docs", "x").ToList();
+        Assert.AreEqual(@"scan (2).pdf|,x.txt|Photos (2)", string.Join(",", hits.Select(h => h.Name + "|" + h.Folder)));
     }
 
     [TestMethod] public void A_sign_in_without_the_Drive_permission_is_dropped()

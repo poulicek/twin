@@ -65,7 +65,7 @@ public class MarkdownStyleTests
     [DataRow("see [a b](http://x) and [c](d%20e.png \"title\")", "a b -> http://x ; c -> d%20e.png")] [DataRow("[a](b (1).png).", "a -> b (1).png")] [DataRow("[a](<b c>)", "a -> b c")]
     [DataRow("go to https://x.org/a_b_(c), or (www.y.org).", "https://x.org/a_b_(c) -> https://x.org/a_b_(c) ; www.y.org -> https://www.y.org")]
     [DataRow("[https://x.org](https://x.org)", "https://x.org -> https://x.org")] [DataRow("`https://x.org` https://", "")] [DataRow("**https://x.org**", "https://x.org -> https://x.org")]
-    [DataRow("- [a](b)", "a -> b")]
+    [DataRow("- [a](b)", "a -> b")] [DataRow("[site](www.y.org)", "site -> https://www.y.org")]
     public void Links_and_bare_addresses(string line, string links) => Assert.AreEqual(links, Links(line));
 
     [TestMethod] public void A_bare_address_has_no_marks_and_no_emphasis_in_it()

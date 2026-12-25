@@ -124,7 +124,7 @@ internal static class Attachments
         var links = names.Select(LinkTarget.Write).ToList();
         var lines = MarkdownStyle.Of(text);
         var l = lines[MarkdownStyle.LineIndex(text, start)];
-        if (links.Count < 2 || l is { Block: MdBlock.Table, Depth: > 0 }) return Put(string.Join(" ", links), 0);
+        if (links.Count < 2 || l is { InTable: true }) return Put(string.Join(" ", links), 0);
         var next = MarkdownEdit.NewLine(text, start).Text;
         // (a bullet, an emoji or a box to tick is no word yet: the first link goes behind it)
         var before = l.Text[..(start - l.Start)];

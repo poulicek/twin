@@ -54,7 +54,7 @@ internal sealed partial class TextEditor
     {
         if (!_markdown) return false;
         var lines = Lines(); int n = LineAt(lines, at); var l = lines[n];
-        return l.Block == MdBlock.Table && l.Depth > 0 && n != _revealed && l.Runs.Any(r => (r.Look & MdLook.Mark) != 0 && l.Start + r.Start < at + length && at < l.Start + r.Start + r.Length);
+        return l.InTable && n != _revealed && l.Runs.Any(r => (r.Look & MdLook.Mark) != 0 && l.Start + r.Start < at + length && at < l.Start + r.Start + r.Length);
     }
 
     // The stretch gets back the background it has without hits: the paper's, and that of code.

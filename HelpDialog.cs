@@ -128,13 +128,35 @@ internal sealed class HelpDialog : ThemedForm
         ApplyLayout();
     }
 
-    private int RowH => Px(22);
+    private float _s = 1;      // the display's scale, smaller when the whole table would not fit the screen
+    private int Z(int px) => (int)Math.Round(px * _s);
+    private int RowH => Z(22);
 
     private void ApplyLayout()
     {
         if (_ok == null) return;
-        float s = DeviceDpi / 96f;
-        _f = Ui.Font(13f * s); _keys = Ui.Font(12.5f * s, FontStyle.Bold); _title = Ui.Font(13f * s, FontStyle.Bold);
+        var wa = Screen.FromControl(this).WorkingArea;
+        var room = new Size(wa.Width - Px(40), wa.Height - Px(60));
+        _s = DeviceDpi / 96f;
+        var want = Measure();
+        // (text does not shrink exactly in step: asked again until it fits)
+        for (int i = 0; i < 4 && (want.Width > room.Width || want.Height > room.Height); i++)
+        {
+            _s = Fit(_s, want, room);
+            want = Measure();
+        }
+        want = new(Math.Min(want.Width, room.Width), Math.Min(want.Height, room.Height));
+        _ok.SetBounds(want.Width - Z(24) - Z(84), want.Height - Z(24) - Z(28) + Z(2), Z(84), Z(28));
+        if (ClientSize != want) ClientSize = want;
+    }
+
+    // The scale at which a table of this size fits the room.
+    internal static float Fit(float scale, Size needed, Size room) => scale * Math.Min(1f, Math.Min((float)room.Width / needed.Width, (float)room.Height / needed.Height)) * 0.99f;
+
+    // The fonts and columns at the scale, and the size the whole table takes.
+    private Size Measure()
+    {
+        _f = Ui.Font(13f * _s); _keys = Ui.Font(12.5f * _s, FontStyle.Bold); _title = Ui.Font(13f * _s, FontStyle.Bold);
         const TextFormatFlags m = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         _colW = new int[Columns.Length]; _keyW = new int[Columns.Length];
         for (int c = 0; c < Columns.Length; c++)
@@ -145,17 +167,10 @@ internal sealed class HelpDialog : ThemedForm
                 kw = Math.Max(kw, TextRenderer.MeasureText(k, _keys, Size.Empty, m).Width);
                 dw = Math.Max(dw, TextRenderer.MeasureText(d, _f, Size.Empty, m).Width);
             }
-            _keyW[c] = kw; _colW[c] = kw + Px(14) + dw;
+            _keyW[c] = kw; _colW[c] = kw + Z(14) + dw;
         }
-        int pad = Px(24), gap = Px(32);
-        int w = 2 * pad + _colW.Sum() + gap * (Columns.Length - 1);
         int rows = Columns.Max(col => col.Sum(sec => sec.Rows.Length + 2));
-        int h = pad + rows * RowH + Px(14) + Px(28) + pad;
-        var wa = Screen.FromControl(this).WorkingArea;
-        w = Math.Min(w, wa.Width - Px(40)); h = Math.Min(h, wa.Height - Px(60));
-        _ok.SetBounds(w - pad - Px(84), h - pad - Px(28) + Px(2), Px(84), Px(28));
-        var want = new Size(w, h);
-        if (ClientSize != want) ClientSize = want;
+        return new(2 * Z(24) + _colW.Sum() + Z(32) * (Columns.Length - 1), Z(24) + rows * RowH + Z(14) + Z(28) + Z(24));
     }
 
     protected override void OnResize(EventArgs e) { base.OnResize(e); ApplyLayout(); }
@@ -167,7 +182,7 @@ internal sealed class HelpDialog : ThemedForm
         base.OnPaint(e);
         var g = e.Graphics; var p = Theme.P;
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-        int pad = Px(24), gap = Px(32), x = pad;
+        int pad = Z(24), gap = Z(32), x = pad;
         for (int c = 0; c < Columns.Length; c++)
         {
             int y = pad;
@@ -175,11 +190,11 @@ internal sealed class HelpDialog : ThemedForm
             {
                 TextRenderer.DrawText(g, sec.Title, _title, new Rectangle(x, y, _colW[c], RowH), p.HeaderText, f);
                 y += RowH;
-                Gfx.Line(g, p.Stroke, x, y - Px(2), x + _colW[c], y - Px(2));
+                Gfx.Line(g, p.Stroke, x, y - Z(2), x + _colW[c], y - Z(2));
                 foreach (var (k, d) in sec.Rows)
                 {
-                    TextRenderer.DrawText(g, k, _keys, new Rectangle(x, y, _keyW[c] + Px(4), RowH), p.AccentText, f);
-                    int dx = x + _keyW[c] + Px(14);
+                    TextRenderer.DrawText(g, k, _keys, new Rectangle(x, y, _keyW[c] + Z(4), RowH), p.AccentText, f);
+                    int dx = x + _keyW[c] + Z(14);
                     TextRenderer.DrawText(g, d, _f, new Rectangle(dx, y, Math.Max(0, x + _colW[c] - dx), RowH), p.Text, f);
                     y += RowH;
                 }

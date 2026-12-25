@@ -81,8 +81,9 @@ public class SettingsTests
     [TestMethod] public void A_favorite_whose_folder_is_gone_is_removed()
     {
         var p = new SavedPlaces(Load()); var gone = Path.Combine(_dir, "gone"); p.Add(gone, "Old", PanelView.Tiles); p.Add(Path.Combine(_dir, "no.zip", "in"), null); p.Add(_dir, null);
-        var f = p.Favorites(); Assert.AreEqual(_dir, f.Single().Path); Assert.AreEqual(1, f[0].Number);
-        var saved = Load(); CollectionAssert.AreEqual(new[] { _dir }, saved.Favorites); Assert.IsFalse(saved.FavoriteNames.ContainsKey(gone)); Assert.IsFalse(saved.FavoriteTiles.Contains(gone));
+        var inZip = Path.Combine(TestFiles.Zip(Path.Combine(_dir, "a.zip"), "docs/x.txt"), "docs"); p.Add(inZip, null);      // a folder inside an archive is not on the disk, and still there
+        var f = p.Favorites(); CollectionAssert.AreEqual(new[] { _dir, inZip }, f.Select(x => x.Path).ToArray()); Assert.AreEqual(1, f[0].Number); Assert.IsTrue(f[1].There);
+        var saved = Load(); CollectionAssert.AreEqual(new[] { _dir, inZip }, saved.Favorites); Assert.IsFalse(saved.FavoriteNames.ContainsKey(gone)); Assert.IsFalse(saved.FavoriteTiles.Contains(gone));
     }
 
     [TestMethod] public void A_drive_that_does_not_answer_is_not_waited_for()
