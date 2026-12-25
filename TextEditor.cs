@@ -94,13 +94,19 @@ internal sealed partial class TextEditor : Control
         Tell(Finish());
         var folds = path == _path ? _folds : new();
         int load = ++_load;
-        _path = path; _markdown = TextFile.IsMarkdown(path); _loading = true;
+        bool book = EpubText.Is(path);
+        _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;
         ForgetThumbs();
         Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
         var before = Saves.After(path);
         var (doc, why, shown) = await Task.Run(async () =>
         {
             await before;
+            if (book)
+            {
+                var read = EpubText.Load(path);
+                return ((TextDocument?)null, read.Note.Length > 0 ? read.Note : "Book, read-only" + (read.Cut ? " · the beginning only" : ""), read.Text);
+            }
             var (doc, why) = TextDocument.Open(TextStores.For(path));
             if (doc != null) return (doc, "", doc.OriginalText);
             var file = TextFile.Load(path);      // (not edited here: its beginning is shown)
