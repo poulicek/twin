@@ -38,7 +38,7 @@ internal sealed partial class PaneView
     {
         _previewRect = Rectangle.Empty;
         string key = "", path = "";
-        var it = _viewer == null && Active && !InBox && !_edit.Visible && !InZip && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
+        var it = _viewer == null && Active && !InBox && !_edit.Visible && _cursor >= 0 && _cursor < _items.Count && _items.Count(e => e.Sel) < 2 ? _items[_cursor] : null;
         if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var ip && Thumbnails.Shared.Can(it, ip, Use.Card)) { path = ip; key = path + "|" + it.Time.Ticks; }
         if (key != _previewKey)
         {

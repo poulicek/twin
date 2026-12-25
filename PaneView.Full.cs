@@ -238,7 +238,7 @@ internal sealed partial class PaneView
         if (it == null) return true;      // (never: nothing to show is FullKind.Empty)
         var near = new List<(Entry E, string Path)>();
         foreach (int n in new[] { src._cursor + 1, src._cursor - 1 }) if (n >= 0 && n < src._items.Count) near.Add((src._items[n], src.PathOf(src._items[n])));
-        near.RemoveAll(t => src.KindOf(t.E) != FullKind.Picture);      // (only a picture is to be had ready)
+        near.RemoveAll(t => src.InZip || src.KindOf(t.E) != FullKind.Picture);      // (only a picture is to be had ready; an archive is not unpacked ahead)
         // A local picture's own size and orientation are read before its thumbnail is asked for, the neighbours' too: a thumbnail that arrives first
         // would pass for the picture's size.
         var unread = local ? near.Prepend((E: it, Path: path)).Where(t => t.E.Width == 0 && Media.Is(t.E)).ToList() : new();

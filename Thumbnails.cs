@@ -83,7 +83,7 @@ internal sealed class Thumbnails
     // May a thumbnail be asked for? Not when the card is switched off, not for files moved to slow storage or not on this disk (reading them would download them),
     // not for online files of a kind that has no picture.
     public bool Can(Entry e, string path, Use use) =>
-        (use != Use.Card || Enabled) && (OnlinePath.Is(path) ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.')) : Readable(path, e.Attr));
+        (use != Use.Card || Enabled) && !ArchivePreview.TooLarge(e, path) && (OnlinePath.Is(path) ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.')) : Readable(path, e.Attr));
 
     private static bool Readable(string path, FileAttributes a) =>
         path.Length > 3 && (a & FileAttributes.Directory) == 0 && ((a & FileAttributes.Offline) == 0 || (a & Recall) != 0);

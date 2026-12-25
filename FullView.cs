@@ -7,7 +7,7 @@ internal enum FullKind { Empty, Picture, Text, New }
 internal static class FullView
 {
     // The text of a file that is read for it (TextFile.Offers), else a thumbnail that may be asked for (Thumbnails.Offers), else Empty (also a file that
-    // reading would fetch). Nothing in an archive (there is no file). A further kind of view is added here.
+    // reading would fetch). A file in an archive is shown from a copy, up to ArchivePreview.MaxCopy. A further kind of view is added here.
     public static FullKind KindOf(Entry e, PaneLocation at, string? path = null, Thumbnails? thumbnails = null)
     {
         if (e.IsAdd) return at.TakesNewText ? FullKind.New : FullKind.Empty;
@@ -21,7 +21,7 @@ internal static class FullView
     public static bool IsText(Entry e, PaneLocation at) => Asked(e, at) && TextFile.Offers(e, e.Name);
 
     private static bool Asked(Entry e, PaneLocation at) =>
-        e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false, IsAdd: false } && at.Kind is (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc);
+        e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false, IsAdd: false } && at.Kind is (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc or LocationKind.Zip);
 
     // Is there something to show (or to offer: a new text file).
     public static bool Opens(FullKind kind) => kind != FullKind.Empty;

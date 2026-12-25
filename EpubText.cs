@@ -33,11 +33,12 @@ internal static class EpubText
                 }
                 return Read(copy, limit);
             }
+            path = ArchivePreview.Local(path);      // (a book inside an archive: its copy)
             if ((File.GetAttributes(path) & (FileAttributes)0x441000) == FileAttributes.Offline) return Instead("Not on this PC");
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return Read(s, limit);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { return Instead(ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OnlineException) { return Instead(ex.Message); }
     }
 
     // `limit`: about how many characters of the beginning are taken. The stream must seek.
