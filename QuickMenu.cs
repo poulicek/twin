@@ -138,7 +138,7 @@ internal static class QuickMenu
             Add(QuickAct.CopyPath, "Copy as path", Cmd.CopyPath);
             Add(QuickAct.Share, "Share", Cmd.Share);
             Line();
-            if (!targets.All(Commands.IsZip)) Add(QuickAct.Compress, "Compress to ZIP", Cmd.Compress);
+            if (!targets.All(Commands.IsArchive)) Add(QuickAct.Compress, "Compress to ZIP", Cmd.Compress);
             else
             {
                 Row(QuickAct.ExtractHere, "Extract here");

@@ -277,7 +277,7 @@ internal sealed class FileCommands
     public async void Extract(bool here, List<Entry>? only = null)
     {
         var src = _active();
-        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(Commands.IsZip).Select(src.PathOf).ToList();
+        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(Commands.IsArchive).Select(src.PathOf).ToList();
         bool inside = src.InZip; string? last = null;
         using var work = _work.Start("extracting"); using var busy = src.Busy("Extracting…");
         try

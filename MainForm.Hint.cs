@@ -75,7 +75,7 @@ internal sealed partial class MainForm
         var files = new List<HintOverlay.Row>
         {
             Row(Commands.Key(Cmd.Compress), "Compress to ZIP", Cmd.Compress),
-            Row(Commands.Key(Cmd.Extract), "Extract ZIP", Cmd.Extract),
+            Row(Commands.Key(Cmd.Extract), "Extract archive", Cmd.Extract),
             new("", "Selection"),
             new("A", "Select all", () => _active.SelectAllItems(true)),
             new("W", "Restore selection", _active.RestoreSelection),

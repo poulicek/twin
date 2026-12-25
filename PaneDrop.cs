@@ -31,7 +31,7 @@ internal sealed partial class PaneView
             var kind = it.IsUp ? DropRules.RowKind.Up : it.IsDir || it.IsDrive ? DropRules.RowKind.Folder : !InZip && !InOnline && Commands.IsZip(it) ? DropRules.RowKind.ArchiveFile : DropRules.RowKind.Other;      // (an archive file is a place files can be dropped on)
             r = new(kind, kind is DropRules.RowKind.Folder or DropRules.RowKind.ArchiveFile ? PathOf(it) : "");
         }
-        var place = DropRules.PlaceAt(new(_path, _loc.Parent, InResults, InZip, InOnline, _loc.Archive is { IsRoot: true }), r);
+        var place = DropRules.PlaceAt(new(_path, _loc.Parent, InResults, InZip, InOnline, _loc.Archive is { IsRoot: true }, _loc.ReadOnly), r);
         row = place.Dir == null ? NoDrop : place.OnRow ? i : WholePanel;
         return place;
     }

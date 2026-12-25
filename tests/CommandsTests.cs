@@ -18,6 +18,17 @@ public sealed class CommandsTests
     private static Situation[] Places(params Entry[] items) => new[] { S(@"C:\x", false, items), S(@"C:\x", true, items), S(Zip + @"\in", false, items), S(@"onedrive:\x", false, items), S("", false, Drive) };
     private static readonly string[] Why = { "", "Not available in search results", "Not available inside an archive", "Not available in OneDrive", "Not available on This PC" };
 
+    [TestMethod]
+    public void Nothing_of_a_read_only_archive_is_changed()
+    {
+        var rar = Path.Combine(Path.GetDirectoryName(Zip)!, "a.rar"); File.WriteAllBytes(rar, Array.Empty<byte>());
+        var inside = S(rar, false, File1) with { Other = Other };
+        foreach (var c in new[] { Cmd.Delete, Cmd.Paste, Cmd.Move }) Assert.AreEqual(new Answer(Can.Never, ArchiveFormats.ReadOnlyText), Commands.For(c, inside), c.ToString());
+        Assert.AreEqual(new Answer(Can.Yes), Commands.For(Cmd.Copy, inside));
+        Assert.AreEqual(new Answer(Can.NotNow, ArchiveFormats.ReadOnlyText), Commands.For(Cmd.Copy, Other with { Items = new[] { File1 }, Other = inside }));
+        Assert.AreEqual(DropRules.Kind.None, DropRules.PlaceAt(new(rar, @"C:\x", false, true, false, true, true), null).Kind);
+    }
+
     // y = yes, - = never; the five places in the order above
     [TestMethod]
     [DataRow(nameof(Cmd.New), "y--y-")] [DataRow(nameof(Cmd.Paste), "y-yy-")] [DataRow(nameof(Cmd.NewFile), "y----")]
@@ -54,7 +65,7 @@ public sealed class CommandsTests
     {
         string In(Situation s) => Commands.For(Cmd.Extract, s) is var a && a.Ok ? "yes" : a.Can + ": " + a.Why;
         CollectionAssert.AreEqual(new[] { "yes", "yes", "yes", "Never: Not available in OneDrive", "Never: Not available on This PC" }, Places(Pack).Select(In).ToArray());
-        Assert.AreEqual("NotNow: Select a .zip file first", In(S(@"C:\x", false, File1))); Assert.AreEqual("yes", In(S(Zip, false)));      // (inside one: that archive)
+        Assert.AreEqual("NotNow: Select an archive first", In(S(@"C:\x", false, File1))); Assert.AreEqual("yes", In(S(Zip, false)));      // (inside one: that archive)
         Assert.AreEqual("yes", In(S("", true, Pack)));      // found on all drives
     }
 

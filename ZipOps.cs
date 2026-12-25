@@ -2,27 +2,21 @@ using System.IO.Compression;
 
 namespace Twin;
 
-// ZIP archives as folders. A path inside an archive is the archive's path plus the inner path: "C:\a\b.zip\docs\x" (the
+// Archives as folders (ZIP read and changed, 7z and RAR only read: ArchiveFormats). A path inside an archive is the archive's path plus the inner path: "C:\a\b.zip\docs\x" (the
 // archive file is the "drive", inner folders use '\' on screen and '/' inside the archive).
 internal static class ZipPath
 {
     // Looks at the disk (an archive is a ".zip" file that exists); tests replace it to count the probes.
     internal static Func<string, bool> Exists = File.Exists;
 
-    // "C:\a\b.zip\x\y" -> ("C:\a\b.zip", "x/y"); null when no part of the path is an existing .zip file.
+    // "C:\a\b.zip\x\y" -> ("C:\a\b.zip", "x/y"); null when no part of the path is an existing archive file (ArchiveFormats).
     public static ArchiveAddress? Split(string path)
     {
-        if (path.Length < 5) return null;
-        int i = 0;
-        while ((i = path.IndexOf(".zip", i, StringComparison.OrdinalIgnoreCase)) >= 0)
+        for (int end = 1; end <= path.Length; end++)
         {
-            int end = i + 4;
-            if (end == path.Length || path[end] == '\\')
-            {
-                var z = path[..end];
-                try { if (Exists(z)) return new(z, ArchiveAddress.ToEntry(path[end..])); } catch { }
-            }
-            i = end;
+            if (end < path.Length && path[end] != '\\' || !ArchiveFormats.Named(path.AsSpan(0, end))) continue;
+            var z = path[..end];
+            try { if (Exists(z)) return new(z, ArchiveAddress.ToEntry(path[end..])); } catch { }
         }
         return null;
     }
@@ -37,7 +31,13 @@ internal static class ZipPath
 // dead while adding, the old list is still in the archive, and opening it again brings everything back.
 internal static class ZipOps
 {
-    // Every archive is opened here.
+    // Every archive is opened here: ZIP by .NET (and mended when an add was cut off), 7z and RAR by Windows' libarchive.
+    private static ArchiveSource Open(string zip)
+    {
+        if (ArchiveFormats.ReadOnly(zip)) return new PackedSource(zip);
+        return new ZipSource(OpenRead(zip));
+    }
+
     private static ZipArchive OpenRead(string zip)
     {
         try
@@ -67,6 +67,9 @@ internal static class ZipOps
     private static ZipArchiveEntry? Find(ZipArchive za, string name) =>
         za.Entries.LastOrDefault(x => N(x) == name) ?? za.Entries.LastOrDefault(x => string.Equals(N(x), name, StringComparison.OrdinalIgnoreCase));
 
+    private static ArchiveItem? Find(ArchiveSource a, string name) =>
+        a.Items.LastOrDefault(x => x.Name == name) ?? a.Items.LastOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+
     // Mark of the Web: a downloaded archive carries a Zone.Identifier stream; files extracted from it get the same stream
     // (like Explorer does), so SmartScreen and Office Protected View still treat them as coming from the internet.
     private static string? Zone(string zip)
@@ -76,19 +79,19 @@ internal static class ZipOps
 
     [System.Runtime.InteropServices.DllImport("ntdll.dll")] private static extern uint RtlComputeCrc32(uint initial, byte[] data, int size);      // the CRC of ZIP files (RtlCrc32 is another one)
 
-    private static void Put(ZipArchiveEntry en, string target, string? zone, Meter? meter = null)
+    private static void Put(ArchiveSource a, ArchiveItem en, string target, string? zone, Meter? meter = null)
     {
         var part = Transfer.Part(target);      // a damaged entry must not cost the file it was to replace
         try
         {
             uint crc = 0; long size = 0;
-            using (var from = en.Open()) using (var to = File.Create(part))
+            using (var from = a.Open(en)) using (var to = File.Create(part))
             {
                 var buf = new byte[1 << 17];
-                for (int n; (n = from.Read(buf)) > 0; size += n) { crc = RtlComputeCrc32(crc, buf, n); to.Write(buf, 0, n); meter?.Add(n); }
+                for (int n; (n = from.Read(buf)) > 0; size += n) { if (en.Crc != null) crc = RtlComputeCrc32(crc, buf, n); to.Write(buf, 0, n); meter?.Add(n); }
             }
-            if (size != en.Length || crc != en.Crc32) throw new InvalidDataException("Damaged in the archive");      // .NET does not check; moving would then delete the only good trace of it
-            try { File.SetLastWriteTime(part, en.LastWriteTime.DateTime); } catch { }
+            if (size != en.Length || en.Crc is { } expected && crc != expected) throw new InvalidDataException("Damaged in the archive");      // .NET does not check; moving would then delete the only good trace of it
+            try { File.SetLastWriteTime(part, en.Time); } catch { }
             File.Move(part, target, true);
         }
         catch { try { File.Delete(part); } catch { } throw; }
@@ -99,7 +102,7 @@ internal static class ZipOps
     public static bool HasFolder(string zip, string inner)
     {
         if (inner.Length == 0) return true;
-        try { using var za = OpenRead(zip); return za.Entries.Any(e => N(e).StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
+        try { using var a = Open(zip); return a.Items.Any(e => e.Name.StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)); } catch { return false; }
     }
 
     // What is at this path in the archive: 'd' a folder (also one the names only imply), 'f' a file, '-' nothing (also when it cannot be read).
@@ -108,12 +111,11 @@ internal static class ZipOps
         if (inner.Length == 0) return 'd';
         try
         {
-            using var za = OpenRead(zip); bool file = false;
-            foreach (var e in za.Entries)
+            using var a = Open(zip); bool file = false;
+            foreach (var e in a.Items)
             {
-                var n = N(e);
-                if (n.StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)) return 'd';
-                if (string.Equals(n, inner, StringComparison.OrdinalIgnoreCase)) file = true;
+                if (e.Name.StartsWith(inner + "/", StringComparison.OrdinalIgnoreCase)) return 'd';
+                if (string.Equals(e.Name, inner, StringComparison.OrdinalIgnoreCase)) file = true;
             }
             return file ? 'f' : '-';
         }
@@ -123,20 +125,20 @@ internal static class ZipOps
     // Which of these are in the archive (all of them when it cannot be read).
     public static List<(string Name, bool IsDir)> Still(string zip, List<(string Name, bool IsDir)> items)
     {
-        try { using var za = OpenRead(zip); return items.Where(i => i.IsDir ? za.Entries.Any(e => N(e).StartsWith(i.Name + "/", StringComparison.OrdinalIgnoreCase)) : Find(za, i.Name) != null).ToList(); }
+        try { using var a = Open(zip); return items.Where(i => i.IsDir ? a.Items.Any(e => e.Name.StartsWith(i.Name + "/", StringComparison.OrdinalIgnoreCase)) : Find(a, i.Name) != null).ToList(); }
         catch { return items; }
     }
 
     // Entries of one folder inside the archive (folders are implied by the entry names).
     public static List<Entry> Read(string zip, string inner, System.Text.RegularExpressions.Regex? filter)
     {
-        using var za = OpenRead(zip);
+        using var a = Open(zip);
         string prefix = inner.Length == 0 ? "" : inner + "/"; bool there = inner.Length == 0;
         var dirs = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         var files = new Dictionary<string, Entry>(StringComparer.Ordinal);
-        foreach (var en in za.Entries)
+        foreach (var en in a.Items)
         {
-            var full = N(en);
+            var full = en.Name;
             if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var rest = full[prefix.Length..]; there = true;
             if (rest.Length == 0) continue;
@@ -144,11 +146,11 @@ internal static class ZipOps
             if (s >= 0)
             {
                 var dn = rest[..s];
-                if (dn.Length > 0 && !dirs.ContainsKey(dn)) dirs[dn] = en.LastWriteTime.LocalDateTime;
+                if (dn.Length > 0 && !dirs.ContainsKey(dn)) dirs[dn] = en.Time;
                 continue;
             }
             if (filter != null && !filter.IsMatch(rest)) continue;
-            var e = new Entry { Size = en.Length, Time = en.LastWriteTime.LocalDateTime };
+            var e = new Entry { Size = en.Length, Time = en.Time };
             e.Rename(rest); files[rest] = e;
         }
         if (!there) throw new DirectoryNotFoundException("No longer in the archive: " + inner);
@@ -159,12 +161,12 @@ internal static class ZipOps
     // with a way to read it; Folder is relative to `inner` ('\\' separators). It returns false to stop. Without `sub` only the first level is seen.
     public static void Walk(string zip, string inner, bool sub, Func<Entry, Func<Stream>?, bool> visit)
     {
-        using var za = OpenRead(zip);
+        using var a = Open(zip);
         string prefix = inner.Length == 0 ? "" : inner + "/"; bool there = inner.Length == 0;
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var en in za.Entries)
+        foreach (var en in a.Items)
         {
-            var full = N(en);
+            var full = en.Name;
             if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
             var parts = full[prefix.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries); there = true;
             if (parts.Length == 0) continue;
@@ -174,13 +176,13 @@ internal static class ZipOps
             {
                 var at = string.Join('\\', parts, 0, i);
                 if (!dirs.Add(at.Length == 0 ? parts[i] : at + "\\" + parts[i])) continue;
-                var d = new Entry { Name = parts[i], Stem = parts[i], IsDir = true, Time = en.LastWriteTime.LocalDateTime, Folder = at };
+                var d = new Entry { Name = parts[i], Stem = parts[i], IsDir = true, Time = en.Time, Folder = at };
                 if (!visit(d, null)) return;
             }
             if (isDir || !sub && parts.Length > 1) continue;
-            var e = new Entry { Size = en.Length, Time = en.LastWriteTime.LocalDateTime, Folder = string.Join('\\', parts, 0, parts.Length - 1) };
+            var e = new Entry { Size = en.Length, Time = en.Time, Folder = string.Join('\\', parts, 0, parts.Length - 1) };
             e.Rename(parts[^1]);
-            if (!visit(e, () => en.Open())) return;
+            if (!visit(e, () => a.Open(en))) return;
         }
         if (!there) throw new DirectoryNotFoundException("No longer in the archive: " + inner);
     }
@@ -194,46 +196,59 @@ internal static class ZipOps
     }
 
     // Extracts files and folders (with everything below), each to Dir\Name; an existing file there is replaced. One answer for each: null = done,
-    // else what went wrong (the others are still extracted).
+    // else what went wrong (the others are still extracted). Where each file goes is settled first; they are then written in the order of the
+    // archive, so a solid one is unpacked only once.
     public static List<string?> Extract(string zip, IReadOnlyList<(string Entry, bool IsDir, string Dir, string Name)> items, IWorkProgress? progress = null)
     {
-        using var za = OpenRead(zip);
-        var zone = Zone(zip); var answers = new List<string?>();
-        var meter = new Meter(progress, items.Sum(i => i.IsDir ? za.Entries.Where(x => N(x).StartsWith(i.Entry + "/", StringComparison.OrdinalIgnoreCase)).Sum(x => x.Length) : Find(za, i.Entry)?.Length ?? 0));
-        foreach (var (entry, isDir, dir, name) in items)
+        using var a = Open(zip);
+        var zone = Zone(zip);
+        var work = new List<(int Item, ArchiveItem En, string To, string Label)>();
+        var first = new string?[items.Count]; var problems = new int[items.Count];
+        void Fail(int i, string problem) { first[i] ??= problem; problems[i]++; }
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < items.Count; i++)
+        {
+            var (entry, isDir, dir, name) = items[i];
             try
             {
-                meter.Check();
+                if (progress?.Cancelled == true) throw new OperationCanceledException("Cancelled");
                 var target = SafeTarget(dir, name);
-                if (isDir) ExtractFolder(za, entry + "/", target, zone, meter);
-                else { Directory.CreateDirectory(dir); Put(Find(za, entry) ?? throw new FileNotFoundException("No longer in the archive"), target, zone, meter); }
-                answers.Add(null);
+                if (!isDir) { Directory.CreateDirectory(dir); work.Add((i, Find(a, entry) ?? throw new FileNotFoundException("No longer in the archive"), target, "")); continue; }
+                Directory.CreateDirectory(target);
+                var prefix = entry + "/";
+                foreach (var same in a.Items.Where(x => x.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && x.Name.Length > prefix.Length).GroupBy(x => x.Name))
+                {
+                    var rel = same.Key[prefix.Length..];
+                    try
+                    {
+                        var to = SafeTarget(target, rel);
+                        if (rel.EndsWith('/')) { Directory.CreateDirectory(to); continue; }
+                        var into = Path.GetDirectoryName(to)!;
+                        Directory.CreateDirectory(into);
+                        if (!taken.Add(to)) { to = Path.Combine(into, Transfer.FreeName(Path.GetFileName(to), false, n => Path.Exists(Path.Combine(into, n)) || taken.Contains(Path.Combine(into, n)))); taken.Add(to); }
+                        work.Add((i, same.Last(), to, rel + ": "));
+                    }
+                    catch (Exception ex) { Fail(i, rel + ": " + ex.Message); }
+                }
             }
-            catch (Exception ex) { answers.Add(ex.Message); }
-        return answers;
-    }
-
-    private static void ExtractFolder(ZipArchive za, string prefix, string target, string? zone, Meter meter)
-    {
-        Directory.CreateDirectory(target);
-        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Transfer.Each(za.Entries.Where(x => N(x).StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && N(x).Length > prefix.Length).GroupBy(N).ToList(), same => same.Key[prefix.Length..], same =>
-        {
-            var en = same.Last(); var rel = same.Key[prefix.Length..];
-            var to = SafeTarget(target, rel);
-            if (rel.EndsWith('/')) { Directory.CreateDirectory(to); return; }
-            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            if (!taken.Add(to)) { to = Path.Combine(Path.GetDirectoryName(to)!, Transfer.FreeName(Path.GetFileName(to), false, n => Path.Exists(Path.Combine(Path.GetDirectoryName(to)!, n)))); taken.Add(to); }
-            Put(en, to, zone, meter);
-        });
+            catch (Exception ex) { Fail(i, ex.Message); }
+        }
+        var meter = new Meter(progress, work.Sum(w => w.En.Length));
+        var written = a.Watch(progress) ? null : meter;
+        foreach (var w in work.OrderBy(w => w.En.Index))
+            try { meter.Check(); Put(a, w.En, w.To, zone, written); }
+            catch (Exception ex) { Fail(w.Item, w.Label + ex.Message); }
+        return first.Select((p, i) => p == null || problems[i] == 1 ? p : p + $" (and {problems[i] - 1} more)").ToList();
     }
 
     // One file of the archive as a temporary copy (to open it with its program).
-    public static string CopyToOpen(string zip, string innerFile) =>
+    public static string CopyToOpen(string zip, string innerFile, IWorkProgress? progress = null) =>
         TempCopies.Default.ToOpen($"{zip}|{File.GetLastWriteTimeUtc(zip).Ticks}|{innerFile}", innerFile[(innerFile.LastIndexOf('/') + 1)..], target =>
         {
-            using var za = OpenRead(zip);
-            Put(Find(za, innerFile) ?? throw new FileNotFoundException(innerFile), target, Zone(zip));
+            using var a = Open(zip);
+            var en = Find(a, innerFile) ?? throw new FileNotFoundException(innerFile);
+            var meter = new Meter(progress, en.Length);
+            Put(a, en, target, Zone(zip), a.Watch(progress) ? null : meter);
         });
 
     // ---- changing an archive -----------------------------------------------------------------------------------------
@@ -272,9 +287,13 @@ internal static class ZipOps
         return (index, which(za).Select(e => index.Records[at[e]]).ToHashSet());
     }
 
+    // Only ZIP is written.
+    private static void Changeable(string zip) { if (ArchiveFormats.ReadOnly(zip)) throw new IOException(ArchiveFormats.ReadOnlyText); }
+
     // Adds files and folders under the given full names; replace = instead of the file of that name. Stopped or failed = the archive is as it was.
     public static void Add(string zip, IReadOnlyList<(string Path, string Name, bool Replace)> items, IWorkProgress? progress = null, Func<string, Stream>? open = null)      // open: tests
     {
+        Changeable(zip);
         var files = new List<(string Name, FileStream? File)>();
         try
         {
@@ -321,6 +340,7 @@ internal static class ZipOps
     // Removes files and folders (with everything below), given by their full names. Stopped = the ones not reached yet stay in the archive.
     public static void Delete(string zip, IReadOnlyList<(string Name, bool IsDir)> items, IWorkProgress? progress = null)
     {
+        Changeable(zip);
         OpenRead(zip).Dispose();
         using var fs = OpenToChange(zip);
         var (index, gone) = Look(fs, za => items.SelectMany(i =>
