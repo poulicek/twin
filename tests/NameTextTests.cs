@@ -25,4 +25,12 @@ public class NameTextTests
         Assert.AreEqual(NameText.Width(g, "202603 Usti", f), NameText.Width(g, "202611 Usti", f));
         Assert.AreEqual(NameText.Width(g, "000000", f), NameText.Width(g, "111111", f));
     }
+
+    [TestMethod] public void A_width_that_is_remembered_belongs_to_its_font()
+    {
+        using var bmp = new Bitmap(10, 10); using var g = Graphics.FromImage(bmp); using var small = Ui.Font(13); using var large = Ui.Font(26);
+        int s = NameText.Width(g, "IMG_20260102 a", small), l = NameText.Width(g, "IMG_20260102 a", large);
+        Assert.IsTrue(l > s * 3 / 2);
+        Assert.AreEqual(s, NameText.Width(g, "IMG_20260102 a", small)); Assert.AreEqual(l, NameText.Width(g, "IMG_20260102 a", large));
+    }
 }

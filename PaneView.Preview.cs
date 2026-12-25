@@ -6,16 +6,33 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     // ---- preview: the thumbnail of the file under the cursor (when the shell has one), a small card beside it ----
-    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 450 };
+    // The cursor rests: after AskAfter the picture is asked for (not for every file it runs over), after ShowAfter it is shown, or as soon as it is there.
+    private const int AskAfter = 100, ShowAfter = 250;
+    private readonly System.Windows.Forms.Timer _previewTimer = new();
+    private (Entry E, string Path)? _previewAsk;      // still to be asked for
     private string _previewKey = "";
     private bool _previewReady;
     private Rectangle _previewRect;
 
     private void InitPreview()
     {
-        _previewTimer.Tick += (_, _) => { _previewTimer.Stop(); _previewReady = true; Invalidate(); };
+        _previewTimer.Tick += (_, _) =>
+        {
+            _previewTimer.Stop();
+            if (_previewAsk is { } ask)
+            {
+                _previewAsk = null;
+                if (!ShapeUnknown(ask.E, ask.Path)) Thumbnails.Shared.For(ask.E, ask.Path, 0, Use.Card);
+                _previewTimer.Interval = ShowAfter - AskAfter; _previewTimer.Start();
+            }
+            else { _previewReady = true; Invalidate(); }
+        };
         Thumbnails.Shared.Loaded += () => { if (IsHandleCreated && (_previewReady || Tiles || _of != null)) Invalidate(); };
     }
+
+    // The shape of a local picture is still being read: its thumbnail could not be turned right. (Another listing of the file gets the shape that is known.)
+    private static bool ShapeUnknown(Entry e, string path) =>
+        e.Width == 0 && Media.Is(e) && !OnlinePath.Is(path) && !Thumbnails.Shared.Shape(e, path) && e.Width == 0;
 
     private void DrawPreview(Graphics g, Palette p)
     {
@@ -25,16 +42,16 @@ internal sealed partial class PaneView
         if (it is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && PathOf(it) is var ip && Thumbnails.Shared.Can(it, ip, Use.Card)) { path = ip; key = path + "|" + it.Time.Ticks; }
         if (key != _previewKey)
         {
-            _previewKey = key; _previewReady = false; _previewTimer.Stop();
+            _previewKey = key; _previewReady = false; _previewAsk = null; _previewTimer.Stop();
             if (key.Length > 0)
             {
-                _previewTimer.Start(); Thumbnails.Shared.Urgent(it!, path);      // (what was not had is asked for again now that the cursor came to it)
-                if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(path)) _ = Thumbnails.Shared.ReadShapes(new[] { (it, path) });      // (its shape and orientation, to turn a thumbnail made unturned)
+                _previewAsk = (it!, path); _previewTimer.Interval = AskAfter; _previewTimer.Start(); Thumbnails.Shared.Urgent(it!, path);      // (what was not had is asked for again now that the cursor came to it)
+                if (ShapeUnknown(it!, path)) _ = Thumbnails.Shared.ReadShapes(new[] { (it!, path) });      // (its shape and orientation, to turn a thumbnail made unturned)
             }
         }
         if (!_previewReady || key.Length == 0) return;
-        if (it!.Width == 0 && Media.Is(it) && !OnlinePath.Is(path)) return;      // (the shape is being read: a moment)
-        if (Thumbnails.Shared.For(it, path, 0, Use.Card) is not { } pic) return;
+        if (ShapeUnknown(it!, path)) return;      // (the shape is being read: a moment)
+        if (Thumbnails.Shared.For(it!, path, 0, Use.Card) is not { } pic) return;
         int bw = pic.Width, bh = pic.Height;
         int box = Px(150), pad = Px(6);
         double k = Math.Min(1.0, Math.Min((double)box / bw, (double)box / bh));
