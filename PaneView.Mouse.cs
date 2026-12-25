@@ -138,7 +138,7 @@ internal sealed partial class PaneView
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         EnsureVisible(); Invalidate();
-        if (selected) Selected();
+        if (selected) Selected(clicked: true);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

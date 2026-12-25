@@ -219,16 +219,17 @@ public class ViewFocusTests
         Assert.AreEqual("b.txt", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
     });
 
-    [TestMethod] public void The_row_of_a_new_text_is_edited_as_soon_as_the_cursor_is_on_it_and_Up_leaves_it() => WithPanels((l, r, dir) =>
+    [TestMethod] public void The_row_of_a_new_text_offers_a_button_and_a_click_or_Enter_starts_it() => WithPanels((l, r, dir) =>
     {
         l.OpenNotes(); Pump(100);
         l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);
-        Until(() => Editor(r).Visible && r.ContainsFocus, "edited");
-        Press(Keys.Up); Assert.IsTrue(l.Focused, "back in the list"); Assert.IsFalse(l.Current!.IsAdd);
+        Pump(200); Assert.IsTrue(l.Focused, "only offered"); Assert.IsFalse(TitleShown(r));
+        Press(Keys.Up); Assert.IsFalse(l.Current!.IsAdd);
         Assert.AreEqual(3, Directory.GetFiles(dir).Length, "nothing was made");
         var rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
         l.DebugClick(100, rowY + 10);
-        Until(() => Editor(r).Visible && r.ContainsFocus, "a click does the same");
+        Until(() => Editor(r).Visible && r.ContainsFocus, "a click starts it");
+        Press(Keys.Up); Assert.IsTrue(l.Focused, "back in the list"); Assert.IsFalse(l.Current!.IsAdd);
     });
 
     [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>
@@ -380,7 +381,7 @@ public class ViewFocusTests
     [TestMethod] public void On_the_row_of_Notes_a_new_text_has_its_title_typed_first() => WithPanels((l, r, dir) =>
     {
         File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");
-        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd);
+        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd); Press(Keys.Enter);
         Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
         var title = Title(r); Pump(700);
         Assert.IsTrue(title.ContainsFocus, "also a moment later"); Assert.AreEqual("", title.Text); Assert.IsTrue(l.Current!.IsAdd);
@@ -395,9 +396,9 @@ public class ViewFocusTests
 
     [TestMethod] public void A_new_text_left_empty_makes_no_file_and_one_left_at_once_is_still_made() => WithPanels((l, r, dir) =>
     {
-        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Until(() => TitleShown(r), "offered"); l.CloseFull(); Pump(300);
+        l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered"); l.CloseFull(); Pump(300);
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
-        l.Focus(); l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
+        l.Focus(); l.OpenNotes(); Pump(100); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
         Editor(r).Input.SelectedText = "kept"; l.CloseFull();
         Until(() => Holds(Path.Combine(dir, "New text file.txt"), "kept"), "saved on closing");
     });

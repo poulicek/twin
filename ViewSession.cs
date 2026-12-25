@@ -76,6 +76,8 @@ internal sealed class ViewSession
     // and selects none.
     public static bool KeySelects(Keys key, bool moved) => moved && (key & Keys.Shift) == 0 && (key & Keys.KeyCode) is not (Keys.Insert or Keys.Space);
     public static bool ClickSelects(bool moved, bool onNewRow, bool marking) => !marking && (moved || onNewRow);      // (the row of a new text, clicked again, is edited again)
+    // The row of a new text: a click on it starts the text at once; the cursor moved there otherwise (keys, a typed name, F3) only shows the button that does.
+    public static bool EditsNewAtOnce(bool onNewRow, bool clicked) => onNewRow && clicked;
     // Up in the title of a new text: with nothing typed the last row of Notes does not hold the cursor.
     public static bool UpLeavesDraft(bool onNewRow, bool untitled, bool titleEmpty) => onNewRow && untitled && titleEmpty;
 

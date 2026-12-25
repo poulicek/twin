@@ -32,12 +32,12 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // The user has put the cursor somewhere. Over a text a list that has room for the names only is that of Notes; the row that offers a new text is edited at once.
-    private void Selected()
+    // The user has put the cursor somewhere. Over a text a list that has room for the names only is that of Notes; the row that offers a new text is edited at once when clicked.
+    private void Selected(bool clicked = false)
     {
         if (_viewer is not { } v) return;
         NotesBy(NotesCause.Selected, v != this);
-        if (Current is { IsAdd: true }) NewText();      // (the row of a new text is edited at once)
+        if (ViewSession.EditsNewAtOnce(Current is { IsAdd: true }, clicked)) NewText();
     }
 
     private void OpenView()

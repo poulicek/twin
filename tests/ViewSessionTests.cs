@@ -138,6 +138,9 @@ public class ViewSessionTests
         Assert.IsFalse(ViewSession.KeySelects(Keys.Space, true));
         Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
         Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
+        Assert.IsTrue(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: true));
+        Assert.IsFalse(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: false));
+        Assert.IsFalse(ViewSession.EditsNewAtOnce(onNewRow: false, clicked: true));
         Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));
         Assert.IsFalse(ViewSession.UpLeavesDraft(true, true, titleEmpty: false));
     }
