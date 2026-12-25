@@ -12,7 +12,7 @@ internal static class DropRules
     public enum Doer { Nobody, Shell, Transfer, ArchiveAdd }      // the shell's drop target of the folder / Twin's transfer (OneDrive, Drive) / Twin adds disk files to an archive
 
     // The panel: where it is. Parent = the folder above (null: none, "" = This PC). AtArchiveRoot: in an archive at its top (above it is a folder of the disk).
-    public readonly record struct PanelFacts(string Path, string? Parent, bool InResults, bool InZip, bool InOnline, bool AtArchiveRoot);
+    public readonly record struct PanelFacts(string Path, string? Parent, bool InResults, bool InZip, bool InOnline, bool AtArchiveRoot, bool ReadOnly = false);
     // A row under the pointer; Path is what the row opens (folder, drive, archive file); not needed for the others.
     public readonly record struct DropRow(RowKind Kind, string Path = "");
     // The place a drop would go to: Dir is null when none is possible; OnRow: the highlighted row (else the whole panel).
@@ -46,6 +46,7 @@ internal static class DropRules
     // a row of anything else is the panel's own place. This PC and search results are no place of their own.
     public static DropPlace PlaceAt(PanelFacts p, DropRow? row)
     {
+        if (p.ReadOnly) return DropPlace.None;      // (7z, RAR: nothing goes in)
         if (row is { } r)
         {
             string? dir = r.Kind switch

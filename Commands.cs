@@ -148,6 +148,9 @@ internal static class Commands
         if (c == Cmd.Compare && s.Other is { } o && Place(d.Not, o) is { } there) return new(Can.Never, there + " (the other panel)");
         if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)
         if (d.TwoPanels && s.Other == null) return new(Can.Never, "Only with two panels");
+        // nothing of a 7z or RAR archive is changed: not by deleting, pasting or moving out, and nothing goes into one
+        if (c is Cmd.Delete or Cmd.Paste or Cmd.Move && s.At.ReadOnly) return new(Can.Never, ArchiveFormats.ReadOnlyText);
+        if (c is Cmd.Copy or Cmd.Move && s.Other is { At.ReadOnly: true }) return new(Can.NotNow, ArchiveFormats.ReadOnlyText);
 
         if (d.On == On.Items && s.Items.Count == 0 || d.On == On.Cursor && s.Cursor == null) return new(Can.NotNow, "Select an item first");
         if (c is Cmd.Copy or Cmd.Move && s.Other is { } to)
@@ -156,12 +159,13 @@ internal static class Commands
             if (to.At.Kind == LocationKind.ThisPc) return new(Can.NotNow, "Open a folder in the other panel first");
         }
         if (c == Cmd.Edit && s.Cursor!.IsDir) return new(Can.NotNow, "Select a file first");
-        if (c == Cmd.Extract && s.At.Kind != LocationKind.Zip && !s.Items.Any(IsZip)) return new(Can.NotNow, "Select a .zip file first");
+        if (c == Cmd.Extract && s.At.Kind != LocationKind.Zip && !s.Items.Any(IsArchive)) return new(Can.NotNow, "Select an archive first");
         if (c == Cmd.Paste && !s.Clipboard) return new(Can.NotNow, "Nothing to paste");
         return new(Can.Yes);
     }
 
-    public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);
+    public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);      // files can be added to it
+    public static bool IsArchive(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && ArchiveFormats.Named(e.Name);      // opens as a folder
 
     private static string? Place(Not not, Situation s)
     {

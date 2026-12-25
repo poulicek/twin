@@ -34,7 +34,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.Refresh), "Refresh"),
                 (Commands.Key(Cmd.Filter), "Filter"),
                 (Commands.Key(Cmd.Compare), "Compare folders"),
-                ($"{Commands.Key(Cmd.Compress)} · {Commands.Key(Cmd.Extract)}", "Compress to ZIP · extract ZIP"),
+                ($"{Commands.Key(Cmd.Compress)} · {Commands.Key(Cmd.Extract)}", "Compress to ZIP · extract ZIP, 7z, RAR"),
                 (Commands.Key(Cmd.DirSizes), "Folder sizes"),
                 ("Ctrl+T", "Link target"),
                 (Commands.Key(Cmd.DriveInfo), "Drive info"),

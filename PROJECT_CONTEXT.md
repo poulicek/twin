@@ -62,6 +62,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 - Right-click = Twin's short menu (`ShowQuick`), Shift+right-click / Shift+F10 = the Explorer menu (`ShellMenu.cs`; the owner forwards the menu messages from `WndProc`).
 - **Share**: items in a synced OneDrive folder use OneDrive's own menu command, others the WinRT share sheet. `IDataTransferManagerInterop` derives from IUnknown and is called through raw vtable slots.
 - **Edit** runs the shell verb "edit", else a normal open, or "Open with" for programs and scripts (`Native.Runs`).
+- **7z and RAR are read-only** (`ArchiveFormats.ReadOnly`): `Commands` refuses delete, paste and move there, `DropRules` takes no drop, `ZipOps` refuses to write. Password-protected ones cannot be read (libarchive). Not handled: split archives (`.part1.rar`). Dragging many files out of a solid archive is slow: each is fetched on its own.
 - **Dragging out**: the shell makes the data object (`ShellDrag.cs`); never build a FileDrop list by hand. **Dropping in** is handed to the shell's drop target of the folder under the mouse, so its rules apply; Twin itself refuses moving into the same folder or a folder into itself, and adds files to an archive (an open one: the folder shown, or the folder row under the mouse; in a folder: a `.zip` row, never the archive onto itself: `DropRules.PlaceAt` / `Decide`; `..` above the archive's top and file rows count as the folder shown).
 - `Properties` uses `SHObjectProperties`; ShellExecuteEx fails for the profile folder.
 

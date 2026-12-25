@@ -5,7 +5,7 @@ A dual-pane file manager: each panel shows one place and works on the items in i
 ## Language
 
 **Place**:
-What a panel can show: This PC, a folder, a ZIP archive or a folder of an online service.
+What a panel can show: This PC, a folder, an archive (ZIP; 7z and RAR read-only) or a folder of an online service.
 _Avoid_: location, directory, source
 
 **Online service**:

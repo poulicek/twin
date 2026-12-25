@@ -26,6 +26,9 @@ internal sealed class PaneLocation
         : ZipPath.Split(path) is { } zip ? new(path, LocationKind.Zip, zip)
         : new(path, LocationKind.Folder, null);
 
+    // Inside a 7z or RAR archive.
+    public bool ReadOnly => Archive?.ReadOnly == true;
+
     // Two paths naming the same folder (a trailing '\' and the case do not matter).
     public static bool Same(string a, string b) => string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 

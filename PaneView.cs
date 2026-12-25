@@ -453,11 +453,11 @@ internal sealed partial class PaneView : Control
         if (e.IsAdd) { NewText(); return; }
         var full = PathOf(e);
         // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
-        if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsZip(e))) LeaveView();
+        if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsArchive(e))) LeaveView();
         if (e.IsDir) { Navigate(full, ".."); return; }
         if (InOnline) { OpenOnlineFile(e, full); return; }
-        if (!InZip && Commands.IsZip(e)) { Navigate(full, ".."); return; }
-        if (ZipInfo is { } zi) { var inner = zi.EntryOf(e); OpenCopy("Extracting " + e.Name + "…", () => ZipOps.CopyToOpen(zi.Zip, inner)); return; }
+        if (!InZip && Commands.IsArchive(e)) { Navigate(full, ".."); return; }
+        if (ZipInfo is { } zi) { ExtractToOpen(e, full, zi); return; }
         try { Native.Open(full, _path); }
         catch (Exception ex) { ShowMessage(ex); }
     }
