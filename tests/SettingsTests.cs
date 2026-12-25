@@ -69,10 +69,20 @@ public class SettingsTests
         p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteNotes.Contains(@"C:\docs"));
     }
 
-    [TestMethod] public void A_missing_favorite_keeps_its_number()
+    // a drive letter nothing is mounted on: what is there may come back
+    private static string Unplugged() => Enumerable.Range('D', 23).Select(c => (char)c + @":\").First(r => !Environment.GetLogicalDrives().Contains(r));
+
+    [TestMethod] public void A_favorite_on_a_drive_that_is_away_keeps_its_number()
     {
-        var p = new SavedPlaces(Load()); p.Add(Path.Combine(_dir, "gone"), null); p.Add(_dir, null);
-        var f = p.Favorites(); Assert.IsFalse(f[0].There); Assert.IsTrue(f[1].There); Assert.AreEqual(2, f[1].Number); Assert.AreEqual(_dir, p.FavoriteAt(2));
+        var p = new SavedPlaces(Load()); var away = Unplugged() + "work"; p.Add(away, null); p.Add(@"onedrive:\*nobody@example.com\x", null); p.Add(_dir, null);
+        var f = p.Favorites(); Assert.HasCount(3, f); Assert.IsFalse(f[0].There); Assert.IsFalse(f[1].There); Assert.IsTrue(f[2].There); Assert.AreEqual(3, f[2].Number); Assert.AreEqual(_dir, p.FavoriteAt(3));
+    }
+
+    [TestMethod] public void A_favorite_whose_folder_is_gone_is_removed()
+    {
+        var p = new SavedPlaces(Load()); var gone = Path.Combine(_dir, "gone"); p.Add(gone, "Old", PanelView.Tiles); p.Add(Path.Combine(_dir, "no.zip", "in"), null); p.Add(_dir, null);
+        var f = p.Favorites(); Assert.AreEqual(_dir, f.Single().Path); Assert.AreEqual(1, f[0].Number);
+        var saved = Load(); CollectionAssert.AreEqual(new[] { _dir }, saved.Favorites); Assert.IsFalse(saved.FavoriteNames.ContainsKey(gone)); Assert.IsFalse(saved.FavoriteTiles.Contains(gone));
     }
 
     [TestMethod] public void A_drive_that_does_not_answer_is_not_waited_for()

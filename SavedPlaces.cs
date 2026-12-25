@@ -2,6 +2,7 @@ namespace Twin;
 
 // The places the user has saved: home (Ctrl+;), the hot paths (Ctrl+1..9) and the favorites (Ctrl+Shift+1..9), of every kind a panel can show.
 // A saved place stays what it is when it cannot be reached at the moment (a drive is unplugged): it keeps its number and is only shown as missing.
+// A favorite whose folder is gone from a drive that is there is removed when the favorites are listed (the ones after it move up).
 internal sealed class SavedPlaces(Settings s)
 {
     public sealed record Favorite(int Number, string Path, string Name, bool There);      // Number: 1 = the first one
@@ -41,8 +42,18 @@ internal sealed class SavedPlaces(Settings s)
 
     public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
 
+    // Surely deleted: the drive answers and the folder (or the archive it is in) is not there. An online place is never asked.
+    private static bool Gone(string path)
+    {
+        if (OnlinePath.Is(path) || Path.GetPathRoot(path) is not { Length: > 0 } root || !Directory.Exists(root)) return false;
+        try { File.GetAttributes(path); return false; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return true; }
+    }
+
     public List<Favorite> Favorites()
     {
+        var all = s.Favorites.ToList();
+        foreach (var (path, gone) in all.Zip(Promptly.Ask(all, Gone, late: false, failed: false))) if (gone) Remove(path);
         var paths = s.Favorites.ToList(); var there = There(paths);
         return paths.Select((p, i) => new Favorite(i + 1, p, Places.NameOf(p), there[i])).ToList();
     }

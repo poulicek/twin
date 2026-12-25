@@ -26,6 +26,12 @@ public class AddressRowTests
         Assert.IsFalse(Place(183, forward: true, before: without).Forward); Assert.IsTrue(Place(184, forward: true, before: without).Forward);
     }
 
+    [TestMethod] public void A_narrow_bar_opens_no_box_but_keeps_one_that_is_open()
+    {
+        var narrow = Place(200, narrow: true); var wide = Place(400);
+        Assert.IsFalse(narrow.Opens(searching: false)); Assert.IsTrue(narrow.Opens(searching: true)); Assert.IsTrue(wide.Opens(searching: false));
+    }
+
     [TestMethod] public void Nothing_overlaps_in_the_narrowest_panel()      // (116 px: the splitter at its end in the smallest window with two panels)
     {
         var r = Place(116, forward: true, view: true, narrow: true);

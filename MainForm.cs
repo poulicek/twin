@@ -292,10 +292,10 @@ internal sealed partial class MainForm : ThemedForm
         Invalidate(true);
     }
 
-    // Preset folders (Home, Downloads, Documents, AppData…) already have shortcuts and cannot be favourites.
+    // Preset folders (Home, Downloads, Documents…) already have shortcuts and cannot be favourites.
     private static bool IsPreset(string path)
     {
-        return Places.Quick().Concat(Places.Extra()).Any(x => PaneLocation.Same(x.Path, path));
+        return Places.Quick().Any(x => PaneLocation.Same(x.Path, path));
     }
 
     private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) OpenFavorite(_active, p); else _active.ShowMessage("No favorite on this key"); }
@@ -516,7 +516,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.PlacesRight: ShowPlaces(_maxPane ? _active : _r); break;
             case Cmd.Places: ShowPlaces(_active); break;
             case Cmd.ChangeDir: ChangeDir(); break;
-            case Cmd.Search: _active.BeginSearch(); break;
+            case Cmd.Search: _active.UserSearch(); break;
             case Cmd.History: ShowHistory(); break;
             case Cmd.OpenInExplorer: OpenInExplorer(_active.Path); break;
             case Cmd.Refresh: _active.Reload(); break;

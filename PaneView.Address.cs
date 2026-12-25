@@ -9,6 +9,14 @@ internal sealed partial class PaneView
     private bool Covered => _boxOpen && Narrow;      // the box lies over the buttons
     public bool Narrow => _row.Narrow;      // the path does not fit: the whole bar is the places button, its menu offers the path
 
+    // Said instead of opening the box (by key; a click on a narrow bar is the places button).
+    private bool NoBox()
+    {
+        if (_row.Opens(_search)) return false;
+        ShowMessage("The panel is too narrow for the address and search box");
+        return true;
+    }
+
     private void PlaceAddress()
     {
         _row = AddressRow.Place(Width, v => Px(v), _nameOnly, _nav.Forward.Count > 0, _fwdT, HasViewButton, _viewT, _row);

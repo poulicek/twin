@@ -28,18 +28,6 @@ internal sealed partial class MainForm
         pane.Focus();
         using var m = new NativeMenu();
         var cur = pane.Path;
-        if (cur.Length > 0 && pane.Narrow)      // the address bar has no room for the path: it is here
-        {
-            foreach (var (label, path) in pane.Where.Crumbs()) m.Add(label, () => pane.Navigate(path), isChecked: PaneLocation.Same(path, cur));
-            m.Add("Copy path", pane.CopyPath);
-            m.AddSeparator();
-        }
-        if (cur.Length > 0)
-        {
-            m.Add(_saved.IsFavorite(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(_saved.IsFavorite(cur) ? "\uE735" : "\uE734"));
-            m.Add(_saved.IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
-            m.AddSeparator();
-        }
         var drives = DriveInfo.GetDrives();
         var about = Promptly.Ask(drives, d => d.IsReady ? $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)" : "", late: "", failed: "");
         foreach (var (d, more) in drives.Zip(about))
@@ -56,19 +44,19 @@ internal sealed partial class MainForm
             var name = _saved.OwnHot(n) && !OnlinePath.Is(p) ? p : Places.NameOf(p);
             m.Add($"{name}\t{Commands.JumpKey(Jump.HotGo, n)}", () => pane.Navigate(p), isChecked: string.Equals(p, cur, StringComparison.OrdinalIgnoreCase));
         }
+        m.AddSeparator();
+        AddOnline(m, pane);
         var favs = _saved.Favorites();
         if (favs.Count > 0)
         {
             m.AddSeparator();
             foreach (var f in favs) m.Add($"\u2605 {f.Name}" + (f.Number <= 9 ? $"\t{Commands.JumpKey(Jump.Favorite, f.Number)}" : ""), () => OpenFavorite(pane, f.Path), f.There, PaneLocation.Same(f.Path, cur));
         }
-        m.AddSeparator();
-        AddOnline(m, pane);
-        var extra = Places.Extra();
-        if (extra.Count > 0)
+        if (cur.Length > 0)      // last: what saves the folder that is shown
         {
             m.AddSeparator();
-            foreach (var x in extra) { var pp = x.Path; m.Add(x.Name, () => pane.Navigate(pp), isChecked: string.Equals(pp, cur, StringComparison.OrdinalIgnoreCase)); }
+            m.Add(_saved.IsFavorite(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(_saved.IsFavorite(cur) ? "\uE735" : "\uE734"));
+            m.Add(_saved.IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
         }
         m.Show(Handle, screen);
     }

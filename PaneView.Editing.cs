@@ -185,6 +185,7 @@ internal sealed partial class PaneView
     public void BeginPathEdit()
     {
         if (_search) { FocusBox(); _sbox.SelectAll(); return; }
+        if (NoBox()) return;
         if (!InZip)      // the address bar is the search box: the path is selected, anything else typed searches
         {
             BeginSearch(); _sbox.Text = _path; _sbox.SelectAll();

@@ -35,6 +35,9 @@ internal sealed partial class PaneView
         _sPump.Tick += (_, _) => PumpSearch();
     }
 
+    // Ctrl+F
+    public void UserSearch() { if (!NoBox()) BeginSearch(); }
+
     public void BeginSearch()
     {
         if (!_search)

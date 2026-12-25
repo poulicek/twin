@@ -4,6 +4,9 @@ namespace Twin;
 // Narrow = the panel has no room for a column beside the name (the caller knows): the bar shows only the folder's own name and is one button (the places menu). Forward = there is room for the forward button.
 internal readonly record struct AddressRow(bool Narrow, bool Forward, int X, int Right)
 {
+    // Can the address / search box be opened? Not in a narrow bar, which is a button only; a search already open keeps its box.
+    public bool Opens(bool searching) => !Narrow || searching;
+
     public static readonly AddressRow Start = new(false, true, 0, 0);
     public const int Button = 30, Edge = 8, Gap = 6;
     private const int ForwardUnder = 90, Margin = 10;      // (it comes back only this much later: no flicker while the splitter is dragged)

@@ -13,7 +13,7 @@ An account-backed drive reached over the network without syncing: OneDrive (`one
 _Avoid_: cloud, provider, backend; asking "is it Google?" outside an adapter
 
 **Saved place**:
-A place the user keeps for quick access: the home folder, a hot path (a number key) or a favorite. It stays saved when it cannot be reached.
+A place the user keeps for quick access: the home folder, a hot path (a number key) or a favorite. It stays saved when it cannot be reached; a favorite whose folder was deleted does not.
 _Avoid_: bookmark, preset
 
 **Search**:

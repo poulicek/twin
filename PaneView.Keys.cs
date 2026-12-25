@@ -44,7 +44,7 @@ internal sealed partial class PaneView
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
         if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
             && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
-        { var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
+        { if (NoBox()) return true; var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
         if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
         if (Tiles && !ctrl && !alt && TileKey(k, shift)) return true;
