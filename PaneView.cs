@@ -150,6 +150,7 @@ internal sealed partial class PaneView : Control
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
+        _nav.Refused += OfferUnlock;
         _nav.Waiting += path => { _loadBusy?.Dispose(); _loadBusy = path != null && OnlinePath.Is(path) ? Busy("Loading from " + OnlinePath.TitleOf(path) + "…") : null; };
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
@@ -278,6 +279,24 @@ internal sealed partial class PaneView : Control
         _wantView = view is { } v ? (path, v) : null;      // (null: the views stay as they are)
         if (!InResults) EndSearch(false);      // results stay until the place has opened
         _nav.Go(path, focus, push ? Here() : null);
+    }
+
+    // The place did not open: when its drive is locked by BitLocker, the user is offered to unlock it, and then goes there.
+    private bool _unlocking;
+    private async void OfferUnlock(string path)
+    {
+        if (_unlocking || DriveUnlock.RootOf(path) is not { } root) return;
+        _unlocking = true;
+        try
+        {
+            var here = _path;
+            if (!await Task.Run(() => DriveUnlock.Locked(root)) || IsDisposed || _path != here || FindForm() is not { } form) return;
+            if (!DarkDialog.Confirm(form, "BitLocker", $"Drive {root.TrimEnd('\\')} is locked by BitLocker.", "Unlock…")) return;
+            await DriveUnlock.Run(root);
+            if (!await Task.Run(() => DriveUnlock.Locked(root)) && !IsDisposed && _path == here) Navigate(path);
+        }
+        catch (Exception ex) { ShowMessage(ex); }
+        finally { _unlocking = false; }
     }
 
     // The first place of the panel (a saved one may be gone). An online folder opens at once, empty, and fills when OneDrive answers.

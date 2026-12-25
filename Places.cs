@@ -171,6 +171,7 @@ internal static class Places
             else full = Path.IsPathRooted(s) ? s : (cwd.Length > 0 ? Path.Combine(cwd, s) : s);
             if (full.Length == 2 && full[1] == ':') full += "\\";
             full = Path.GetFullPath(full);
+            if (DriveUnlock.RootOf(full) == full && Environment.GetLogicalDrives().Contains(full, StringComparer.OrdinalIgnoreCase)) return (full, null);      // a drive is opened even when it cannot be read: that says what is wrong (locked, no disc)
             // what is inside a .zip is a folder or a file when the archive holds it; a drive that does not answer: a full path is opened as a folder (that says what is wrong), anything else is not a path
             var kind = Promptly.Ask(new[] { full }, f => Directory.Exists(f) ? 'd' : ZipPath.Split(f) is { Inner.Length: > 0 } z ? ZipOps.Kind(z.Zip, z.Inner) : File.Exists(f) ? 'f' : '-', late: Path.IsPathRooted(s) ? 'd' : '-', failed: '-', wait: 1500)[0];
             if (kind == 'd') return (Normalize(full), null);
