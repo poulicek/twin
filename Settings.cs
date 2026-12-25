@@ -50,7 +50,6 @@ internal sealed class Settings
     [JsonIgnore] public string? File { get; private set; }        // null = only in memory
 
     public static string DefaultFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Twin", "settings.json");
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly List<Action<Settings>> _waiting = new();     // changes the file has not got yet
     private (DateTime, long) _seen;                                       // the file as this window knows it
 
@@ -72,7 +71,7 @@ internal sealed class Settings
             try
             {
                 if (!System.IO.File.Exists(file)) return null;
-                var s = JsonSerializer.Deserialize<Settings>(System.IO.File.ReadAllText(file)) ?? throw new JsonException();
+                var s = JsonSerializer.Deserialize(System.IO.File.ReadAllText(file), SettingsJson.Default.Settings) ?? throw new JsonException();
                 s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.GoogleLinks ??= new(); s.FavoriteNames ??= new(); s.FavoriteTiles ??= new(); s.FavoriteNotes ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new(); s.RecentSearches ??= new();
                 return s;
             }
@@ -86,7 +85,7 @@ internal sealed class Settings
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 5) { Thread.Sleep(30); }
     }
 
-    private Settings Copy() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this))!;
+    private Settings Copy() => JsonSerializer.Deserialize(JsonSerializer.Serialize(this, SettingsJson.Default.Settings), SettingsJson.Default.Settings)!;
 
     // The one way to keep something. The same change runs twice, on this window's values and on the file's.
     public void Change(Action<Settings> change)
@@ -104,7 +103,7 @@ internal sealed class Settings
             foreach (var c in _waiting) c(now);
             now.OnlineMounts = Join(now.OnlineMounts, OnlineMounts).Where(m => now.Points(m)).ToList();      // folders opened from sharing links are not remembered, unless a saved place is in them
             Directory.CreateDirectory(Path.GetDirectoryName(File!)!);
-            using (var f = new FileStream(File + ".new", FileMode.Create)) { JsonSerializer.Serialize(f, now, Json); f.Flush(true); }
+            using (var f = new FileStream(File + ".new", FileMode.Create)) { JsonSerializer.Serialize(f, now, SettingsJson.Default.Settings); f.Flush(true); }
             for (int attempt = 0; ; attempt++)
                 try { System.IO.File.Move(File + ".new", File!, overwrite: true); break; }      // never a half-written file
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20) { Thread.Sleep(25); }      // a virus scanner or a synchronisation is looking at it
@@ -134,3 +133,8 @@ internal sealed class Settings
 
     private bool Points(OnlineMount m) => Favorites.Concat(HotPaths.Values).Append(HomePath ?? "").Any(p => OnlinePath.Is(p) && string.Equals(OnlinePath.Split(p).Mount, m.Name, StringComparison.OrdinalIgnoreCase));
 }
+
+// Made by the compiler: reading them by reflection would hold up the start.
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(Settings))]
+internal sealed partial class SettingsJson : JsonSerializerContext;

@@ -48,7 +48,7 @@ internal static class Native
         return path;
     }
 
-    public static string Plain(string path) => !path.StartsWith(Raw) ? path : path.StartsWith(Raw + @"UNC\") ? @"\\" + path[(Raw.Length + 4)..] : path[Raw.Length..];
+    public static string Plain(string path) => !path.StartsWith(Raw, StringComparison.Ordinal) ? path : path.StartsWith(Raw + @"UNC\", StringComparison.Ordinal) ? @"\\" + path[(Raw.Length + 4)..] : path[Raw.Length..];
     public static bool Unusable(string path) => Exact(path).StartsWith(Raw);
     public static string WhyUnusable(string path) => $"Windows cannot use the name \"{Plain(path).Split('\\').First(n => n.EndsWith('.') || n.EndsWith(' '))}\" (a dot or space at the end). Rename it, or delete it with Shift+Del";
 
@@ -336,6 +336,9 @@ internal static class ShellIcons
     }
 
     public static Bitmap? FolderIcon() => Load("folder", true, true);
+
+    // The first icon loads much of the shell: done ahead on another thread, so the first drawing does not wait for it.
+    public static void Warm() { try { Load("folder", true, true)?.Dispose(); } catch { } }
 
     private static Bitmap? Load(string path, bool dir, bool attrOnly)
     {

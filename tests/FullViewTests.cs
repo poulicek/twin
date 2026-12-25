@@ -40,6 +40,14 @@ public class FullViewTests
         Assert.IsFalse(Opens(new Entry { IsNew = true, Name = "a.jpg", Ext = "jpg" }, Folder));
     }
 
+    [TestMethod] public void Is_it_a_text_is_the_same_answer_without_the_thumbnail_handlers()
+    {
+        foreach (var at in new[] { Folder, Online, PaneLocation.Of(""), PaneLocation.Of(@"C:\p\a.zip") })
+            foreach (var e in new[] { E("a.txt"), E("a.md"), E("a.jpg"), E("a.docx"), E("a"), E("d.txt", dir: true), E("a.txt", attr: FileAttributes.Offline), new Entry { IsAdd = true, IsNew = true, Name = "a.txt" }, Up })
+                Assert.AreEqual(Kind(e, at) == FullKind.Text, FullView.IsText(e, at), e.Name + " in " + at.Path);
+        Assert.IsTrue(FullView.IsText(E("a.txt"), Folder));
+    }
+
     [TestMethod] public void A_file_that_reading_would_fetch_from_slow_storage_is_not_shown_but_an_online_only_cloud_file_is()
     {
         Assert.IsFalse(Opens(E("a.jpg", attr: FileAttributes.Offline), Folder));

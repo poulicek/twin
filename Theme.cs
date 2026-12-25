@@ -17,6 +17,9 @@ internal static class Ui
     public static readonly string Text = Probe("Segoe UI Variable Text") ?? "Segoe UI";
     public static readonly string Icons = Probe("Segoe Fluent Icons") ?? "Segoe MDL2 Assets";
 
+    // The first font makes Windows look through all of them: done ahead on another thread (start-up).
+    public static void Warm() { try { Font(13f).Dispose(); } catch { } }
+
     private static string? Probe(string name)
     {
         try { using var f = new FontFamily(name); return name; } catch { return null; }
