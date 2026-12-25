@@ -48,13 +48,13 @@ internal sealed partial class PaneView
     }
 
     // Is there a text that Cmd.Edit edits in the view (or the offer of a new one)?
-    public bool ShowsText => _viewer is not null && (KindOf(Current) == FullKind.New || ViewedKind == FullKind.Text);
+    public bool ShowsText => _viewer is not null && (KindOf(Current) == FullKind.New || !InZip && ViewedKind == FullKind.Text);      // (in an archive a text is only read: the key edits as usual)
 
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
     public bool EditText()
     {
         if (NewText()) return true;
-        if (_viewer is not { } v || ViewedKind != FullKind.Text) return false;
+        if (_viewer is not { } v || InZip || ViewedKind != FullKind.Text) return false;
         if (!v.Drafting) v.ShowText(PathOf(Current!), StampOf(Current!));
         _f3.Activate();
         v._editor!.BeginEdit(toEnd: true);

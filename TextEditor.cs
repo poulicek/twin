@@ -107,7 +107,7 @@ internal sealed partial class TextEditor : Control
                 var read = EpubText.Load(path);
                 return ((TextDocument?)null, read.Note.Length > 0 ? read.Note : "Book, read-only" + (read.Cut ? " · the beginning only" : ""), read.Text);
             }
-            var (doc, why) = TextDocument.Open(TextStores.For(path));
+            var (doc, why) = ArchivePreview.Is(path) ? (null, "In an archive, read-only") : TextDocument.Open(TextStores.For(path));
             if (doc != null) return (doc, "", doc.OriginalText);
             var file = TextFile.Load(path);      // (not edited here: its beginning is shown)
             return (doc, file.Note.Length > 0 ? file.Note : why + (file.Cut ? " · the beginning only" : ""), file.Text.Replace("\r\n", "\n").Replace('\r', '\n'));

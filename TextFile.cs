@@ -33,11 +33,12 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
                 using var from = OnlineServices.Require(path).OpenRead(path);
                 return Read(from, limit);
             }
+            if (ZipPath.Inside(path) is { } packed) return ZipOps.Reading(packed.Zip, packed.Inner, from => Read(from, limit));
             if (SlowStorage(File.GetAttributes(path))) return Instead("Not on this PC");      // (the listing may be older than the file)
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return Read(s, limit);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { return Instead(ex.Message); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or OnlineException) { return Instead(ex.Message); }
     }
 
     // By the byte order mark; without one UTF-8, else the ANSI code page of Windows. Zero bytes without a mark: not text.

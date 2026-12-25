@@ -31,7 +31,7 @@ internal sealed class LinkedFiles(Func<string> note, Func<List<string>, Dictiona
     {
         if (_leads.TryGetValue(address, out var path)) return path;
         var (kind, target) = LinkTarget.Of(address, note());
-        return _leads[address] = kind == LinkKind.File && LinkTarget.MayShow(target, note()) ? target : null;
+        return _leads[address] = kind == LinkKind.File && !ArchivePreview.Is(note()) && LinkTarget.MayShow(target, note()) ? target : null;
     }
 
     // The links of the text are gone through anew.

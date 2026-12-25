@@ -15,6 +15,7 @@ internal sealed class ShellThumbnail : IThumbnailSource
     {
         pending = false;
         if (OnlinePath.Is(path)) return Online(path, size);
+        path = ArchivePreview.Local(path);
         var id = typeof(IShellItemImageFactory).GUID;
         if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref id, out var f) != 0 || f == null) return null;
         IntPtr h = IntPtr.Zero;
@@ -31,6 +32,7 @@ internal sealed class ShellThumbnail : IThumbnailSource
     // The size of a local picture or video as it is shown, from Windows' property system; a kind without the property: the shape of a small thumbnail.
     public (int W, int H, int Orient) Shape(string path)
     {
+        path = ArchivePreview.Local(path);
         var s = MediaSize.Read(path);
         if (s.W > 0) return s;
         try { using var b = Load(path, 64, out _); return b == null ? (0, 0, 0) : (b.Width, b.Height, 0); } catch { return (0, 0, 0); }

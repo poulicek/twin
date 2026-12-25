@@ -241,15 +241,29 @@ internal static class ZipOps
         return first.Select((p, i) => p == null || problems[i] == 1 ? p : p + $" (and {problems[i] - 1} more)").ToList();
     }
 
-    // One file of the archive as a temporary copy (to open it with its program).
-    public static string CopyToOpen(string zip, string innerFile, IWorkProgress? progress = null) =>
-        TempCopies.Default.ToOpen($"{zip}|{File.GetLastWriteTimeUtc(zip).Ticks}|{innerFile}", innerFile[(innerFile.LastIndexOf('/') + 1)..], target =>
-        {
-            using var a = Open(zip);
-            var en = Find(a, innerFile) ?? throw new FileNotFoundException(innerFile);
-            var meter = new Meter(progress, en.Length);
-            Put(a, en, target, Zone(zip), a.Watch(progress) ? null : meter);
-        });
+    // The content of one file of the archive, read from its start (to show a text of it).
+    public static T Reading<T>(string zip, string innerFile, Func<Stream, T> read)
+    {
+        using var a = Open(zip);
+        using var s = a.Open(Find(a, innerFile) ?? throw new FileNotFoundException("No longer in the archive"));
+        return read(s);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> Copying = new(StringComparer.OrdinalIgnoreCase);
+
+    // One file of the archive as a temporary copy (to open it with its program, or to show it). Two that ask for the same one take turns.
+    public static string CopyToOpen(string zip, string innerFile, IWorkProgress? progress = null)
+    {
+        var source = $"{zip}|{File.GetLastWriteTimeUtc(zip).Ticks}|{innerFile}";
+        lock (Copying.GetOrAdd(source, _ => new()))
+            return TempCopies.Default.ToOpen(source, innerFile[(innerFile.LastIndexOf('/') + 1)..], target =>
+            {
+                using var a = Open(zip);
+                var en = Find(a, innerFile) ?? throw new FileNotFoundException(innerFile);
+                var meter = new Meter(progress, en.Length);
+                Put(a, en, target, Zone(zip), a.Watch(progress) ? null : meter);
+            });
+    }
 
     // ---- changing an archive -----------------------------------------------------------------------------------------
     // The files below `path` (null = a folder), all open for reading: one that cannot be read stops everything before anything is written.
