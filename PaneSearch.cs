@@ -7,7 +7,7 @@ namespace Twin;
 // Esc (or Backspace on an empty query) = back to the folder as it was.
 internal sealed partial class PaneView
 {
-    private readonly TextBox _sbox = new() { Visible = false, BorderStyle = BorderStyle.None };
+    private readonly LineBox _sbox = new() { Visible = false };
     private readonly System.Windows.Forms.Timer _sDebounce = new() { Interval = 140 };
     private readonly System.Windows.Forms.Timer _sPump = new() { Interval = 80 };
     private bool _search;                            // the search box is open
@@ -97,7 +97,7 @@ internal sealed partial class PaneView
     {
         if (!_search) return;
         _sbox.Visible = _of == null && (_boxOpen || _rAddr.Width >= Px(70));      // (a child control would lie over a picture shown here)
-        int h = _sbox.PreferredHeight, left = Px(36), right = _rOpt[0].IsEmpty ? Px(6) : Px(28) * _rOpt.Length + Px(8);
+        int h = _sbox.LineHeight, left = Px(36), right = _rOpt[0].IsEmpty ? Px(6) : Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 

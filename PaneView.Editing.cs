@@ -10,7 +10,7 @@ internal sealed partial class PaneView
         _edit.Font = Ui.Font(13f * DeviceDpi / 96f);
         _edit.BackColor = Theme.P.Field; _edit.ForeColor = Theme.P.Text;
         _editBox = box;
-        int h = _edit.PreferredHeight, pad = Px(8);
+        int h = _edit.LineHeight, pad = Px(8);
         _edit.SetBounds(box.X + pad, box.Y + (box.Height - h) / 2, Math.Max(Px(20), box.Width - 2 * pad), h);
         _edit.Visible = true; _edit.Focus();
         _nav.Hold();      // the rows stay where they are while a name is typed

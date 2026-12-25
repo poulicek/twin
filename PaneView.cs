@@ -129,7 +129,7 @@ internal sealed partial class PaneView : Control
     public event Action<PaneView>? FavoriteToggled;
     public event Action<PaneView, string>? OnlineLinkEntered;      // a OneDrive sharing link was typed in the address bar
     public Func<string, bool>? IsFavorite, IsHomePath;
-    private readonly TextBox _edit = new() { Visible = false, BorderStyle = BorderStyle.None };
+    private readonly LineBox _edit = new() { Visible = false };
     private bool _renaming;
     private Rectangle _editBox;
     private string _qs = "";
