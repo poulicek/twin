@@ -21,6 +21,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
     public bool Started { get; private set; }            // has shown a place at least once (Path is also set while the first one is on its way)
     public event Action<Arrival>? Arrived;
     public event Action<string>? Failed;                 // text for the user; the panel stays where it is
+    public event Action<string>? Refused;                // a place the user asked for that did not open (after Failed)
     public event Action<string?>? Waiting;               // the place being read, null = nothing any more
 
     private readonly Stack<Visit> _back = new(), _forward = new();
@@ -95,6 +96,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
         {
             if (Gone(error)) gone?.Invoke();
             Failed?.Invoke(Text(path, error));
+            if (otherwise == null) Refused?.Invoke(path);
             if (instead != null) _ = Run(instead, null, null, () => { }, null, instead == otherwise || instead.Length == 0 ? "" : otherwise);
             else if (_again) { _again = false; Refresh(); }
             return;

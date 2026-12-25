@@ -95,6 +95,19 @@ internal static class ShellProps
         finally { PropVariantClear(ref v); }
     }
 
+    // One number of an item's properties; 0 when it has none.
+    public static int Number(string path, string name)
+    {
+        try
+        {
+            var iid = typeof(IPropertyStore).GUID;
+            if (SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 0, ref iid, out var store) != 0 || store == null) return 0;
+            try { return Number(store, name); }
+            finally { Marshal.FinalReleaseComObject(store); }
+        }
+        catch { return 0; }
+    }
+
     private static int Number(IPropertyStore store, string name)
     {
         var key = default(PROPERTYKEY);
