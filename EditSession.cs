@@ -386,7 +386,9 @@ internal sealed class EditSession
             if (RenameMask.HasVars(_text) && _text != TextTitle.Of(name))
             {
                 var n = TextTitle.Name(TextTitle.Expand(_text, name, _rc!.FolderOf(Items[0]), Clock), name) ?? name;
-                prev.Add(new(name, n, Bad(n)));
+                // as the title will read; an ending that changes is shown with both
+                bool same = Path.GetExtension(n).Equals(Path.GetExtension(name), StringComparison.OrdinalIgnoreCase);
+                prev.Add(new(same ? TextTitle.Of(name) : name, same ? TextTitle.Of(n) : n, Bad(n)));
             }
             else hint = RenameHint;
         }
