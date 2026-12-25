@@ -68,6 +68,13 @@ public partial class TextEditorTests
         task.GetAwaiter().GetResult();
     }
 
+    // For what comes from the background: no longer than it takes.
+    private static void Until(Func<bool> done, string what)
+    {
+        for (var until = Environment.TickCount64 + 10_000; !done() && Environment.TickCount64 < until;) Wait(Task.Delay(5));
+        Assert.IsTrue(done(), what);
+    }
+
     private static void OnItsThread(Action<TextEditor, string> test, string content, string ext = ".txt")
     {
         Exception? failed = null;
@@ -182,7 +189,7 @@ public partial class TextEditorTests
             Assert.IsTrue(new FileInfo(to).Length > 1000);
             Assert.AreEqual("Saved as " + Path.GetFileName(to), editor.Status);
         }
-        finally { TextEditor.AskPdf = was; }
+        finally { TextEditor.AskPdf = was; File.Delete(to); }
     }, "# a\n\nb", ".md");
 
     // Places beside hidden characters: what is inserted must land where the rule says.
@@ -745,7 +752,7 @@ public partial class TextEditorTests
         {
             var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
             Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
-            editor.Wheel(-240); Wait(Task.Delay(100));
+            editor.Wheel(-240); Wait(Task.Delay(20));
         }
     }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
 
@@ -767,10 +774,10 @@ public partial class TextEditorTests
         string last = "";
         void Same(string after, bool moved = true)
         {
-            Wait(Task.Delay(100));
+            Wait(Task.Delay(30));
             var now = Seen();
             if (moved) Assert.AreNotEqual(last, now, after + ": moved");
-            editor.Height += 40; Wait(Task.Delay(50)); editor.Height -= 40; Wait(Task.Delay(50));      // (another size: made anew)
+            editor.Height += 40; Wait(Task.Delay(20)); editor.Height -= 40; Wait(Task.Delay(20));      // (another size: made anew)
             Assert.AreEqual(last = Seen(), now, after);
         }
         Same("opened");
@@ -943,7 +950,7 @@ public partial class TextEditorTests
             editor.EndEditing(); Wait(Task.Delay(100));
             Assert.AreEqual(0, editor.Misspelt.Count, "a text only read");
             editor.BeginEdit();
-            editor.Input.Select(1, 0); Wait(Task.Delay(200));
+            editor.Input.Select(1, 0); Wait(Task.Delay(30));
             test(editor, path);
         }
         finally { TextEditor.Spelling = was; TextEditor.CheckSpelling = true; }
@@ -954,7 +961,7 @@ public partial class TextEditorTests
     // The answers come from the background: waited for, however busy the PC is.
     private static void Expect(TextEditor editor, string wrong)
     {
-        for (int i = 0; i < 250 && Wrong(editor) != wrong; i++) Wait(Task.Delay(20));
+        for (int i = 0; i < 1000 && Wrong(editor) != wrong; i++) Wait(Task.Delay(5));
         Assert.AreEqual(wrong, Wrong(editor));
     }
 

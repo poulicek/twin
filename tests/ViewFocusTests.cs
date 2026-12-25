@@ -60,7 +60,7 @@ public class ViewFocusTests
                 Until(() => l.Current?.Name == "a.txt", "listed");
                 l.Focus(); Pump(50);
                 test(l, r, dir);
-                l.CloseFull(); Pump(200);
+                l.CloseFull(); Pump(30); TextSaves.Shared.Wait(TimeSpan.FromSeconds(5), dir);      // (what is still being saved goes into the folder)
             }
             catch (Exception ex) { error = ex; }
             finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
@@ -384,8 +384,8 @@ public class ViewFocusTests
         title.Input.Focus(); title.Text = "x"; Press(Keys.F2);
         Assert.IsFalse(e.Edits); Assert.IsFalse(TitleShown(r)); Assert.IsTrue(File.Exists(Path.Combine(dir, "x.txt")));
 
-        Press(Keys.F2); title.Input.Focus(); title.Text = "w"; l.CloseFull(); Pump(300);
-        Assert.IsTrue(File.Exists(Path.Combine(dir, "w.txt")), "closing the view, too"); Assert.IsTrue(l.Focused); Assert.IsFalse(TitleShown(r));
+        Press(Keys.F2); title.Input.Focus(); title.Text = "w"; l.CloseFull(); Until(() => File.Exists(Path.Combine(dir, "w.txt")), "closing the view, too"); Pump(50);
+        Assert.IsTrue(l.Focused); Assert.IsFalse(TitleShown(r));
     });
 
     [TestMethod] public void The_way_up_offers_nothing_F2_does_not_make_a_text_and_Enter_goes_up() => WithPanels((l, r, dir) =>

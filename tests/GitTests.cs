@@ -44,7 +44,7 @@ public sealed class GitTests
     public void A_real_repository_is_read_folder_by_folder()
     {
         if (!Git.Available) Assert.Inconclusive("git is not installed");
-        var dir = Temp("read");
+        string home = Temp("read"), dir = home + "\\work", plain = Temp("plain"); Directory.CreateDirectory(dir);      // (in a folder of its own: the one above is read, too)
         try
         {
             G(dir, "init"); Who(dir);
@@ -57,16 +57,16 @@ public sealed class GitTests
             Assert.AreEqual(GitMark.Changed, top.Of("d")); Assert.AreEqual(GitMark.None, top.Of("ig.txt")); Assert.AreEqual(GitMark.None, top.Of(".git")); Assert.AreEqual(3, top.Changes);
             var d = Git.Read(dir + "\\d")!;
             Assert.AreEqual(GitMark.Clean, d.Of("b.txt")); Assert.AreEqual(GitMark.New, d.Of("c.txt")); Assert.AreEqual(3, d.Changes);      // (the count is of the whole repository)
-            Assert.IsNull(Git.Read(Temp("plain")));
+            Assert.IsNull(Git.Read(plain));
 
             // a repository inside a repository, and one in a folder that is no repository: the folder shows what is in it
             var inner = dir + "\\inner"; Directory.CreateDirectory(inner); G(inner, "init"); Who(inner); File.WriteAllText(inner + "\\f.txt", "1"); G(inner, "add", "-A"); G(inner, "commit", "-m", "x");
             Assert.AreEqual(GitMark.Clean, Git.Read(dir)!.Of("inner"));      // (the repository around it would call it new)
             File.WriteAllText(inner + "\\g.txt", "1"); Assert.AreEqual(GitMark.Changed, Git.Read(dir)!.Of("inner"));
-            var outer = Git.Read(Path.GetDirectoryName(dir)!);      // temp folder: not a repository, but it holds one
+            var outer = Git.Read(Path.GetDirectoryName(dir)!);      // not a repository, but it holds one
             Assert.IsNotNull(outer); Assert.IsFalse(outer!.InRepo); Assert.AreEqual(GitMark.Changed, outer.Of(Path.GetFileName(dir)));
         }
-        finally { Rm(dir); }
+        finally { Rm(home); Rm(plain); }
     }
 
     [TestMethod]

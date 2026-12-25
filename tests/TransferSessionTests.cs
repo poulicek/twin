@@ -153,7 +153,7 @@ public class TransferSessionTests
     {
         var s = Start(null, null, F("report.docx"));
         Type(s, @"Out\[Name] copy.docx"); s.SetZip(true); Assert.AreEqual("report.zip", s.Text);
-        Type(s, "mine.zip", 4); s.SetZip(false); Assert.AreEqual(@"Out\[Name] copy.docx", s.Text); Assert.AreEqual("Copy a.txt to:".Length > 0, s.View.Suggest);
+        Type(s, "mine.zip", 4); s.SetZip(false); Assert.AreEqual(@"Out\[Name] copy.docx", s.Text); Assert.IsTrue(s.View.Suggest);
         s.SetZip(true); Assert.AreEqual("mine.zip", s.Text); Assert.AreEqual((0, 4), (s.View.SelStart, s.View.SelLen));
         s.SetZip(true); Assert.AreEqual("mine.zip", s.Text);      // already on: nothing happens
     }
