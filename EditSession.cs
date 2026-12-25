@@ -6,7 +6,7 @@ namespace Twin;
 // one `Outcome` that `Commit` gives. Tested in tests/EditSessionTests.cs.
 internal sealed class EditSession
 {
-    public enum Kind { NewItem, RenameOne, RenameMany, Address }
+    public enum Kind { NewItem, RenameOne, RenameMany, Address, Title }
     public enum EditKey { Up, Down, Enter, Tab, Forget }
 
     public const string NewHint = "Type [ for variables:  [Name]   [D] date   [C] number   [F] folder";
@@ -102,6 +102,18 @@ internal sealed class EditSession
         s._rpats = s.RnPatterns(); s.Recompute();
         return s;
     }
+
+    // The title over an edited text (TextTitle): a name without its ending. It only offers, previews and forgets; the panel renames.
+    public static EditSession TitleItem(RenameContext c, string title)
+    {
+        var s = new EditSession(Kind.Title, null, c) { _text = title, _selLen = title.Length };
+        s._rpats = s.RnPatterns().Select(p => p with { Show = NamePatterns.Strip(p.Show) }).Where(p => p.Show.Length > 0).DistinctBy(p => p.Show, StringComparer.OrdinalIgnoreCase).ToList();
+        s.Recompute();
+        return s;
+    }
+
+    // the remembered name that was picked ("" = none)
+    public string PickedPattern => _patPick;
 
     // F2 with several marked items: one mask for all.
     public static EditSession RenameManyItems(RenameContext c)
@@ -312,7 +324,7 @@ internal sealed class EditSession
         if (i < 0 || i >= _rpats.Count) return;
         var row = _rpats[i]; _patSel = i; _patPick = _patText = row.Show;
         _text = row.Show;
-        (_selStart, _selLen) = NamePatterns.Selection(row.Show, false);
+        (_selStart, _selLen) = NamePatterns.Selection(row.Show, Mode == Kind.Title);      // (a title has no ending)
         Recompute();
     }
 
@@ -367,6 +379,16 @@ internal sealed class EditSession
             int shown = Math.Min(PreviewRows, names.Count);
             for (int i = 0; i < shown; i++) prev.Add(new(Items[i].Name, names[i], Bad(names[i]) || dup.Contains(Full(i))));
             more = names.Count - shown;
+        }
+        else if (Mode == Kind.Title)
+        {
+            var name = Items[0].Name;
+            if (RenameMask.HasVars(_text) && _text != TextTitle.Of(name))
+            {
+                var n = TextTitle.Name(TextTitle.Expand(_text, name, _rc!.FolderOf(Items[0]), Clock), name) ?? name;
+                prev.Add(new(name, n, Bad(n)));
+            }
+            else hint = RenameHint;
         }
         else if (Items[0] is var cur && _text.Trim() != cur.Name && RenameMask.HasVars(_text))
         {

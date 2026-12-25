@@ -18,7 +18,11 @@ public class TextTitleTests
         Assert.AreEqual("plan.txt", TextTitle.Name(" plan ", "notes.txt"));
         Assert.AreEqual("v1.3.md", TextTitle.Name("v1.3", "v1.2.md"));
         Assert.AreEqual("Notes.txt", TextTitle.Name("Notes", "notes.txt"));
-        Assert.AreEqual("plan.md.txt", TextTitle.Name("plan.md", "notes.txt"), "another ending is part of the title");
+        Assert.AreEqual("plan.md", TextTitle.Name("plan.md", "notes.txt"), "another ending takes its place");
+        Assert.AreEqual("notes.md", TextTitle.Name("notes.md", "notes.txt"));
+        Assert.AreEqual("notes.md", TextTitle.Name(".md", "notes.txt"), "the ending alone");
+        Assert.AreEqual("plan.qqzz.txt", TextTitle.Name("plan.qqzz", "notes.txt"), "an unknown one is part of the title");
+        Assert.AreEqual("Mr. Smith.txt", TextTitle.Name("Mr. Smith", "notes.txt"));
         Assert.AreEqual("plan.txt", TextTitle.Name("plan.TXT", "notes.txt"), "its own is not doubled");
     }
 
@@ -30,6 +34,13 @@ public class TextTitleTests
         Assert.AreEqual("Ideas.txt", TextTitle.Draft(" Ideas.txt ", None));
         Assert.AreEqual("Ideas (2).txt", TextTitle.Draft("Ideas", n => n == "Ideas.txt"));
         Assert.AreEqual("a-b-.txt", TextTitle.Draft("a/b?", None), "what a name cannot hold");
+    }
+
+    [TestMethod] public void Variables_in_a_title_are_filled_in()
+    {
+        var now = new DateTime(2026, 3, 4);
+        Assert.AreEqual("notes 1", TextTitle.Expand("[Name] [C]", "notes.txt", @"C:\x", now));
+        Assert.AreEqual("a [D]", TextTitle.Expand("a [D]", "a [D].txt", @"C:\x", now), "untouched");
     }
 
     [TestMethod] public void A_draft_makes_its_file_with_the_first_bytes_only()
