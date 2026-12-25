@@ -1,0 +1,92 @@
+using Twin;
+
+namespace Twin.Tests;
+
+// Emoji in the text view. The harness is in TextEditorTests.cs.
+public partial class TextEditorTests
+{
+    [TestMethod] public void Emoji_grow_with_the_text() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(900, 300);
+        int Wide(string emoji) { int at = editor.Input.Text.IndexOf(emoji, StringComparison.Ordinal); return editor.Input.GetPositionFromCharIndex(at + emoji.Length).X - editor.Input.GetPositionFromCharIndex(at).X; }
+        var (one, two) = (Wide("✅"), Wide("😀"));
+        editor.ZoomTo(200);
+        Assert.AreEqual(2.0 * one, Wide("✅"), 3); Assert.AreEqual(2.0 * two, Wide("😀"), 3);
+    }, "a ✅ b 😀 c");
+
+    // Ctrl+1 … 9 set an item's emoji; where its words begin the bullet is a button for them, and only there.
+    [TestMethod] public void Emoji_for_an_item_by_key_and_button() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        box.Focus();
+        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        var shown = Button();
+        Assert.IsNotNull(shown, "at the start of an item");
+        var words = box.GetPositionFromCharIndex(box.SelectionStart);
+        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet, over no words: {shown.Bounds} {words}");
+        Press(editor, Keys.Control | Keys.D2);
+        Assert.AreEqual("- ✅ one\nplain", box.Text);
+        Assert.IsNotNull(Button(), "behind the emoji");
+        Press(editor, Keys.Control | Keys.D2);
+        Assert.AreEqual("- one\nplain", box.Text);
+        box.Select(box.TextLength, 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "not in other lines");
+        Press(editor, Keys.Control | Keys.Alt | Keys.D2);
+        Assert.AreEqual("- one\n## plain", box.Text);
+    }, "- one\nplain", ".md");
+
+    // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
+    [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(500, 307);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int Yellow(string of)
+        {
+            int at = box.Text.IndexOf(of, StringComparison.Ordinal);
+            var start = box.GetPositionFromCharIndex(at); var end = box.GetPositionFromCharIndex(at + of.Length);
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            bool Is(int x, int y) => picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 };
+            // (three side by side: the edges of letters have colours, too)
+            return (from x in Enumerable.Range(start.X + 1, end.X - start.X - 2) from y in Enumerable.Range(start.Y, 20) where Is(x - 1, y) && Is(x, y) && Is(x + 1, y) select x).Count();
+        }
+        Assert.IsTrue(Yellow("🟡") > 30);
+        Assert.AreEqual(0, Yellow("words"));
+        box.Select(0, 5); Assert.IsTrue(Yellow("🟡") > 30);
+        box.Select(box.TextLength, 0); box.SelectedText = "💛";
+        Assert.IsTrue(Yellow("💛") > 30);
+        box.Undo();
+        Assert.AreEqual("a 🟡 words", box.Text);
+        Wait(editor.Save());
+        Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
+    }, "a 🟡 words", ".md");
+
+    // An item that begins with an emoji has no bullet, and its words, wrapped ones too, begin where those of the other items do.
+    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        editor.Size = new Size(300, 407);
+        using var window = new Unseen { ClientSize = editor.Size };
+        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        int X(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal)).X;
+        foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further" }), ("under", new[] { "deep" }) })
+            foreach (var other in others) Assert.AreEqual(X(plain), X(other), 1.01, other);
+        int check = box.Text.IndexOf("check", StringComparison.Ordinal), wrapped = check;
+        while (box.GetPositionFromCharIndex(wrapped).Y == box.GetPositionFromCharIndex(check).Y) wrapped++;
+        Assert.IsTrue(wrapped < box.Text.IndexOf('\n', check), "the item wraps");
+        Assert.AreEqual(X("plain"), box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
+        box.Select(check, 0); Assert.IsFalse(box.SelectionBullet);
+        box.Select(box.Text.IndexOf("plain", StringComparison.Ordinal), 0); Assert.IsTrue(box.SelectionBullet);
+        // the emoji gone, the bullet is back
+        int mark = box.Text.IndexOf("✅ ", StringComparison.Ordinal);
+        box.Select(mark, 2); box.SelectedText = "";
+        box.Select(mark, 0); Assert.IsTrue(box.SelectionBullet);
+        Assert.AreEqual(X("plain"), X("check"), 1.01);
+    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
+}

@@ -250,9 +250,7 @@ internal static class OnlineTree
     {
         var dir = OnlinePath.Parent(it.Path); var leaf = OnlinePath.Leaf(it.Path);
         var have = c.Read(dir, null).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        int dot = it.IsDir ? -1 : leaf.LastIndexOf('.');
-        string stem = dot > 0 ? leaf[..dot] : leaf, ext = dot > 0 ? leaf[dot..] : "";
-        var name = FileCommands.CopyName(stem, ext, have.Contains);
+        var name = CopyPlan.CopyName(leaf, it.IsDir, have.Contains);
         c.Copy(it, dir, name, false);
         return name;
     }

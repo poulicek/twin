@@ -29,5 +29,5 @@ internal sealed partial class PaneView
     private void CloseBox() { if (!_boxOpen) return; _boxOpen = false; Relayout(); Invalidate(); }
     private void FocusBox() { OpenBox(); _sbox.Focus(); }      // (opened first: a hidden box takes no focus)
 
-    public void CopyPath() { Clipboard.SetText(_path); ShowMessage("Path copied to clipboard"); }
+    public void CopyPath() => CopyText(_path, "Path copied to clipboard");
 }

@@ -12,7 +12,7 @@ public class ItemPlacesTests
     [TestInitialize] public void Before()
     {
         _was = ZipPath.Exists; ZipPath.Exists = p => { _probes.Add(p); return _was(p); };
-        _dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_dir);
+        _dir = TestFiles.NewDir();
     }
     [TestCleanup] public void After() { ZipPath.Exists = _was; Directory.Delete(_dir, true); }
 

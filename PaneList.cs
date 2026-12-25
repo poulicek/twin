@@ -16,7 +16,9 @@ internal sealed class PaneList
     private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
     public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts
-    private readonly List<Entry> _aside = new();                                      // Notes shows folders and texts: what else is there
+    private bool _pictures;                                                           // tiles: only pictures and videos
+    public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
+    private readonly List<Entry> _aside = new();                                      // what Notes or the tiles do not show
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
     public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
     public bool NotesList => _sections && Best == null;                               // search results keep every hit and their order
@@ -75,6 +77,14 @@ internal sealed class PaneList
 
     public void MarkAll(bool on) { foreach (var e in Items) if (Selectable(e)) e.Sel = on; }
     public void Invert() { foreach (var e in Items) if (Selectable(e)) e.Sel = !e.Sel; }
+
+    public void InvertFiles() { foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = !e.Sel; }
+
+    // A rubber band: marked is what it covers now and what was marked before it began (with Ctrl), by key.
+    public void MarkBand(ICollection<string> kept, Func<int, bool> covered)
+    {
+        for (int i = 0; i < Items.Count; i++) Items[i].Sel = Selectable(Items[i]) && (kept.Contains(Key(Items[i])) || covered(i));
+    }
 
     // Files only: each is marked when it matches, unmarked otherwise (the folder comparison).
     public void MarkFiles(Func<Entry, bool> which) { foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = which(e); }
@@ -163,13 +173,14 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        if (NotesList)
+        Predicate<Entry>? hidden = _pictures ? e => !Media.Is(e) : NotesList ? ListSections.PutAside : null;
+        if (hidden != null)
         {
-            _aside.AddRange(l.Where(ListSections.PutAside));
-            l.RemoveAll(ListSections.PutAside);
-            foreach (var e in _aside) e.Sel = false;
-            if (Adds) l.Add(_add);
+            _aside.AddRange(l.FindAll(hidden));
+            l.RemoveAll(hidden);
+            foreach (var e in _aside) e.Sel = false;      // (a marked item that is not shown would be worked on unseen)
         }
+        if (NotesList && !_pictures && Adds) l.Add(_add);
         l.Sort(!_sections ? order : (a, b) =>
         {
             if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;

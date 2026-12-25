@@ -116,7 +116,7 @@ public class ArchiveAddressTests
         var names = Enumerable.Range(0, 500).Select(i => a.EntryOf(null, "f" + i)).ToList();
         var shown = names.Select(a.DisplayOf).ToList(); var back = shown.Select(a.EntryBelow).ToList();
         Assert.AreEqual(1, _probes);
-        CollectionAssert.AreEqual(names.Select(n => n.Replace("docs/", "")).Select(n => "f" + n[1..]).ToList(), names.Select(n => n[5..]).ToList());
-        Assert.AreEqual("docs/f7", names[7]); Assert.AreEqual("docs/f7", back[7].Replace("docs/", "docs/"));
+        CollectionAssert.AreEqual(names, back);
+        Assert.AreEqual("docs/f7", names[7]);
     }
 }

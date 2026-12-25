@@ -12,13 +12,6 @@ internal sealed partial class MainForm
     {
         var k = keyData & Keys.KeyCode;
         var mods = keyData & (Keys.Control | Keys.Shift | Keys.Alt);
-        // favourites: Ctrl+Shift+1..9 (also while the card is up)
-        if (k >= Keys.D1 && k <= Keys.D9 && mods == (Keys.Control | Keys.Shift))
-        {
-            _hintBlocked = true; _hint.Visible = false;
-            GoFavorite(k - Keys.D0);
-            return true;
-        }
         if (!_hint.Visible || mods != Keys.Control) return false;
         if (k is Keys.Up or Keys.Down or Keys.Left or Keys.Right) { _hint.Pick(k); return true; }
         return k == Keys.Enter && _hint.RunSelected();

@@ -103,6 +103,19 @@ public class GoogleDriveTests
         Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null) is { Count: 3 });      // (and the list of what was shared with the user)
     }
 
+    [TestMethod] public void Files_of_one_name_are_numbered_and_each_is_reached_also_when_the_older_one_is_gone()
+    {
+        string Made(string id, int day) => F(id, "a.txt").TrimEnd('}') + $",\"createdTime\":\"2024-01-0{day}T00:00:00Z\"}}";
+        bool gone = false; GoogleDrive.KeepFor = TimeSpan.Zero;
+        Answers((u, _) => u.Contains("'d1' in parents") ? Ok(gone ? Page(Made("young", 2)) : Page(Made("young", 2), Made("old", 1))) :
+            u.Contains("files/young?alt=media") ? Ok("YOUNG") : u.Contains("files/old?alt=media") ? Ok("OLD") : Tree(u));
+        string Text(string name) { using var s = new StreamReader(GoogleDrive.OpenRead(@"gdrive:\Docs\" + name)); return s.ReadToEnd(); }
+        Assert.AreEqual("a (2).txt,a.txt", string.Join(",", GoogleDrive.Read(@"gdrive:\Docs", null).Select(e => e.Name)));
+        Assert.AreEqual("OLD", Text("a.txt")); Assert.AreEqual("YOUNG", Text("a (2).txt"));
+        gone = true;
+        Assert.AreEqual("YOUNG", Text("a (2).txt"));      // (a move of both goes on after the first is deleted)
+    }
+
     [TestMethod] public void A_Google_Doc_is_a_Word_file_and_a_shortcut_shows_what_it_points_to()
     {
         Answers((u, _) => u.Contains("'root' in parents") ? Ok(Page(F("p1", "Plan", Doc), "{\"id\":\"s1\",\"name\":\"Link\",\"mimeType\":\"" + Shortcut + "\",\"shortcutDetails\":{\"targetId\":\"d9\",\"targetMimeType\":\"" + Folder + "\"}}", F("x1", "a/b.txt"))) : null);

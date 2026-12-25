@@ -137,4 +137,12 @@ public sealed class CopyPlanTests
         Assert.AreEqual("Cut 2 item(s) from OneDrive", CopyPlan.OnClipboard(true, 2, "OneDrive")); Assert.AreEqual("Copied 1 item(s)", CopyPlan.OnClipboard(false, 1, null));
         Assert.AreEqual("3 item(s) copied", CopyPlan.Copied(3));
     }
+
+    [TestMethod] public void A_copy_next_to_the_original_gets_the_first_free_name()
+    {
+        var taken = new HashSet<string> { "a - Copy.txt" };
+        Assert.AreEqual("a - Copy (2).txt", CopyPlan.CopyName("a.txt", false, taken.Contains));
+        Assert.AreEqual("v1.2 - Copy", CopyPlan.CopyName("v1.2", true, taken.Contains));
+        Assert.AreEqual(".gitignore - Copy", CopyPlan.CopyName(".gitignore", false, taken.Contains));      // all ending: not " - Copy.gitignore"
+    }
 }

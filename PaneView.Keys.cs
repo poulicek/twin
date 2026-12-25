@@ -68,7 +68,7 @@ internal sealed partial class PaneView
                     break;
                 case Keys.Add: if (shift) SelectSame(true, false); else SelectByMask(true); return true;
                 case Keys.Subtract: if (shift) SelectSame(false, false); else SelectByMask(false); return true;
-                case Keys.Multiply: if (!shift) { foreach (var e in _items) if (Selectable(e) && !e.IsDir) e.Sel = !e.Sel; Invalidate(); return true; } break;
+                case Keys.Multiply: if (!shift) { _list.InvertFiles(); Invalidate(); return true; } break;
                 case Keys.Apps: ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Quick); return true;
             }
             if (shift && k == Keys.F10) { ContextOnItem = true; ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Full); return true; }
@@ -127,7 +127,7 @@ internal sealed partial class PaneView
                 case Keys.F10: if (shift) { ContextRequested?.Invoke(this, ContextAnchor(), ContextKind.Directory); return true; } break;
             }
         }
-        if (ctrl && alt && k == Keys.Insert) { if (_path.Length > 0) Clipboard.SetText(_path); return true; }
+        if (ctrl && alt && k == Keys.Insert) { if (_path.Length > 0) CopyPath(); return true; }
         return false;
     }
 
@@ -142,9 +142,11 @@ internal sealed partial class PaneView
     public void CopyNames(bool full)
     {
         var t = Targets();
-        Clipboard.SetText(string.Join("\r\n", t.Select(e => full ? PathOf(e) : e.Name)));
-        ShowMessage("Copied " + (full ? "full names" : "names"));
+        CopyText(string.Join("\r\n", t.Select(e => full ? PathOf(e) : e.Name)), "Copied " + (full ? "full names" : "names"));
     }
+
+    // Text onto the clipboard, saying so; another program may be holding it.
+    public void CopyText(string text, string done) => ShowMessage(Clip.SetText(text) ? done : "The clipboard is in use by another program");
 
     private void FollowLink()
     {

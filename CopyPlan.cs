@@ -92,6 +92,15 @@ internal static class CopyPlan
     public static List<string> StillCutAfterTransfer(Transfer.Result r) => r.Left.Select(i => i.Path).ToList();
 
     // ---- what is said --------------------------------------------------------------------------------------------------------
+    // "name - Copy.ext", then "name - Copy (2).ext"… (like Explorer): the first one that is free. A folder, and a name that is all ending (".gitignore"), take it at the end.
+    public static string CopyName(string leaf, bool isDir, Func<string, bool> taken)
+    {
+        int dot = isDir ? -1 : leaf.LastIndexOf('.');
+        string stem = dot > 0 ? leaf[..dot] : leaf, ext = dot > 0 ? leaf[dot..] : "";
+        for (int n = 1; ; n++)
+            if ($"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}" is var name && !taken(name)) return name;
+    }
+
     public static string Names(IReadOnlyList<Entry> items)
     {
         var names = string.Join("\n", items.Take(6).Select(i => (i.IsDir ? "▸ " : "   ") + i.Name));

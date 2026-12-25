@@ -203,11 +203,14 @@ internal static class Git
         return t.Length > 1500 ? t[..1500] + "…" : t.Length == 0 ? $"git stopped with code {r.Code}" : t;
     }
 
+    // A file's name as git has to take it: "[id].tsx" is that file, not a pattern that also takes "d.tsx".
+    private static string Literal(string path) => ":(literal)" + path;
+
     // Takes the paths back to the last commit, in the working folder and in what was staged (what git calls restore); a file that was only added to git is gone.
     // New files that git does not track are not in its power (and not in the paths).
     public static (bool Ok, string Text) Restore(string dir, IEnumerable<string> paths)
     {
-        var r = Run(dir, new[] { "restore", "--staged", "--worktree", "--" }.Concat(paths), 120000, false);
+        var r = Run(dir, new[] { "restore", "--staged", "--worktree", "--" }.Concat(paths.Select(Literal)), 120000, false);
         return (r.Code == 0, Said(r));
     }
 
@@ -220,7 +223,7 @@ internal static class Git
     // The state now, counted within these paths only (null = git cannot say). Every new file counts, and repositories inside (Inner) are found at any depth.
     public static GitState? Look(string dir, IEnumerable<string> paths)
     {
-        var r = Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=all", "--" }.Concat(paths), 60000);
+        var r = Run(dir, new[] { "status", "--porcelain=v1", "-z", "-b", "--untracked-files=all", "--" }.Concat(paths.Select(Literal)), 60000);
         return r.Code == 0 ? GitState.Parse(r.Out, "", Array.Empty<string>(), _ => true) : null;      // (asked for all files, git names an untracked folder only when it is a repository)
     }
 
@@ -228,7 +231,7 @@ internal static class Git
     // inner = repositories inside that stay out (GitState.Inner; git would record them without their contents). No message = nothing to commit. Then every commit of the branch is pushed (git cannot push less); a branch without an upstream is published on origin.
     public static (bool Ok, string Text) CommitAndPush(string dir, string? message, bool hasUpstream, IEnumerable<string>? paths = null, IEnumerable<string>? inner = null)
     {
-        var only = (paths ?? new[] { ":/" }).Concat((inner ?? Array.Empty<string>()).Select(p => ":(top,exclude,literal)" + p)).ToList();
+        var only = (paths?.Select(Literal) ?? new[] { ":/" }).Concat((inner ?? Array.Empty<string>()).Select(p => ":(top,exclude,literal)" + p)).ToList();
         if (message != null)
         {
             var add = Run(dir, new[] { "add", "-A", "--" }.Concat(only), 120000, false);

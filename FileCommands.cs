@@ -87,16 +87,6 @@ internal sealed class FileCommands
         return r;
     }
 
-    // "name - Copy.ext", then "name - Copy (2).ext"… (like Explorer): the first one that is free
-    public static string CopyName(string stem, string ext, Func<string, bool> taken)
-    {
-        for (int n = 1; ; n++)
-        {
-            var name = $"{stem} - Copy{(n > 1 ? $" ({n})" : "")}{ext}";
-            if (!taken(name)) return name;
-        }
-    }
-
     // Copies of `paths`, each in the folder it is already in; returns the new paths.
     private Task<List<string>> Duplicate(IEnumerable<string> paths)
     {
@@ -108,7 +98,7 @@ internal sealed class FileCommands
             {
                 if (!Path.Exists(p)) { gone.Add(p); continue; }
                 var src = p.TrimEnd('\\'); bool isDir = Directory.Exists(src); var dir = Path.GetDirectoryName(src)!;
-                var name = CopyName(isDir ? Path.GetFileName(src) : Path.GetFileNameWithoutExtension(src), isDir ? "" : Path.GetExtension(src), n => Path.Exists(Path.Combine(dir, n)));
+                var name = CopyPlan.CopyName(Path.GetFileName(src), isDir, n => Path.Exists(Path.Combine(dir, n)));
                 var copy = Path.Combine(dir, name);
                 if (Native.FileOp(h, Native.FO_COPY, new[] { p }, copy, false, true)) made.Add(copy);
             }
@@ -148,7 +138,8 @@ internal sealed class FileCommands
                     case CopyPlan.Engine.Carry:
                         var byPath = g.Paths.Zip(g.Names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
                         var r = await Carry(g.At.Select(i => from[i]).ToList(), g.To, move, src, verb, null, "", g.Plain ? null : i => byPath[i.Path], places);
-                        if (r != null) gone.AddRange(r.Gone); else goto done;      // (said no or cancelled: what was carried before is still shown and unmarked)
+                        if (r != null) gone.AddRange(r.Gone);
+                        if (r is null or { Cancelled: true }) goto done;      // (said no or cancelled: what was carried before is still shown and unmarked)
                         break;
                     case CopyPlan.Engine.Shell: if (!await ShellCopy(g.Paths, g.To, move)) goto done; break;
                     default: if (!await ShellCopyAs(g.Paths, g.Names, g.To, move)) goto done; break;

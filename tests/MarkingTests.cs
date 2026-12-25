@@ -47,6 +47,25 @@ public class MarkingTests
         l.MarkAll(true); Assert.AreEqual(".xx", Marks(l));
     }
 
+    [TestMethod] public void Tiles_hide_the_rest_which_stays_part_of_the_place_and_comes_back()
+    {
+        var l = List(Up(), D("docs"), F("a.jpg"), F("b.txt"), F("c.mp4"));
+        l.MarkAll(true); l.Focus("b.txt"); l.Pictures = true;
+        string Shown() => string.Join(",", l.Items.Select(e => e.Name + (e.Sel ? "*" : "")));
+        Assert.AreEqual("a.jpg*,c.mp4*", Shown());      // (nothing marked is worked on unseen)
+        Assert.AreEqual("..,a.jpg,b.txt,c.mp4,docs", string.Join(",", l.All.Select(e => e.Name).Order(StringComparer.Ordinal)));
+        l.Renew(new() { Up(), F("a.jpg"), F("new.png"), F("b.txt") });      // read again while the tiles are shown
+        Assert.AreEqual("a.jpg*,new.png", Shown());
+        l.Pictures = false; Assert.AreEqual("..,a.jpg*,b.txt,new.png", Shown());
+    }
+
+    [TestMethod] public void Files_are_inverted_and_a_rubber_band_adds_to_what_was_marked_before()
+    {
+        var l = List(Up(), D("d"), F("a"), F("b"), F("c"));
+        l.Items[2].Sel = true; l.InvertFiles(); Assert.AreEqual("...xx", Marks(l));
+        l.MarkBand(new HashSet<string> { "c" }, i => i < 3); Assert.AreEqual(".xx.x", Marks(l));      // (".." never)
+    }
+
     [TestMethod] public void The_next_marked_item_in_each_direction()
     {
         var l = List(F("a"), F("b"), F("c"), F("d"), F("e"));

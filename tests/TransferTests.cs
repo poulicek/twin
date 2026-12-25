@@ -12,22 +12,8 @@ public sealed class TransferTests
     private string _dir = "";
     private FakeCloud _cloud = null!;
 
-    private sealed class FakeCloud(string root) : Transfer.ICloud
-    {
-        public string? Broken; public bool Offline; public int Calls;
-        public string Map(string p) => Path.Combine(root, string.Join("\\", OnlinePath.Segments(p)));
-        private void Try(string name) { Calls++; if (Offline) throw new OnlineException("offline", offline: true); if (name == Broken) throw new OnlineException("broken"); }
-        private static void CopyTree(string a, string b) { if (File.Exists(a)) { File.Copy(a, b, true); return; } Directory.CreateDirectory(b); foreach (var f in Directory.GetFileSystemEntries(a)) CopyTree(f, Path.Combine(b, Path.GetFileName(f))); }
-        private static void Remove(string p) { if (Directory.Exists(p)) Directory.Delete(p, true); else File.Delete(p); }
-        public List<Entry> List(string dir) => PaneLocation.Of(Map(dir)).List(true, null).Items;
-        public void Download(OnlineItem i, string dir, string name) { Try(name); CopyTree(Map(i.Path), Path.Combine(dir, name)); }
-        public void Upload(string local, string dir, string name) { Try(name); CopyTree(local, Path.Combine(Map(dir), name)); }
-        public void Copy(OnlineItem i, string dir, string name, bool move) { Try(name); CopyTree(Map(i.Path), Path.Combine(Map(dir), name)); if (move) Remove(Map(i.Path)); }
-        public void Delete(string path) => Remove(Map(path));
-    }
-
     [TestInitialize]
-    public void MakeFolder() { _dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_dir + "\\cloud"); _cloud = new FakeCloud(_dir + "\\cloud"); }
+    public void MakeFolder() { _dir = TestFiles.NewDir(); Directory.CreateDirectory(_dir + "\\cloud"); _cloud = new FakeCloud(_dir + "\\cloud"); }
 
     [TestCleanup]
     public void DeleteFolder() => Directory.Delete(_dir, true);
@@ -41,19 +27,9 @@ public sealed class TransferTests
         return d;
     }
 
-    private string Zip(string name, params string[] files)
-    {
-        var z = Path.Combine(_dir, name + ".zip"); using var za = ZipFile.Open(z, ZipArchiveMode.Create);
-        foreach (var f in files) { using var w = new StreamWriter(za.CreateEntry(f.Split('=')[0]).Open()); w.Write(f.Split('=')[1]); }
-        return z;
-    }
+    private string Zip(string name, params string[] files) => TestFiles.Zip(Path.Combine(_dir, name + ".zip"), files);
 
-    private static string Show(string place)
-    {
-        if (!File.Exists(place)) return string.Join(" ", Directory.GetFiles(place, "*", SearchOption.AllDirectories).Select(f => f[(place.Length + 1)..] + "=" + File.ReadAllText(f)).OrderBy(x => x, StringComparer.Ordinal));
-        using var za = ZipFile.OpenRead(place);
-        return string.Join(" ", za.Entries.Where(e => e.Name.Length > 0).Select(e => { using var r = new StreamReader(e.Open()); return e.FullName + "=" + r.ReadToEnd(); }).OrderBy(x => x, StringComparer.Ordinal));
-    }
+    private static string Show(string place) => TestFiles.Show(place);
 
     private static List<OnlineItem> Items(string dir, params string[] names) =>
         names.Select(n => new OnlineItem(Path.Combine(dir, n), !n.Contains('.'), DateTime.Now)).ToList();

@@ -83,7 +83,7 @@ public sealed class GitTests
             File.WriteAllText(a + "\\x\\1.txt", "b"); File.Delete(a + "\\x\\2.txt"); File.WriteAllText(a + "\\x\\new.txt", "n");      // in x: changed, deleted, new
             File.WriteAllText(a + "\\y\\1.txt", "b"); File.WriteAllText(a + "\\y\\new.txt", "n"); File.WriteAllText(a + "\\top.txt", "b");
             G(a, "add", "top.txt");      // staged by the user, but not asked for
-            Assert.AreEqual(3, Git.Look(a, new[] { a + "\\x" })!.Changes); Assert.AreEqual(1, Git.Look(a, new[] { a + "\\y\\new.txt" })!.Changes); Assert.AreEqual(6, Git.Look(a, new[] { ":/" })!.Changes);
+            Assert.AreEqual(3, Git.Look(a, new[] { a + "\\x" })!.Changes); Assert.AreEqual(1, Git.Look(a, new[] { a + "\\y\\new.txt" })!.Changes); Assert.AreEqual(6, Git.Look(a, new[] { "." })!.Changes);
             var r = Git.CommitAndPush(a, "x only", true, new[] { a + "\\x" }); Assert.IsTrue(r.Ok, r.Text);
             var left = Git.Run(a, new[] { "status", "--porcelain=v1" }).Out;
             Assert.IsFalse(left.Contains("x/")); StringAssert.Contains(left, "y/1.txt"); StringAssert.Contains(left, "?? y/new.txt"); StringAssert.Contains(left, "M  top.txt");      // what was not asked for is as it was
@@ -109,7 +109,7 @@ public sealed class GitTests
         {
             G(dir, "init"); Who(dir); G(dir, "config", "core.autocrlf", "false");
             Directory.CreateDirectory(dir + "\\d");
-            foreach (var f in new[] { "m.txt", "s.txt", "del.txt", "d\\x.txt", "other.txt" }) File.WriteAllText(dir + "\\" + f, "a");
+            foreach (var f in new[] { "m.txt", "s.txt", "del.txt", "d\\x.txt", "other.txt", "p[1].txt", "p1.txt" }) File.WriteAllText(dir + "\\" + f, "a");
             G(dir, "add", "-A"); G(dir, "commit", "-m", "first");
             File.WriteAllText(dir + "\\m.txt", "b"); File.WriteAllText(dir + "\\s.txt", "b"); G(dir, "add", "s.txt"); File.WriteAllText(dir + "\\s.txt", "c");      // changed, and staged and changed again
             File.WriteAllText(dir + "\\added.txt", "n"); G(dir, "add", "added.txt"); File.Delete(dir + "\\del.txt"); File.WriteAllText(dir + "\\d\\x.txt", "b"); File.WriteAllText(dir + "\\d\\u.txt", "u"); File.WriteAllText(dir + "\\other.txt", "b");
@@ -118,6 +118,8 @@ public sealed class GitTests
             Assert.AreEqual("a", File.ReadAllText(dir + "\\m.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\s.txt")); Assert.IsTrue(File.Exists(dir + "\\del.txt")); Assert.AreEqual("a", File.ReadAllText(dir + "\\d\\x.txt"));
             Assert.IsFalse(File.Exists(dir + "\\added.txt"));      // it was only added
             Assert.IsTrue(File.Exists(dir + "\\d\\u.txt")); Assert.AreEqual("b", File.ReadAllText(dir + "\\other.txt"));      // what was not asked for stays
+            File.WriteAllText(dir + "\\p[1].txt", "b"); File.WriteAllText(dir + "\\p1.txt", "b");      // a name is not a pattern
+            Assert.IsTrue(Git.Restore(dir, new[] { dir + "\\p[1].txt" }).Ok); Assert.AreEqual("a", File.ReadAllText(dir + "\\p[1].txt")); Assert.AreEqual("b", File.ReadAllText(dir + "\\p1.txt"));
             var here = Git.Read(dir)!; Assert.AreEqual(GitMark.Changed, here.Of("other.txt")); Assert.IsTrue(here.AnyToRestore);
             Assert.IsTrue(Git.Restore(dir, new[] { "." }).Ok); Assert.AreEqual("a", File.ReadAllText(dir + "\\other.txt")); Assert.AreEqual(GitMark.Clean, Git.Read(dir)!.Of("other.txt"));
             Assert.IsFalse(Git.Restore(dir, new[] { dir + "\\d\\u.txt" }).Ok);      // new files are not git's to restore

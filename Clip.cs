@@ -31,6 +31,12 @@ internal static class Clip
         _onlineList = new Content(items.Select(i => i.Path).ToList(), cut, items);
     }
 
+    public static bool SetText(string text)
+    {
+        try { Clipboard.SetText(text); return true; }
+        catch (Exception e) when (e is System.Runtime.InteropServices.ExternalException or ArgumentException) { return false; }      // (held by another program; nothing to copy)
+    }
+
     public static void SetFiles(IEnumerable<string> paths, bool cut)
     {
         _onlineList = null;

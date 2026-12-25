@@ -37,28 +37,6 @@ public partial class TextEditorTests
         Assert.AreEqual(at100, X(editor, "two"));
     }, "| a longer cell | two |\n|---|---|\n| three | four |\n", ".md");
 
-    [TestMethod] public void Emoji_grow_with_the_text() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new(900, 300);
-        int Wide(string emoji) { int at = editor.Input.Text.IndexOf(emoji, StringComparison.Ordinal); return editor.Input.GetPositionFromCharIndex(at + emoji.Length).X - editor.Input.GetPositionFromCharIndex(at).X; }
-        var (one, two) = (Wide("✅"), Wide("😀"));
-        editor.ZoomTo(200);
-        Assert.AreEqual(2.0 * one, Wide("✅"), 3); Assert.AreEqual(2.0 * two, Wide("😀"), 3);
-    }, "a ✅ b 😀 c");
-
-    [TestMethod] public void Zoom_leaves_the_top_line_in_place() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new(500, 300);
-        for (int i = 0; i < 10; i++) editor.Page(1);
-        int Top() => editor.Input.GetLineFromCharIndex(editor.Input.GetCharIndexFromPosition(new(1, 1)));
-        int top = Top();
-        Assert.IsTrue(top > 20);
-        editor.ZoomTo(150);
-        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
-        editor.ZoomTo(100);
-        Assert.IsTrue(Math.Abs(Top() - top) <= 1, $"{top} -> {Top()}");
-    }, string.Concat(Enumerable.Range(1, 500).Select(i => $"line {i}\n")));
-
     // The box wants a single-threaded apartment with a message loop, as in the window: the test pumps it while it waits.
     private static void Wait(Task task)
     {
@@ -291,24 +269,6 @@ public partial class TextEditorTests
         finally { watch.ReleaseHandle(); File.Delete(other); }
     }, "# one\n- two");
 
-    // The wheel moves the text at once, and no further than its ends.
-    [TestMethod] public void The_wheel_scrolls_at_once_from_end_to_end() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(400, 300);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);      // (no window is shown)
-        editor.PerformLayout();
-        var box = editor.Input;
-        int Top() => box.GetPositionFromCharIndex(0).Y;
-        int Bottom() => box.GetPositionFromCharIndex(box.TextLength).Y;
-        var start = Top();
-        editor.Wheel(-120);
-        Assert.IsTrue(Top() < start - 20, "one notch moves at once");
-        for (int i = 0; i < 2000; i++) editor.Wheel(-120);
-        Assert.IsTrue(Bottom() > 0 && Bottom() < box.ClientSize.Height, $"the last line stays in sight: {Bottom()}");
-        for (int i = 0; i < 2000; i++) editor.Wheel(120);
-        Assert.AreEqual(start, Top());
-    }, string.Concat(Enumerable.Range(1, 5000).Select(i => $"line {i}\n")));
-
     [TestMethod] public void A_table_is_shown_with_lines_and_kept_in_line_while_typing() => OnItsThread((editor, path) =>
     {
         editor.Size = new Size(500, 300);
@@ -383,109 +343,9 @@ public partial class TextEditorTests
         Wait(Task.Delay(40));
     }
 
-    [TestMethod] public void Replacing_all_is_one_step_and_is_saved() => OnItsThread((editor, path) =>
-    {
-        Replace(editor, "one", "three", "Replace all");
-        Assert.AreEqual("three two\nthree\n", editor.Input.Text);
-        Wait(editor.Save());
-        Assert.AreEqual("three two\r\nthree\r\n", File.ReadAllText(path));
-        editor.Input.Undo();
-        Assert.AreEqual("one two\nOne\n", editor.Input.Text);
-    }, "one two\r\nOne\r\n");
-
-    [TestMethod] public void Replacing_one_goes_on_to_the_next() => OnItsThread((editor, _) =>
-    {
-        Replace(editor, "one", "x", "Replace");
-        Assert.AreEqual("x two one", editor.Input.Text);
-        Assert.AreEqual((6, 3), (editor.Input.SelectionStart, editor.Input.SelectionLength));
-    }, "one two one");
-
     private static Color Back(TextEditor e, int at) { e.Input.Select(at, 1); return e.Input.SelectionBackColor; }
 
-    // All hits are coloured, also after typing, replacing and undoing, and nothing of it stays when the bar is closed.
-    [TestMethod] public void All_hits_are_coloured_while_the_bar_is_open() => OnItsThread((editor, _) =>
-    {
-        Replace(editor, "one", "x", "Aa");
-        Lit("one two one\nOne", 0, 1, 2, 8, 9, 10);
-        editor.Input.Select(3, 0); editor.Input.SelectedText = "s";
-        Lit("ones two one\nOne", 0, 1, 2, 9, 10, 11);
-        Replace(editor, "one", "x", "Replace all");
-        Lit("xs two x\nOne");
-        editor.Input.Undo();
-        Lit("ones two one\nOne", 0, 1, 2, 9, 10, 11);
-        Replace(editor, "one", "x", "Replace all");
-        editor.ToggleFind();
-        Assert.IsFalse(editor.Finds);
-        Lit("xs two x\nOne");
-        editor.Input.Undo();
-        Lit("ones two one\nOne");
-
-        void Lit(string text, params int[] wanted)
-        {
-            Assert.AreEqual(text, editor.Input.Text);
-            CollectionAssert.AreEqual(wanted, Enumerable.Range(0, text.Length).Where(i => Back(editor, i).ToArgb() == TextEditor.HitColor.ToArgb()).ToArray(), text);
-        }
-    }, "one two one\nOne");
-
-    [TestMethod] public void Code_has_its_background_back_after_the_search() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        Color inline = Back(editor, 3), block = Back(editor, 15), paper = Back(editor, 0);
-        Assert.AreNotEqual(paper, inline);
-        Replace(editor, "code", "", "Aa");
-        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 3).ToArgb());
-        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 15).ToArgb());
-        editor.ToggleFind();
-        Assert.IsFalse(editor.Finds);
-        Assert.AreEqual((inline.ToArgb(), block.ToArgb(), paper.ToArgb()), (Back(editor, 3).ToArgb(), Back(editor, 15).ToArgb(), Back(editor, 0).ToArgb()));
-    }, "a `code`\n\n```\ncode x\n```\n", ".md");
-
     private static int Top(TextEditor e) => e.Input.GetPositionFromCharIndex(0).Y;
-
-    // Near the end the box has two places for a line and would go to the other one at every "next".
-    [TestMethod] public void Going_to_a_hit_in_sight_does_not_scroll() => OnItsThread((editor, _) =>
-    {
-        Replace(editor, "needle", "", "Aa");
-        var next = Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE70D");
-        for (int height = 300; height < 320; height += 5)
-        {
-            editor.Height = height;
-            editor.ScrollToEnd(true);
-            int top = Top(editor);
-            for (int i = 0; i < 3; i++)
-            {
-                next.PerformClick();
-                Assert.AreEqual("needle", editor.Input.SelectedText);
-                Assert.AreEqual(top, Top(editor), $"height {height}");
-            }
-        }
-        editor.ScrollToEnd(false);
-        next.PerformClick();
-        int y = editor.Input.GetPositionFromCharIndex(editor.Input.SelectionStart).Y;
-        Assert.IsTrue(y >= 0 && y + 20 <= editor.Input.Region!.GetBounds(Graphics.FromHwnd(0)).Height, $"from far away it comes in sight: {y}");
-    }, string.Concat(Enumerable.Repeat("a line\n", 80)) + "the needle\nlast\nlines");
-
-    // Putting on the look (the marks of the cursor's line come and go with the keys, formatting) leaves the text where it stands, cursor in sight or not.
-    [TestMethod] public void Styling_does_not_scroll() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 307);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.OpenFind(false);
-        var field = Under(editor).OfType<FieldBox>().First().Input;
-        int last = editor.Input.TextLength - 4;
-        foreach (var (cursor, end) in new[] { (5, true), (last, false), (last, true) })
-        {
-            editor.Input.Focus(); editor.Input.Select(cursor, 0); editor.ScrollToEnd(end);
-            int top = Top(editor);
-            field.Focus(); Wait(Task.Delay(30));
-            Assert.AreEqual(top, Top(editor), $"the keys go, cursor {cursor}, end {end}");
-            editor.Input.Focus(); Wait(Task.Delay(30));
-            Assert.AreEqual(top, Top(editor), $"the keys come back, cursor {cursor}, end {end}");
-        }
-        int before = Top(editor);
-        editor.Format(MdCmd.Bold); Wait(Task.Delay(30));
-        Assert.AreEqual(before, Top(editor), "bold");
-    }, "# Title\n\n" + string.Concat(Enumerable.Repeat("## Part\n\nSome **bold** words\n\n- item\n\n", 20)) + "The **last** one", ".md");
 
     private static void Click(TextEditor editor, int y)
     {
@@ -535,31 +395,6 @@ public partial class TextEditorTests
         Assert.AreEqual("a", box.Text);
     }, "a\n\n", ext);
 
-    // Ctrl+1 … 9 set an item's emoji; where its words begin the bullet is a button for them, and only there.
-    [TestMethod] public void Emoji_for_an_item_by_key_and_button() => OnItsThread((editor, _) =>
-    {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
-        box.Focus();
-        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
-        var shown = Button();
-        Assert.IsNotNull(shown, "at the start of an item");
-        var words = box.GetPositionFromCharIndex(box.SelectionStart);
-        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet, over no words: {shown.Bounds} {words}");
-        Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- ✅ one\nplain", box.Text);
-        Assert.IsNotNull(Button(), "behind the emoji");
-        Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- one\nplain", box.Text);
-        box.Select(box.TextLength, 0); Wait(Task.Delay(50));
-        Assert.IsNull(Button(), "not in other lines");
-        Press(editor, Keys.Control | Keys.Alt | Keys.D2);
-        Assert.AreEqual("- one\n## plain", box.Text);
-    }, "- one\nplain", ".md");
-
     // Only a box in a window has the keys: this one is transparent and leaves the active window alone.
     private sealed class Unseen : Form
     {
@@ -567,77 +402,6 @@ public partial class TextEditorTests
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x20 /* WS_EX_NOACTIVATE | WS_EX_TRANSPARENT */; return p; } }
     }
-
-    // The box keeps the scroll range of the longer text when the next one fits in the view.
-    [TestMethod] public void A_shorter_file_has_its_own_thumb_and_end() => OnItsThread((editor, path) =>
-    {
-        editor.Size = new Size(500, 307);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.PerformLayout();
-        Assert.IsFalse(editor.Thumb().IsEmpty);
-        var shorter = path + ".md";
-        try
-        {
-            File.WriteAllText(shorter, "a\n\n# Head");
-            Wait(editor.Open(shorter));
-            Assert.IsTrue(editor.Thumb().IsEmpty, "nothing to scroll");
-            int top = Top(editor);
-            editor.Wheel(-1200);
-            Assert.AreEqual(top, Top(editor), "no scrolling into nothing");
-        }
-        finally { File.Delete(shorter); }
-    }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
-
-    // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
-    [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
-    {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
-        int Yellow(string of)
-        {
-            int at = box.Text.IndexOf(of, StringComparison.Ordinal);
-            var start = box.GetPositionFromCharIndex(at); var end = box.GetPositionFromCharIndex(at + of.Length);
-            using var picture = new Bitmap(box.Width, box.Height);
-            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
-            bool Is(int x, int y) => picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 };
-            // (three side by side: the edges of letters have colours, too)
-            return (from x in Enumerable.Range(start.X + 1, end.X - start.X - 2) from y in Enumerable.Range(start.Y, 20) where Is(x - 1, y) && Is(x, y) && Is(x + 1, y) select x).Count();
-        }
-        Assert.IsTrue(Yellow("🟡") > 30);
-        Assert.AreEqual(0, Yellow("words"));
-        box.Select(0, 5); Assert.IsTrue(Yellow("🟡") > 30);
-        box.Select(box.TextLength, 0); box.SelectedText = "💛";
-        Assert.IsTrue(Yellow("💛") > 30);
-        box.Undo();
-        Assert.AreEqual("a 🟡 words", box.Text);
-        Wait(editor.Save());
-        Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
-    }, "a 🟡 words", ".md");
-
-    // An item that begins with an emoji has no bullet, and its words, wrapped ones too, begin where those of the other items do.
-    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => OnItsThread((editor, _) =>
-    {
-        var box = editor.Input;
-        editor.Size = new Size(300, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
-        int X(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal)).X;
-        foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further" }), ("under", new[] { "deep" }) })
-            foreach (var other in others) Assert.AreEqual(X(plain), X(other), 1.01, other);
-        int check = box.Text.IndexOf("check", StringComparison.Ordinal), wrapped = check;
-        while (box.GetPositionFromCharIndex(wrapped).Y == box.GetPositionFromCharIndex(check).Y) wrapped++;
-        Assert.IsTrue(wrapped < box.Text.IndexOf('\n', check), "the item wraps");
-        Assert.AreEqual(X("plain"), box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
-        box.Select(check, 0); Assert.IsFalse(box.SelectionBullet);
-        box.Select(box.Text.IndexOf("plain", StringComparison.Ordinal), 0); Assert.IsTrue(box.SelectionBullet);
-        // the emoji gone, the bullet is back
-        int mark = box.Text.IndexOf("✅ ", StringComparison.Ordinal);
-        box.Select(mark, 2); box.SelectedText = "";
-        box.Select(mark, 0); Assert.IsTrue(box.SelectionBullet);
-        Assert.AreEqual(X("plain"), X("check"), 1.01);
-    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
 
     // The picture stands where the bullet would, with a space behind it and without.
     [TestMethod]
@@ -684,53 +448,6 @@ public partial class TextEditorTests
         Assert.AreEqual(wide, Wide("✅"));
     }, "a 💪✅⏳👍 b", ext);
 
-    // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
-    [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
-    {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show();
-        int start = box.Text.IndexOf("first", StringComparison.Ordinal);
-        for (int i = 0; i < 300; i++) editor.Wheel(-120);
-        int top = Top(editor);
-        editor.Activate(toEnd: false); Wait(Task.Delay(30));
-        Assert.IsTrue(box.Focused);
-        Assert.AreEqual((start, 0), (box.SelectionStart, box.SelectionLength));
-        Assert.AreEqual(top, Top(editor));
-    }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", ".md");
-
-    // End, PageDown and the Edit key stop where the wheel does: the box's own scroll range is that of the longer file before.
-    [TestMethod] public void The_keys_do_not_scroll_a_shorter_file_into_nothing() => OnItsThread((editor, path) =>
-    {
-        editor.Size = new Size(500, 307);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.PerformLayout();
-        var shorter = path + ".txt";
-        try
-        {
-            File.WriteAllText(shorter, "a\nb");
-            Wait(editor.Open(shorter));
-            int top = Top(editor);
-            editor.Page(1); Assert.AreEqual(top, Top(editor), "PageDown");
-            editor.ScrollToEnd(true); Assert.AreEqual(top, Top(editor), "End");
-            editor.ToEnd(); Assert.AreEqual(top, Top(editor), "Edit key");
-        }
-        finally { File.Delete(shorter); }
-    }, string.Concat(Enumerable.Repeat("words\n", 200)));
-
-    [TestMethod] public void Discarding_leaves_the_cursor_and_the_view() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 307);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.PerformLayout();
-        editor.Input.Select(3, 0); editor.Input.SelectedText = "x";
-        int top = Top(editor);
-        editor.Discard();
-        Assert.AreEqual(4, editor.Input.SelectionStart);
-        Assert.AreEqual(top, Top(editor));
-    }, string.Concat(Enumerable.Repeat("words\n", 200)));
-
     // The last row of a table that ends the file is broken in two: the grid closes under both.
     [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => OnItsThread((editor, _) =>
     {
@@ -741,20 +458,6 @@ public partial class TextEditorTests
         int under = Under(editor.Input).Where(c => c.Visible && c.Height < 5).Max(c => c.Top);
         Assert.IsTrue(under > last + 10, $"bottom line {under}, last words at {last}");
     }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", ".md");
-
-    // The lines of a list are one child over the text, taller than the view: the box takes it along when it scrolls, and it goes on covering the view.
-    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(400, 300);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
-        for (int i = 0; i < 20; i++)
-        {
-            var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
-            Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
-            editor.Wheel(-240); Wait(Task.Delay(20));
-        }
-    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
 
     // They are made anew only when something has moved: after each change they are where a layer made from nothing has them.
     [TestMethod] public void The_lines_of_a_list_follow_every_change() => OnItsThread((editor, _) =>
@@ -794,105 +497,8 @@ public partial class TextEditorTests
         editor.Wheel(-120); Same("scrolled");
     }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), ".md");
 
-    // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
-    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(400, 300);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
-        int painted = 0; editor.Paint += (_, _) => painted++;
-        for (int i = 1; i <= 10; i++) { editor.Wheel(-120); Assert.IsGreaterThanOrEqualTo(i, painted, $"step {i}"); }
-    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
-
-    // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
-    [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
-    {
-        var box = editor.Input;
-        editor.Size = new Size(500, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show();
-        int first = box.Text.IndexOf("[some", 1500, StringComparison.Ordinal), below = box.Text.IndexOf("below", first, StringComparison.Ordinal);
-        int plain = box.GetPositionFromCharIndex(below).Y - box.GetPositionFromCharIndex(first).Y;
-        box.Focus(); box.Select(first, 0); box.ScrollToCaret(); Wait(Task.Delay(30));
-        int y = box.GetPositionFromCharIndex(below).Y;
-        Assert.IsTrue(y - box.GetPositionFromCharIndex(first).Y > plain, "the marks take a row more");
-        Assert.IsTrue(y > 0 && y + 20 < box.ClientSize.Height, $"in sight: {y}");
-        Click(editor, y + 8);
-        Assert.AreEqual(y, box.GetPositionFromCharIndex(below).Y);
-        Assert.AreEqual(below, box.GetFirstCharIndexOfCurrentLine());
-    }, string.Concat(Enumerable.Repeat(string.Concat(Enumerable.Repeat("[some](http://an.address/of/some/length) words ", 6)) + "\n\nbelow\n\n", 30)), ".md");
-
-    // Hits that come in sight by scrolling are coloured where the text then stands: it does not go back to the cursor.
-    [TestMethod] public void Scrolling_colours_what_comes_in_sight_and_stays_there() => OnItsThread((editor, _) =>
-    {
-        Replace(editor, "word", "", "Aa");
-        editor.Input.Focus(); editor.Input.Select(3, 0);
-        editor.ScrollToEnd(true);
-        int First() => editor.Input.GetCharIndexFromPosition(new Point(1, 1));
-        int seen = First();
-        Assert.IsTrue(seen > 10000);
-        editor.OpenFind(false); Wait(Task.Delay(100));
-        Assert.AreEqual(seen, First());
-        Assert.AreEqual((3, 0), (editor.Input.SelectionStart, editor.Input.SelectionLength));
-        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, editor.Input.TextLength - 5).ToArgb());
-    }, string.Concat(Enumerable.Repeat("a word\n", 3000)));
-
     private static bool Shown(Control field) => field.Bottom <= field.Parent!.Height;      // (the bar has room for it)
 
-    // Ctrl+F, then Ctrl+H: the same bar goes on with the same words, however the hit is written.
-    [TestMethod] public void Find_goes_over_to_replace_with_the_same_words() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.OpenFind(false);
-        var fields = Under(editor).OfType<FieldBox>().ToList();
-        fields[0].Text = "one";
-        Assert.AreEqual("One", editor.Input.SelectedText);
-        Assert.IsFalse(Shown(fields[1]), "find alone");
-        Under(editor).OfType<RoundButton>().Single(b => b.Text == "\uE8AB").PerformClick();
-        Assert.IsTrue(Shown(fields[1]), "the button shows it");
-        Assert.AreEqual("one", fields[0].Text);
-        editor.OpenFind(false);
-        Assert.IsFalse(Shown(fields[1]));
-        editor.OpenFind(true);
-        Assert.IsTrue(Shown(fields[1]));
-        Assert.AreEqual("one", fields[0].Text);
-        editor.ToggleFind();
-        Assert.IsFalse(editor.Finds);
-        editor.OpenFind(true);
-        Assert.AreEqual("one", fields[0].Text);
-    }, "One two one");
-
-    // The find bar takes the place of the host's header: the text stays where it is, and the host's buttons stay free.
-    [TestMethod] public void Find_opens_in_the_header_and_leaves_its_corner() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        int row = 38 * editor.DeviceDpi / 96;
-        editor.Head(row, new Size(70, 30));
-        int top = editor.Input.Top;
-        Assert.IsFalse(editor.Region!.IsVisible(10, 10), "the header is the host's");
-        Assert.IsTrue(editor.Region.IsVisible(10, row + 5));
-        editor.ToggleFind();
-        Assert.AreEqual(top, editor.Input.Top, 1);
-        Assert.IsTrue(editor.Region!.IsVisible(10, 10), "the bar");
-        Assert.IsFalse(editor.Region.IsVisible(490, 10), "the host's buttons");
-        Assert.IsLessThanOrEqualTo(430, Under(editor).OfType<FieldBox>().First().Right);
-        editor.ToggleFind();
-        Assert.IsFalse(editor.Region!.IsVisible(10, 10));
-        Assert.AreEqual(top, editor.Input.Top);
-    }, "One two one");
-
-    // Words in hidden marks, in a list, a heading and a table: only they change, and the look stays.
-    [TestMethod] public void Replacing_in_markdown_keeps_what_is_around() => OnItsThread((editor, path) =>
-    {
-        Replace(editor, "word", "a|b", "Replace all");
-        Wait(editor.Save());
-        Assert.AreEqual("# a|b\n\n- a|b **a|b** [x](http://a|b)\n  - a|b\n\n| a\\|b | c   |\n|------|-----|\n| 1    | 2   |\n", File.ReadAllText(path));
-        editor.Input.Select(2, 3);
-        Assert.IsTrue(editor.Input.SelectionFont!.Bold);
-        editor.Input.Undo();
-        Wait(editor.Save());
-        Assert.AreEqual(Words, File.ReadAllText(path));
-    }, Words, ".md");
     private const string Words = "# word\n\n- word **word** [x](http://word)\n  - word\n\n| word | c   |\n|------|-----|\n| 1    | 2   |\n";
 
     // F3 shows the text to be read; F2 edits it, Esc ends that and saves. Another file is read again.

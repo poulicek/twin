@@ -165,7 +165,7 @@ internal sealed partial class MainForm
             case QuickAct.Cut: return () => _files.Copy(true, targets);
             case QuickAct.Copy: return () => _files.Copy(false, targets);
             case QuickAct.Paste: return _files.Paste;
-            case QuickAct.CopyPath: return () => { Clipboard.SetText(string.Join("\r\n", targets.Select(pane.PathOf))); pane.ShowMessage("Path copied"); };
+            case QuickAct.CopyPath: return () => pane.CopyText(string.Join("\r\n", targets.Select(pane.PathOf)), "Path copied");
             case QuickAct.Share: return () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); };
             case QuickAct.Compress: return () => _files.Compress(targets);
             case QuickAct.ExtractHere: return () => _files.Extract(true, targets);

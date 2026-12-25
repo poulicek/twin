@@ -21,7 +21,7 @@ internal sealed class GoogleLink
 
 // Drive is not a file system: items are known by id, a folder may hold several items of one name, and "Docs" are no files. So:
 //  - a path is resolved name by name (a folder is listed once, the answer is remembered for a minute and forgotten at every change); of several
-//    items of one name the first one is meant,
+//    items of one name the oldest keeps it and the others are shown as "name (2)", so that each can be reached (`Numbered`),
 //  - a Google Doc / Sheet / Slides file is shown as "name.docx / .xlsx / .pptx" (a drawing as .pdf) and downloaded in that Office format,
 //  - "/", "\" and "*" in a name are shown as look-alike characters ("*" marks the folder of a further account in a path),
 //  - deleting moves the item to the Drive trash, and a shortcut is shown as what it points to but renamed or deleted as the shortcut it is.
@@ -39,7 +39,7 @@ internal static class GoogleDrive
     internal static TimeSpan KeepFor = TimeSpan.FromMinutes(1);      // how long what a folder held is believed
 
     // Id = the item itself (renamed, moved, deleted), Target = what it shows (listed, downloaded: differs for a shortcut).
-    private sealed record Node(string Id, string Target, string Name, string Mime, bool IsDir, long Size, DateTime Time, string? ExportMime, string? Ext, int Width = 0, int Height = 0, DateTime Created = default);
+    private sealed record Node(string Id, string Target, string Name, string Mime, bool IsDir, long Size, DateTime Time, string? ExportMime, string? Ext, int Width = 0, int Height = 0, DateTime Created = default, string? Own = null);      // Own = the name before a number was added to it
     private static readonly Node RootNode = new("root", "root", "", FolderMime, true, -1, default, null, null);
     // "Shared with me" is no folder of Drive but a query; it is shown as a folder of the root, and nothing can be put into it or changed about it
     private const string SharedName = "Shared with me";
@@ -157,12 +157,35 @@ internal static class GoogleDrive
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
         } while (page != null);
         if (folder.Id == RootNode.Id) { list.Insert(0, SharedNode); if (OnlineTransport.Config?.GoogleLinks.Any(l => Of(l, who)) == true) list.Insert(1, LinksNode); }
+        return Numbered(list);
+    }
+
+    // Names of their own for items of one name (the same folder). A number once given stays with its item while Twin runs, so that a path still means that item
+    // when an older one of the name is gone (F8 or a move of both).
+    private static readonly ConcurrentDictionary<string, (string Own, string Shown)> _numbered = new();      // item id -> the number it was given
+
+    private static List<Node> Numbered(List<Node> list)
+    {
+        var own = new HashSet<string>(list.Select(n => n.Name), StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var kept = new HashSet<int>();
+        for (int i = 0; i < list.Count; i++)
+            if (_numbered.TryGetValue(list[i].Id, out var was) && was.Own == list[i].Name && !own.Contains(was.Shown) && used.Add(was.Shown))
+            { list[i] = list[i] with { Name = was.Shown, Own = was.Own }; kept.Add(i); }
+        foreach (int i in Enumerable.Range(0, list.Count).Where(i => !kept.Contains(i)).OrderBy(i => list[i].Created).ThenBy(i => list[i].Id, StringComparer.Ordinal).ToList())
+        {
+            var n = list[i];
+            if (used.Add(n.Name)) continue;
+            var shown = Transfer.FreeName(n.Name, n.IsDir, x => own.Contains(x) || used.Contains(x));
+            used.Add(shown); _numbered[n.Id] = (n.Name, shown);
+            list[i] = n with { Name = shown, Own = n.Name };
+        }
         return list;
     }
 
     private static string Key(string? who, string rel) => (who ?? "").ToLowerInvariant() + "|" + rel.ToLowerInvariant();
 
-    // remembers what a folder holds (of several items of one name the first one counts)
+    // remembers what a folder holds (names that differ only in case: the first one counts)
     private static void Remember_(string? who, string rel, List<Node> kids)
     {
         var seen = new HashSet<string>(); var now = DateTime.UtcNow;
@@ -344,10 +367,13 @@ internal static class GoogleDrive
         {
             var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({Fields},parents)") + "&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
             if (j.TryGetProperty("files", out var files))
-                foreach (var v in files.EnumerateArray())
+            {
+                var found = files.EnumerateArray().Select(v => (Node: ToNode(v), Parent: v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null)).ToList();
+                // hits of one name in one folder are numbered as that folder lists them
+                var shown = found.GroupBy(h => h.Parent ?? "").SelectMany(g => Numbered(g.Select(h => h.Node).ToList())).ToDictionary(n => n.Id);
+                foreach (var hit in found)
                 {
-                    var n = ToNode(v); var e = Make(n);
-                    string? parent = v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null;
+                    var e = Make(shown[hit.Node.Id]); var parent = hit.Parent;
                     var names = new List<string>(); bool below = false;
                     for (int guard = 0; parent != null && guard < 64; guard++)
                     {
@@ -363,6 +389,7 @@ internal static class GoogleDrive
                     e.Folder = below ? string.Join("\\", names) : "";
                     if (below) yield return e;
                 }
+            }
             page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
         } while (page != null);
     }
@@ -413,7 +440,7 @@ internal static class GoogleDrive
     {
         if (!src.IsDir) { Json(HttpMethod.Post, Api + $"files/{Esc(src.Target)}/copy?supportsAllDrives=true", who, new { name, parents = new[] { parent } }); return; }
         var made = Str(Json(HttpMethod.Post, Api + "files?fields=id&supportsAllDrives=true", who, new { name, mimeType = FolderMime, parents = new[] { parent } }), "id");
-        Transfer.Each(Children(src, who), k => k.Name, k => CopyNode(k, made, DriveName(k.Name, k), who));
+        Transfer.Each(Children(src, who), k => k.Name, k => CopyNode(k, made, DriveName(k.Own ?? k.Name, k), who));
     }
 
     // ---- downloads and uploads --------------------------------------------------------------------------------------

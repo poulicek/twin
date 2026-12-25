@@ -8,8 +8,7 @@ namespace Twin.Tests;
 [TestClass]
 public sealed partial class QuickMenuTests
 {
-    private static readonly string Zip = MakeZip();
-    private static string MakeZip() { var f = Path.Combine(Directory.CreateTempSubdirectory("twin-qm-").FullName, "a.zip"); File.WriteAllText(f, ""); return f; }
+    private static readonly string Zip = TestFiles.Zip(Path.Combine(TestFiles.NewDir(), "a.zip"));
     [ClassCleanup] public static void CleanUp() => Directory.Delete(Path.GetDirectoryName(Zip)!, true);
 
     private static Entry E(string name, bool dir = false, bool drive = false) { var e = new Entry { IsDir = dir || drive, IsDrive = drive }; e.Rename(name); return e; }

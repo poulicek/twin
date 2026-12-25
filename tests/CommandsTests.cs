@@ -7,8 +7,7 @@ namespace Twin.Tests;
 [TestClass]
 public sealed class CommandsTests
 {
-    private static readonly string Zip = MakeZip();
-    private static string MakeZip() { var f = Path.Combine(Directory.CreateTempSubdirectory("twin-cmd-").FullName, "a.zip"); File.WriteAllText(f, ""); return f; }
+    private static readonly string Zip = TestFiles.Zip(Path.Combine(TestFiles.NewDir(), "a.zip"));
     [ClassCleanup] public static void CleanUp() => Directory.Delete(Path.GetDirectoryName(Zip)!, true);
 
     private static Entry E(string name, bool dir = false, bool drive = false) { var e = new Entry { IsDir = dir || drive, IsDrive = drive }; e.Rename(name); return e; }
@@ -109,5 +108,11 @@ public sealed class CommandsTests
             foreach (var p in Places(File1)) Assert.AreEqual(Commands.For(c, p).Ok, Commands.For(c, p).Why.Length == 0, c.ToString());
         }
         Assert.AreEqual("Ctrl+/", Commands.Key(Cmd.Terminal)); Assert.AreEqual(Cmd.Properties, Commands.Find(Keys.Alt | Keys.Enter));
+    }
+
+    // Each column of F1 is as wide as its longest row: one long sentence pushes the last column off the screen.
+    [TestMethod] public void Every_line_of_F1_is_short()
+    {
+        foreach (var (keys, what) in HelpDialog.Columns.SelectMany(c => c).SelectMany(s => s.Rows)) Assert.IsLessThanOrEqualTo(50, what.Length, keys + " " + what);
     }
 }

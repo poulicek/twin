@@ -385,7 +385,7 @@ internal sealed partial class PaneView : Control
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
         if (_viewer == this) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays)
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
-        _tiles = false; _savedAll = null;      // (another place: the list again; the view button follows what the new list holds)
+        _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
         var before = _loc;

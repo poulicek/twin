@@ -10,7 +10,7 @@ public sealed class RenamingTests
     private string _dir = "";
 
     [TestInitialize]
-    public void MakeFolder() { _dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(_dir); }
+    public void MakeFolder() { _dir = TestFiles.NewDir(); }
 
     [TestCleanup]
     public void DeleteFolder() => Directory.Delete(_dir, true);

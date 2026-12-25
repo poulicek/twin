@@ -184,8 +184,7 @@ internal sealed partial class PaneView
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
         var map = _list.Rows;
-        for (int i = 0; i < _items.Count; i++)
-            _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || map.RowOf(i) is var row && row >= a && row <= b);
+        _list.MarkBand(_bandKept, i => map.RowOf(i) is var row && row >= a && row <= b);
         int end = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, map.Count - 1));
         _cursor = map.ItemAt(end) is var at and >= 0 ? at : map.ItemAt(end - 1);      // (between sections: the item above)
         Invalidate();

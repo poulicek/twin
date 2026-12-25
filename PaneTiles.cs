@@ -9,8 +9,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     public static int TileWish = 150;                  // the height of a row of tiles in pixels at 96 dpi (Ctrl + wheel), the same for every panel
-    private bool _tiles;
-    private List<Entry>? _savedAll;                    // the whole listing, as it was before the folders and other files were left out
+    private bool _tiles => _list.Pictures;             // the list holds the pictures and videos, the rest is put aside (PaneList)
     private readonly TileGrid _grid = new();
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
@@ -104,34 +103,25 @@ internal sealed partial class PaneView
     {
         if (_tiles || !CanTiles) return;
         ForgetKept(); CancelEdit(false); _qs = "";
-        _savedAll = InResults ? null : new List<Entry>(_items);      // (results are read again when the list comes back)
-        _list.Keep(MediaView.Enter);
-        if (Current is { } c && !Media.Is(c)) _cursor = 0;
-        _tiles = true; _tileHover = -1;
+        _list.Pictures = true; _tileHover = -1;
         Relayout(); Grid.Center(_cursor); Invalidate();
     }
 
-    // Back to the list: the whole listing at once (what is gone from it is gone), then read again.
+    // Back to the list: the whole listing at once, then read again.
     public void LeaveTiles()
     {
         if (!_tiles) return;
-        CancelEdit(false); _tiles = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
-        if (InResults) { _savedAll = null; StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
-        var all = MediaView.Leave(_savedAll ?? new(), _items);
-        _savedAll = null;
-        _list.Renew(all);
+        CancelEdit(false); _list.Pictures = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
+        if (InResults) { StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
         _view.Keep(); Relayout(); Invalidate();
         _nav.Refresh();
     }
 
-    // The listing of a place that is read again: only the pictures while tiles are shown.
+    // The listing of a place that is read again: in tiles the known shapes are filled in at once, so the tiles do not jump.
     private List<Entry> Shape(string path, List<Entry> items)
     {
-        if (!_tiles) return WithUp(path, items);
-        _savedAll = WithUp(path, new List<Entry>(items));
-        items.RemoveAll(e => !Media.Is(e));
-        foreach (var e in items) Thumbnails.Shared.Shape(e, PathOf(e));      // (known shapes at once: the tiles do not jump)
-        return items;
+        if (_tiles) foreach (var e in items) if (Media.Is(e)) Thumbnails.Shared.Shape(e, PathOf(e));
+        return WithUp(path, items);
     }
 
     private void ZoomTiles(int dir)
@@ -209,7 +199,7 @@ internal sealed partial class PaneView
         if (p.Y < RowsTop) g.ScrollBy(-Px(30)); else if (p.Y >= RowsTop + RowsHeight) g.ScrollBy(Px(30));
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + g.Scroll);
         var hit = g.Touching(Rectangle.FromLTRB(Math.Min(_bandX0, _bandX1), Math.Min(_bandY0, _bandY1), Math.Max(_bandX0, _bandX1), Math.Max(_bandY0, _bandY1))).ToHashSet();
-        for (int i = 0; i < _items.Count; i++) _items[i].Sel = Selectable(_items[i]) && (_bandKept.Contains(PaneList.Key(_items[i])) || hit.Contains(i));
+        _list.MarkBand(_bandKept, hit.Contains);
         if (hit.Count > 0) _cursor = hit.Max();
         Invalidate();
     }
