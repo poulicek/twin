@@ -16,6 +16,7 @@ internal sealed class Entry
     public bool Sel;
     public bool IsShortcut;      // a folder that only points to another one (Google Drive): a search does not go into it
     public bool IsNew;      // placeholder row while a new folder is being named
+    public bool InSync;     // OneDrive has it in sync (SyncStates; false = not known)
     public bool IsAdd;      // Notes: the row at the bottom that offers a new text (IsNew too: there is no such file)
     public DateTime Created;      // (default = not known: Time stands for it)
     public bool IsItem => !IsUp && !IsAdd;      // something that is there: not the way up, not the offer of a new text
@@ -165,6 +166,7 @@ internal sealed partial class PaneView : Control
         _edit.LostFocus += (_, _) => { if (!_closing) WhenLeft(_edit, () => CancelEdit(false)); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
+        _badgeTimer.Tick += (_, _) => { _badgeTimer.Stop(); Invalidate(); };
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         InitPreview();
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); _pop?.Invalidate(); _rnPop?.Invalidate(); };
@@ -387,6 +389,7 @@ internal sealed partial class PaneView : Control
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
+        _dirCloudCache?.Left(_dirGen); _syncCache?.Left(_dirGen);
         _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
         var before = _loc;
         _loc = PaneLocation.Of(path); _free = free; _qs = "";
@@ -546,11 +549,19 @@ internal sealed partial class PaneView : Control
     private DirCloudCache? _dirCloudCache;
     private int _dirGen;
 
-    private DirCloudCache DirClouds => _dirCloudCache ??= new(new DiskDirScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
+    private DirCloudCache DirClouds => _dirCloudCache ??= new(new DiskDirScan(), a => FolderScans.StartNew(a), a => BeginInvoke(a), BadgesChanged);
     private DirCloudCache? _syncCache;
-    private DirCloudCache Syncs => _syncCache ??= new(new SyncScan(), a => Task.Run(a), a => BeginInvoke(a), Invalidate);
+    private DirCloudCache Syncs => _syncCache ??= new(new SyncScan(), a => SyncAsks.StartNew(a), a => BeginInvoke(a), BadgesChanged);
 
-    public Cloud CloudOf(Entry e) => e.IsAdd ? Cloud.None : CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing);
+    // Two at a time each: more are no faster, and many would hold up the reading of the next folder, which runs on the same threads.
+    private static readonly TaskFactory FolderScans = AFewAtATime(), SyncAsks = AFewAtATime();
+    private static TaskFactory AFewAtATime() => new(new ConcurrentExclusiveSchedulerPair(TaskScheduler.Default, 2).ConcurrentScheduler);
+
+    // The answers come one by one: they are drawn together.
+    private readonly System.Windows.Forms.Timer _badgeTimer = new() { Interval = 60 };
+    private void BadgesChanged() { if (!_badgeTimer.Enabled) _badgeTimer.Start(); }
+
+    public Cloud CloudOf(Entry e) => e.IsAdd ? Cloud.None : CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing, e.InSync);
 
     public static string CloudText(Cloud c) => c switch
     {
@@ -588,7 +599,7 @@ internal sealed partial class PaneView : Control
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); _propTimer.Dispose(); _previewTimer.Dispose(); }
+        if (disposing) { _watch.Dispose(); _msgTimer.Dispose(); StopBusy(); _watchTimer.Dispose(); _badgeTimer.Dispose(); _fwdTimer.Dispose(); _tip.Dispose(); _propTimer.Dispose(); _previewTimer.Dispose(); }
         base.Dispose(disposing);
     }
 }

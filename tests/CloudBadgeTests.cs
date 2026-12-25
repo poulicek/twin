@@ -73,6 +73,54 @@ public class CloudBadgeTests
         Assert.AreEqual(Cloud.Local, c.Get("C:\\a", 2)); Assert.AreEqual(3, f.Scans.Count);      // the stale value is still shown, a fresh scan starts
     }
 
+    [TestMethod] public void Leaving_a_place_drops_the_scans_that_have_not_begun()
+    {
+        var f = new Fake(); var waiting = new List<Action>(); int changed = 0;
+        var c = new DirCloudCache(f, waiting.Add, a => a(), () => changed++);
+        c.Get("C:\\a", 1); c.Get("C:\\b", 1); waiting[0]();
+        c.Left(2); waiting[1]();
+        CollectionAssert.AreEqual(new[] { "C:\\a" }, f.Scans); Assert.AreEqual(1, changed);      // (b was never looked at)
+        c.Get("C:\\b", 2); waiting[2]();      // back again: asked anew, the dropped scan does not stand in the way
+        Assert.AreEqual(Cloud.Local, c.Get("C:\\b", 2)); Assert.AreEqual(2, f.Scans.Count);
+    }
+
+    [TestMethod] public void A_late_answer_for_a_place_that_was_left_does_not_replace_a_newer_one()
+    {
+        var (c, f, posted, _) = Make(hold: true); f.Answers["C:\\a"] = Cloud.Online;
+        c.Get("C:\\a", 1); c.Left(2);
+        f.Answers["C:\\a"] = Cloud.Local; c.Get("C:\\a", 2);
+        posted[1](); posted[0]();
+        Assert.AreEqual(Cloud.Local, c.Get("C:\\a", 2)); Assert.AreEqual(2, f.Scans.Count);
+    }
+
+    [TestMethod] public void A_refresh_of_the_same_place_keeps_the_scans_that_wait()
+    {
+        var f = new Fake(); var waiting = new List<Action>(); var c = new DirCloudCache(f, waiting.Add, a => a(), () => { });
+        c.Get("C:\\a", 1); c.Get("C:\\a", 2); waiting[0]();
+        Assert.AreEqual(1, f.Scans.Count); Assert.AreEqual(1, waiting.Count);      // (refreshes that come fast must not keep it from ever running)
+    }
+
+    [TestMethod] public void An_item_known_to_be_in_sync_is_not_asked_about()
+    {
+        int asked = 0; bool Ask() { asked++; return true; }
+        Assert.AreEqual(Cloud.Local, CloudRule.Of(false, false, false, 0, false, true, () => Cloud.None, Ask, inSync: true));
+        Assert.AreEqual(Cloud.Pinned, CloudRule.Of(false, false, false, Pin, false, true, () => Cloud.None, Ask, inSync: true));
+        Assert.AreEqual(Cloud.Online, CloudRule.Of(false, false, true, 0, false, true, () => Cloud.Online, Ask, inSync: true));
+        Assert.AreEqual(0, asked);
+        Assert.AreEqual(Cloud.Syncing, CloudRule.Of(false, false, false, 0, false, true, () => Cloud.None, Ask)); Assert.AreEqual(1, asked);
+    }
+
+    [TestMethod] public void Items_that_OneDrive_does_not_keep_are_never_in_sync()
+    {
+        var dir = Directory.CreateTempSubdirectory("twin-sync").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "x"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+            Assert.AreEqual(0, SyncStates.InSync(dir).Count); Assert.AreEqual(0, SyncStates.InSync(Path.Combine(dir, "gone")).Count);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestMethod] public void Trimming_drops_only_old_generations_and_only_when_large()
     {
         var (c, _, _, _) = Make();

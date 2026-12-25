@@ -129,6 +129,7 @@ internal sealed class PaneLocation
         };
         foreach (var e in new FileSystemEnumerable<Entry>(Path, static (ref FileSystemEntry fe) => Make(ref fe), opt))
             if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
+        if (Places.IsCloud(Path) && SyncStates.InSync(Path) is { Count: > 0 } settled) foreach (var e in list) e.InSync = settled.Contains(e.Name);
         long free = -1;
         try { var root = System.IO.Path.GetPathRoot(Path); if (!string.IsNullOrEmpty(root)) free = new DriveInfo(root).AvailableFreeSpace; } catch { }
         return (list, free);
