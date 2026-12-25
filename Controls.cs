@@ -42,10 +42,18 @@ internal class ThemedForm : Form
     protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= OnTheme; base.Dispose(disposing); }
 }
 
+// One-line input, as high as its text. WinForms takes Font.Height, which at 150 % is a pixel short of what Windows draws
+// with: the bottom of "g" was cut off.
+internal sealed class LineBox : TextBox
+{
+    public LineBox() { BorderStyle = BorderStyle.None; AutoSize = false; }
+    public int LineHeight => Math.Max(PreferredHeight, TextRenderer.MeasureText("g", Font, Size.Empty, TextFormatFlags.NoPadding).Height);
+}
+
 // Rounded text field (Win 11 style: fill, hairline border, accent line under it while focused).
 internal sealed class FieldBox : Control
 {
-    public readonly TextBox Input = new() { BorderStyle = BorderStyle.None };
+    public readonly LineBox Input = new();
 
     public FieldBox()
     {
@@ -68,14 +76,14 @@ internal sealed class FieldBox : Control
 
     private void Restyle() { Input.BackColor = Theme.P.Field; Input.ForeColor = Theme.P.Text; Invalidate(); }
     private int Pad => (int)Math.Round(8 * DeviceDpi / 96f);
-    public int FitHeight => Input.PreferredHeight + 2 * (int)Math.Round(6 * DeviceDpi / 96f);
+    public int FitHeight => Input.LineHeight + 2 * (int)Math.Round(6 * DeviceDpi / 96f);
     [System.Diagnostics.CodeAnalysis.AllowNull] public override string Text { get => Input.Text; set => Input.Text = value ?? ""; }
     protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Input.Font = Font; PerformLayout(); }
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Input.Focus(); }
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int h = Input.PreferredHeight;
+        int h = Input.LineHeight;
         Input.SetBounds(Pad, (Height - h) / 2, Math.Max(10, Width - 2 * Pad - _room - _noteRoom), h);
     }
 
