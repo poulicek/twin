@@ -41,6 +41,7 @@ internal sealed partial class TextEditor
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        DrawChanges(e.Graphics);
         var t = _drawn = Thumb();
         if (t.IsEmpty) return;
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
