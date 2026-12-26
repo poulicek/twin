@@ -141,6 +141,59 @@ public partial class TextEditorTests
         Assert.IsTrue(before - At(box, "one").Y is > 300 and < 400, "beside a mark: a page, as before");
     }, Long);
 
+    private static (string Label, Action Do)[] Offers(TextEditor editor, RichTextBox box, string word, int below = 8) => editor.ChangeOffers(new(3, box.Top + At(box, word).Y + below)).ToArray();
+
+    [TestMethod] public void The_mark_at_the_left_offers_to_take_its_change_back() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        Put(box, "line 1\n", "x"); Put(box, "line 2\n", "x"); Put(box, "line 5\n", "added\n"); Put(box, "two", "x");
+        box.Select(box.Text.IndexOf("line 8\n"), 7); box.SelectedText = ""; Wait(Task.Delay(50));
+        Assert.AreEqual(0, Offers(editor, box, "one").Length, "not changed");
+        var two = Offers(editor, box, "xline 2");
+        CollectionAssert.AreEqual(new[] { "Undo the change of this line", "Undo the change of all 2 lines" }, two.Select(o => o.Label).ToArray());
+        two[0].Do();
+        StringAssert.Contains(box.Text, "xline 1\nline 2\n"); Assert.AreEqual(0, box.SelectionLength);
+        Key(editor, box, Keys.Control | Keys.Z); StringAssert.Contains(box.Text, "xline 1\nxline 2\n");
+        Offers(editor, box, "xline 1")[1].Do(); StringAssert.Contains(box.Text, "\nline 1\nline 2\n");
+        var added = Offers(editor, box, "added").Single(); Assert.AreEqual("Remove the added line", added.Label); added.Do();
+        Assert.IsFalse(box.Text.Contains("added"));
+        var gone = Offers(editor, box, "line 9", 0).Single(); Assert.AreEqual("Bring back the deleted line", gone.Label); gone.Do();
+        StringAssert.Contains(box.Text, "line 7\nline 8\nline 9\n");
+        editor.EndEditing(); Wait(Task.Delay(50));
+        Offers(editor, box, "xtwo").Single().Do();
+        Assert.AreEqual(Long, box.Text); Assert.IsFalse(editor.Changed, "nothing is left to discard"); Assert.IsTrue(box.ReadOnly, "still only read");
+        Assert.AreEqual(0, editor.ChangeMarks().Count);
+    }, Long);
+
+    [TestMethod] public void A_row_of_a_table_is_taken_back() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); var was = box.Text;
+        Put(box, "three", "much longer "); Put(box, "five", "x");
+        Offers(editor, box, "much").First().Do(); Assert.AreEqual(was.Replace("five", "xfive"), box.Text);
+        Offers(editor, box, "xfive").Single().Do(); Assert.AreEqual(was, box.Text); Assert.IsFalse(editor.Changed);
+    }, "| one | two |\n|---|---|\n| three | four |\n| five | six |\n\nend\n");
+
+    [TestMethod] public void Changes_under_a_folded_item_are_taken_back_at_the_item() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); box.Select(box.Text.IndexOf('b'), 0); box.SelectedText = "x"; box.Select(box.Text.IndexOf('d'), 0); box.SelectedText = "x"; Wait(Task.Delay(50));
+        Click(box, "a", Arrow);
+        var all = Offers(editor, box, "a").Single(); Assert.AreEqual("Undo the changes under this item", all.Label); all.Do();
+        Assert.AreEqual(Tree, box.Text); Assert.IsFalse(editor.Changed);
+    }, Tree);
+
+    [TestMethod] public void The_mark_of_the_scroll_bar_under_the_mouse_is_highlighted() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "line 50", "x"); Put(box, "line 90", "x"); editor.Wheel(120000); Wait(Task.Delay(50));
+        void Move(int y) { SendMessageW(editor.Handle, 0x200, 0, y << 16 | editor.Width - 4); editor.Update(); }      // (not waited: Windows would say that the mouse, which is not there, has left)
+        var mark = editor.ChangeOverview()[0].At;
+        Color Seen() { using var picture = InTheWindow(editor); return picture.GetPixel(mark.Left - 2, mark.Top + 2); }
+        Move(mark.Top + 2);
+        Assert.IsTrue(editor.HotMark is { } hot && hot.At.Contains(mark));
+        Assert.AreEqual(editor.HotMark!.Value.Color.ToArgb(), Seen().ToArgb());
+        Move(mark.Bottom + 30);
+        Assert.IsNull(editor.HotMark); Assert.AreEqual(Theme.P.Back.ToArgb(), Seen().ToArgb());
+    }, Long);
+
     // One long change is a rectangle where it begins; more changes than the bar has rows fill the part they are in.
     [TestMethod] public void Very_many_changes_are_marked_all_over_where_they_are() => InWindow((editor, box) =>
     {

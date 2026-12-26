@@ -8,11 +8,12 @@ internal sealed partial class TextEditor
 {
     private string[] _asOpened = [];      // the lines as the box showed them when the text was opened
     private string? _changesOf;           // the text _changes and _starts are of
-    private List<(int First, int Count)> _changes = new();
+    private List<LineChange> _changes = new();
     private int[] _starts = [];           // where its lines begin
     private List<(Rectangle At, bool Missing)> _changesShown = new(), _overview = new(), _overviewShown = new();
     private (string? Text, int Whole, int Track, int Width) _overviewOf;
-    private List<(int Middle, int At)> _overviewPlaces = new();      // of each change marked there: the middle of its mark, and where in the whole text it begins
+    private List<(int Middle, int At, bool Missing)> _overviewPlaces = new();      // of each change marked there: the middle of its mark, and where in the whole text it begins
+    private (int Middle, int At, bool Missing)? _hotChange;      // the one the mouse is over
 
     private Rectangle ChangeStrip => new(0, _box.Top, _box.Left, _clip.Height);
 
@@ -23,14 +24,9 @@ internal sealed partial class TextEditor
     internal List<(Rectangle At, bool Missing)> ChangeMarks()
     {
         var marks = new List<(Rectangle At, bool Missing)>();
-        if (!HasChanges()) return marks;
         var strip = ChangeStrip;
-        var (from, to) = _box.InSight();
-        foreach (var change in _changes)
+        foreach (var (_, first, end) in ChangesInSight())
         {
-            var (first, end) = Seen(change);
-            if (end < _starts.Length && _starts[end] < from) continue;
-            if (first < _starts.Length && _starts[first] > to) break;
             int top = TopOf(first);
             if (end > first)
             {
@@ -46,6 +42,72 @@ internal sealed partial class TextEditor
         return marks;
     }
 
+    // With the lines each is marked at.
+    private IEnumerable<(LineChange Change, int First, int End)> ChangesInSight()
+    {
+        if (!HasChanges()) yield break;
+        var (from, to) = _box.InSight();
+        foreach (var change in _changes)
+        {
+            var (first, end) = Seen(change);
+            if (end < _starts.Length && _starts[end] < from) continue;
+            if (first < _starts.Length && _starts[first] > to) break;
+            yield return (change, first, end);
+        }
+    }
+
+    // What a click on the bar or stroke at a point offers: the line there or all of the change taken back, one step that Ctrl+Z takes back. Empty: nothing is marked there.
+    internal List<(string Label, Action Do)> ChangeOffers(Point p)
+    {
+        var offers = new List<(string Label, Action Do)>();
+        var strip = ChangeStrip;
+        if (!strip.Contains(p) || _doc == null || _storing || _converting || _moving) return offers;
+        int y = p.Y - strip.Top;
+        var all = ChangesInSight().ToList();
+        // (more than one: under a folded item)
+        var there = all.Where(c => c.End > c.First && TopOf(c.First) <= y && y < TopOf(c.End)).ToList();
+        if (there.Count == 0) there = all.Where(c => c.End == c.First && Math.Abs(TopOf(c.First) - y) <= Px(4)).Take(1).ToList();
+        if (there.Count == 0) return offers;
+        void Offer(string label, params LineChange[] changes) => offers.Add((label, () => TakeBack(changes)));
+        var change = there[0].Change;
+        if (there.Count > 1) Offer("Undo the changes under this item", there.Select(c => c.Change).ToArray());
+        else if (change.Count == 0) Offer(change.WasCount == 1 ? "Bring back the deleted line" : $"Bring back the {change.WasCount} deleted lines", change);
+        else if (change.WasCount == 0) Offer(change.Count == 1 ? "Remove the added line" : $"Remove the {change.Count} added lines", change);
+        else if (change.Count == 1) Offer("Undo the change of this line", change);
+        else
+        {
+            int line = there[0].First;
+            while (line + 1 < there[0].End && TopOf(line + 1) <= y) line++;
+            if (ChangedLines.Single(change, line) is { } one) Offer("Undo the change of this line", one);
+            Offer($"Undo the change of all {change.Count} lines", change);
+        }
+        return offers;
+    }
+
+    private void ShowChangeMenu(Point p)
+    {
+        var offers = ChangeOffers(p);
+        if (offers.Count == 0) return;
+        _box.Focus();
+        using var m = new NativeMenu();
+        foreach (var (label, take) in offers) m.Add(label, take);
+        m.AddSeparator();
+        m.Add("Discard all changes\tCtrl+Shift+Z", Discard);
+        m.Show(FindForm()?.Handle ?? Handle, PointToScreen(p));
+    }
+
+    // While reading, too, as Discard.
+    private void TakeBack(LineChange[] changes)
+    {
+        if (_doc == null || !HasChanges()) return;
+        var now = _seen;
+        var text = ChangedLines.Undo(_asOpened, now.Split('\n'), changes);
+        _box.ReadOnly = false;
+        Make(MarkdownEdit.Change(now, text, MarkdownEdit.CursorAfter(now, text, _box.SelectionStart), 0));
+        Lock();
+        if (!Edits) _ = Save();
+    }
+
     // A small rectangle for each change of the whole text, in the column of the thumb: where in the text it begins. None while all of it is seen.
     internal List<(Rectangle At, bool Missing)> ChangeOverview()
     {
@@ -55,13 +117,13 @@ internal sealed partial class TextEditor
         var now = (_seen, whole, track, Width);
         if (ReferenceEquals(_overviewOf.Text, _seen) && _overviewOf == now) return _overview;      // (scrolling moves none of them)
         var marks = new List<(Rectangle At, bool Missing)>();
-        var places = new List<(int Middle, int At)>();
+        var places = new List<(int Middle, int At, bool Missing)>();
         int scrolled = _box.ScrollAt.Y;
         foreach (var (first, end) in Apart(track))
         {
             int high = Px(6);
             var at = new Rectangle(Width - Px(2) - Px(4), Strip.Top + Px(4) + ScrollThumb.Mark(TopOf(first) + scrolled, whole, track, high), Px(4), high);
-            places.Add((at.Top + high / 2, TopOf(first) + scrolled));
+            places.Add((at.Top + high / 2, TopOf(first) + scrolled, end <= first));
             // (those that touch are one, so that a text changed all over has no more of them than the bar has rows)
             if (marks.Count > 0 && marks[^1] is var (last, missing) && missing == end <= first && at.Top <= last.Bottom) marks[^1] = (Rectangle.Union(last, at), missing);
             else marks.Add((at, end <= first));
@@ -70,13 +132,27 @@ internal sealed partial class TextEditor
         return _overview = marks;
     }
 
-    // Where in the whole text the change begins whose mark in the scroll bar is at a point (null: none is; the thumb is over the marks).
-    private int? ChangeAt(Point p)
+    // The change whose mark in the scroll bar is at a point (null: none is; the thumb is over the marks).
+    private (int Middle, int At, bool Missing)? ChangeAt(Point p)
     {
         var thumb = Thumb();
         if (!Strip.Contains(p) || p.Y >= thumb.Top && p.Y < thumb.Bottom || !ChangeOverview().Any(m => p.Y >= m.At.Top - Px(2) && p.Y < m.At.Bottom + Px(2))) return null;
-        return _overviewPlaces.MinBy(c => Math.Abs(c.Middle - p.Y)).At;
+        return _overviewPlaces.MinBy(c => Math.Abs(c.Middle - p.Y));
     }
+
+    // The mouse is there (null: gone): what can be clicked has the hand, and the mark in the scroll bar is seen as such.
+    private void HoverChange(Point? p)
+    {
+        var hot = p is { } at && _grab < 0 ? ChangeAt(at) : null;
+        Cursor = hot != null || p is { } there && _grab < 0 && ChangeOffers(there).Count > 0 ? Cursors.Hand : null;
+        if (hot == _hotChange) return;
+        _hotChange = hot;
+        Invalidate(Strip);
+    }
+
+    // The mark the mouse is over: as wide as the thumb is then, and brighter.
+    internal (Rectangle At, Color Color)? HotMark => _hotChange is { } c && _overviewPlaces.Contains(c)
+        ? (new(Width - Px(2) - Px(8), c.Middle - Px(6) / 2 - Px(1), Px(8), Px(6) + 2 * Px(1)), Twin.Theme.Blend(c.Missing ? Twin.Theme.P.Danger : Twin.Theme.P.Accent, Twin.Theme.P.Text, 0.35)) : null;
 
     // The change comes to the upper third of the view, with something around it.
     private void GoToChange(int at) => _box.GoTo(at - _box.ClientSize.Height / 3);
@@ -113,7 +189,7 @@ internal sealed partial class TextEditor
     private int TopOf(int line) => line < _starts.Length ? _box.PlaceOf(_starts[line]).Y : _box.Whole - _box.ScrollAt.Y;
 
     // The lines a change is marked at, the last one not included: what is under a folded item is marked at the item.
-    private (int First, int End) Seen((int First, int Count) change)
+    private (int First, int End) Seen(LineChange change)
     {
         bool Hidden(int n) => _markdown && n < _starts.Length && _folds.Hidden(n);
         int first = change.First, end = change.First + change.Count;
