@@ -223,6 +223,30 @@ internal static class MarkdownEdit
         return new(head, old.Length - head - tail, now[head..^tail], selStart, selLength);
     }
 
+    // Where the cursor goes when an undo or a redo made `now` of `old`: it stays at the words it was at; was it on none of the changed lines, it goes
+    // behind the change.
+    public static int CursorAfter(string old, string now, int at)
+    {
+        var c = Change(old, now, 0, 0);
+        int end = c.Start + c.Length, behind = c.Start + c.Text.Length;
+        if (c.Length == 0 && c.Text.Length == 0) return at;
+        if (at >= end) return old.IndexOf('\n', end, at - end) < 0 ? at + behind - end : behind;
+        if (at <= c.Start) return old.IndexOf('\n', at, c.Start - at) < 0 ? at : behind;
+        // within the change: the same line of it, with the same words behind the cursor (marks among them may have come or gone)
+        static int LineEnd(string t, int from) => t.IndexOf('\n', from) is var e and >= 0 ? e : t.Length;
+        int line = LineStart(now, c.Start);
+        for (int i = old.AsSpan(c.Start, at - c.Start).Count('\n'); i > 0; i--)
+        {
+            line = LineEnd(now, line) + 1;
+            if (line > behind) return behind;
+        }
+        string rest = old[at..LineEnd(old, at)], words = now[line..LineEnd(now, line)];
+        if (words.EndsWith(rest, StringComparison.Ordinal)) return line + words.Length - rest.Length;
+        int left = rest.Count(char.IsLetterOrDigit), to = words.Length;
+        while (to > 0 && left > 0) if (char.IsLetterOrDigit(words[--to])) left--;
+        return line + to;
+    }
+
     // ---- list items ----
     private static Regex Item => MarkdownStyle.Item;
 

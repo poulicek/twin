@@ -206,8 +206,8 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
             case Keys.Control | Keys.X: case Keys.Shift | Keys.Delete when _box.SelectionLength > 0: Cut(); return true;
             case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: Paste(); return true;
-            case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back) when _markdown: AsItWas(() => _box.Undo()); return true;
-            case Keys.Control | Keys.Y when _markdown: AsItWas(() => _box.Redo()); return true;
+            case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back) when _markdown: UndoRedo(_box.Undo); return true;
+            case Keys.Control | Keys.Y when _markdown: UndoRedo(_box.Redo); return true;
         }
         if (EmojiMarks.Of(keyData) is var mark and >= 0) { PutEmoji(mark); return true; }
         foreach (var f in Formats)
@@ -244,6 +244,27 @@ internal sealed partial class TextEditor
         try { change(); }
         finally { _undoing = false; }
         Restyle(true);
+    }
+
+    // Undo and redo. The box leaves what came back selected: the cursor stays at its words instead (MarkdownEdit.CursorAfter), and nothing of it is seen on the way.
+    private void UndoRedo(Action step)
+    {
+        var old = _box.Text;
+        int at = _box.SelectionStart + _box.SelectionLength;
+        var scroll = _box.ScrollAt;
+        _box.Hold(true);
+        try
+        {
+            AsItWas(() =>
+            {
+                step();
+                if (_box.Text is var now && now != old) _box.Select(MarkdownEdit.CursorAfter(old, now, at), 0);
+            });
+        }
+        finally { _box.Hold(false); }
+        Relook(Anew.Rows);      // (measured only once the box draws again)
+        _box.ScrollAt = scroll;
+        _box.BringInSight();
     }
 
     // After typing in a table its columns are lined up again (once the box is done with the key).

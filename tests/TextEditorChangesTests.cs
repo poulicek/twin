@@ -88,6 +88,40 @@ public partial class TextEditorTests
         Assert.AreEqual(0, box.SelectionLength); Assert.IsFalse(editor.Changed);
     }, Long);
 
+    [TestMethod] public void Undoing_and_redoing_a_level_selects_nothing_and_keeps_the_cursor() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        const string text = "- a\n- bbb\n  - c\n  - d\n- e\nend";
+        box.Select(box.Text.IndexOf("bbb") + 1, 0); Wait(Task.Delay(50));
+        void Is(string expected, string when)
+        {
+            Assert.AreEqual(expected, box.Text, when); Assert.AreEqual(0, box.SelectionLength, when);
+            Assert.AreEqual(expected.IndexOf("bbb") + 1, box.SelectionStart, when);
+        }
+        var deeper = text.Replace("- bbb\n  - c\n  - d", "  - bbb\n    - c\n    - d");
+        Key(editor, box, Keys.Tab); Is(deeper, "a level down");
+        int top = At(box, "a").Y;
+        for (int i = 0; i < 2; i++)
+        {
+            Key(editor, box, Keys.Control | Keys.Z); Is(text, "undone");
+            Key(editor, box, Keys.Control | Keys.Y); Is(deeper, "redone");
+        }
+        Assert.AreEqual(top, At(box, "a").Y, "nothing scrolled");
+        Key(editor, box, Keys.Control | Keys.Z); Assert.IsFalse(editor.Changed);
+        Key(editor, box, Keys.Control | Keys.Z); Is(text, "nothing more to undo");
+    }, "- a\n- bbb\n  - c\n  - d\n- e\nend");
+
+    // The change that is undone is brought in sight, with the cursor.
+    [TestMethod] public void Undoing_out_of_sight_goes_there() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "line 90", "x");
+        box.Select(0, 0); editor.Wheel(120000); Wait(Task.Delay(50));
+        Key(editor, box, Keys.Control | Keys.Z);
+        Assert.AreEqual(Long, box.Text); Assert.AreEqual(0, box.SelectionLength);
+        Assert.AreEqual(Long.IndexOf("line 90"), box.SelectionStart);
+        Assert.IsTrue(At(box, "line 90").Y is >= 0 and < 380);
+    }, Long);
+
     // One long change is a rectangle where it begins; more changes than the bar has rows fill the part they are in.
     [TestMethod] public void Very_many_changes_are_marked_all_over_where_they_are() => InWindow((editor, box) =>
     {
