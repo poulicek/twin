@@ -1,7 +1,7 @@
 namespace Twin;
 
 // TextEditor: a bar left of every line that is not as it was when the text was opened (ChangedLines), a short stroke where lines are missing, and for the
-// whole text a small square behind the thumb of the scroll bar where each change begins. They stay, saved
+// whole text a small rectangle behind the thumb of the scroll bar where each change begins. They stay, saved
 // or not, while editing and while reading, as long as "Discard changes" can take the changes back. They are drawn beside the box, not in it: the
 // text knows nothing of them. A text that began empty has none: all of it is new.
 internal sealed partial class TextEditor
@@ -45,7 +45,7 @@ internal sealed partial class TextEditor
         return marks;
     }
 
-    // A small square for each change of the whole text, in the column of the thumb: where in the text it begins. None while all of it is seen.
+    // A small rectangle for each change of the whole text, in the column of the thumb: where in the text it begins. None while all of it is seen.
     internal List<(Rectangle At, bool Missing)> ChangeOverview()
     {
         if (!HasChanges()) return [];
@@ -57,8 +57,8 @@ internal sealed partial class TextEditor
         int scrolled = _box.ScrollAt.Y;
         foreach (var (first, end) in Apart(track))
         {
-            int size = Px(3);
-            var at = new Rectangle(Width - Px(2) - Px(4) + (Px(4) - size) / 2, Strip.Top + Px(4) + ScrollThumb.Mark(TopOf(first) + scrolled, whole, track, size), size, size);
+            int high = Px(6);
+            var at = new Rectangle(Width - Px(2) - Px(4), Strip.Top + Px(4) + ScrollThumb.Mark(TopOf(first) + scrolled, whole, track, high), Px(4), high);
             // (those that touch are one, so that a text changed all over has no more of them than the bar has rows)
             if (marks.Count > 0 && marks[^1] is var (last, missing) && missing == end <= first && at.Top <= last.Bottom) marks[^1] = (Rectangle.Union(last, at), missing);
             else marks.Add((at, end <= first));

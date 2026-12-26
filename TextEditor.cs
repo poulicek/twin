@@ -239,11 +239,17 @@ internal sealed partial class TextEditor : Control
     {
         if (_doc == null) return;
         int at = _box.SelectionStart, top = _box.ScrollAt.Y;
-        _box.SelectAll();
-        _box.ReadOnly = false;      // (also while it is only read)
-        AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
-        Lock();
-        _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
+        _box.Hold(true);      // (all of it is selected on the way: not to be seen)
+        try
+        {
+            _box.SelectAll();
+            _box.ReadOnly = false;      // (also while it is only read)
+            AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
+            Lock();
+            _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
+        }
+        finally { _box.Hold(false); }
+        Relook(Anew.Rows);      // (measured only once the box draws again)
         _box.ScrollAt = new(0, top);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
         _ = Save();

@@ -68,13 +68,33 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.ChangeOverview().Count);
     }, Long);
 
-    // One long change is a square where it begins; more changes than the bar has rows fill the part they are in.
+    // Nothing on the way is seen: until it is done the window shows what it did.
+    [TestMethod] public void Discarding_shows_no_selection() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "two", "x"); Wait(Task.Delay(100));
+        using var before = InTheWindow(box);
+        int looked = 0, other = 0;
+        void Look(object? sender, EventArgs e)
+        {
+            looked++;
+            using var now = InTheWindow(box);
+            for (int y = 5; y < now.Height; y += 5) for (int x = 60; x < 300; x += 10) if (now.GetPixel(x, y) != before.GetPixel(x, y)) other++;
+            for (int y = 5; y < now.Height; y += 5) for (int x = 1; x < 40; x += 3) if (now.GetPixel(x, y) != before.GetPixel(x, y)) other++;
+        }
+        box.SelectionChanged += Look; box.TextChanged += Look;
+        editor.Discard();
+        box.SelectionChanged -= Look; box.TextChanged -= Look;
+        Assert.IsTrue(looked > 0); Assert.AreEqual(0, other);
+        Assert.AreEqual(0, box.SelectionLength); Assert.IsFalse(editor.Changed);
+    }, Long);
+
+    // One long change is a rectangle where it begins; more changes than the bar has rows fill the part they are in.
     [TestMethod] public void Very_many_changes_are_marked_all_over_where_they_are() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
         box.SelectAll(); box.SelectedText = string.Join("\n", Enumerable.Range(0, 3000).Select(i => i < 1000 || i >= 2000 && i % 2 == 0 ? $"line {i}x" : $"line {i}")); Wait(Task.Delay(50));
         var marks = editor.ChangeOverview();
-        Assert.AreEqual(marks[0].At.Width, marks[0].At.Height); Assert.IsTrue(marks[0].At.Top < 10);
+        Assert.IsTrue(marks[0].At.Height < 10); Assert.IsTrue(marks[0].At.Top < 10);
         Assert.IsTrue(marks.Skip(1).All(m => m.At.Top > editor.Height * 0.65)); Assert.IsTrue(marks.Skip(1).Sum(m => m.At.Height) > editor.Height * 0.3);
     }, string.Join("\n", Enumerable.Range(0, 3000).Select(i => $"line {i}")));
 
