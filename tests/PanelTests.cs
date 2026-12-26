@@ -304,6 +304,10 @@ public class ViewportTests
     private int _count = 200, _rows = 20, _cursor; private readonly Viewport _v;
     public ViewportTests() => _v = new(() => _count, () => _rows, () => _cursor);
 
+    [TestMethod]
+    [DataRow(0, 20, 0, 3)] [DataRow(1000, 1020, 100, 3)] [DataRow(1980, 2000, 197, 3)] [DataRow(2000, 2000, 197, 3)] [DataRow(500, 1500, 50, 100)] [DataRow(0, 2000, 0, 200)]
+    public void A_stretch_is_marked_beside_the_thumb_within_the_track(int from, int to, int y, int height) => Assert.AreEqual((y, height), ScrollThumb.Mark(from, to, 2000, 200, 3));
+
     [TestMethod] public void It_follows_the_cursor() { _cursor = 25; _v.Follow(); Assert.AreEqual(6, _v.Top); _cursor = 3; _v.Follow(); Assert.AreEqual(3, _v.Top); }
 
     [TestMethod] public void A_refresh_does_not_bring_back_a_cursor_that_was_scrolled_away()

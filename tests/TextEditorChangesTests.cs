@@ -1,0 +1,86 @@
+using System.Runtime.InteropServices;
+using Twin;
+
+namespace Twin.Tests;
+
+// The marks of changed lines as the window really shows them (a picture drawn anew would have them even where the window was not painted).
+public partial class TextEditorTests
+{
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr to, int x, int y, int w, int h, IntPtr from, int fx, int fy, int how);
+
+    private static Bitmap InTheWindow(Control c)
+    {
+        var picture = new Bitmap(c.Width, c.Height);
+        using var g = Graphics.FromImage(picture);
+        IntPtr to = g.GetHdc(), from = GetDC(c.Handle);
+        BitBlt(to, 0, 0, c.Width, c.Height, from, 0, 0, 0xCC0020 /* SRCCOPY */);
+        ReleaseDC(c.Handle, from); g.ReleaseHdc(to);
+        return picture;
+    }
+
+    private static readonly string Long = "one\n\ntwo\n\n" + string.Join("\n", Enumerable.Range(0, 100).Select(i => "line " + i)) + "\n";
+
+    private static void Put(RichTextBox box, string before, string text) { box.Select(box.Text.IndexOf(before, StringComparison.Ordinal), 0); box.SelectedText = text; Wait(Task.Delay(50)); }
+
+    [TestMethod] public void A_typed_change_is_seen_in_the_window_at_once() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Wait(Task.Delay(50));
+        void Seen(string when)
+        {
+            using var picture = InTheWindow(editor);
+            var bar = editor.ChangeMarks()[0].At;
+            Assert.AreEqual(Theme.P.Accent.ToArgb(), picture.GetPixel(bar.Left + 1, bar.Top + 3).ToArgb(), when);
+        }
+        Put(box, "two", "x"); Seen("typed");
+        Wait(editor.Save()); Wait(Task.Delay(50)); Seen("saved");
+        editor.EndEditing(); Wait(Task.Delay(50)); Seen("read");
+        for (int i = 0; i < 2; i++) { editor.Wheel(-1200); Wait(Task.Delay(50)); editor.Wheel(1200); Wait(Task.Delay(50)); }
+        Seen("scrolled away and back");
+        editor.BeginEdit(); box.Undo(); Wait(Task.Delay(50));
+        using var last = InTheWindow(editor);
+        for (int y = 0; y < last.Height; y++) Assert.AreNotEqual(Theme.P.Accent.ToArgb(), last.GetPixel(3, y).ToArgb(), "undone");
+    }, Long);
+
+    [TestMethod] public void Changes_are_marked_beside_the_thumb_wherever_the_text_is_scrolled() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Wait(Task.Delay(50));
+        Assert.AreEqual(0, editor.ChangeOverview().Count);
+        Put(box, "two", "x"); Put(box, "line 99", "x");
+        box.Select(box.Text.IndexOf("line 50\n", StringComparison.Ordinal), 8); box.SelectedText = ""; Wait(Task.Delay(50));
+        var marks = editor.ChangeOverview();
+        CollectionAssert.AreEqual(new[] { false, true, false }, marks.Select(m => m.Missing).ToArray());
+        double Part(int i) => (double)marks[i].At.Top / editor.Height;
+        Assert.AreEqual(0.03, Part(0), 0.03); Assert.AreEqual(0.52, Part(1), 0.03); Assert.AreEqual(0.97, Part(2), 0.03);
+        Assert.IsTrue(marks.All(m => m.At.Left >= box.Left + 480 - 12 - 8 && m.At.Bottom <= editor.Height));
+        foreach (int wheel in new[] { 0, -1200, -12000, 12000 })
+        {
+            editor.Wheel(wheel); Wait(Task.Delay(50));
+            CollectionAssert.AreEqual(marks, editor.ChangeOverview(), "scrolling moves none");
+            using var picture = InTheWindow(editor);
+            foreach (var (at, missing) in marks)
+                Assert.AreEqual((missing ? Theme.P.Danger : Theme.P.Accent).ToArgb(), picture.GetPixel(at.Left + 1, at.Top + 1).ToArgb(), $"{wheel} {at}");
+            Assert.IsFalse(editor.Thumb().IsEmpty);
+            var t = editor.Thumb(); Assert.AreEqual(Theme.P.Thumb.ToArgb(), picture.GetPixel(t.Left + t.Width / 2, t.Top + t.Height / 2).ToArgb(), "the thumb is where it says");
+        }
+        editor.Discard(); Wait(Task.Delay(50));
+        Assert.AreEqual(0, editor.ChangeOverview().Count);
+    }, Long);
+
+    // More changes than the bar has rows: marked all over where they are, and nowhere else.
+    [TestMethod] public void Very_many_changes_are_marked_as_stretches() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        box.SelectAll(); box.SelectedText = string.Join("\n", Enumerable.Range(0, 3000).Select(i => i is < 1000 or >= 2000 && i % 2 == 0 ? $"line {i}x" : $"line {i}")); Wait(Task.Delay(50));
+        var marks = editor.ChangeOverview();
+        Assert.AreEqual(2, marks.Count);
+        Assert.AreEqual(1 / 3.0, (double)marks[0].At.Bottom / editor.Height, 0.02); Assert.AreEqual(2 / 3.0, (double)marks[1].At.Top / editor.Height, 0.02);
+    }, string.Join("\n", Enumerable.Range(0, 3000).Select(i => $"line {i}")));
+
+    [TestMethod] public void A_text_that_is_seen_whole_has_no_marks_beside_the_thumb() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "two", "x");
+        Assert.AreEqual(1, editor.ChangeMarks().Count); Assert.AreEqual(0, editor.ChangeOverview().Count);
+    }, "one\ntwo\n");
+}
