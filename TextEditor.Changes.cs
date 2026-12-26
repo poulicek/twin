@@ -13,7 +13,7 @@ internal sealed partial class TextEditor
     private List<(Rectangle At, bool Missing)> _changesShown = new(), _overview = new(), _overviewShown = new();
     private (string? Text, int Whole, int Track, int Width) _overviewOf;
     private List<(int Middle, int At, bool Missing)> _overviewPlaces = new();      // of each change marked there: the middle of its mark, and where in the whole text it begins
-    private (int Middle, int At, bool Missing)? _hotChange;      // the one the mouse is over
+    private (Rectangle At, bool Missing)? _hotChange;      // the mark the mouse is over, at the left or in the scroll bar
 
     private Rectangle ChangeStrip => new(0, _box.Top, _box.Left, _clip.Height);
 
@@ -21,25 +21,20 @@ internal sealed partial class TextEditor
     private void ChangesFromHere() { _asOpened = _seen.Split('\n'); _changesOf = null; }
 
     // Where the marks stand now, those in sight only.
-    internal List<(Rectangle At, bool Missing)> ChangeMarks()
+    internal List<(Rectangle At, bool Missing)> ChangeMarks() => ChangesInSight().Select(c => MarkOf(c.First, c.End)).OfType<(Rectangle At, bool Missing)>().ToList();
+
+    // The bar beside these lines, or the stroke where lines are missing (null: it is out of sight).
+    private (Rectangle At, bool Missing)? MarkOf(int first, int end)
     {
-        var marks = new List<(Rectangle At, bool Missing)>();
         var strip = ChangeStrip;
-        foreach (var (_, first, end) in ChangesInSight())
+        int top = TopOf(first);
+        if (end > first)
         {
-            int top = TopOf(first);
-            if (end > first)
-            {
-                var bar = Rectangle.Intersect(new(0, strip.Top + top + Px(2), Px(2), TopOf(end) - top - Px(4)), strip);
-                if (bar.Height > 0) marks.Add((bar, false));
-            }
-            else
-            {
-                int y = Math.Clamp(top - Px(1), 0, Math.Max(0, strip.Height - Px(2)));
-                if (Math.Abs(y - top) <= Px(2)) marks.Add((new(0, strip.Top + y, Px(4), Px(2)), true));
-            }
+            var bar = Rectangle.Intersect(new(0, strip.Top + top + Px(2), Px(2), TopOf(end) - top - Px(4)), strip);
+            return bar.Height > 0 ? (bar, false) : null;
         }
-        return marks;
+        int y = Math.Clamp(top - Px(1), 0, Math.Max(0, strip.Height - Px(2)));
+        return Math.Abs(y - top) <= Px(2) ? (new(0, strip.Top + y, Px(4), Px(2)), true) : null;
     }
 
     // With the lines each is marked at.
@@ -56,18 +51,24 @@ internal sealed partial class TextEditor
         }
     }
 
+    // The changes whose bar or stroke is at a point (more than one: under a folded item). None while the text cannot be changed.
+    private List<(LineChange Change, int First, int End)> ChangesBeside(Point p)
+    {
+        var strip = ChangeStrip;
+        if (!strip.Contains(p) || _doc == null || _storing || _converting || _moving) return [];
+        int y = p.Y - strip.Top;
+        var all = ChangesInSight().ToList();
+        var there = all.Where(c => c.End > c.First && TopOf(c.First) <= y && y < TopOf(c.End)).ToList();
+        return there.Count > 0 ? there : all.Where(c => c.End == c.First && Math.Abs(TopOf(c.First) - y) <= Px(4)).Take(1).ToList();
+    }
+
     // What a click on the bar or stroke at a point offers: the line there or all of the change taken back, one step that Ctrl+Z takes back. Empty: nothing is marked there.
     internal List<(string Label, Action Do)> ChangeOffers(Point p)
     {
         var offers = new List<(string Label, Action Do)>();
-        var strip = ChangeStrip;
-        if (!strip.Contains(p) || _doc == null || _storing || _converting || _moving) return offers;
-        int y = p.Y - strip.Top;
-        var all = ChangesInSight().ToList();
-        // (more than one: under a folded item)
-        var there = all.Where(c => c.End > c.First && TopOf(c.First) <= y && y < TopOf(c.End)).ToList();
-        if (there.Count == 0) there = all.Where(c => c.End == c.First && Math.Abs(TopOf(c.First) - y) <= Px(4)).Take(1).ToList();
+        var there = ChangesBeside(p);
         if (there.Count == 0) return offers;
+        int y = p.Y - ChangeStrip.Top;
         void Offer(string label, params LineChange[] changes) => offers.Add((label, () => TakeBack(changes)));
         var change = there[0].Change;
         if (there.Count > 1) Offer("Undo the changes under this item", there.Select(c => c.Change).ToArray());
@@ -140,19 +141,36 @@ internal sealed partial class TextEditor
         return _overviewPlaces.MinBy(c => Math.Abs(c.Middle - p.Y));
     }
 
-    // The mouse is there (null: gone): what can be clicked has the hand, and the mark in the scroll bar is seen as such.
+    // The mouse is there (null: gone): the mark that can be clicked is highlighted and has the hand.
     private void HoverChange(Point? p)
     {
-        var hot = p is { } at && _grab < 0 ? ChangeAt(at) : null;
-        Cursor = hot != null || p is { } there && _grab < 0 && ChangeOffers(there).Count > 0 ? Cursors.Hand : null;
+        (Rectangle At, bool Missing)? hot = null;
+        if (p is { } at && _grab < 0)
+        {
+            if (ChangeAt(at) is { } c) hot = (OverviewMark(c.Middle), c.Missing);
+            else if (ChangesBeside(at) is [var beside, ..]) hot = MarkOf(beside.First, beside.End);
+        }
+        Cursor = hot != null ? Cursors.Hand : null;
         if (hot == _hotChange) return;
         _hotChange = hot;
-        Invalidate(Strip);
+        Invalidate(ChangeStrip); Invalidate(Strip);
     }
 
-    // The mark the mouse is over: as wide as the thumb is then, and brighter.
-    internal (Rectangle At, Color Color)? HotMark => _hotChange is { } c && _overviewPlaces.Contains(c)
-        ? (new(Width - Px(2) - Px(8), c.Middle - Px(6) / 2 - Px(1), Px(8), Px(6) + 2 * Px(1)), Twin.Theme.Blend(c.Missing ? Twin.Theme.P.Danger : Twin.Theme.P.Accent, Twin.Theme.P.Text, 0.35)) : null;
+    private Rectangle OverviewMark(int middle) => new(Width - Px(2) - Px(4), middle - Px(6) / 2, Px(4), Px(6));
+
+    // The mark the mouse is over, wherever it is: only its colour is another. (Null too when the text has moved from under the mouse.)
+    internal (Rectangle At, Color Color)? HotMark
+    {
+        get
+        {
+            if (_hotChange is not var (at, missing)) return null;
+            if (at.Left == 0 ? !ChangeMarks().Contains((at, missing)) : !_overviewPlaces.Any(c => OverviewMark(c.Middle) == at)) return null;
+            return (at, HotColor(missing));
+        }
+    }
+
+    internal static Color HotColor(bool missing) => Twin.Theme.Blend(ColorOf(missing), Twin.Theme.P.Text, 0.35);
+    private static Color ColorOf(bool missing) => missing ? Twin.Theme.P.Danger : Twin.Theme.P.Accent;
 
     // The change comes to the upper third of the view, with something around it.
     private void GoToChange(int at) => _box.GoTo(at - _box.ClientSize.Height / 3);
@@ -214,7 +232,7 @@ internal sealed partial class TextEditor
     {
         foreach (var (at, missing) in marks)
         {
-            using var ink = new SolidBrush(missing ? Twin.Theme.P.Danger : Twin.Theme.P.Accent);
+            using var ink = new SolidBrush(ColorOf(missing));
             g.FillRectangle(ink, at);
         }
     }

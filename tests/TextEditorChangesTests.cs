@@ -186,12 +186,28 @@ public partial class TextEditorTests
         editor.BeginEdit(); Put(box, "line 50", "x"); Put(box, "line 90", "x"); editor.Wheel(120000); Wait(Task.Delay(50));
         void Move(int y) { SendMessageW(editor.Handle, 0x200, 0, y << 16 | editor.Width - 4); editor.Update(); }      // (not waited: Windows would say that the mouse, which is not there, has left)
         var mark = editor.ChangeOverview()[0].At;
-        Color Seen() { using var picture = InTheWindow(editor); return picture.GetPixel(mark.Left - 2, mark.Top + 2); }
+        Color Seen() { using var picture = InTheWindow(editor); return picture.GetPixel(mark.Left + 1, mark.Top + 2); }
         Move(mark.Top + 2);
-        Assert.IsTrue(editor.HotMark is { } hot && hot.At.Contains(mark));
+        Assert.IsTrue(editor.HotMark is { } hot && hot.At == mark, "no larger than it was");
         Assert.AreEqual(editor.HotMark!.Value.Color.ToArgb(), Seen().ToArgb());
         Move(mark.Bottom + 30);
-        Assert.IsNull(editor.HotMark); Assert.AreEqual(Theme.P.Back.ToArgb(), Seen().ToArgb());
+        Assert.IsNull(editor.HotMark); Assert.AreEqual(Theme.P.Accent.ToArgb(), Seen().ToArgb());
+    }, Long);
+
+    [TestMethod] public void The_mark_at_the_left_under_the_mouse_is_highlighted_the_same() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "two", "x");
+        box.Select(box.Text.IndexOf("line 5\n"), 7); box.SelectedText = ""; Wait(Task.Delay(50));
+        void Move(int y) { SendMessageW(editor.Handle, 0x200, 0, y << 16 | 5); editor.Update(); }
+        foreach (var (mark, missing) in editor.ChangeMarks())
+        {
+            Color Seen() { using var picture = InTheWindow(editor); return picture.GetPixel(mark.Left + 1, mark.Top + 1); }
+            Move(mark.Top + 1);
+            Assert.AreEqual((mark, TextEditor.HotColor(missing)), editor.HotMark!.Value);
+            Assert.AreEqual(editor.HotMark!.Value.Color.ToArgb(), Seen().ToArgb());
+            Move(mark.Bottom + 40);
+            Assert.IsNull(editor.HotMark); Assert.AreEqual((missing ? Theme.P.Danger : Theme.P.Accent).ToArgb(), Seen().ToArgb());
+        }
     }, Long);
 
     // One long change is a rectangle where it begins; more changes than the bar has rows fill the part they are in.
