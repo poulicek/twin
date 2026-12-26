@@ -57,6 +57,7 @@ internal sealed partial class TextEditor
         var t = Thumb();
         if (e.Button != MouseButtons.Left || t.IsEmpty || !Strip.Contains(e.Location)) return;
         if (e.Y >= t.Top && e.Y < t.Bottom) _grab = e.Y - t.Top;
+        else if (ChangeAt(e.Location) is { } change) GoToChange(change);
         else Page(e.Y < t.Top ? -1 : 1);
         Invalidate(Strip);
     }
@@ -65,12 +66,13 @@ internal sealed partial class TextEditor
     {
         base.OnMouseMove(e);
         if (_grab >= 0) ScrollTo(e.Y - _grab);
+        Cursor = _grab < 0 && ChangeAt(e.Location) != null ? Cursors.Hand : null;
         bool over = Strip.Contains(e.Location);
         if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
     }
 
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); }
-    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hoverThumb = false; Invalidate(Strip); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Cursor = null; _hoverThumb = false; Invalidate(Strip); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if ((ModifierKeys & Keys.Control) != 0) ZoomWheel(e.Delta); else _box.Wheel(e.Delta); }
 
     // Where the view stands is told and changed here alone: nothing else sends the box a scroll message, and none of them goes by the box's own scroll range

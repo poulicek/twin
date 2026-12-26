@@ -122,6 +122,25 @@ public partial class TextEditorTests
         Assert.IsTrue(At(box, "line 90").Y is >= 0 and < 380);
     }, Long);
 
+    [TestMethod] public void A_click_on_a_mark_of_the_scroll_bar_goes_to_the_change() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Put(box, "line 50", "x"); Put(box, "line 90", "x"); Put(box, "two", "x"); editor.Wheel(120000); Wait(Task.Delay(50));
+        int cursor = box.SelectionStart;
+        void Press(int y) { nint at = y << 16 | editor.Width - 4; SendMessageW(editor.Handle, 0x200, 0, at); SendMessageW(editor.Handle, 0x201, 1, at); SendMessageW(editor.Handle, 0x202, 0, at); Wait(Task.Delay(30)); }
+        var marks = editor.ChangeOverview();
+        Assert.AreEqual(3, marks.Count);
+        foreach (var (mark, word) in new[] { (marks[1], "xline 50"), (marks[2], "xline 90"), (marks[1], "xline 50"), (marks[0], "xtwo") })
+        {
+            Assert.IsFalse(At(box, word).Y is >= 0 and < 380, word + " is out of sight");
+            Press(mark.At.Top + 2);
+            Assert.IsTrue(At(box, word).Y is >= 0 and < 380, word);
+        }
+        Assert.AreEqual(cursor, box.SelectionStart); Assert.AreEqual(0, box.SelectionLength);
+        int before = At(box, "one").Y;
+        Press((marks[1].At.Bottom + marks[2].At.Top) / 2);
+        Assert.IsTrue(before - At(box, "one").Y is > 300 and < 400, "beside a mark: a page, as before");
+    }, Long);
+
     // One long change is a rectangle where it begins; more changes than the bar has rows fill the part they are in.
     [TestMethod] public void Very_many_changes_are_marked_all_over_where_they_are() => InWindow((editor, box) =>
     {

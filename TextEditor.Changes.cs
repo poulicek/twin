@@ -12,6 +12,7 @@ internal sealed partial class TextEditor
     private int[] _starts = [];           // where its lines begin
     private List<(Rectangle At, bool Missing)> _changesShown = new(), _overview = new(), _overviewShown = new();
     private (string? Text, int Whole, int Track, int Width) _overviewOf;
+    private List<(int Middle, int At)> _overviewPlaces = new();      // of each change marked there: the middle of its mark, and where in the whole text it begins
 
     private Rectangle ChangeStrip => new(0, _box.Top, _box.Left, _clip.Height);
 
@@ -54,18 +55,31 @@ internal sealed partial class TextEditor
         var now = (_seen, whole, track, Width);
         if (ReferenceEquals(_overviewOf.Text, _seen) && _overviewOf == now) return _overview;      // (scrolling moves none of them)
         var marks = new List<(Rectangle At, bool Missing)>();
+        var places = new List<(int Middle, int At)>();
         int scrolled = _box.ScrollAt.Y;
         foreach (var (first, end) in Apart(track))
         {
             int high = Px(6);
             var at = new Rectangle(Width - Px(2) - Px(4), Strip.Top + Px(4) + ScrollThumb.Mark(TopOf(first) + scrolled, whole, track, high), Px(4), high);
+            places.Add((at.Top + high / 2, TopOf(first) + scrolled));
             // (those that touch are one, so that a text changed all over has no more of them than the bar has rows)
             if (marks.Count > 0 && marks[^1] is var (last, missing) && missing == end <= first && at.Top <= last.Bottom) marks[^1] = (Rectangle.Union(last, at), missing);
             else marks.Add((at, end <= first));
         }
-        _overviewOf = now;
+        (_overviewOf, _overviewPlaces) = (now, places);
         return _overview = marks;
     }
+
+    // Where in the whole text the change begins whose mark in the scroll bar is at a point (null: none is; the thumb is over the marks).
+    private int? ChangeAt(Point p)
+    {
+        var thumb = Thumb();
+        if (!Strip.Contains(p) || p.Y >= thumb.Top && p.Y < thumb.Bottom || !ChangeOverview().Any(m => p.Y >= m.At.Top - Px(2) && p.Y < m.At.Bottom + Px(2))) return null;
+        return _overviewPlaces.MinBy(c => Math.Abs(c.Middle - p.Y)).At;
+    }
+
+    // The change comes to the upper third of the view, with something around it.
+    private void GoToChange(int at) => _box.GoTo(at - _box.ClientSize.Height / 3);
 
     // The changes for so many rows of the bar: when there are more of them, only those that begin a row apart (asking the box for each place takes long).
     private IEnumerable<(int First, int End)> Apart(int rows)
