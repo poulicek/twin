@@ -44,11 +44,11 @@ internal sealed partial class TextEditor
     {
         base.OnPaint(e);
         DrawChanges(e.Graphics, ChangeMarks());
+        DrawChanges(e.Graphics, ChangeOverview());      // (the thumb covers them)
         var t = Thumb();
         if (t.IsEmpty) return;
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         Gfx.FillRound(e.Graphics, _hoverThumb || _grab >= 0 ? Twin.Theme.P.ThumbHot : Twin.Theme.P.Thumb, t, t.Width / 2);
-        DrawChanges(e.Graphics, ChangeOverview());
     }
 
     protected override void OnMouseDown(MouseEventArgs e)

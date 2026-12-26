@@ -1,7 +1,7 @@
 namespace Twin;
 
-// TextEditor: a bar left of every line that is not as it was when the text was opened (ChangedLines), a short stroke where lines are missing, and the same small
-// beside the thumb of the scroll bar, for the whole text. They stay, saved
+// TextEditor: a bar left of every line that is not as it was when the text was opened (ChangedLines), a short stroke where lines are missing, and for the
+// whole text a small square behind the thumb of the scroll bar where each change begins. They stay, saved
 // or not, while editing and while reading, as long as "Discard changes" can take the changes back. They are drawn beside the box, not in it: the
 // text knows nothing of them. A text that began empty has none: all of it is new.
 internal sealed partial class TextEditor
@@ -33,19 +33,19 @@ internal sealed partial class TextEditor
             int top = TopOf(first);
             if (end > first)
             {
-                var bar = Rectangle.Intersect(new(Px(2), strip.Top + top, Px(3), TopOf(end) - top), strip);
+                var bar = Rectangle.Intersect(new(0, strip.Top + top + Px(2), Px(2), TopOf(end) - top - Px(4)), strip);
                 if (bar.Height > 0) marks.Add((bar, false));
             }
             else
             {
                 int y = Math.Clamp(top - Px(1), 0, Math.Max(0, strip.Height - Px(2)));
-                if (Math.Abs(y - top) <= Px(2)) marks.Add((new(Px(1), strip.Top + y, Px(6), Px(2)), true));
+                if (Math.Abs(y - top) <= Px(2)) marks.Add((new(0, strip.Top + y, Px(4), Px(2)), true));
             }
         }
         return marks;
     }
 
-    // The same of the whole text, beside the thumb of the scroll bar: where in the text the changes are. None while all of it is seen.
+    // A small square for each change of the whole text, in the column of the thumb: where in the text it begins. None while all of it is seen.
     internal List<(Rectangle At, bool Missing)> ChangeOverview()
     {
         if (!HasChanges()) return [];
@@ -57,9 +57,8 @@ internal sealed partial class TextEditor
         int scrolled = _box.ScrollAt.Y;
         foreach (var (first, end) in Apart(track))
         {
-            int from = TopOf(first) + scrolled, to = end > first ? TopOf(end) + scrolled : from;
-            var (y, h) = ScrollThumb.Mark(from, to, whole, track, Px(end > first ? 3 : 2));
-            var at = new Rectangle(Width - Px(11), Strip.Top + Px(4) + y, Px(3), h);
+            int size = Px(3);
+            var at = new Rectangle(Width - Px(2) - Px(4) + (Px(4) - size) / 2, Strip.Top + Px(4) + ScrollThumb.Mark(TopOf(first) + scrolled, whole, track, size), size, size);
             // (those that touch are one, so that a text changed all over has no more of them than the bar has rows)
             if (marks.Count > 0 && marks[^1] is var (last, missing) && missing == end <= first && at.Top <= last.Bottom) marks[^1] = (Rectangle.Union(last, at), missing);
             else marks.Add((at, end <= first));
@@ -68,19 +67,18 @@ internal sealed partial class TextEditor
         return _overview = marks;
     }
 
-    // The changes for so many rows of the bar: when there are more of them, those less than a row apart are one (asking the box for each place takes long).
+    // The changes for so many rows of the bar: when there are more of them, only those that begin a row apart (asking the box for each place takes long).
     private IEnumerable<(int First, int End)> Apart(int rows)
     {
-        if (_changes.Count <= rows) return _changes.Select(Seen);
-        int near = _seen.Length / rows;
-        var some = new List<(int First, int End)>();
+        int near = _changes.Count <= rows ? 0 : _seen.Length / rows, before = -1;
         foreach (var change in _changes)
         {
             var (first, end) = Seen(change);
-            if (some.Count > 0 && _starts[Math.Min(first, _starts.Length - 1)] - _starts[Math.Min(some[^1].End, _starts.Length - 1)] < near) some[^1] = (some[^1].First, Math.Max(some[^1].End, end));
-            else some.Add((first, end));
+            int at = first < _starts.Length ? _starts[first] : _seen.Length;
+            if (before >= 0 && at - before < near) continue;
+            before = at;
+            yield return (first, end);
         }
-        return some;
     }
 
     // Is there anything to mark, and is the box where it can be asked for the places?

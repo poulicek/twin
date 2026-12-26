@@ -60,11 +60,11 @@ public partial class TextEditorTests
     {
         editor.BeginEdit();
         box.Select(box.Text.IndexOf('c') + 1, 0); box.SelectedText = "c";
-        Assert.AreEqual(box.Top + At(box, "c").Y, editor.ChangeMarks().Single().At.Top, 1);
+        Assert.AreEqual(box.Top + At(box, "c").Y, editor.ChangeMarks().Single().At.Top, 3);
         Click(box, "a", Arrow);
         var at = editor.ChangeMarks().Single().At;
-        Assert.AreEqual(box.Top + At(box, "a").Y, at.Top, 1);
-        Assert.AreEqual(box.Top + At(box, "e").Y, at.Bottom, 1);
+        Assert.AreEqual(box.Top + At(box, "a").Y, at.Top, 3);
+        Assert.AreEqual(box.Top + At(box, "e").Y, at.Bottom, 3);
     }, Tree);
 
     [TestMethod] public void An_arrow_is_seen_on_a_folded_item_and_under_the_mouse() => InWindow((editor, box) =>

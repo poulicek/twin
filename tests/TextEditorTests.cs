@@ -118,7 +118,7 @@ public partial class TextEditorTests
         {
             var (at, missing) = editor.ChangeMarks().Single();
             Assert.IsFalse(missing, when);
-            Assert.AreEqual(Top("new two"), at.Top, when); Assert.AreEqual(Top("three"), at.Bottom, when);
+            Assert.AreEqual(Top("new two"), at.Top, 3, when); Assert.AreEqual(Top("three"), at.Bottom, 3, when);
             Assert.IsTrue(at.Right <= box.Left, "beside the text");
         }
         Marked("typed");

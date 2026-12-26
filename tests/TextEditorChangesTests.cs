@@ -40,10 +40,10 @@ public partial class TextEditorTests
         Seen("scrolled away and back");
         editor.BeginEdit(); box.Undo(); Wait(Task.Delay(50));
         using var last = InTheWindow(editor);
-        for (int y = 0; y < last.Height; y++) Assert.AreNotEqual(Theme.P.Accent.ToArgb(), last.GetPixel(3, y).ToArgb(), "undone");
+        for (int y = 0; y < last.Height; y++) Assert.AreNotEqual(Theme.P.Accent.ToArgb(), last.GetPixel(1, y).ToArgb(), "undone");
     }, Long);
 
-    [TestMethod] public void Changes_are_marked_beside_the_thumb_wherever_the_text_is_scrolled() => InWindow((editor, box) =>
+    [TestMethod] public void Changes_are_marked_behind_the_thumb_wherever_the_text_is_scrolled() => InWindow((editor, box) =>
     {
         editor.BeginEdit(); Wait(Task.Delay(50));
         Assert.AreEqual(0, editor.ChangeOverview().Count);
@@ -60,7 +60,7 @@ public partial class TextEditorTests
             CollectionAssert.AreEqual(marks, editor.ChangeOverview(), "scrolling moves none");
             using var picture = InTheWindow(editor);
             foreach (var (at, missing) in marks)
-                Assert.AreEqual((missing ? Theme.P.Danger : Theme.P.Accent).ToArgb(), picture.GetPixel(at.Left + 1, at.Top + 1).ToArgb(), $"{wheel} {at}");
+                Assert.AreEqual((editor.Thumb().Contains(at) ? Theme.P.Thumb : missing ? Theme.P.Danger : Theme.P.Accent).ToArgb(), picture.GetPixel(at.Left + 1, at.Top + 1).ToArgb(), $"{wheel} {at}");
             Assert.IsFalse(editor.Thumb().IsEmpty);
             var t = editor.Thumb(); Assert.AreEqual(Theme.P.Thumb.ToArgb(), picture.GetPixel(t.Left + t.Width / 2, t.Top + t.Height / 2).ToArgb(), "the thumb is where it says");
         }
@@ -68,14 +68,14 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.ChangeOverview().Count);
     }, Long);
 
-    // More changes than the bar has rows: marked all over where they are, and nowhere else.
-    [TestMethod] public void Very_many_changes_are_marked_as_stretches() => InWindow((editor, box) =>
+    // One long change is a square where it begins; more changes than the bar has rows fill the part they are in.
+    [TestMethod] public void Very_many_changes_are_marked_all_over_where_they_are() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
-        box.SelectAll(); box.SelectedText = string.Join("\n", Enumerable.Range(0, 3000).Select(i => i is < 1000 or >= 2000 && i % 2 == 0 ? $"line {i}x" : $"line {i}")); Wait(Task.Delay(50));
+        box.SelectAll(); box.SelectedText = string.Join("\n", Enumerable.Range(0, 3000).Select(i => i < 1000 || i >= 2000 && i % 2 == 0 ? $"line {i}x" : $"line {i}")); Wait(Task.Delay(50));
         var marks = editor.ChangeOverview();
-        Assert.AreEqual(2, marks.Count);
-        Assert.AreEqual(1 / 3.0, (double)marks[0].At.Bottom / editor.Height, 0.02); Assert.AreEqual(2 / 3.0, (double)marks[1].At.Top / editor.Height, 0.02);
+        Assert.AreEqual(marks[0].At.Width, marks[0].At.Height); Assert.IsTrue(marks[0].At.Top < 10);
+        Assert.IsTrue(marks.Skip(1).All(m => m.At.Top > editor.Height * 0.65)); Assert.IsTrue(marks.Skip(1).Sum(m => m.At.Height) > editor.Height * 0.3);
     }, string.Join("\n", Enumerable.Range(0, 3000).Select(i => $"line {i}")));
 
     [TestMethod] public void A_text_that_is_seen_whole_has_no_marks_beside_the_thumb() => InWindow((editor, box) =>
