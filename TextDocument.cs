@@ -30,7 +30,8 @@ internal sealed class TextDocument
 
     public string OriginalText { get; }
     public string Text => _text;
-    public bool Changed => _text != OriginalText;                 // since it was opened: there is something to discard
+    public bool Changed => _text != OriginalText;                 // since it was opened
+    public bool CanDiscard => Changed && OriginalText.Length > 0; // (a text that began empty would only be emptied)
     public bool Unsaved => !Encode(_text).AsSpan().SequenceEqual(_stored);
 
     private TextDocument(ITextStore store, byte[] bytes, TextFile file)

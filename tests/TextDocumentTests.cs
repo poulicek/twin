@@ -55,6 +55,14 @@ public class TextDocumentTests
         CollectionAssert.AreEqual(U("theirs"), s.Bytes);
     }
 
+    [TestMethod] public void A_text_that_began_empty_has_nothing_to_discard()
+    {
+        var (_, empty) = Open(U("")); empty.Edit("x");
+        Assert.IsTrue(empty.Changed); Assert.IsFalse(empty.CanDiscard, "it would only be emptied");
+        var (_, d) = Open(U("a")); Assert.IsFalse(d.CanDiscard);
+        d.Edit(""); Assert.IsTrue(d.CanDiscard);
+    }
+
     [TestMethod] public void Under_another_name_the_text_goes_on_and_can_still_be_taken_back()
     {
         var (s, d) = Open(U("a")); d.Edit("b");

@@ -27,7 +27,8 @@ internal sealed partial class TextEditor : Control
     public event Action? StatusChanged;
     public event Action<string>? Lost;                  // what has to be told: of the file that was left (where its text was kept), of files not attached
     public string Status { get; private set; } = "";
-    public bool Changed => _doc?.Changed == true;       // there is something to discard
+    public bool Changed => _doc?.Changed == true;       // since it was opened
+    public bool CanDiscard => _doc?.CanDiscard == true;
     internal RichTextBox Input => _box;
     internal void Wheel(int delta) => _box.Wheel(delta);
 
@@ -237,7 +238,7 @@ internal sealed partial class TextEditor : Control
     // The text as it was when opened; one step that Ctrl+Z takes back.
     public void Discard()
     {
-        if (_doc == null) return;
+        if (_doc == null || !CanDiscard) return;
         int at = _box.SelectionStart, top = _box.ScrollAt.Y;
         _box.Hold(true);      // (all of it is selected on the way: not to be seen)
         try

@@ -214,7 +214,7 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) PlaceText();
-            DrawTextFoot(g, p, DrawZoom(g, p, room), _editor?.Status ?? "", _editor?.Changed == true);
+            DrawTextFoot(g, p, DrawZoom(g, p, room), _editor?.Status ?? "", _editor?.CanDiscard == true);
             return true;
         }
         _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;

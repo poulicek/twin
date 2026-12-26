@@ -89,7 +89,7 @@ internal sealed partial class TextEditor
             case ReadKey.Copy: Copy(); break;
             case ReadKey.CopySource: Copy(asSource: true); break;
             case ReadKey.SelectAll: _box.SelectAll(); break;
-            case ReadKey.Discard: if (Changed) Discard(); break;
+            case ReadKey.Discard: Discard(); break;
         }
         return true;
     }
