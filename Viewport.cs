@@ -52,6 +52,9 @@ internal static class ScrollThumb
         return ((int)(Math.Max(0, track - h) * Math.Clamp(pos, 0, content - page) / (content - page)), h);
     }
 
+    // Where a place of the content is marked on the track, by something `size` high.
+    public static int Mark(long pos, long content, int track, int size) => (int)Math.Clamp(pos * track / Math.Max(1, content), 0, Math.Max(0, track - size));
+
     // The thumb moved `by` pixels of the `room` it has: that much of `most`, the furthest position.
     public static long PosAt(int by, int room, long most, bool clamp = true) => (clamp ? Math.Clamp(by, 0, Math.Max(1, room)) : by) * most / Math.Max(1, room);
 }

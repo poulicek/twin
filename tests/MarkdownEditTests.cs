@@ -179,6 +179,24 @@ public class MarkdownEditTests
         Assert.AreEqual("1. x\n[2. a\n3. b]", Done("1. x\n[- a\n- b]", MdCmd.Number));
     }
 
+    // The cursor ("|") in the text before an undo, and where it is after it.
+    [TestMethod]
+    [DataRow("- x\n  - a|b\n    - c\n- d", "- x\n- a|b\n  - c\n- d", DisplayName = "an item goes back with what is under it")]
+    [DataRow("- x\n- a|b\n  - c\n- d", "- x\n  - a|b\n    - c\n- d", DisplayName = "and forth")]
+    [DataRow("- x\n  - b\n    - c|c\n- d", "- x\n- b\n  - c|c\n- d", DisplayName = "from an item under it")]
+    [DataRow("one abc|", "one |", DisplayName = "typed")]
+    [DataRow("one | two", "one gone| two", DisplayName = "deleted")]
+    [DataRow("|\nz", "a\nb\nc|\nz", DisplayName = "deleted lines")]
+    [DataRow("**bo|ld** x", "bo|ld x", DisplayName = "a mark")]
+    [DataRow("one abc\ntwo\nthr|ee", "one |\ntwo\nthree", DisplayName = "the cursor was elsewhere, below")]
+    [DataRow("o|ne\ntwo abc", "one\ntwo |", DisplayName = "the cursor was elsewhere, above")]
+    [DataRow("a|b", "a|b", DisplayName = "nothing")]
+    public void After_an_undo_the_cursor_is_where_it_was(string before, string after)
+    {
+        var (old, at, _) = Read(before); var (now, _, _) = Read(after);
+        Assert.AreEqual(after, Show(now, MarkdownEdit.CursorAfter(old, now, at), 0));
+    }
+
     [TestMethod] public void Delete_at_the_end_brings_up_the_words_only()
     {
         static string Del(string s) { var (x, at, _) = Read(s); return MarkdownEdit.Delete(x, at) is { } c ? Show(x.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0) : s; }

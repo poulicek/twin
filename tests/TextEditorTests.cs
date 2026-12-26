@@ -106,6 +106,40 @@ public partial class TextEditorTests
         Assert.AreEqual("ax", editor.Input.Text);
     }, "a");
 
+    // What differs from the text as it was opened is marked beside it, saved or not, until it is as it was again.
+    [TestMethod] public void Changed_lines_are_marked_until_they_are_as_they_were() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new(400, 300);
+        var box = editor.Input;
+        int Top(string word) => box.Top + box.GetPositionFromCharIndex(box.Text.IndexOf(word, StringComparison.Ordinal)).Y;
+        Assert.AreEqual(0, editor.ChangeMarks().Count);
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); box.SelectedText = "new ";
+        void Marked(string when)
+        {
+            var (at, missing) = editor.ChangeMarks().Single();
+            Assert.IsFalse(missing, when);
+            Assert.AreEqual(Top("new two"), at.Top, 3, when); Assert.AreEqual(Top("three"), at.Bottom, 3, when);
+            Assert.IsTrue(at.Right <= box.Left, "beside the text");
+        }
+        Marked("typed");
+        Wait(editor.Save()); Marked("saved");
+        editor.EndEditing(); Marked("only read");
+        using (var picture = new System.Drawing.Bitmap(editor.Width, editor.Height))
+        {
+            editor.DrawToBitmap(picture, new(0, 0, editor.Width, editor.Height));
+            var bar = editor.ChangeMarks()[0].At;
+            Assert.AreEqual(Theme.P.Accent.ToArgb(), picture.GetPixel(bar.Left + 1, bar.Top + 3).ToArgb());
+        }
+        editor.BeginEdit();
+        box.Undo();
+        Assert.AreEqual(0, editor.ChangeMarks().Count, "undone");
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 4); box.SelectedText = "";
+        var gone = editor.ChangeMarks().Single();
+        Assert.IsTrue(gone.Missing); Assert.IsTrue(Math.Abs(gone.At.Top - Top("three")) <= 2);
+        editor.Discard();
+        Assert.AreEqual(0, editor.ChangeMarks().Count, "discarded");
+    }, "one\r\ntwo\r\nthree\r\n");
+
     private const string Md = "# Title\r\n\r\nsome **bold** and [a link](http://x)\r\n\r\n- item\r\n```\r\ncode\r\n```\r\n";
 
     // What is hidden or big is only a look: the text is the source, byte for byte.
