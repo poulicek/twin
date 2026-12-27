@@ -2,7 +2,7 @@ namespace Twin;
 
 // TextEditor: a bar left of every line that is not as it was when the text was opened (ChangedLines), a short stroke where lines are missing, and for the
 // whole text a small rectangle behind the thumb of the scroll bar where each change begins. They stay, saved
-// or not, while editing and while reading, as long as "Discard changes" can take the changes back. They are drawn beside the box, not in it: the
+// or not, while editing, as long as "Discard changes" can take the changes back (ending the editing accepts them). They are drawn beside the box, not in it: the
 // text knows nothing of them. A text that began empty has none: all of it is new.
 internal sealed partial class TextEditor
 {
@@ -97,16 +97,12 @@ internal sealed partial class TextEditor
         m.Show(FindForm()?.Handle ?? Handle, PointToScreen(p));
     }
 
-    // While reading, too, as Discard.
     private void TakeBack(LineChange[] changes)
     {
         if (_doc == null || !HasChanges()) return;
         var now = _seen;
         var text = ChangedLines.Undo(_asOpened, now.Split('\n'), changes);
-        _box.ReadOnly = false;
         Make(MarkdownEdit.Change(now, text, MarkdownEdit.CursorAfter(now, text, _box.SelectionStart), 0));
-        Lock();
-        if (!Edits) _ = Save();
     }
 
     // A small rectangle for each change of the whole text, in the column of the thumb: where in the text it begins. None while all of it is seen.

@@ -35,12 +35,11 @@ public partial class TextEditorTests
         }
         Put(box, "two", "x"); Seen("typed");
         Wait(editor.Save()); Wait(Task.Delay(50)); Seen("saved");
-        editor.EndEditing(); Wait(Task.Delay(50)); Seen("read");
         for (int i = 0; i < 2; i++) { editor.Wheel(-1200); Wait(Task.Delay(50)); editor.Wheel(1200); Wait(Task.Delay(50)); }
         Seen("scrolled away and back");
-        editor.BeginEdit(); box.Undo(); Wait(Task.Delay(50));
+        editor.EndEditing(); Wait(Task.Delay(50));
         using var last = InTheWindow(editor);
-        for (int y = 0; y < last.Height; y++) Assert.AreNotEqual(Theme.P.Accent.ToArgb(), last.GetPixel(1, y).ToArgb(), "undone");
+        for (int y = 0; y < last.Height; y++) Assert.AreNotEqual(Theme.P.Accent.ToArgb(), last.GetPixel(1, y).ToArgb(), "accepted");
     }, Long);
 
     [TestMethod] public void Changes_are_marked_behind_the_thumb_wherever_the_text_is_scrolled() => InWindow((editor, box) =>
@@ -160,9 +159,8 @@ public partial class TextEditorTests
         var gone = Offers(editor, box, "line 9", 0).Single(); Assert.AreEqual("Bring back the deleted line", gone.Label); gone.Do();
         StringAssert.Contains(box.Text, "line 7\nline 8\nline 9\n");
         editor.EndEditing(); Wait(Task.Delay(50));
-        Offers(editor, box, "xtwo").Single().Do();
-        Assert.AreEqual(Long, box.Text); Assert.IsFalse(editor.Changed, "nothing is left to discard"); Assert.IsTrue(box.ReadOnly, "still only read");
-        Assert.AreEqual(0, editor.ChangeMarks().Count);
+        Assert.AreEqual(0, Offers(editor, box, "xtwo").Length, "accepted");
+        Assert.IsFalse(editor.Changed); Assert.AreEqual(0, editor.ChangeMarks().Count);
     }, Long);
 
     [TestMethod] public void A_row_of_a_table_is_taken_back() => InWindow((editor, box) =>

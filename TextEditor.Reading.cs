@@ -29,7 +29,7 @@ internal sealed partial class TextEditor
         ModeChanged();
     }
 
-    // Back to reading; what was typed is saved.
+    // Back to reading; what was typed is saved and accepted: nothing is marked and nothing left to discard.
     public void EndEditing()
     {
         if (!_edits || _converting || _storing) return;
@@ -37,7 +37,10 @@ internal sealed partial class TextEditor
         _edits = false;
         if (!_loading) Lock();
         _ = Save();
+        _doc?.Accept();
+        ChangesFromHere();
         ModeChanged();
+        MoveChanges();
         EditingEnded?.Invoke();
     }
 
@@ -89,7 +92,6 @@ internal sealed partial class TextEditor
             case ReadKey.Copy: Copy(); break;
             case ReadKey.CopySource: Copy(asSource: true); break;
             case ReadKey.SelectAll: _box.SelectAll(); break;
-            case ReadKey.Discard: Discard(); break;
         }
         return true;
     }

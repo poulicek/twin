@@ -63,6 +63,15 @@ public class TextDocumentTests
         d.Edit(""); Assert.IsTrue(d.CanDiscard);
     }
 
+    [TestMethod] public void Accepted_text_is_what_there_is_to_go_back_to()
+    {
+        var (s, d) = Open(U("a")); d.Edit("b");
+        d.Accept();
+        Assert.IsFalse(d.Changed); Assert.AreEqual("b", d.OriginalText); Assert.IsTrue(d.Unsaved, "not saved by that");
+        d.Save(); CollectionAssert.AreEqual(U("b"), s.Bytes);
+        d.Edit("c"); d.Edit(d.OriginalText); d.Save(); CollectionAssert.AreEqual(U("b"), s.Bytes);
+    }
+
     [TestMethod] public void Under_another_name_the_text_goes_on_and_can_still_be_taken_back()
     {
         var (s, d) = Open(U("a")); d.Edit("b");

@@ -1,7 +1,7 @@
 namespace Twin;
 
 // What a key does in the F3 text while it is only read. Host = the key is the list's or the window's (the arrows: the next file, as over a picture; F5, Tab…), Box = the rich edit box's own (selecting).
-internal enum ReadKey { Host, Box, Nothing, PageUp, PageDown, Top, End, Find, CloseFind, Next, Previous, Replace, Copy, CopySource, SelectAll, Discard }
+internal enum ReadKey { Host, Box, Nothing, PageUp, PageDown, Top, End, Find, CloseFind, Next, Previous, Replace, Copy, CopySource, SelectAll }
 
 // The keys of the text view before it is edited. A key that would change a text while editing does nothing here: it must not reach the files of the list instead
 // (Delete, Ctrl+X, Ctrl+V). F2 is before all this (TextEditor.SwitchKey). Pure. Tests: tests/ReadKeysTests.cs.
@@ -41,7 +41,7 @@ internal static class ReadKeys
             },
             Keys.Control | Keys.Shift => k switch
             {
-                Keys.C => ReadKey.CopySource, Keys.Z => ReadKey.Discard,
+                Keys.C => ReadKey.CopySource, Keys.Z => ReadKey.Nothing,
                 _ => Moves(k) ? ReadKey.Box : ReadKey.Host,
             },
             _ => ReadKey.Host,

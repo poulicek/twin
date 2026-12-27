@@ -123,14 +123,12 @@ public partial class TextEditorTests
         }
         Marked("typed");
         Wait(editor.Save()); Marked("saved");
-        editor.EndEditing(); Marked("only read");
         using (var picture = new System.Drawing.Bitmap(editor.Width, editor.Height))
         {
             editor.DrawToBitmap(picture, new(0, 0, editor.Width, editor.Height));
             var bar = editor.ChangeMarks()[0].At;
             Assert.AreEqual(Theme.P.Accent.ToArgb(), picture.GetPixel(bar.Left + 1, bar.Top + 3).ToArgb());
         }
-        editor.BeginEdit();
         box.Undo();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "undone");
         box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 4); box.SelectedText = "";
@@ -138,6 +136,9 @@ public partial class TextEditorTests
         Assert.IsTrue(gone.Missing); Assert.IsTrue(Math.Abs(gone.At.Top - Top("three")) <= 2);
         editor.Discard();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "discarded");
+        box.SelectedText = "x";
+        editor.EndEditing();
+        Assert.AreEqual(0, editor.ChangeMarks().Count, "accepted when the editing ends");
     }, "one\r\ntwo\r\nthree\r\n");
 
     private const string Md = "# Title\r\n\r\nsome **bold** and [a link](http://x)\r\n\r\n- item\r\n```\r\ncode\r\n```\r\n";
@@ -548,8 +549,7 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Edits); Assert.IsFalse(editor.Typing); Assert.IsTrue(editor.Input.ReadOnly); Assert.IsTrue(editor.Input.Focused);
         for (int i = 0; i < 250 && editor.Status != "Saved"; i++) Wait(Task.Delay(20));
         StringAssert.StartsWith(File.ReadAllText(path), "xa line");
-        editor.Discard();      // its button is there while reading, too
-        StringAssert.StartsWith(editor.Input.Text, "a line");
+        Assert.IsFalse(editor.CanDiscard, "accepted");
         Assert.IsTrue(editor.Input.ReadOnly);
         // read far down, then edited: the cursor is where the eyes are, and nothing moves
         editor.ScrollToEnd(true); int top = Top(editor);

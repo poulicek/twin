@@ -21,14 +21,14 @@ internal sealed class TextDocument
     public const int MaxBytes = 2 << 20;
 
     private ITextStore _store;
-    private readonly byte[] _original;
+    private volatile Start _start;          // what there is to go back to
     private byte[] _stored;                 // what the store has, as far as this document knows
     private readonly Encoding _encoding;
     private readonly string _newline;
     private volatile string _text;
     private readonly object _saving = new();
 
-    public string OriginalText { get; }
+    public string OriginalText => _start.Text;
     public string Text => _text;
     public bool Changed => _text != OriginalText;                 // since it was opened
     public bool CanDiscard => Changed && OriginalText.Length > 0; // (a text that began empty would only be emptied)
@@ -36,10 +36,16 @@ internal sealed class TextDocument
 
     private TextDocument(ITextStore store, byte[] bytes, TextFile file)
     {
-        _store = store; _original = _stored = bytes; _encoding = file.Encoding;
+        _store = store; _stored = bytes; _encoding = file.Encoding;
         _newline = file.Text.Contains("\r\n") ? "\r\n" : file.Text.Contains('\r') ? "\r" : file.Text.Contains('\n') ? "\n" : "\r\n";
-        OriginalText = _text = Normal(file.Text);
+        _text = Normal(file.Text);
+        _start = new(_text, bytes);
     }
+
+    private sealed record Start(string Text, byte[] Bytes);
+
+    // The text as it is now is what "changed" and discarding are measured from.
+    public void Accept() => _start = new(_text, Encode(_text));
 
     private static string Normal(string text) => text.Replace("\r\n", "\n").Replace('\r', '\n');
 
@@ -68,10 +74,11 @@ internal sealed class TextDocument
         catch (Exception) { return false; }      // (cannot be read just now: keep what is shown)
     }
 
-    // The text as the file would have it: untouched text is the very bytes that were opened (mixed line ends too).
+    // The text as the file would have it: untouched text is the very bytes that were opened or accepted (mixed line ends too).
     private byte[] Encode(string text)
     {
-        if (text == OriginalText) return _original;
+        var start = _start;
+        if (text == start.Text) return start.Bytes;
         var full = _newline == "\n" ? text : text.Replace("\n", _newline);
         var enc = _encoding;
         if (enc.GetString(enc.GetBytes(full)) != full) enc = new UTF8Encoding(true);      // (a character the ANSI code page does not have)

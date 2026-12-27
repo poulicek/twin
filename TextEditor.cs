@@ -244,9 +244,7 @@ internal sealed partial class TextEditor : Control
         try
         {
             _box.SelectAll();
-            _box.ReadOnly = false;      // (also while it is only read)
             AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
-            Lock();
             _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
         }
         finally { _box.Hold(false); }
