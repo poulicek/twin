@@ -136,11 +136,12 @@ internal sealed partial class PaneView
             var sti = g.Save();
             if (all) g.SetClip(shown, CombineMode.Intersect);
             if (mode == 1 && !all && e <= 0) { path = _slideFrom.Path; online = _slideFrom.Kind == LocationKind.Online; }      // the icon changes when the new part starts to come
-            var ic = path.Length == 0 || online ? null : ZipPath.Split(path) is { } inZip ? ZipIcon(inZip.Zip)
+            bool favs = FavoritesFolder.Is(path);
+            var ic = path.Length == 0 || online || favs ? null : ZipPath.Split(path) is { } inZip ? ZipIcon(inZip.Zip)
                 : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
             if (ic != null) g.DrawImage(ic, new Rectangle(iconX, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-            else if (path.Length == 0 || online) TextRenderer.DrawText(g, online ? "\uE753" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
+            else if (path.Length == 0 || online || favs) TextRenderer.DrawText(g, online ? "\uE753" : favs ? "\uE735" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
             g.Restore(sti);
         }
         if (Narrow && limit - left < Px(24)) return;      // (beside the view button in the narrowest panel: no room for a letter)
@@ -282,7 +283,16 @@ internal sealed partial class PaneView
         NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, (it.IsAdd ? Width - Px(12) - _gutter : nameEnd) - tx), _rowH), it.IsAdd ? p.Dim : fg);      // (digits of one width: names line up)
         if (it.IsAdd) return;
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
-        if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
+        if (it.Target is { } to)
+        {
+            if (ShowPath) TextRenderer.DrawText(g, to, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis);
+            if (it.Number <= 9)
+            {
+                int at = tx + NameText.Width(g, shown, _font) + Px(10), room = nameEnd - at - Px(2);
+                if (room > Px(30)) TextRenderer.DrawText(g, Commands.JumpKey(Jump.Favorite, it.Number), _small, new Rectangle(at, y, room, _rowH), p.Dim, Gfx.Cell);
+            }
+        }
+        else if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
         else if (it.Folder is { Length: > 0 } fl)
         {
             int nw = NameText.Width(g, shown, _font);
@@ -371,7 +381,7 @@ internal sealed partial class PaneView
             if (sel.Files + sel.Dirs > 0) { text = $"{sel.Files + sel.Dirs} of {all.Files + all.Dirs} selected · {Native.FormatSize(sel.Size)}"; col = p.SelText; }
             else if (PropsLine() is { Length: > 0 } props) (text, isProps) = (props, true);      // the item under the cursor (on "..": the open folder)
             else if (Tiles) text = $"{Media.Count(_items)} · {Native.FormatSize(all.Size)}";
-            else text = _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
+            else text = InFavorites ? $"{all.Dirs} favorites" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "") : _path.Length == 0 ? $"{_items.Count} drives" : $"{all.Files} files, {all.Dirs} folders · {Native.FormatSize(all.Size)}" + (_filterText.Length > 0 ? $" · filter {_filterText}" : "");
         }
         string right = _free >= 0 ? Native.FormatSize(_free) + " free" : "";
         if (Current is { } c && CloudOf(c) != Cloud.None && _msg.Length == 0)

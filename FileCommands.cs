@@ -14,6 +14,10 @@ internal sealed class FileCommands
 
     public Func<(List<string> Folders, List<string> Files)>? Patterns;      // the remembered names (as for new items and renaming)
     public Action<string, bool>? PatternUsed, PatternForgotten;
+    // ---- favorites (FavoritesFolder): the list is edited, the folders stay where they are --------------------------------
+    public Action<PaneView, IReadOnlyList<(string Path, bool IsDir)>>? AddFavorites;
+    public Action<IReadOnlyList<string>>? RemoveFavorites;
+
     private void Refresh(IEnumerable<string>? gone = null) => _refresh(gone?.ToArray() ?? Array.Empty<string>());      // gone: the online items that were taken away (search results there cannot look)
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
@@ -114,6 +118,7 @@ internal sealed class FileCommands
         if (_other() is not { } dst) { if (!move) DuplicateSelected(only); return; }
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
+        if (dst.InFavorites) { AddFavorites?.Invoke(src, items.Select(i => (src.PathOf(i), i.IsDir)).ToList()); src.ClearSelection(); return; }
         string verb = move ? "Move" : "Copy", root = dst.Path, question = CopyPlan.Question(move, items);
         bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
@@ -234,6 +239,12 @@ internal sealed class FileCommands
         var src = _active();
         var items = only ?? src.Targets();
         if (items.Count == 0) return;
+        if (src.InFavorites)
+        {
+            var pointed = items.Select(src.PathOf).ToList();
+            if (DarkDialog.Confirm(_owner, "Favorites", "Remove from favorites? The folders stay where they are.\n\n" + CopyPlan.Names(items), "Remove", false)) RemoveFavorites?.Invoke(pointed);
+            return;
+        }
         var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, CopyPlan.Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
             : FileRoute.Delete(src.InZip ? LocationKind.Zip : LocationKind.Folder, permanent, CopyPlan.Count(items));
         var paths = items.Select(src.PathOf).ToList(); bool online = src.InOnline; var takeAway = TakeAway(src, items, paths, permanent);      // fixed before the question
@@ -339,6 +350,7 @@ internal sealed class FileCommands
         if (dir.Length == 0) return;
         using var work = _work.Start("pasting");
         if (Clip.Get() is not { } clip) return;
+        if (pane.InFavorites) { AddFavorites?.Invoke(pane, clip.Online != null ? clip.Items.Select(i => (i.Path, i.IsDir)).ToList() : clip.Paths.Select(p => (p, Directory.Exists(p))).ToList()); return; }
         if (CopyPlan.PasteCarried(pane.InOnline, pane.InZip, clip.Online != null))
         {
             var places = new ItemPlaces();
@@ -369,7 +381,11 @@ internal sealed class FileCommands
     }
 
     // Items dropped on a OneDrive folder or an open archive, `dir`.
-    public async void Drop(PaneView pane, string dir, List<OnlineItem> items, bool move) => await PasteItems(pane, dir, items, move, new());
+    public async void Drop(PaneView pane, string dir, List<OnlineItem> items, bool move)
+    {
+        if (FavoritesFolder.Is(dir)) { AddFavorites?.Invoke(pane, items.Select(i => (i.Path, OnlinePath.Is(i.Path) ? i.IsDir : Directory.Exists(i.Path))).ToList()); return; }
+        await PasteItems(pane, dir, items, move, new());
+    }
 
     // From or to OneDrive or an archive. null = the user said no, or it failed.
     private async Task<Transfer.Result?> PasteItems(PaneView pane, string to, List<OnlineItem> items, bool move, ItemPlaces places)
