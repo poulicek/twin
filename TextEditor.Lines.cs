@@ -77,8 +77,10 @@ internal sealed partial class TextEditor
     private void PlaceList()
     {
         var view = _box.ClientSize;
-        int margin = 2 * view.Height, top = _list?.Top ?? 0;
-        var size = new Size(view.Width, view.Height + 2 * margin);
+        // (sized in big steps: while the window is being resized the layer and its shape mostly stay as they are)
+        static int Up(int n) => (n + SizeStep - 1) / SizeStep * SizeStep;
+        int margin = 2 * Up(view.Height), top = _list?.Top ?? 0;
+        var size = new Size(Up(view.Width), Up(view.Height) + 2 * margin);
         if (_list == null || _list.Size != size || top > 0 || top + size.Height < view.Height) top = -margin;
         // only scrolled: its first and last item still stand where they did in it, and so does all between them (what restyles the text says so)
         (List<MdLine>, int, Color, Point, Point)? Stands()
@@ -94,6 +96,8 @@ internal sealed partial class TextEditor
         _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.11), area);
         _listStands = _markdown && parts.Count > 0 ? Stands() : null;
     }
+
+    private const int SizeStep = 400;
 
     // The lines from item to item of a list within `area`, counted from its corner: straight down to the next one of the level, down and round a corner to
     // the first one under an item. Past what is under an item the line to the next one is dotted. And the arrows of the items that can be folded.
@@ -113,6 +117,8 @@ internal sealed partial class TextEditor
         int first = LineFrom(area.Top) - 1, last = LineFrom(area.Bottom), thin = Math.Max(1, Px(1));
         var marks = new Dictionary<int, (int X, int Y, int Room)>();      // (an item ends one line and begins others)
         (int X, int Y, int Room) Mark(int n) => marks.TryGetValue(n, out var m) ? m : marks[n] = Marked(_lines[n]);
+        var arrows = new Dictionary<int, Rectangle>();      // (asked for twice each, and finding one takes a while)
+        Rectangle ArrowAt(int n) => arrows.TryGetValue(n, out var a) ? a : arrows[n] = Arrow(n);
         int activeEnd = _active >= 0 && _active < _lines.Count ? MarkdownFolds.End(_lines, _active) : -1;
         void Add(Rectangle at, Piece what, bool lit = false)
         {
@@ -132,7 +138,7 @@ internal sealed partial class TextEditor
             if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar, lit); continue; }
             // (to an item that can have an arrow the line is two pieces, whether the arrow is seen or not: the places stay, see below)
             bool parent = _parents.BinarySearch(link.To) >= 0;
-            int stop = end.X - end.Room, reach = parent ? Arrow(link.To).Left : stop, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            int stop = end.X - end.Room, reach = parent ? ArrowAt(link.To).Left : stop, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
             if (round <= 0) continue;
             if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar, lit);
             Add(new(x, end.Y - round, round, round + thin), Piece.Turn, lit);
@@ -144,7 +150,7 @@ internal sealed partial class TextEditor
             if (n < first || n > last || _folds.Hidden(n)) continue;
             _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
             // (the place of an arrow that is not seen stays in the layer's shape: a new shape has Windows paint all the lines again, which blinks)
-            Add(Arrow(n), !HasArrow(n) ? Piece.None : _folds.Folded(n) ? Piece.Folded : Piece.Open);
+            Add(ArrowAt(n), !HasArrow(n) ? Piece.None : _folds.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
     }
