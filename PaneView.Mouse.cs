@@ -248,7 +248,13 @@ internal sealed partial class PaneView
             if (e.Button != MouseButtons.Left) _push = null;
             else { Push(e.X - from.X, e.Y - from.Y); _push = e.Location; return; }
         }
-        if (_of != null) { HoverView(e.Location); return; }
+        if (_of != null)
+        {
+            HoverView(e.Location);
+            Cursor = TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom ? TextEditor.MarginCursor : Cursors.Default;
+            return;
+        }
+        Cursor = Cursors.Default;
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
         if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }

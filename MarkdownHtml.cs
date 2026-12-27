@@ -13,9 +13,26 @@ internal static class MarkdownHtml
     private const string Tight = " style=\"margin:0\"";
     private const string Nothing = "<o:p>&nbsp;</o:p>";      // (as Word writes it: an empty line at a paragraph's end would be dropped)
 
+    // What of a selection is copied. Inside one list item's line its beginning (the bullet or number) is copied only when the line is selected whole, from its
+    // start and with the line break behind it (or it is the last line): a drag over the words may reach into the unseen mark, or take the line break.
+    public static (int Start, int Length) Taken(string text, int start, int length)
+    {
+        int end = start + length;
+        foreach (var l in MarkdownStyle.Of(text))
+        {
+            int stop = l.Start + l.Text.Length;
+            if (start > stop) continue;
+            if (l.Block is not (MdBlock.Bullet or MdBlock.Number) || end > stop + 1 || start <= l.Start && (end > stop || stop == text.Length && end == stop)) break;
+            int from = Math.Max(start, l.Start + MarkdownLayout.WordsAt(l));
+            return (from, Math.Max(0, Math.Min(end, stop) - from));
+        }
+        return (start, length);
+    }
+
     // signs: an item that begins with an emoji is marked (class "sign"), to be drawn without a bullet
     public static (string Html, string Plain) Of(string text, int start, int length, bool signs = false)
     {
+        (start, length) = Taken(text, start, length);
         int end = start + length;
         var all = MarkdownStyle.Of(text);
         var lines = all.Where(l => l.Start + l.Text.Length >= start && l.Start < end).ToList();
@@ -93,6 +110,7 @@ internal static class MarkdownHtml
     // address), a part of them comes without. A line whose marks are seen (`seen`, or of one link `open`) is taken as it is selected.
     public static string Source(string text, int start, int length, Func<int, bool> seen, Func<int, MdHref, bool> open)
     {
+        (start, length) = Taken(text, start, length);
         var lines = MarkdownStyle.Of(text);
         var parts = new List<string>();
         for (int n = 0; n < lines.Count; n++)

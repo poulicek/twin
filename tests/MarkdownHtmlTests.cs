@@ -12,6 +12,23 @@ public class MarkdownHtmlTests
 
     // Word drops empty paragraphs and makes gaps around others: the empty lines have to be there, and nothing else may make a gap.
     // Lines are breaks in one paragraph: merging formatting, Word gives every paragraph the document's own spacing.
+    [TestMethod]
+    [DataRow(2, 3, "one")] [DataRow(2, 4, "one")] [DataRow(0, 5, "one")]      // the words, with the line break, dragged back into the mark
+    [DataRow(0, 6, "• one")]
+    public void An_item_is_copied_with_its_bullet_only_when_taken_whole(int start, int length, string plain) =>
+        Assert.AreEqual(plain, MarkdownHtml.Of("- one\n- two", start, length).Plain);
+
+    [TestMethod]
+    [DataRow(2, "- x\n- a\n  - b\n- c")]
+    [DataRow(3, "- a\n  - b\n- x\n- c")]
+    [DataRow(8, "- a\n  - x\n  - b\n- c")]      // where the words of the sub-item begin: above it
+    public void Pasted_items_go_beside_the_item(int at, string now)
+    {
+        const string text = "- a\n  - b\n- c";
+        var c = MarkdownEdit.PasteItems(text, at, "- x\n")!.Value;
+        Assert.AreEqual(now, text.Remove(c.Start, c.Length).Insert(c.Start, c.Text));
+    }
+
     [TestMethod] public void Empty_lines_stay()
     {
         Assert.AreEqual("<p>a<br><br><br>b<br>c</p>", Html("a\n\n\nb\nc"));

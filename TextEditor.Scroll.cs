@@ -73,6 +73,7 @@ internal sealed partial class TextEditor
         if (_grab >= 0) ScrollTo(e.Y - _grab);
         HoverChange(e.Location);
         if (HitMarkAt(e.Location) >= 0) Cursor = Cursors.Hand;
+        else if (e.X < _box.Left && e.Y >= _box.Top && ChangesBeside(e.Location).Count == 0) Cursor = MarginCursor;
         bool over = Strip.Contains(e.Location);
         if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
     }

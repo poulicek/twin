@@ -29,6 +29,15 @@ public partial class TextEditorTests
         finally { TextEditor.ToClipboard = was; }
     }, Items);
 
+    [TestMethod] public void An_item_taken_whole_is_pasted_as_an_item() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        box.Select(box.Text.IndexOf("end", StringComparison.Ordinal) - 1, 0);
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal) + 3, 0);
+        editor.PasteText("- new\n", source: true);
+        Assert.AreEqual("intro\n\n- one\n  more\n  - sub\n- two\n- new\nend", box.Text);
+    }, Items);
+
     // the box must not take the unseen mark with them
     [TestMethod] public void Words_of_an_item_selected_by_keys_are_copied_without_the_bullet() => InWindow((editor, box) =>
     {

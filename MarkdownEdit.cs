@@ -11,6 +11,30 @@ internal readonly record struct MdChange(int Start, int Length, string Text, int
 // and, as bullets are not seen, where the cursor may stand and what Backspace does there. Text has "\n" line ends. Pure. Tests: tests/MarkdownEditTests.cs.
 internal static class MarkdownEdit
 {
+    // Whole items pasted on a list item become items beside it, at its depth: above it when the cursor is where its words begin, else below it and all that is
+    // under it; an item without words is replaced. Null: not items, or not on an item: pasted as it is.
+    public static MdChange? PasteItems(string text, int at, string pasted)
+    {
+        var added = pasted.TrimEnd('\n').Split('\n');
+        var first = MarkdownStyle.Item.Match(added[0]);
+        if (!first.Success) return null;
+        int indent = added[0].Length - added[0].TrimStart().Length;
+        if (added.Any(a => a.Length - a.TrimStart().Length < indent)) return null;
+        var lines = MarkdownStyle.Of(text);
+        int n = lines.FindLastIndex(l => l.Start <= at);
+        while (n > 0 && lines[n].Block == MdBlock.Continuation) n--;
+        if (n < 0 || lines[n].Block is not (MdBlock.Bullet or MdBlock.Number)) return null;
+        var on = lines[n];
+        var pad = on.Text[..(on.Text.Length - on.Text.TrimStart().Length)];
+        var block = string.Join("\n", added.Select(a => pad + a[indent..]));
+        int words = pad.Length + first.Length - indent;
+        if (MarkdownStyle.Item.Match(on.Text).Length >= on.Text.Length) return new(on.Start, on.Text.Length, block, on.Start + words, 0);
+        if (at <= on.Start + MarkdownLayout.WordsAt(on)) return new(on.Start, 0, block + "\n", on.Start + words, 0);
+        var last = lines[MarkdownFolds.End(lines, n)];
+        int end = last.Start + last.Text.Length;
+        return new(end, 0, "\n" + block, end + 1 + words, 0);
+    }
+
     // Null: nothing to do, or not here: code is left as it is, and in a table only the words of one cell take a mark.
     public static MdChange? Apply(string text, int start, int length, MdCmd cmd) => !Takes(text, start, length, cmd) ? null : cmd switch
     {
