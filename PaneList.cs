@@ -149,7 +149,7 @@ internal sealed class PaneList
         foreach (var e in Items)
         {
             if (!e.IsItem || e.IsDrive || (markedOnly && !e.Sel)) continue;
-            if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += e.Size; }
+            if (e.IsDir) { dirs++; if (e.DirSize >= 0) size += e.DirSize; } else { files++; size += Math.Max(0, e.Size); }
         }
         return (size, files, dirs);
     }

@@ -42,6 +42,18 @@ internal sealed class SavedPlaces(Settings s)
         return IndexOf(s, path) + 1;
     }
 
+    // What was copied, pasted, dropped or picked (Ctrl+D) to be a favorite. Left out: what is one already, a preset folder, and a temporary copy (what
+    // Copy in an archive puts on the clipboard: it is gone soon). Number: of the last one added; Why: said instead of the count.
+    public (int Added, int Number, string? Why) AddAll(IEnumerable<(string Path, bool IsDir)> items, Func<string, bool> preset, TempCopies temp, string? name = null, PanelView view = PanelView.List)
+    {
+        int added = 0, number = 0; string? why = null;
+        foreach (var (path, isDir) in items)
+            if (isDir && preset(path)) why = "A preset folder already has its own shortcut";
+            else if (temp.Holds(path)) why = "A temporary copy cannot be a favorite";
+            else if (!IsFavorite(path)) { number = Add(path, name, view, !isDir); added++; }
+        return (added, number, why);
+    }
+
     public void Rename(string path, string name) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) x.FavoriteNames[x.Favorites[i]] = name; });
 
     public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.FavoriteFiles.RemoveAll(p => PaneLocation.Same(p, x.Favorites[i])); x.Favorites.RemoveAt(i); } });

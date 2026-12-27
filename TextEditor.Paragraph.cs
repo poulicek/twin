@@ -7,6 +7,7 @@ internal sealed partial class TextEditor
 {
     private (int From, int To)? _anchor;      // the paragraph the button went down on, while it is held
     private int _dragY;
+    private readonly Dictionary<int, int> _dragOpened = new();      // the items the drag unfolded, and the last line under each
     private System.Windows.Forms.Timer? _dragScroll;      // the mouse held above or below the text: it goes on by itself
 
     internal bool DraggingParagraphs => _anchor != null;
@@ -14,6 +15,7 @@ internal sealed partial class TextEditor
     // The button went down left of the text. `y` in this control's pixels, as in all of these.
     internal void SelectParagraphAt(int y)
     {
+        _dragOpened.Clear();
         if (ParagraphAt(y) is not { } at) return;
         _anchor = (at.From, at.To);
         if (!at.Empty) Take(at.From, at.To);      // (an empty line or a table's row alone is not taken; dragged from, it is)
@@ -66,9 +68,10 @@ internal sealed partial class TextEditor
         _clicked = true;
         if (_folds.Folded(first))
         {
-            last = MarkdownFolds.End(_lines, first);
-            Fold(f => f.Show(last), first);
+            _dragOpened[first] = last = MarkdownFolds.End(_lines, first);
+            Fold(f => f.Show(_dragOpened[first]), first);
         }
+        else if (_anchor != null && _dragOpened.TryGetValue(first, out var end)) last = end;      // (moved on it again: all of it still)
         return (_lines[first].Start, Math.Min(EndOf(last) + 1, _box.TextLength), paragraph == null);
     }
 

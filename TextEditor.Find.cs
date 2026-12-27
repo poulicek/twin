@@ -110,9 +110,10 @@ internal sealed partial class TextEditor
         StatusChanged?.Invoke();
     }
 
-    private List<int> Hits()
+    // `text`: the box's, where it is at hand (asked for, the box makes a copy of all of it).
+    private List<int> Hits(string? text = null)
     {
-        var now = (Text: _box.Text, What: _find?.What.Text ?? "", Case: _find?.MatchCase == true, Pattern: _pattern);
+        var now = (Text: text ?? _box.Text, What: _find?.What.Text ?? "", Case: _find?.MatchCase == true, Pattern: _pattern);
         if (now != _hitsOf)
         {
             _hitsOf = now;
@@ -207,7 +208,7 @@ internal sealed partial class TextEditor
                 return true;
             case Keys.Control | Keys.F: OpenFind(false); return true;
             case Keys.Control | Keys.H: OpenFind(true); return true;
-            case Keys.Control | Keys.Z when _replaced: AsItWas(() => _box.Undo()); CountHits(); return true;
+            case Keys.Control | Keys.Z when _replaced: UndoRedo(_box.Undo); CountHits(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
         }
         return false;

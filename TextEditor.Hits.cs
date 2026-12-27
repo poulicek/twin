@@ -8,7 +8,7 @@ namespace Twin;
 internal sealed partial class TextEditor
 {
     private const int Beside = 1500;      // characters coloured before and after what is in sight
-    private (string Text, string What, bool Case, bool On) _litOf = ("", "", false, false);
+    private (string Text, List<int>? Hits) _litOf = ("", null);      // the text and the hits the colours were put on for (no hits: the bar is closed)
     private int _litFrom, _litTo;         // the stretch that was coloured
     private bool _lit, _relight, _lightAsked;      // something of this text was coloured; its look was put on anew since; colouring is on its way
 
@@ -17,42 +17,42 @@ internal sealed partial class TextEditor
     private static Color HitMarkColor => Theme.Dark ? Color.FromArgb(255, 170, 0) : Color.FromArgb(230, 150, 0);      // (small: stronger)
 
     private List<Rectangle> _hitMarks = new();
-    private List<(int Middle, int Hit)> _hitPlaces = new();      // of each hit marked: the middle of its mark
+    private ScrollMarks<int> _hitMarked = new();      // the places are numbers of hits
     private (object? Hits, string? Text, int Whole, int Track, int Width) _hitMarksOf;
 
     // In the column left of the changes' marks. None while all of the text is seen.
     internal List<Rectangle> HitMarks()
     {
         if (!_finds || !_box.IsHandleCreated || _seen.Length != _box.TextLength) return [];
-        var hits = Hits();
+        var hits = Hits(_seen);
         int whole = _box.Whole, track = Strip.Height - Px(8);
         if (hits.Count == 0 || track <= 0 || Thumb().IsEmpty) return [];
         var now = ((object?)hits, (string?)_seen, whole, track, Width);
         if (_hitMarksOf == now) return _hitMarks;      // (scrolling moves none of them)
-        var marks = new List<Rectangle>();
-        var places = new List<(int Middle, int Hit)>();
-        int scrolled = _box.ScrollAt.Y, high = Px(4), near = hits.Count <= track ? 0 : _seen.Length / track, before = -1;
-        for (int i = 0; i < hits.Count; i++)
+        var marked = new ScrollMarks<int>();
+        int scrolled = _box.ScrollAt.Y, high = Px(4);
+        var lines = _markdown && _folds.Any ? Lines() : null;
+        foreach (int i in ScrollMarks<int>.Apart(hits.Count, i => hits[i], _seen.Length, track))
         {
-            if (before >= 0 && hits[i] - before < near) continue;      // (asking the box for each place takes long)
-            before = hits[i];
-            var at = new Rectangle(Width - Px(11), Strip.Top + Px(4) + ScrollThumb.Mark(_box.PlaceOf(Shows(hits[i])).Y + scrolled, whole, track, high), Px(4), high);
-            places.Add((at.Top + high / 2, i));
-            if (marks.Count > 0 && at.Top <= marks[^1].Bottom) marks[^1] = Rectangle.Union(marks[^1], at);
-            else marks.Add(at);
+            int shown = lines == null ? hits[i] : Shows(hits[i], lines);
+            marked.Add(new Rectangle(Width - Px(11), Strip.Top + Px(4) + ScrollThumb.Mark(_box.PlaceOf(shown).Y + scrolled, whole, track, high), Px(4), high), false, i);
         }
-        (_hitMarksOf, _hitPlaces) = (now, places);
-        return _hitMarks = marks;
+        (_hitMarksOf, _hitMarked) = (now, marked);
+        return _hitMarks = marked.Marks.ConvertAll(m => m.At);
     }
 
     // Where a place is seen: what is under a folded item is marked at the item.
-    private int Shows(int at)
+    private int Shows(int at, List<MdLine> lines)
     {
-        if (!_markdown || !_folds.Any) return at;
-        var lines = Lines(); int n = LineAt(lines, at);
-        if (!_folds.Hidden(n)) return at;
-        while (n > 0 && _folds.Hidden(n)) n--;
-        return lines[n].Start;
+        int n = LineAt(lines, at);
+        return _folds.Hidden(n) ? lines[SeenLine(n)].Start : at;
+    }
+
+    // The line, or the folded item it is under.
+    private int SeenLine(int n)
+    {
+        while (n > 0 && _markdown && _folds.Hidden(n)) n--;
+        return n;
     }
 
     // The hit whose mark is at a point (-1: none is; the thumb is over the marks).
@@ -60,8 +60,7 @@ internal sealed partial class TextEditor
     {
         var thumb = Thumb();
         if (!Strip.Contains(p) || p.X >= Width - Px(6) || p.Y >= thumb.Top && p.Y < thumb.Bottom) return -1;
-        if (!HitMarks().Any(m => p.Y >= m.Top - Px(2) && p.Y < m.Bottom + Px(2))) return -1;
-        return _hitPlaces.MinBy(h => Math.Abs(h.Middle - p.Y)).Hit;
+        return HitMarks().Count > 0 && _hitMarked.At(p.Y, Px(2), out int hit, out _) ? hit : -1;
     }
 
     private void DrawHits(Graphics g)
@@ -74,7 +73,7 @@ internal sealed partial class TextEditor
     {
         if (!_finds && !_lit || _filling || _making || _styling || Box.Held && _box.Capture || !_box.IsHandleCreated) return;      // (not under a selection being dragged; a host's button held is none)
         if (_box.TextLength != _seen.Length) return;      // (typing: Typed comes)
-        var now = (Text: _seen, What: _find!.What.Text, Case: _find.MatchCase, On: _finds);
+        var now = (Text: _seen, Hits: _finds ? Hits(_seen) : null);
         var (seen, end) = _box.InSight();
         if (now == _litOf && !_relight && (!_finds || seen >= _litFrom && end <= _litTo)) return;
 
@@ -89,11 +88,17 @@ internal sealed partial class TextEditor
         (from, to) = (Math.Min(from, length), Math.Min(to, length));
         _litOf = now; _relight = false;
         (_litFrom, _litTo) = (Math.Max(0, seen - Beside), Math.Min(length, end + Beside));
-        var hits = _finds ? Hits().Where(h => h >= _litFrom && h < _litTo && !PaintedOut(h, now.What.Length)).ToList() : new();
+        var lines = _markdown ? Lines() : null;
+        var hits = new List<(int From, int To, Color? Color)>();
+        var color = HitColor;
+        for (int i = 0; i < (now.Hits?.Count ?? 0); i++)
+        {
+            int at = now.Hits![i];
+            if (at >= _litFrom && at < _litTo && (lines == null || !PaintedOut(lines, at, _lengths[i]))) hits.Add((at, at + _lengths[i], color));
+        }
         if (hits.Count == 0 && !_lit) return;
         _lit = true;
-        var color = HitColor;
-        Painting(() => _box.Back(Clean(from, to).Concat(hits.Select(h => (h, h + now.What.Length, (Color?)color))).ToList()));
+        Painting(() => _box.Back(Clean(from, to).Concat(hits).ToList()));
     }
 
     // What came in sight by scrolling, once the box is done painting.
@@ -107,10 +112,9 @@ internal sealed partial class TextEditor
     }
 
     // In a table hidden marks keep their room and are painted in the colour of the paper: on another colour they would be seen.
-    private bool PaintedOut(int at, int length)
+    private bool PaintedOut(List<MdLine> lines, int at, int length)
     {
-        if (!_markdown) return false;
-        var lines = Lines(); int n = LineAt(lines, at); var l = lines[n];
+        int n = LineAt(lines, at); var l = lines[n];
         return l.InTable && n != _revealed && l.Runs.Any(r => (r.Look & MdLook.Mark) != 0 && l.Start + r.Start < at + length && at < l.Start + r.Start + r.Length);
     }
 

@@ -27,7 +27,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.JumpKey(Jump.HotGo), "Preset folders (Ctrl+Alt+Shift+n sets one)"),
                 (Commands.JumpKey(Jump.Favorite), "Favorite folders"),
                 (Commands.Key(Cmd.Favorites), "All favorites as a folder (rename, delete, paste)"),
-                ("Ctrl+D", "Selection to favorites / out"),
+                (Commands.Key(Cmd.ToggleFavorite), "Selection to favorites / out"),
             }),
             new Sec("Tools", new[]
             {

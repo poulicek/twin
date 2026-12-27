@@ -11,8 +11,9 @@ public partial class TextEditorTests
         Assert.AreEqual("three two\nthree\n", editor.Input.Text);
         Wait(editor.Save());
         Assert.AreEqual("three two\r\nthree\r\n", File.ReadAllText(path));
-        editor.Input.Undo();
+        typeof(TextEditor).GetMethod("FindKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [Keys.Control | Keys.Z]);      // (with the keys in the bar)
         Assert.AreEqual("one two\nOne\n", editor.Input.Text);
+        Assert.AreEqual(0, editor.Input.SelectionLength, "nothing that came back is selected");
     }, "one two\r\nOne\r\n");
 
     [TestMethod] public void Replacing_one_goes_on_to_the_next() => OnItsThread((editor, _) =>
@@ -58,6 +59,7 @@ public partial class TextEditorTests
         Wait(editor.Open(path));
         editor.Seek("need[a-z]+");
         Assert.AreEqual("needle", editor.Input.SelectedText, "a pattern, as the search takes it");
+        CollectionAssert.AreEqual(Enumerable.Range(2, 6).ToArray(), Enumerable.Range(0, 10).Where(i => Back(editor, i).ToArgb() == TextEditor.HitColor.ToArgb()).ToArray(), "its hits are coloured whole");
         editor.Seek("");
         Assert.IsFalse(editor.Finds);
         Assert.HasCount(0, editor.HitMarks());

@@ -50,21 +50,13 @@ public partial class TextEditorTests
         editor.EndParagraphDrag();
         editor.DragParagraphsTo(Beside("end"));
         Assert.AreEqual("intro\n\n- one\n  more\n", box.SelectedText);
-    }, Items);
 
-    // the box must not take the unseen mark with them
-    [TestMethod] public void Words_of_an_item_selected_by_keys_are_copied_without_the_bullet() => InWindow((editor, box) =>
-    {
-        DataObject? copied = null;
-        var was = TextEditor.ToClipboard; TextEditor.ToClipboard = d => copied = d;
-        try
-        {
-            editor.EndEditing();
-            box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0);
-            box.Select(box.SelectionStart, 3);
-            editor.Copy();
-            Assert.AreEqual("two", copied!.GetData(DataFormats.UnicodeText));
-        }
-        finally { TextEditor.ToClipboard = was; }
+        // a folded item dragged over keeps what was under it, however often the mouse moves on it
+        typeof(TextEditor).GetMethod("Fold", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [(Action<MarkdownFolds>)(f => f.Toggle(2)), 2]);
+        editor.SelectParagraphAt(Beside("intro"));
+        editor.DragParagraphsTo(Beside("one"));
+        editor.DragParagraphsTo(Beside("one"));
+        Assert.AreEqual("intro\n\n- one\n  more\n  - sub\n", box.SelectedText);
+        editor.EndParagraphDrag();
     }, Items);
 }

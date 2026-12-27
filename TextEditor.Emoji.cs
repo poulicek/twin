@@ -14,7 +14,7 @@ internal sealed partial class TextEditor
         var text = _seen.Length == _box.TextLength ? _seen : _box.Text;      // (while typing the box paints before it tells)
         var (from, to) = _box.InSight();
         var found = EmojiText.In(text, from, to);
-        if (found.Count > 0 && _markdown && text == _linesOf) found.RemoveAll(e => PaintedOut(e.Start, e.Length));
+        if (found.Count > 0 && _markdown && text == _linesOf) found.RemoveAll(e => PaintedOut(_lines, e.Start, e.Length));
         bool known = _markdown && text == _linesOf;
         return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length), known ? WordsBehind(e.Start) : -1));
     }

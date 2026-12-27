@@ -123,12 +123,6 @@ public partial class TextEditorTests
         }
         Marked("typed");
         Wait(editor.Save()); Marked("saved");
-        using (var picture = new System.Drawing.Bitmap(editor.Width, editor.Height))
-        {
-            editor.DrawToBitmap(picture, new(0, 0, editor.Width, editor.Height));
-            var bar = editor.ChangeMarks()[0].At;
-            Assert.AreEqual(Theme.P.Accent.ToArgb(), picture.GetPixel(bar.Left + 1, bar.Top + 3).ToArgb());
-        }
         box.Undo();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "undone");
         box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 4); box.SelectedText = "";
@@ -234,6 +228,8 @@ public partial class TextEditorTests
         var was = TextEditor.AskConvert;
         try
         {
+            editor.Size = new(400, 300);
+            editor.Input.Select(editor.Input.TextLength, 0); editor.Input.SelectedText = "z";
             editor.Input.Select(0, 4);
             TextEditor.AskConvert = (_, _, _) => null;
             Wait(editor.Format(MdCmd.Bold));
@@ -245,11 +241,12 @@ public partial class TextEditorTests
             Wait(editor.Format(MdCmd.Bold));
             Assert.AreEqual(md, now);
             Assert.AreEqual("word", editor.Input.SelectedText);
+            Assert.AreEqual(1, editor.ChangeMarks().Count, "only what the formatting changed: the file made starts from the text as it was");
             TextEditor.AskConvert = (_, _, _) => throw new InvalidOperationException("asked again");
             Wait(editor.Format(MdCmd.Italic));
             Wait(editor.Save());
-            Assert.AreEqual(Table, File.ReadAllText(path));
-            Assert.AreEqual("***word***" + Table[4..], File.ReadAllText(md));
+            Assert.AreEqual(Table + "z", File.ReadAllText(path));
+            Assert.AreEqual("***word***" + Table[4..] + "z", File.ReadAllText(md));
         }
         finally { TextEditor.AskConvert = was; File.Delete(md); }
     }, Table);

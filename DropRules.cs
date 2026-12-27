@@ -14,7 +14,7 @@ internal static class DropRules
     // The panel: where it is. Parent = the folder above (null: none, "" = This PC). AtArchiveRoot: in an archive at its top (above it is a folder of the disk).
     public readonly record struct PanelFacts(string Path, string? Parent, bool InResults, bool InZip, bool InOnline, bool AtArchiveRoot, bool ReadOnly = false);
     // A row under the pointer; Path is what the row opens (folder, drive, archive file); not needed for the others.
-    public readonly record struct DropRow(RowKind Kind, string Path = "");
+    public readonly record struct DropRow(RowKind Kind, string Path = "", bool Archived = false, bool ReadOnly = false);      // Archived, ReadOnly: a favorite's folder is in an archive (7z, RAR)
     // The place a drop would go to: Dir is null when none is possible; OnRow: the highlighted row (else the whole panel).
     public readonly record struct DropPlace(string? Dir, Kind Kind, bool OnRow)
     {
@@ -55,14 +55,14 @@ internal static class DropRules
                 RowKind.Folder or RowKind.ArchiveFile => r.Path,
                 _ => null,
             };
-            if (!string.IsNullOrEmpty(dir)) return new(dir, KindOf(p, dir, r.Kind == RowKind.ArchiveFile), true);
+            if (!string.IsNullOrEmpty(dir)) return r.ReadOnly ? DropPlace.None : new(dir, KindOf(p, dir, r.Kind == RowKind.ArchiveFile, r.Archived), true);
         }
         if (p.Path.Length == 0 || p.InResults) return DropPlace.None;
-        return new(p.Path, KindOf(p, p.Path, false), false);
+        return new(p.Path, KindOf(p, p.Path, false, false), false);
     }
 
-    private static Kind KindOf(PanelFacts p, string dir, bool archiveFile) =>
-        FavoritesFolder.Is(dir) ? Kind.Favorites : OnlinePath.Is(dir) ? Kind.Online : p.InZip ? Kind.ArchiveFolder : archiveFile ? Kind.ArchiveFile : Kind.Folder;
+    private static Kind KindOf(PanelFacts p, string dir, bool archiveFile, bool archived) =>
+        FavoritesFolder.Is(dir) ? Kind.Favorites : OnlinePath.Is(dir) ? Kind.Online : p.InZip || archived ? Kind.ArchiveFolder : archiveFile ? Kind.ArchiveFile : Kind.Folder;
 
     // Twin does the work itself (an online folder is the place, or items of an online service are dragged to a place the shell would have to fetch them for).
     public static bool IsOwn(Dragged d, DropPlace place, DragKeys keys, bool panelInZip) =>

@@ -15,6 +15,8 @@ internal sealed class TempCopies
 
     public TempCopies(string root) { _root = root; }
 
+    public bool Holds(string path) => path.StartsWith(_root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
     // A copy to open with its program. source = everything that identifies the contents (path, time), so the same file gets the same copy;
     // fill writes it. A copy that is open right now is used as it is, one that somebody changed is left alone.
     public string ToOpen(string source, string name, Action<string> fill)

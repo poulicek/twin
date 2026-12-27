@@ -219,11 +219,11 @@ internal sealed partial class MainForm : ThemedForm
             p.Columns = ColumnSet.Parse(_s.Columns);
             p.ColumnsRequested += ShowColumns;
             p.ViewChoiceRequested += ShowViewChoice;
-            p.Favorites = _saved.Favorites; p.FavoriteView = _saved.ViewOf; p.FavoriteRenamed = (path, name) => { _saved.Rename(path, name); FavoritesChanged(); };
-            p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
+            p.Favorites = _saved.Favorites; p.FavoriteView = _saved.ViewOf; p.FavoriteRenamed = (path, name) => { _saved.Rename(path, name); FavoritesRenamed(); };
+            p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
         }
         _files.AddFavorites = AddFavorites;
-        _files.RemoveFavorites = paths => { foreach (var p in paths) _saved.Remove(p); FavoritesChanged(); };
+        _files.RemoveFavorites = paths => { foreach (var p in paths) _saved.Remove(p); FavoritesRenamed(); };
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
         _split.Dragged += x =>
@@ -310,6 +310,13 @@ internal sealed partial class MainForm : ThemedForm
     // Other windows may have saved places meanwhile.
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); FavoritesChanged(); }
 
+    // A list knows its items by name, and a name may now be another favorite's ("docs (2)" becomes "docs"): the marks go.
+    private void FavoritesRenamed()
+    {
+        foreach (var p in new[] { _l, _r }) if (p.InFavorites) p.ClearSelection();
+        FavoritesChanged();
+    }
+
     // Whatever shows the favorites is brought up to date.
     private void FavoritesChanged()
     {
@@ -318,13 +325,10 @@ internal sealed partial class MainForm : ThemedForm
         if (_hint.Visible) ShowHint();      // the card lists them too
     }
 
-    // Folders copied, pasted or dropped into the favorites.
+    // Folders and files copied, pasted or dropped into the favorites.
     private void AddFavorites(PaneView from, IReadOnlyList<(string Path, bool IsDir)> items)
     {
-        int added = 0; string? why = null;
-        foreach (var (path, isDir) in items)
-            if (isDir && IsPreset(path)) why = "A preset folder already has its own shortcut";
-            else if (!_saved.IsFavorite(path)) { _saved.Add(path, null, file: !isDir); added++; }
+        var (added, _, why) = _saved.AddAll(items, IsPreset, TempCopies.Default);
         FavoritesChanged();
         from.ShowMessage(why ?? (added == 0 ? "Already in favorites" : added == 1 ? "Favorite added" : $"{added} favorites added"));
     }
@@ -352,7 +356,6 @@ internal sealed partial class MainForm : ThemedForm
 
     private void ToggleFavorite(PaneView pane)
     {
-        if (pane.InFavorites) return;
         var items = pane.FavoriteAim(); bool folderShown = items.Count == 0;
         if (folderShown) { if (pane.Path.Length == 0) return; items.Add((pane.Path, true)); }
         if (items.All(i => _saved.IsFavorite(i.Path)))
@@ -361,8 +364,8 @@ internal sealed partial class MainForm : ThemedForm
             pane.ShowMessage(items.Count == 1 ? "Removed from favorites" : $"{items.Count} favorites removed");
             FavoritesChanged(); return;
         }
-        var add = items.Where(i => !_saved.IsFavorite(i.Path) && !(i.IsDir && IsPreset(i.Path))).ToList();
-        if (add.Count == 0) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
+        var add = items.Where(i => !_saved.IsFavorite(i.Path) && !(i.IsDir && IsPreset(i.Path)) && !TempCopies.Default.Holds(i.Path)).ToList();
+        if (add.Count == 0) { pane.ShowMessage(_saved.AddAll(items, IsPreset, TempCopies.Default).Why ?? "Already in favorites"); return; }
         string? name = null;
         if (folderShown && OnlinePath.Is(pane.Path))
         {
@@ -370,8 +373,7 @@ internal sealed partial class MainForm : ThemedForm
             name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(pane.Path).DisplayName(pane.Path));
             if (name == null) return;
         }
-        int n = 0;
-        foreach (var (path, isDir) in add) n = _saved.Add(path, name?.Trim(), folderShown ? pane.View : PanelView.List, !isDir);
+        int n = _saved.AddAll(add, IsPreset, TempCopies.Default, name?.Trim(), folderShown ? pane.View : PanelView.List).Number;
         pane.ShowMessage(add.Count > 1 ? $"{add.Count} favorites added" : n <= 9 ? $"Favorite added: {Commands.JumpKey(Jump.Favorite, n)}" : "Favorite added");
         FavoritesChanged();
     }
@@ -526,6 +528,7 @@ internal sealed partial class MainForm : ThemedForm
         {
             case Cmd.Help: ShowHelp(); break;
             case Cmd.Favorites: _active.Navigate(FavoritesFolder.Root); break;
+            case Cmd.ToggleFavorite: ToggleFavorite(_active); _active.Invalidate(); break;
             case Cmd.Rename: _active.BeginRename(); break;
             case Cmd.View: _active.ToggleFull(); break;
             case Cmd.Share: ShareSelected(); break;

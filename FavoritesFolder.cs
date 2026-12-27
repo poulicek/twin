@@ -1,7 +1,7 @@
 namespace Twin;
 
-// The favorites shown as a folder (`favorites:\`, Ctrl+Shift+O): one row for each, in the order of their keys. A row only points to its folder (`Entry.Target`,
-// which PaneView.PathOf gives), so changing the list (rename, delete, adding by copy / paste / drop) never touches the folders. No window, no disk.
+// The favorites shown as a folder (`favorites:\`, Ctrl+Shift+O): one row for each, in the order of their keys. A row only points to its folder or file (`Entry.Target`,
+// which PaneView.PathOf gives), so changing the list (rename, delete, adding by copy / paste / drop) never touches them. No window, no disk.
 // Tests: tests/FavoritesFolderTests.cs.
 internal static class FavoritesFolder
 {
@@ -25,7 +25,7 @@ internal static class FavoritesFolder
             if (f.IsFile)      // the type is the target's, whatever the favorite is called
             {
                 var ext = Path.GetExtension(f.Path);
-                e.Ext = ext.TrimStart('.'); e.Size = 0;
+                e.Ext = ext.TrimStart('.');      // (no size: the target is not read)
                 if (ext.Length > 0 && name.Length > ext.Length && name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) e.Stem = name[..^ext.Length];
             }
             list.Add(e);

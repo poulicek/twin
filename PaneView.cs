@@ -23,7 +23,7 @@ internal sealed class Entry
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
-    public string? Target;      // favorites: the folder the row points to
+    public string? Target;      // favorites: the folder or file the row points to
     public int Number;          // favorites: its place among them (1 = the first)
 
     public void Rename(string name)      // sets Name, Stem and Ext (IsDir must be known: a folder has no extension)
@@ -118,6 +118,7 @@ internal sealed partial class PaneView : Control
     public ArchiveAddress? ZipInfo => _loc.Archive;
     public bool InZip => _loc.Kind == LocationKind.Zip;
     public bool InOnline => _loc.Kind == LocationKind.Online;                // a folder of the online OneDrive (onedrive:\...)
+    public bool NoShellItems => _loc.NoShellItems;
     public bool InFavorites => _loc.Kind == LocationKind.Favorites;          // the list of favorites (FavoritesFolder)
     public Func<List<SavedPlaces.Favorite>>? Favorites;
     public Func<string, PanelView>? FavoriteView;
@@ -133,7 +134,6 @@ internal sealed partial class PaneView : Control
     private string _hoverHdr = "";                                     // title of the hovered column header ("" none)
     private int _hoverIcon;                                           // 0 none, 1 copy path, 4 search options, 6 close search
     public Func<Keys, bool>? Intercept;                               // lets the main window grab keys first (Ctrl card navigation)
-    public event Action<PaneView>? FavoriteToggled;
     public event Action<PaneView, string>? OnlineLinkEntered;      // a OneDrive sharing link was typed in the address bar
     public Func<string, bool>? IsFavorite, IsHomePath;
     private readonly LineBox _edit = new() { Visible = false };
@@ -176,15 +176,6 @@ internal sealed partial class PaneView : Control
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         InitPreview();
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); _pop?.Invalidate(); _rnPop?.Invalidate(); };
-    }
-
-    // Read on the window's thread: it is the settings that are listed (and a favorite that is gone is taken out of them).
-    private async Task<(List<Entry> Items, long Free)> ListFavorites(Regex? filter)
-    {
-        await Task.Yield();
-        var items = FavoritesFolder.Entries(Favorites?.Invoke() ?? new());
-        if (filter != null) items.RemoveAll(e => !filter.IsMatch(e.Name));
-        return (items, -1);
     }
 
     // ---- metrics ------------------------------------------------------------------------------------------------
@@ -461,45 +452,6 @@ internal sealed partial class PaneView : Control
     public void GoForward() => GoHistory(false, 0);
 
     public string PathOf(Entry e) => e.Target ?? (e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p);
-
-    public void Open(Entry? e)
-    {
-        if (e == null) return;
-        if (e.IsUp) { if (_viewer != null) LeaveView(); GoUp(); return; }
-        if (e.IsAdd) { NewText(); return; }
-        var full = PathOf(e);
-        // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
-        if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsArchive(e))) LeaveView();
-        if (e.IsDir) { Navigate(full, "..", view: e.Target != null ? FavoriteView?.Invoke(full) : null); return; }
-        if (e.Target != null) { OpenTarget(full); return; }
-        if (InOnline) { OpenOnlineFile(e, full); return; }
-        if (!InZip && Commands.IsArchive(e)) { Navigate(full, ".."); return; }
-        if (ZipInfo is { } zi) { ExtractToOpen(e, full, zi); return; }
-        try { Native.Open(full, _path); }
-        catch (Exception ex) { ShowMessage(ex); }
-    }
-
-    // A favorite file, wherever it is: an archive opens as a folder, the rest with its program (from online or an archive as a temporary copy).
-    public void OpenTarget(string path)
-    {
-        var e = new Entry(); e.Rename(OnlinePath.Leaf(path));
-        if (OnlinePath.Is(path)) OpenOnlineFile(e, path);
-        else if (ZipPath.Split(path) is { Inner.Length: > 0 } z) FetchToOpen(e, path, "Extracting", z.Zip, progress => ZipOps.CopyToOpen(z.Zip, z.Inner, progress));
-        else if (Commands.IsArchive(e)) { if (_viewer != null) LeaveView(); Navigate(path, ".."); }
-        else try { Native.Open(path, System.IO.Path.GetDirectoryName(path)!); }
-            catch (Exception ex) { ShowMessage(ex); }
-    }
-
-    // What Ctrl+D is about: paths of the marked items or the one under the cursor; none = this folder.
-    public List<(string Path, bool IsDir)> FavoriteAim() => FavoritesFolder.Aim(Current, _list.Marked).Select(e => (PathOf(e), e.IsDir)).ToList();
-
-    // Enter on a file online or in an archive: a temporary copy opens with its program (read-only: changes do not go back)
-    private async void OpenCopy(string text, Func<string> copy)
-    {
-        using var busy = Busy(text);
-        try { var tmp = await Task.Run(copy); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
-        catch (Exception ex) { ShowMessage(ex); }
-    }
 
     // Ctrl+Shift+arrow, link target: put the cursor on a file (going to its folder first).
     public void Locate(string full)

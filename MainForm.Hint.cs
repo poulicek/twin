@@ -69,7 +69,7 @@ internal sealed partial class MainForm
             new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),
             Row(L(Cmd.Search), "Search here", Cmd.Search),
             new("", "This folder"),                                // an empty key = group heading
-            new("D", "Favorite on/off", () => ToggleFavorite(_active)),
+            Row(L(Cmd.ToggleFavorite), "Favorite on/off", Cmd.ToggleFavorite),
             new(L(Cmd.Refresh), "Refresh", _active.Reload),
         };
         var files = new List<HintOverlay.Row>

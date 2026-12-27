@@ -22,13 +22,21 @@ public class FavoritesFolderTests
         Assert.AreEqual(LocationKind.Favorites, at.Kind); Assert.IsNull(at.Parent); Assert.IsNull(at.Root); Assert.IsFalse(at.CanWatch);
         Assert.AreEqual("Favorites", PaneLocation.TitleOf(FavoritesFolder.Root)); Assert.AreEqual("Favorites", at.Crumbs().Single().Label);
         Assert.IsTrue(FavoritesFolder.Typed("favorites")); Assert.IsFalse(FavoritesFolder.Is(@"C:\favorites"));
+        Assert.IsFalse(at.CanSearch); Assert.IsTrue(PaneLocation.Of(@"C:\favorites").CanSearch);
+
+        // a folder or file of that name where one stands is gone to; the list still has its full name
+        var dir = TestFiles.NewDir(); Directory.CreateDirectory(Path.Combine(dir, "Favorites"));
+        Assert.AreEqual(Path.Combine(dir, "Favorites"), Places.Resolve("favorites", dir)!.Value.Dir, ignoreCase: true);
+        Assert.AreEqual(FavoritesFolder.Root, Places.Resolve("favorites:", dir)!.Value.Dir);
+        Assert.AreEqual(FavoritesFolder.Root, Places.Resolve("favorites", Path.Combine(dir, "Favorites"))!.Value.Dir);
+        Directory.Delete(dir, true);
     }
 
     [TestMethod] public void The_list_is_edited_but_the_folders_are_not_worked_on()
     {
         var s = S(FavoritesFolder.Root, Dir("docs"));
         foreach (var c in new[] { Cmd.Rename, Cmd.Delete, Cmd.DeleteForever, Cmd.Paste, Cmd.CopyPath, Cmd.Refresh }) Assert.IsTrue(Commands.For(c, s).Ok, c.ToString());
-        foreach (var c in new[] { Cmd.Copy, Cmd.Move, Cmd.Cut, Cmd.ClipCopy, Cmd.New, Cmd.NewFile, Cmd.Edit, Cmd.Share, Cmd.Compress, Cmd.Search, Cmd.Properties })
+        foreach (var c in new[] { Cmd.Copy, Cmd.Move, Cmd.Cut, Cmd.ClipCopy, Cmd.New, Cmd.NewFile, Cmd.Edit, Cmd.Share, Cmd.Compress, Cmd.Search, Cmd.Properties, Cmd.ToggleFavorite })
             Assert.AreEqual(Can.Never, Commands.For(c, s).Can, c.ToString());
     }
 
@@ -36,6 +44,7 @@ public class FavoritesFolderTests
     {
         var e = FavoritesFolder.Entries(new SavedPlaces.Favorite[] { new(1, @"C:\a\note.txt", "note.txt", true, true), new(2, @"C:\a\b.zip", "Backup", true, true) });
         Assert.IsFalse(e[0].IsDir); Assert.AreEqual("txt", e[0].Ext); Assert.AreEqual("note", e[0].Stem);
+        Assert.AreEqual(-1, e[0].Size, "its size is not known, so none is shown");
         Assert.AreEqual("zip", e[1].Ext); Assert.AreEqual("Backup", e[1].Stem);
     }
 
@@ -63,5 +72,9 @@ public class FavoritesFolderTests
         Assert.IsTrue(DropRules.IsOwn(files, whole, DropRules.DragKeys.None, false)); Assert.AreEqual(DragDropEffects.Copy, d.Effect); Assert.AreEqual(DropRules.Doer.Transfer, d.Who);
         var row = DropRules.PlaceAt(panel, new(DropRules.RowKind.Folder, @"C:\docs"));
         Assert.AreEqual(@"C:\docs", row.Dir); Assert.AreEqual(DropRules.Kind.Folder, row.Kind);
+
+        // a row's folder may be in an archive (7z, RAR: nothing goes in)
+        Assert.AreEqual(DropRules.Kind.ArchiveFolder, DropRules.PlaceAt(panel, new(DropRules.RowKind.Folder, @"C:\a.zip\in", Archived: true)).Kind);
+        Assert.IsNull(DropRules.PlaceAt(panel, new(DropRules.RowKind.Folder, @"C:\a.7z", Archived: true, ReadOnly: true)).Dir);
     }
 }

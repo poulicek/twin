@@ -149,8 +149,13 @@ internal sealed partial class TextEditor
 
     private static int LineAt(List<MdLine> lines, int at)
     {
-        int i = lines.FindLastIndex(l => l.Start <= at);
-        return Math.Max(0, i);
+        int low = 0, high = lines.Count - 1;      // the last one that starts at or before it
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (lines[middle].Start <= at) low = middle; else high = middle - 1;
+        }
+        return low;
     }
 
     // The line with its line end selected.

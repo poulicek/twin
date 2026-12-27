@@ -79,6 +79,7 @@ internal sealed partial class TextEditor
             if (doc != _doc) return;
             if (made == null) { Say(why); return; }
             (_doc, _path) = (made, to);
+            ChangesFromHere();      // (the file made starts from the text as it is now)
             Lock();
             Converted?.Invoke(path, to);
             _box.Focus();

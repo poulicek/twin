@@ -8,7 +8,7 @@ internal enum Cmd
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Previews, Theme, Update,
-    Properties, CopyPath, CopyName, Terminal, Favorites,
+    Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite,
 }
 
 // The keys that go to a folder by a digit or by the character a key types on the current layout (Czech: ; is not Oem1); not in the table above.
@@ -66,6 +66,7 @@ internal static class Commands
         new(Cmd.ChangeDir, new[] { C | Keys.G, S | Keys.F7 }),
         new(Cmd.Search, new[] { C | Keys.F }, Not: Not.Favorites),
         new(Cmd.Favorites, new[] { C | S | Keys.O }),
+        new(Cmd.ToggleFavorite, new[] { C | Keys.D }, Not: Not.Favorites),      // (Salamander's deselect moved to Ctrl+Shift+A)
         new(Cmd.History, new[] { A | Keys.F12 }),
         new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Not: Not.Online | Not.NoFolder | Not.Favorites),
         new(Cmd.Refresh, new[] { C | Keys.R, C | Keys.F9 }),

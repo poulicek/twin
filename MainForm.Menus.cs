@@ -100,7 +100,7 @@ internal sealed partial class MainForm
     private void ShowContext(PaneView pane, Point screen, ContextKind kind)
     {
         var root = System.IO.Path.GetPathRoot(pane.Path) ?? "";
-        switch (QuickMenu.Which(kind, pane.InOnline || pane.InFavorites, pane.InZip, pane.InResults, root.Length > 0))      // (the Explorer menu would work on the folders pointed to)
+        switch (QuickMenu.Which(kind, pane.NoShellItems, pane.InZip, pane.InResults, root.Length > 0))      // (the Explorer menu would work on the folders pointed to)
         {
             case MenuKind.Drive: ShowQuick(pane, screen, new Entry { IsDir = true, IsDrive = true, Name = root, Stem = root, Ext = "" }); break;
             case MenuKind.Quick: ShowQuick(pane, screen); break;
@@ -123,7 +123,7 @@ internal sealed partial class MainForm
         bool drive = onItem && cur!.IsDrive;
         var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
-        var git = QuickMenu.AsksGit(drive, pane.InOnline || pane.InFavorites, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
+        var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
         var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name)));
         foreach (var row in rows)
         {

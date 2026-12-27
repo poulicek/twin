@@ -61,11 +61,13 @@ internal sealed partial class PaneView
 
     public void BeginSearch(string query)
     {
-        if (InFavorites) { ShowMessage("Search does not work in Favorites"); return; }
+        if (!_loc.CanSearch) { ShowMessage(NoSearch); return; }
         BeginSearch();
         _sbox.Text = query; _sbox.SelectionStart = query.Length;
         _sDebounce.Stop(); RunSearch(query);
     }
+
+    private const string NoSearch = "Search does not work in Favorites";
 
     private void UpdateCue()
     {
@@ -146,7 +148,11 @@ internal sealed partial class PaneView
     private void RunSearch(string text)
     {
         _query = _query with { Text = text.Trim() };
-        if (_query.CanRun && !IsPathText(_query.Text)) { StartSearch(); return; }
+        if (_query.CanRun && !IsPathText(_query.Text))
+        {
+            if (_loc.CanSearch) StartSearch(); else ShowMessage(NoSearch);      // (also what the address bar typed, a recent search, an option)
+            return;
+        }
         bool had = InResults;
         LeaveResults();
         if (had) BackToFolder();

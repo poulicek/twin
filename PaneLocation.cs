@@ -27,6 +27,11 @@ internal sealed class PaneLocation
         : ZipPath.Split(path) is { } zip ? new(path, LocationKind.Zip, zip)
         : new(path, LocationKind.Folder, null);
 
+    // The favorites are a list of pointers, not a folder that could be searched.
+    public bool CanSearch => Kind != LocationKind.Favorites;
+    // Its rows are no files of this PC that the shell or Git could work on (the favorites point elsewhere).
+    public bool NoShellItems => Kind is LocationKind.Online or LocationKind.Favorites;
+
     // Inside a 7z or RAR archive.
     public bool ReadOnly => Archive?.ReadOnly == true;
 

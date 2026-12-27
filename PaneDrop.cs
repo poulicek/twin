@@ -28,13 +28,17 @@ internal sealed partial class PaneView
         if (i >= 0 && i < _items.Count)
         {
             var it = _items[i];
-            var kind = it.IsUp ? DropRules.RowKind.Up : it.IsDir || it.IsDrive ? DropRules.RowKind.Folder : !InZip && !InOnline && Commands.IsZip(it) ? DropRules.RowKind.ArchiveFile : DropRules.RowKind.Other;      // (an archive file is a place files can be dropped on)
-            r = new(kind, kind is DropRules.RowKind.Folder or DropRules.RowKind.ArchiveFile ? PathOf(it) : "");
+            var kind = it.IsUp ? DropRules.RowKind.Up : it.IsDir || it.IsDrive ? DropRules.RowKind.Folder : !InZip && !InOnline && Commands.IsZip(it) && RealArchive(it) ? DropRules.RowKind.ArchiveFile : DropRules.RowKind.Other;      // (an archive file is a place files can be dropped on)
+            var pointed = kind == DropRules.RowKind.Folder && it.Target != null ? PaneLocation.Of(it.Target) : null;      // (a favorite's folder may be in an archive)
+            r = new(kind, kind is DropRules.RowKind.Folder or DropRules.RowKind.ArchiveFile ? PathOf(it) : "", pointed?.Kind == LocationKind.Zip, pointed?.ReadOnly == true);
         }
         var place = DropRules.PlaceAt(new(_path, _loc.Parent, InResults, InZip, InOnline, _loc.Archive is { IsRoot: true }, _loc.ReadOnly), r);
         row = place.Dir == null ? NoDrop : place.OnRow ? i : WholePanel;
         return place;
     }
+
+    // A favorite's zip file takes files only where it is a file of the disk, not online or inside another archive.
+    private static bool RealArchive(Entry e) => e.Target is not { } path || !OnlinePath.Is(path) && ZipPath.Split(path) is { IsRoot: true };
 
     private void SetDropRow(int row) { if (row != _dropRow) { _dropRow = row; Invalidate(); } }
 

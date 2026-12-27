@@ -81,7 +81,9 @@ public class SettingsTests
     [TestMethod] public void A_file_can_be_a_favorite()
     {
         var file = Path.Combine(_dir, "a.txt"); File.WriteAllText(file, "x");
-        new SavedPlaces(Load()).Add(file, null, file: true);
+        var temp = new TempCopies(Path.Combine(_dir, "temp"));
+        Assert.AreEqual((0, 0, "A temporary copy cannot be a favorite"), new SavedPlaces(Load()).AddAll([(Path.Combine(_dir, "temp", "clip", "a.txt"), false)], _ => false, temp), "what Copy in an archive puts on the clipboard");
+        Assert.AreEqual((1, 1, (string?)null), new SavedPlaces(Load()).AddAll([(file, false)], _ => false, temp));
         var p = new SavedPlaces(Load()); var f = p.Favorites().Single();
         Assert.IsTrue(f.IsFile); Assert.IsTrue(f.There); Assert.AreEqual("a.txt", f.Name);
         p.Remove(file); Assert.IsFalse(Load().FavoriteFiles.Contains(file));

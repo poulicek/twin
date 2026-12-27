@@ -50,6 +50,18 @@ internal static class ChangedLines
     public static LineChange? Single(LineChange change, int line) =>
         change.Count == change.WasCount && line >= change.First && line < change.First + change.Count ? new(line, 1, change.Was + line - change.First, 1) : null;
 
+    // What can be taken back of the changes marked at one place (more than one: under a folded item), `line` the one pointed at.
+    public static List<(string Label, LineChange[] Changes)> Offers(IReadOnlyList<LineChange> there, int line)
+    {
+        var change = there[0];
+        if (there.Count > 1) return [("Undo the changes under this item", there.ToArray())];
+        if (change.Count == 0) return [(change.WasCount == 1 ? "Bring back the deleted line" : $"Bring back the {change.WasCount} deleted lines", [change])];
+        if (change.WasCount == 0) return [(change.Count == 1 ? "Remove the added line" : $"Remove the {change.Count} added lines", [change])];
+        if (change.Count == 1) return [("Undo the change of this line", [change])];
+        var all = ($"Undo the change of all {change.Count} lines", new[] { change });
+        return Single(change, line) is { } one ? [("Undo the change of this line", [one]), all] : [all];
+    }
+
     // For each line of `b` which one of `a` it is (-1: none), in their order. (Myers' shortest way from one to the other.)
     private static int[] Compare(ReadOnlySpan<string> a, ReadOnlySpan<string> b)
     {

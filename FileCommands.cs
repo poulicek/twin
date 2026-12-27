@@ -242,7 +242,7 @@ internal sealed class FileCommands
         if (src.InFavorites)
         {
             var pointed = items.Select(src.PathOf).ToList();
-            if (DarkDialog.Confirm(_owner, "Favorites", "Remove from favorites? The folders stay where they are.\n\n" + CopyPlan.Names(items), "Remove", false)) RemoveFavorites?.Invoke(pointed);
+            if (DarkDialog.Confirm(_owner, "Favorites", "Remove from favorites? The folders and files stay where they are.\n\n" + CopyPlan.Names(items), "Remove", false)) RemoveFavorites?.Invoke(pointed);
             return;
         }
         var (head, button) = src.InOnline ? FileRoute.Delete(LocationKind.Online, permanent, CopyPlan.Count(items), OnlineServices.Of(src.Path).Name, OnlineServices.Of(src.Path).DeleteGoesTo)
