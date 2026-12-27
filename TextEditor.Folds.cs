@@ -72,7 +72,7 @@ internal sealed partial class TextEditor
     private bool Pressed(Point p)
     {
         if (PressedLink(p)) return true;
-        if (PartAt(p) is not var (n, arrow)) return false;
+        if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;

@@ -75,6 +75,7 @@ internal sealed partial class PaneView
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
             if (e.Button != MouseButtons.Left) return;
             _of.EnterView();
+            if (TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom) _editor.SelectParagraphAt(e.Y - _editor.Top);
             if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
         }
@@ -144,6 +145,7 @@ internal sealed partial class PaneView
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        _editor?.EndParagraphDrag();
         _dragItem = null; _push = null;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
@@ -247,7 +249,14 @@ internal sealed partial class PaneView
             if (e.Button != MouseButtons.Left) _push = null;
             else { Push(e.X - from.X, e.Y - from.Y); _push = e.Location; return; }
         }
-        if (_of != null) { HoverView(e.Location); return; }
+        if (_of != null)
+        {
+            if (TextShown && _editor!.DraggingParagraphs && e.Button == MouseButtons.Left) { _editor.DragParagraphsTo(e.Y - _editor.Top); return; }
+            HoverView(e.Location);
+            Cursor = TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom ? TextEditor.MarginCursor : Cursors.Default;
+            return;
+        }
+        Cursor = Cursors.Default;
         if (!_previewRect.IsEmpty && _previewRect.Contains(e.Location)) { _previewRect = Rectangle.Empty; Invalidate(); }
         if (_band) { UpdateBand(e.Location); return; }
         if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }

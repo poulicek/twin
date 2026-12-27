@@ -56,6 +56,8 @@ internal sealed partial class TextEditor
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        // left of the text: the paragraph there (a change's bar keeps its click, TextEditor.Changes)
+        if (e.Button == MouseButtons.Left && e.X < _box.Left && ChangesBeside(e.Location).Count == 0) SelectParagraphAt(e.Y);
         var t = Thumb();
         if (e.Button != MouseButtons.Left || t.IsEmpty || !Strip.Contains(e.Location)) return;
         if (e.Y >= t.Top && e.Y < t.Bottom) _grab = e.Y - t.Top;
@@ -69,13 +71,15 @@ internal sealed partial class TextEditor
     {
         base.OnMouseMove(e);
         if (_grab >= 0) ScrollTo(e.Y - _grab);
+        if (DraggingParagraphs) { if (e.Button == MouseButtons.Left) { DragParagraphsTo(e.Y); return; } EndParagraphDrag(); }
         HoverChange(e.Location);
         if (HitMarkAt(e.Location) >= 0) Cursor = Cursors.Hand;
+        else if (e.X < _box.Left && e.Y >= _box.Top && ChangesBeside(e.Location).Count == 0) Cursor = MarginCursor;
         bool over = Strip.Contains(e.Location);
         if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
     }
 
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); if (e.Button == MouseButtons.Left) ShowChangeMenu(e.Location); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); if (DraggingParagraphs) EndParagraphDrag(); else if (e.Button == MouseButtons.Left) ShowChangeMenu(e.Location); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); HoverChange(null); _hoverThumb = false; Invalidate(Strip); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if ((ModifierKeys & Keys.Control) != 0) ZoomWheel(e.Delta); else _box.Wheel(e.Delta); }
 

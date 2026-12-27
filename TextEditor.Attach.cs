@@ -35,6 +35,7 @@ internal sealed partial class TextEditor
             return;
         }
         ClearCells();
+        if (_markdown && _box.SelectionLength == 0 && MarkdownEdit.PasteItems(_box.Text, _box.SelectionStart, text) is { } items) { Make(items); return; }
         if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ") is var line && source ? MarkdownStyle.Bar.Replace(line, "\\|") : line.Replace("|", "\\|")); return; }      // (into one cell)
         Insert(_markdown ? MarkdownTable.ToView(text) : text);
     }

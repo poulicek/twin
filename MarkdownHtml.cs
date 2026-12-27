@@ -13,17 +13,35 @@ internal static class MarkdownHtml
     private const string Tight = " style=\"margin:0\"";
     private const string Nothing = "<o:p>&nbsp;</o:p>";      // (as Word writes it: an empty line at a paragraph's end would be dropped)
 
+    // What of a selection is copied. Inside one list item's line its beginning (the bullet or number) is copied only when the line is selected whole, from its
+    // start and with the line break behind it (or it is the last line): a drag over the words may reach into the unseen mark, or take the line break.
+    public static (int Start, int Length) Taken(string text, int start, int length)
+    {
+        int end = start + length;
+        foreach (var l in MarkdownStyle.Of(text))
+        {
+            int stop = l.Start + l.Text.Length;
+            if (start > stop) continue;
+            if (l.Block is not (MdBlock.Bullet or MdBlock.Number) || end > stop + 1 || start <= l.Start && (end > stop || stop == text.Length && end == stop)) break;
+            int from = Math.Max(start, l.Start + MarkdownLayout.WordsAt(l));
+            return (from, Math.Max(0, Math.Min(end, stop) - from));
+        }
+        return (start, length);
+    }
+
     // signs: an item that begins with an emoji is marked (class "sign"), to be drawn without a bullet
     public static (string Html, string Plain) Of(string text, int start, int length, bool signs = false)
     {
+        (start, length) = Taken(text, start, length);
         int end = start + length;
         var all = MarkdownStyle.Of(text);
         var lines = all.Where(l => l.Start + l.Text.Length >= start && l.Start < end).ToList();
         if (lines.Count == 0) return ("", "");
         var html = new StringBuilder();
         var plain = new List<string>();
-        // a part of one line: its words only, no paragraph or heading around them
-        if (lines.Count == 1 && length < Words(lines[0], 0, lines[0].Text.Length).Length)
+        // a part of one line, or an item's words without its beginning (nor the line break after it): the words only, no paragraph, heading or list around them
+        if (lines.Count == 1 && (length < Words(lines[0], 0, lines[0].Text.Length).Length
+            || lines[0].Block is MdBlock.Bullet or MdBlock.Number && start > lines[0].Start && end <= lines[0].Start + lines[0].Text.Length))
         {
             var l = lines[0];
             int a = start - l.Start, b = Math.Min(l.Text.Length, end - l.Start);
@@ -92,6 +110,7 @@ internal static class MarkdownHtml
     // address), a part of them comes without. A line whose marks are seen (`seen`, or of one link `open`) is taken as it is selected.
     public static string Source(string text, int start, int length, Func<int, bool> seen, Func<int, MdHref, bool> open)
     {
+        (start, length) = Taken(text, start, length);
         var lines = MarkdownStyle.Of(text);
         var parts = new List<string>();
         for (int n = 0; n < lines.Count; n++)
