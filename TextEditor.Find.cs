@@ -104,6 +104,7 @@ internal sealed partial class TextEditor
         if (!_finds) return;
         var f = _find!;
         if (f.ContainsFocus) _box.Focus();      // (first: a hidden control would hand the keys to anybody)
+        if (!Edits && HitAt() >= 0) _box.Select(_box.SelectionStart, 0);      // (only read: the selected hit is part of the highlighting; edited, it is where one goes on)
         f.Visible = _finds = false; _pattern = null;
         PerformLayout(); Invalidate(); Restyle(); Light(); PlaceRules();
         StatusChanged?.Invoke();

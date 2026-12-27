@@ -36,7 +36,7 @@ internal sealed partial class TextEditor : Control
     {
         _box.TextChanged += (_, _) => Typed();
         _box.SelectionChanged += (_, _) => CursorMoved();
-        _box.Released += () => { CursorMoved(); MenuByClick(); OpenByClick(); };
+        _box.Released += () => { CursorMoved(); Light(); MenuByClick(); OpenByClick(); };
         _box.Pressed = Pressed;
         _box.Hand = p => PartAt(p) != null || Follows(LinkAt(p));
         _pictures.Loaded += ThumbsLoaded;

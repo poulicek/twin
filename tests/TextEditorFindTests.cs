@@ -71,9 +71,32 @@ public partial class TextEditorTests
         editor.Seek("needle");
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb());
         Assert.IsTrue(editor.Input.ReadOnly);
+        editor.Seek("needle");
+        Assert.AreEqual("needle", editor.Input.SelectedText);
         editor.ToggleFind();
+        Assert.AreEqual(0, editor.Input.SelectionLength, "nothing stays marked");
         Assert.AreNotEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb());
     }, "needle a\nb needle\n", ".md");
+
+    // The host's find button acts while the mouse button is still down.
+    [TestMethod] public void The_colours_come_and_go_with_the_bar_also_while_the_mouse_is_down() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.Seek("needle"); editor.ToggleFind(); editor.Input.Select(0, 0);
+        var keys = new byte[256]; keys[1] = 0x80;      // the left button, for this thread
+        SetKeyboardState(keys);
+        try
+        {
+            Assert.AreEqual(MouseButtons.Left, Control.MouseButtons & MouseButtons.Left);
+            editor.ToggleFind();
+            Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb(), "opened");
+            editor.ToggleFind();
+            Assert.AreNotEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb(), "closed");
+        }
+        finally { SetKeyboardState(new byte[256]); }
+    }, "needle a\nb needle\n", ".md");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] keys);
 
     [TestMethod] public void Code_has_its_background_back_after_the_search() => OnItsThread((editor, _) =>
     {

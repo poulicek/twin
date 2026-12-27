@@ -72,7 +72,7 @@ internal sealed partial class TextEditor
 
     private void Light()
     {
-        if (!_finds && !_lit || _filling || _making || _styling || Box.Held || !_box.IsHandleCreated) return;
+        if (!_finds && !_lit || _filling || _making || _styling || Box.Held && _box.Capture || !_box.IsHandleCreated) return;      // (not under a selection being dragged; a host's button held is none)
         if (_box.TextLength != _seen.Length) return;      // (typing: Typed comes)
         var now = (Text: _seen, What: _find!.What.Text, Case: _find.MatchCase, On: _finds);
         var (seen, end) = _box.InSight();
