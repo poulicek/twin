@@ -5,7 +5,7 @@ namespace Twin;
 // A favorite whose folder is gone from a drive that is there is removed when the favorites are listed (the ones after it move up).
 internal sealed class SavedPlaces(Settings s)
 {
-    public sealed record Favorite(int Number, string Path, string Name, bool There);      // Number: 1 = the first one
+    public sealed record Favorite(int Number, string Path, string Name, bool There, bool IsFile = false);      // Number: 1 = the first one
 
     // ---- home: the folder the user marked, else the user folder ----
     public string Home => s.HomePath ?? Places.Home;
@@ -23,6 +23,8 @@ internal sealed class SavedPlaces(Settings s)
     private static int IndexOf(Settings x, string path) => x.Favorites.FindIndex(f => PaneLocation.Same(f, path));
     public bool IsFavorite(string path) => IndexOf(s, path) >= 0;
 
+    public bool IsFile(string path) => In(s.FavoriteFiles, path);
+
     // The view a favorite opens in.
     public PanelView ViewOf(string path) => In(s.FavoriteNotes, path) ? PanelView.Notes : In(s.FavoriteTiles, path) ? PanelView.Tiles : PanelView.List;
     private static bool In(List<string> paths, string path) => paths.Any(p => PaneLocation.Same(p, path));
@@ -34,15 +36,15 @@ internal sealed class SavedPlaces(Settings s)
     public void SetView(string path, PanelView view) { if (IsFavorite(path) && ViewOf(path) != view) s.Change(x => Mark(x, path, view)); }
 
     // Returns its number.
-    public int Add(string path, string? name, PanelView view = PanelView.List)
+    public int Add(string path, string? name, PanelView view = PanelView.List, bool file = false)
     {
-        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; Mark(x, path, view); });
+        s.Change(x => { if (IndexOf(x, path) < 0) x.Favorites.Add(path); if (name is { Length: > 0 }) x.FavoriteNames[path] = name; Mark(x, path, view); x.FavoriteFiles.RemoveAll(p => PaneLocation.Same(p, path)); if (file) x.FavoriteFiles.Add(path); });
         return IndexOf(s, path) + 1;
     }
 
     public void Rename(string path, string name) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) x.FavoriteNames[x.Favorites[i]] = name; });
 
-    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
+    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.FavoriteFiles.RemoveAll(p => PaneLocation.Same(p, x.Favorites[i])); x.Favorites.RemoveAt(i); } });
 
     // Surely deleted: the drive answers and the folder (or the archive it is in) is not there. An online place is never asked.
     private static bool Gone(string path)
@@ -58,11 +60,11 @@ internal sealed class SavedPlaces(Settings s)
         var all = s.Favorites.ToList();
         foreach (var (path, gone) in all.Zip(Promptly.Ask(all, Gone, late: false, failed: false))) if (gone) Remove(path);
         var paths = s.Favorites.ToList(); var there = There(paths);
-        return paths.Select((p, i) => new Favorite(i + 1, p, s.FavoriteNames.GetValueOrDefault(p) is { Length: > 0 } given ? given : Places.NameOf(p), there[i])).ToList();
+        return paths.Select((p, i) => new Favorite(i + 1, p, s.FavoriteNames.GetValueOrDefault(p) is { Length: > 0 } given ? given : Places.NameOf(p), there[i], IsFile(p))).ToList();
     }
 
     // Which of them can be opened. A drive that does not answer within a moment counts as there: opening it will tell.
     public static bool[] There(IReadOnlyList<string> paths, Func<string, bool>? exists = null) => Promptly.Ask(paths, exists ?? Exists, late: true, failed: false);
 
-    public static bool Exists(string path) => OnlinePath.Is(path) ? OnlineServices.Of(path).KnownMount(path) : PaneLocation.Exists(path);
+    public static bool Exists(string path) => OnlinePath.Is(path) ? OnlineServices.Of(path).KnownMount(path) : PaneLocation.Exists(path) || File.Exists(path) || ZipPath.Split(path) is { Inner.Length: > 0 } z && ZipOps.Kind(z.Zip, z.Inner) == 'f';
 }

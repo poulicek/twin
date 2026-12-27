@@ -21,11 +21,19 @@ internal static class FavoritesFolder
         {
             var name = f.Name;
             for (int i = 2; !used.Add(name); i++) name = $"{f.Name} ({i})";
-            list.Add(new Entry { IsDir = true, Name = name, Stem = name, Target = f.Path, Number = f.Number, Hidden = !f.There });      // (dim: cannot be reached now)
+            var e = new Entry { IsDir = !f.IsFile, Name = name, Stem = name, Target = f.Path, Number = f.Number, Hidden = !f.There };      // (dim: cannot be reached now)
+            if (f.IsFile)      // the type is the target's, whatever the favorite is called
+            {
+                var ext = Path.GetExtension(f.Path);
+                e.Ext = ext.TrimStart('.'); e.Size = 0;
+                if (ext.Length > 0 && name.Length > ext.Length && name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) e.Stem = name[..^ext.Length];
+            }
+            list.Add(e);
         }
         return list;
     }
 
-    // What can become a favorite: a folder, or an archive, which opens as one.
-    public static bool Takes(string path, bool isDir) => isDir || ArchiveFormats.Named(Path.GetFileName(path.TrimEnd('\\')));
+    // What Ctrl+D works on: the marked items, else the one under the cursor; none = the folder that is shown (on "..", or nothing to point at).
+    public static List<Entry> Aim(Entry? cursor, List<Entry> marked) =>
+        marked.Count > 0 ? marked : cursor is { IsUp: false, IsNew: false, IsAdd: false } ? new() { cursor } : new();
 }

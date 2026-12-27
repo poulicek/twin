@@ -32,11 +32,25 @@ public class FavoritesFolderTests
             Assert.AreEqual(Can.Never, Commands.For(c, s).Can, c.ToString());
     }
 
-    [TestMethod] public void Copying_into_it_takes_folders_only_and_nothing_is_moved_there()
+    [TestMethod] public void A_file_favorite_is_a_file_row_with_the_type_of_its_target()
+    {
+        var e = FavoritesFolder.Entries(new SavedPlaces.Favorite[] { new(1, @"C:\a\note.txt", "note.txt", true, true), new(2, @"C:\a\b.zip", "Backup", true, true) });
+        Assert.IsFalse(e[0].IsDir); Assert.AreEqual("txt", e[0].Ext); Assert.AreEqual("note", e[0].Stem);
+        Assert.AreEqual("zip", e[1].Ext); Assert.AreEqual("Backup", e[1].Stem);
+    }
+
+    [TestMethod] public void Ctrl_D_takes_the_marked_items_else_the_cursor_and_on_the_way_up_the_folder()
+    {
+        var a = FileItem("a.txt"); var b = Dir("b"); var up = new Entry { IsUp = true, IsDir = true, Name = ".." };
+        CollectionAssert.AreEqual(new[] { a, b }, FavoritesFolder.Aim(up, new() { a, b }));
+        CollectionAssert.AreEqual(new[] { a }, FavoritesFolder.Aim(a, new()));
+        Assert.IsEmpty(FavoritesFolder.Aim(up, new())); Assert.IsEmpty(FavoritesFolder.Aim(null, new()));
+    }
+
+    [TestMethod] public void Anything_is_copied_into_it_and_nothing_is_moved_there()
     {
         var other = S(FavoritesFolder.Root);
-        Assert.IsTrue(Commands.For(Cmd.Copy, S(@"C:\x", Dir("a"), FileItem("b.zip")) with { Other = other }).Ok);
-        Assert.AreEqual(Can.NotNow, Commands.For(Cmd.Copy, S(@"C:\x", FileItem("b.txt")) with { Other = other }).Can);
+        Assert.IsTrue(Commands.For(Cmd.Copy, S(@"C:\x", Dir("a"), FileItem("b.txt")) with { Other = other }).Ok);
         Assert.AreEqual(Can.Never, Commands.For(Cmd.Move, S(@"C:\x", Dir("a")) with { Other = other }).Can);
     }
 

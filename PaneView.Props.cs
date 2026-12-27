@@ -33,7 +33,7 @@ internal sealed partial class PaneView
     {
         if (Current is not { IsDrive: false, IsNew: false } c || _path.Length == 0) return "";
         string path = c.IsUp ? _path : PathOf(c);
-        bool local = !InZip && !InOnline, ours = path == _propPath && _propUp == c.IsUp;
+        bool local = !InZip && !InOnline && !OnlinePath.Is(path), ours = path == _propPath && _propUp == c.IsUp;
         if (local) Want(path, c.IsUp, !c.IsUp && (c.Attr & (FileAttributes)(CloudRule.RecallOnData | CloudRule.RecallOnOpen)) != 0);
         var item = c.IsUp ? new PropItem(true, -1, -1, default, 0, null) : new PropItem(c.IsDir, c.Size, c.DirSize, c.Time, c.Attr, c.Folder);
         string? extra = null;

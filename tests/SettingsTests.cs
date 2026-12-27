@@ -78,6 +78,15 @@ public class SettingsTests
         Assert.AreEqual("Work", new SavedPlaces(Load()).Favorites().Single().Name);
     }
 
+    [TestMethod] public void A_file_can_be_a_favorite()
+    {
+        var file = Path.Combine(_dir, "a.txt"); File.WriteAllText(file, "x");
+        new SavedPlaces(Load()).Add(file, null, file: true);
+        var p = new SavedPlaces(Load()); var f = p.Favorites().Single();
+        Assert.IsTrue(f.IsFile); Assert.IsTrue(f.There); Assert.AreEqual("a.txt", f.Name);
+        p.Remove(file); Assert.IsFalse(Load().FavoriteFiles.Contains(file));
+    }
+
     [TestMethod] public void A_favorite_on_a_drive_that_is_away_keeps_its_number()
     {
         var p = new SavedPlaces(Load()); var away = Unplugged() + "work"; p.Add(away, null); p.Add(@"onedrive:\*nobody@example.com\x", null); p.Add(_dir, null);

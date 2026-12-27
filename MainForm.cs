@@ -302,7 +302,10 @@ internal sealed partial class MainForm : ThemedForm
     }
 
     private void GoFavorite(int n) { if (_saved.FavoriteAt(n) is { } p) OpenFavorite(_active, p); else _active.ShowMessage("No favorite on this key"); }
-    private void OpenFavorite(PaneView pane, string path) => pane.Navigate(path, view: _saved.ViewOf(path));
+    private void OpenFavorite(PaneView pane, string path)
+    {
+        if (_saved.IsFile(path)) pane.OpenTarget(path); else pane.Navigate(path, view: _saved.ViewOf(path));
+    }
 
     // Other windows may have saved places meanwhile.
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); FavoritesChanged(); }
@@ -320,9 +323,8 @@ internal sealed partial class MainForm : ThemedForm
     {
         int added = 0; string? why = null;
         foreach (var (path, isDir) in items)
-            if (!FavoritesFolder.Takes(path, isDir)) why = "Only folders can be favorites";
-            else if (IsPreset(path)) why = "A preset folder already has its own shortcut";
-            else if (!_saved.IsFavorite(path)) { _saved.Add(path, null); added++; }
+            if (isDir && IsPreset(path)) why = "A preset folder already has its own shortcut";
+            else if (!_saved.IsFavorite(path)) { _saved.Add(path, null, file: !isDir); added++; }
         FavoritesChanged();
         from.ShowMessage(why ?? (added == 0 ? "Already in favorites" : added == 1 ? "Favorite added" : $"{added} favorites added"));
     }
@@ -350,21 +352,27 @@ internal sealed partial class MainForm : ThemedForm
 
     private void ToggleFavorite(PaneView pane)
     {
-        var p = pane.Path; if (p.Length == 0 || pane.InFavorites) return;
-        if (IsPreset(p)) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
-        if (_saved.IsFavorite(p)) { _saved.Remove(p); pane.ShowMessage("Removed from favorites"); }
-        else
+        if (pane.InFavorites) return;
+        var items = pane.FavoriteAim(); bool folderShown = items.Count == 0;
+        if (folderShown) { if (pane.Path.Length == 0) return; items.Add((pane.Path, true)); }
+        if (items.All(i => _saved.IsFavorite(i.Path)))
         {
-            string? name = null;
-            if (OnlinePath.Is(p))
-            {
-                // an online folder has no name worth showing in menus: ask for a friendly one
-                name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(p).DisplayName(p));
-                if (name == null) return;
-            }
-            int n = _saved.Add(p, name?.Trim(), pane.View);
-            pane.ShowMessage(n <= 9 ? $"Favorite added: {Commands.JumpKey(Jump.Favorite, n)}" : "Favorite added (places menu)");
+            foreach (var i in items) _saved.Remove(i.Path);
+            pane.ShowMessage(items.Count == 1 ? "Removed from favorites" : $"{items.Count} favorites removed");
+            FavoritesChanged(); return;
         }
+        var add = items.Where(i => !_saved.IsFavorite(i.Path) && !(i.IsDir && IsPreset(i.Path))).ToList();
+        if (add.Count == 0) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
+        string? name = null;
+        if (folderShown && OnlinePath.Is(pane.Path))
+        {
+            // an online folder has no name worth showing in menus: ask for a friendly one
+            name = DarkDialog.Prompt(this, "Favorite", "Name for this favorite:", OnlineServices.Of(pane.Path).DisplayName(pane.Path));
+            if (name == null) return;
+        }
+        int n = 0;
+        foreach (var (path, isDir) in add) n = _saved.Add(path, name?.Trim(), folderShown ? pane.View : PanelView.List, !isDir);
+        pane.ShowMessage(add.Count > 1 ? $"{add.Count} favorites added" : n <= 9 ? $"Favorite added: {Commands.JumpKey(Jump.Favorite, n)}" : "Favorite added");
         FavoritesChanged();
     }
 

@@ -471,12 +471,27 @@ internal sealed partial class PaneView : Control
         // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
         if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsArchive(e))) LeaveView();
         if (e.IsDir) { Navigate(full, "..", view: e.Target != null ? FavoriteView?.Invoke(full) : null); return; }
+        if (e.Target != null) { OpenTarget(full); return; }
         if (InOnline) { OpenOnlineFile(e, full); return; }
         if (!InZip && Commands.IsArchive(e)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { ExtractToOpen(e, full, zi); return; }
         try { Native.Open(full, _path); }
         catch (Exception ex) { ShowMessage(ex); }
     }
+
+    // A favorite file, wherever it is: an archive opens as a folder, the rest with its program (from online or an archive as a temporary copy).
+    public void OpenTarget(string path)
+    {
+        var e = new Entry(); e.Rename(OnlinePath.Leaf(path));
+        if (OnlinePath.Is(path)) OpenOnlineFile(e, path);
+        else if (ZipPath.Split(path) is { Inner.Length: > 0 } z) FetchToOpen(e, path, "Extracting", z.Zip, progress => ZipOps.CopyToOpen(z.Zip, z.Inner, progress));
+        else if (Commands.IsArchive(e)) { if (_viewer != null) LeaveView(); Navigate(path, ".."); }
+        else try { Native.Open(path, System.IO.Path.GetDirectoryName(path)!); }
+            catch (Exception ex) { ShowMessage(ex); }
+    }
+
+    // What Ctrl+D is about: paths of the marked items or the one under the cursor; none = this folder.
+    public List<(string Path, bool IsDir)> FavoriteAim() => FavoritesFolder.Aim(Current, _list.Marked).Select(e => (PathOf(e), e.IsDir)).ToList();
 
     // Enter on a file online or in an archive: a temporary copy opens with its program (read-only: changes do not go back)
     private async void OpenCopy(string text, Func<string> copy)

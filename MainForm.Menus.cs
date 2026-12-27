@@ -47,11 +47,16 @@ internal sealed partial class MainForm
         m.AddSeparator();
         AddOnline(m, pane);
         m.AddSeparator();
-        m.Add(Commands.Menu("\u2605 Favorites", Cmd.Favorites), () => pane.Navigate(FavoritesFolder.Root), isChecked: pane.InFavorites);
+        m.Add(Commands.Menu("Favorites", Cmd.Favorites), () => pane.Navigate(FavoritesFolder.Root), isChecked: pane.InFavorites);
+        var aim = pane.FavoriteAim();      // what Ctrl+D is about
+        if (aim.Count == 0 && cur.Length > 0) aim.Add((cur, true));
+        if (aim.Count > 0 && !pane.InFavorites)
+        {
+            bool saved = aim.All(i => _saved.IsFavorite(i.Path));
+            m.Add(saved ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), aim.Any(i => !i.IsDir || !IsPreset(i.Path)), icon: MenuGlyph(saved ? "\uE735" : "\uE734"));
+        }
         if (cur.Length > 0 && !pane.InFavorites)      // last: what saves the folder that is shown
         {
-            m.AddSeparator();
-            m.Add(_saved.IsFavorite(cur) ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), !IsPreset(cur), icon: MenuGlyph(_saved.IsFavorite(cur) ? "\uE735" : "\uE734"));
             m.Add(_saved.IsHome(cur) ? "Reset Home folder" : "Set as Home folder", () => ToggleHome(pane), icon: MenuGlyph("\uE80F"));
         }
         m.Show(Handle, screen);

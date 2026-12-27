@@ -154,11 +154,7 @@ internal static class Commands
         if (c is Cmd.Copy or Cmd.Move && s.Other is { At.ReadOnly: true }) return new(Can.NotNow, ArchiveFormats.ReadOnlyText);
 
         // into the favorites only a pointer goes
-        if (s.Other is { At.Kind: LocationKind.Favorites })
-        {
-            if (c == Cmd.Move) return new(Can.Never, "Copy (F5) adds a favorite; a folder is not moved there");
-            if (c == Cmd.Copy && s.Items.Any(e => !FavoritesFolder.Takes(e.Name, e.IsDir))) return new(Can.NotNow, "Only folders can be favorites");
-        }
+        if (c == Cmd.Move && s.Other is { At.Kind: LocationKind.Favorites }) return new(Can.Never, "Copy (F5) adds a favorite; nothing is moved there");
 
         if (d.On == On.Items && s.Items.Count == 0 || d.On == On.Cursor && s.Cursor == null) return new(Can.NotNow, "Select an item first");
         if (c is Cmd.Copy or Cmd.Move && s.Other is { } to)
