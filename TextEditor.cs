@@ -137,6 +137,7 @@ internal sealed partial class TextEditor : Control
         Relook(Anew.Spelling | Anew.Hits);
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
+        ShowSought();
     }
 
     // A new, empty text to be typed into; its file is made by the first save.

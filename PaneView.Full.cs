@@ -137,7 +137,7 @@ internal sealed partial class PaneView
     {
         if (_viewer is not { } v) return;
         if (ViewOver) { BeginInvoke(() => { if (ViewOver) CloseFull(); }); return; }      // (closing saves and moves the keys: after the paint)
-        string now = Current is { } it ? PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size : "-";      // ("-": an empty list)
+        string now = Current is { } it ? PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size + "|" + Sought : "-";      // ("-": an empty list)
         if (now == _viewed) { if (v.TextShown) v._editor!.LookAgain(); return; }      // (the listing may have changed: files the text links to)
         _viewed = now;
         v.ResetPicture();
@@ -154,6 +154,7 @@ internal sealed partial class PaneView
         else
         {
             ShowText(src.PathOf(it), StampOf(it));
+            _editor!.Seek(src.Sought);
             if (src._f3.Active && src.Focused) _editor!.Activate(toEnd: false);      // (the view is the active one: a text takes the keys itself)
         }
         Invalidate();

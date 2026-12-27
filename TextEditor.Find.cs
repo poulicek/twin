@@ -1,12 +1,17 @@
+using System.Text.RegularExpressions;
+
 namespace Twin;
 
-// TextEditor: finding and replacing (TextFind) in a bar above the text, which takes the place of the host's header (Head). Ctrl+F opens it, Ctrl+H (or its button) adds
+// TextEditor: finding and replacing (TextFind) in a bar above the text, which takes the place of the host's header (Head). Ctrl+F opens it (a content search opens it with its text: Seek), Ctrl+H (or its button) adds
 // the replacing row; Enter / F3 the next hit, with Shift the one before, Esc closes the bar. All hits are coloured (TextEditor.Hits). The hit is the box's selection; hidden marks of its line are shown, as on the cursor's line.
 internal sealed partial class TextEditor
 {
     private FindBar? _find;
     private List<int> _hits = new();
-    private (string Text, string What, bool Case) _hitsOf = ("", "", false);
+    private List<int> _lengths = new();      // of each hit
+    private (string Text, string What, bool Case, Regex? Pattern) _hitsOf = ("", "", false, null);
+    private string _sought = "";      // the text of a content search, to be shown in the text (Seek)
+    private Regex? _pattern;          // what it finds besides its letters; gone as soon as other words are looked for
     private bool _finds;            // the bar is open
     private bool _replaced;         // Ctrl+Z in the bar means the replacing, not the typing in its field
     private int _showing = -1;      // the hit about to be selected: its line shows its marks first
@@ -40,19 +45,49 @@ internal sealed partial class TextEditor
 
     private bool Finding => _finds && _find!.ContainsFocus;
 
-    public void OpenFind(bool replace)
+    // The text of the content search that found this file ("" = none): the bar is open with it and goes to the first hit, without taking the keys. It is told again
+    // after another file is shown; a bar that it opened closes when the search is over.
+    public void Seek(string words)
+    {
+        bool was = _sought.Length > 0;
+        _sought = words;
+        if (words.Length > 0) ShowSought();
+        else if (was && _finds && !_find!.ContainsFocus) CloseFind();
+    }
+
+    private void ShowSought()
+    {
+        if (_sought.Length == 0 || _loading) return;      // (Open asks again once the text is in)
+        MakeFind();
+        _find!.CanReplace = Writable;
+        _find.Visible = _finds = true;
+        PerformLayout(); Invalidate();
+        _box.Select(0, 0);
+        _find.What.Text = _sought;      // (Typed: the first hit)
+        _pattern = Search.LinePattern(_sought);
+        ShowHit(TextFind.Next(Hits(), 0, false));
+        Relook(Anew.Light);
+        StatusChanged?.Invoke();
+    }
+
+    private void MakeFind()
     {
         if (_find == null)
         {
             _find = new FindBar { Visible = false };
-            _find.Typed += () => { _replaced = false; ShowHit(TextFind.Next(Hits(), _box.SelectionStart, false)); };
+            _find.Typed += () => { _replaced = false; _pattern = null; ShowHit(TextFind.Next(Hits(), _box.SelectionStart, false)); };
             _find.Next += FindNext;
             _find.Replace += ReplaceHit;
             _find.Switched += () => OpenFind(!_find.Replacing);
             _find.Entered += () => { Restyle(); StatusChanged?.Invoke(); };
             Controls.Add(_find);
         }
-        if (!_find.ContainsFocus && _box.SelectedText is { Length: > 0 } words && !words.Contains('\n') && !words.Contains('\t') && HitAt() < 0) _find.What.Text = words;
+    }
+
+    public void OpenFind(bool replace)
+    {
+        MakeFind();
+        if (!_find!.ContainsFocus && _box.SelectedText is { Length: > 0 } words && !words.Contains('\n') && !words.Contains('\t') && HitAt() < 0) _find.What.Text = words;
         _find.CanReplace = Writable;
         if (!replace && _find.With.ContainsFocus) _find.What.Input.Focus();      // (first: a hidden field would hand the keys to anybody)
         _find.Replacing = replace && Writable;
@@ -69,20 +104,39 @@ internal sealed partial class TextEditor
         if (!_finds) return;
         var f = _find!;
         if (f.ContainsFocus) _box.Focus();      // (first: a hidden control would hand the keys to anybody)
-        f.Visible = _finds = false;
+        f.Visible = _finds = false; _pattern = null;
         PerformLayout(); Invalidate(); Restyle(); Light(); PlaceRules();
         StatusChanged?.Invoke();
     }
 
     private List<int> Hits()
     {
-        var now = (_box.Text, _find?.What.Text ?? "", _find?.MatchCase == true);
-        if (now != _hitsOf) { _hitsOf = now; _hits = TextFind.All(now.Text, now.Item2, now.Item3, _markdown ? Lines() : null); }
+        var now = (Text: _box.Text, What: _find?.What.Text ?? "", Case: _find?.MatchCase == true, Pattern: _pattern);
+        if (now != _hitsOf)
+        {
+            _hitsOf = now;
+            var lines = _markdown ? Lines() : null;
+            if (now.Pattern is { } p)
+            {
+                var found = TextFind.Matches(now.Text, now.What, p, lines);
+                (_hits, _lengths) = (found.Select(h => h.At).ToList(), found.Select(h => h.Length).ToList());
+            }
+            else
+            {
+                _hits = TextFind.All(now.Text, now.What, now.Case, lines);
+                _lengths = Enumerable.Repeat(now.What.Length, _hits.Count).ToList();
+            }
+        }
         return _hits;
     }
 
     // The number of the hit that is selected, -1 = the selection is none.
-    private int HitAt() => _box.SelectionLength > 0 && _box.SelectionLength == _find?.What.Text.Length ? Math.Max(-1, Hits().BinarySearch(_box.SelectionStart)) : -1;
+    private int HitAt()
+    {
+        if (_box.SelectionLength == 0) return -1;
+        int i = Hits().BinarySearch(_box.SelectionStart);
+        return i >= 0 && _lengths[i] == _box.SelectionLength ? i : -1;
+    }
 
     private void CountHits(string? done = null)
     {
@@ -90,7 +144,8 @@ internal sealed partial class TextEditor
         if (!_finds || _filling || _making) return;
         var f = _find!;
         int n = Hits().Count, at = HitAt();
-        f.Say(done ?? (f.What.Text.Length == 0 ? "" : n == 0 ? "Not found" : at >= 0 ? $"{at + 1} of {n}" : $"{n} found"), n > 0, n > 0 && Writable);
+        f.Say(done ?? (f.What.Text.Length == 0 ? "" : n == 0 ? "Not found" : at >= 0 ? $"{at + 1} of {n}" : $"{n} found"), n > 0, n > 0 && Writable && _pattern == null);
+        Invalidate(Strip);
     }
 
     private void FindNext(bool back)
@@ -111,7 +166,7 @@ internal sealed partial class TextEditor
                     _showing = Hits()[hit];
                     Unfold(_showing);
                     Restyle();      // (first: the box moves a selection beside hidden text)
-                    _box.Select(_showing, _find!.What.Text.Length);
+                    _box.Select(_showing, _lengths[hit]);
                     _box.BringInSight();
                 });
             }
@@ -124,7 +179,7 @@ internal sealed partial class TextEditor
     // The selected hit, then on to the next one; when none is selected only that. All: every hit, as one step that Ctrl+Z takes back.
     private void ReplaceHit(bool all)
     {
-        if (_find is not { } f || !Writable) return;
+        if (_find is not { } f || !Writable || _pattern != null) return;      // (a pattern's hits are only found)
         var hits = Hits(); int at = HitAt(), count = hits.Count;
         if (!all && at < 0) { FindNext(false); return; }
         if (TextFind.Replace(_box.Text, all ? hits : new() { hits[at] }, f.What.Text.Length, f.With.Text, _markdown ? Lines() : null) is not { } c) return;

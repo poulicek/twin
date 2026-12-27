@@ -47,6 +47,34 @@ public partial class TextEditorTests
         }
     }, "one two one\nOne");
 
+    // A content search opens the bar with its words, on the first hit, without the keys; every hit has a mark in the scroll bar.
+    [TestMethod] public void A_searched_text_is_shown_and_marked_in_the_scroll_bar() => OnItsThread((editor, path) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.Seek("needle");
+        Assert.IsTrue(editor.Finds);
+        Assert.AreEqual("needle", editor.Input.SelectedText);
+        Assert.HasCount(2, editor.HitMarks());
+        Wait(editor.Open(path));
+        editor.Seek("need[a-z]+");
+        Assert.AreEqual("needle", editor.Input.SelectedText, "a pattern, as the search takes it");
+        editor.Seek("");
+        Assert.IsFalse(editor.Finds);
+        Assert.HasCount(0, editor.HitMarks());
+    }, "a\nneedle\n" + string.Concat(Enumerable.Repeat("a line\n", 80)) + "needle\n");
+
+    // The box of a text only read is locked: the colours must get in all the same.
+    [TestMethod] public void Hits_are_coloured_in_a_text_only_read() => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
+        editor.EndEditing();
+        editor.Seek("needle");
+        Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb());
+        Assert.IsTrue(editor.Input.ReadOnly);
+        editor.ToggleFind();
+        Assert.AreNotEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb());
+    }, "needle a\nb needle\n", ".md");
+
     [TestMethod] public void Code_has_its_background_back_after_the_search() => OnItsThread((editor, _) =>
     {
         editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);

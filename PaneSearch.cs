@@ -17,6 +17,7 @@ internal sealed partial class PaneView
     private string? _focusHit;                       // put the cursor on this item when the search is finished
     private bool _keepOptions;                       // the next search starts with the options as they are
     public bool InResults => _results != null;
+    private string Sought => _results is { Query: { Content: true } q } ? q.Text : "";      // what the view marks in the text of a found file
 
     public void SetSearchOptions(bool sub, bool content) { _query = _query with { Sub = sub, Content = content }; _keepOptions = true; }      // diagnostics
 
