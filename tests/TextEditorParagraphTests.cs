@@ -38,6 +38,20 @@ public partial class TextEditorTests
         Assert.AreEqual("intro\n\n- one\n  more\n  - sub\n- two\n- new\nend", box.Text);
     }, Items);
 
+    [TestMethod] public void A_drag_from_the_margin_takes_all_it_passes() => InWindow((editor, box) =>
+    {
+        int Beside(string word) => box.Top + At(box, word).Y + 5;
+        editor.BeginEdit();
+        editor.SelectParagraphAt(Beside("more"));
+        editor.DragParagraphsTo(Beside("two"));
+        Assert.AreEqual("- one\n  more\n  - sub\n- two\n", box.SelectedText);
+        editor.DragParagraphsTo(Beside("intro"));
+        Assert.AreEqual("intro\n\n- one\n  more\n", box.SelectedText);
+        editor.EndParagraphDrag();
+        editor.DragParagraphsTo(Beside("end"));
+        Assert.AreEqual("intro\n\n- one\n  more\n", box.SelectedText);
+    }, Items);
+
     // the box must not take the unseen mark with them
     [TestMethod] public void Words_of_an_item_selected_by_keys_are_copied_without_the_bullet() => InWindow((editor, box) =>
     {

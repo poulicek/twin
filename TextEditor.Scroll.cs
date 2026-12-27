@@ -71,6 +71,7 @@ internal sealed partial class TextEditor
     {
         base.OnMouseMove(e);
         if (_grab >= 0) ScrollTo(e.Y - _grab);
+        if (DraggingParagraphs) { if (e.Button == MouseButtons.Left) { DragParagraphsTo(e.Y); return; } EndParagraphDrag(); }
         HoverChange(e.Location);
         if (HitMarkAt(e.Location) >= 0) Cursor = Cursors.Hand;
         else if (e.X < _box.Left && e.Y >= _box.Top && ChangesBeside(e.Location).Count == 0) Cursor = MarginCursor;
@@ -78,7 +79,7 @@ internal sealed partial class TextEditor
         if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
     }
 
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); if (e.Button == MouseButtons.Left) ShowChangeMenu(e.Location); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _grab = -1; Invalidate(Strip); if (DraggingParagraphs) EndParagraphDrag(); else if (e.Button == MouseButtons.Left) ShowChangeMenu(e.Location); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); HoverChange(null); _hoverThumb = false; Invalidate(Strip); }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if ((ModifierKeys & Keys.Control) != 0) ZoomWheel(e.Delta); else _box.Wheel(e.Delta); }
 

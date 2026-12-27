@@ -145,6 +145,7 @@ internal sealed partial class PaneView
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
+        _editor?.EndParagraphDrag();
         _dragItem = null; _push = null;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
@@ -250,6 +251,7 @@ internal sealed partial class PaneView
         }
         if (_of != null)
         {
+            if (TextShown && _editor!.DraggingParagraphs && e.Button == MouseButtons.Left) { _editor.DragParagraphsTo(e.Y - _editor.Top); return; }
             HoverView(e.Location);
             Cursor = TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom ? TextEditor.MarginCursor : Cursors.Default;
             return;
