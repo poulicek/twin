@@ -26,14 +26,14 @@ internal sealed partial class TextEditor
             int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
             foreach (var at in _rules.Where(a => a < length))
             {
-                var p = _box.GetPositionFromCharIndex(at);
+                var p = _box.PlaceOf(at);
                 if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint));
             }
             for (int n = 0; n < _lines.Count; n++)
             {
                 var l = _lines[n];
                 if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || _folds.Hidden(n)) continue;
-                var top = _box.GetPositionFromCharIndex(l.Start);
+                var top = _box.PlaceOf(l.Start);
                 if (top.Y > _box.ClientSize.Height) break;
                 // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
                 int next = RowUnder(_lines, n);
@@ -45,12 +45,12 @@ internal sealed partial class TextEditor
                 int margin = l.Depth == 3 ? Zoomed(TableMargin) : 0;
                 int above = top.Y + margin - Zoomed(2);
                 // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
-                int under = (more ? _box.GetPositionFromCharIndex(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 : 2);
+                int under = (more ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 : 2);
                 if (under < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
-                int half = (_box.GetPositionFromCharIndex(bars[0] + 1).X - _box.GetPositionFromCharIndex(bars[0]).X) / 2;
-                var across = bars.Select(b => _box.GetPositionFromCharIndex(b).X + half - Zoomed(CellLeft)).ToList();
+                int half = (_box.PlaceOf(bars[0] + 1).X - _box.PlaceOf(bars[0]).X) / 2;
+                var across = bars.Select(b => _box.PlaceOf(b).X + half - Zoomed(CellLeft)).ToList();
                 foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
                 wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
                 if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
@@ -205,10 +205,14 @@ internal sealed partial class TextEditor
         protected override void OnPaint(PaintEventArgs e)
         {
             var seen = _parts.FindAll(p => p.At.IntersectsWith(e.ClipRectangle));
-            // pixel by pixel, all of one shade at once: a picture drawn through the layer's shape takes ten times as long
+            // the paper at once, then the inked pixels, all of one shade at once: a picture drawn through the layer's shape takes ten times as long,
+            // and so does painting every pixel of it
             void Dots(Func<Piece, bool> which)
             {
-                foreach (var shade in seen.Where(p => which(p.What)).SelectMany(p => Picture(p.What, p.At.Size, p.Lit).Select(d => (d.Color, At: new Rectangle(p.At.X + d.X, p.At.Y + d.Y, 1, 1)))).GroupBy(d => d.Color))
+                var those = seen.Where(p => which(p.What)).ToList();
+                if (those.Count == 0) return;
+                using (var paper = new SolidBrush(Twin.Theme.P.Back)) e.Graphics.FillRectangles(paper, those.Select(p => p.At).ToArray());
+                foreach (var shade in those.SelectMany(p => Picture(p.What, p.At.Size, p.Lit).Select(d => (d.Color, At: new Rectangle(p.At.X + d.X, p.At.Y + d.Y, d.Width, 1)))).GroupBy(d => d.Color))
                 {
                     using var ink = new SolidBrush(shade.Key);
                     e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
@@ -232,19 +236,25 @@ internal sealed partial class TextEditor
             Dots(p => p is Piece.Open or Piece.Folded);
         }
 
-        // The pixels of a corner or an arrow, remembered.
-        private List<(int X, int Y, Color Color)> Picture(Piece what, Size size, bool lit)
+        // The inked pixels of a corner or an arrow, as runs of one shade along its rows, remembered.
+        private List<(int X, int Y, int Width, Color Color)> Picture(Piece what, Size size, bool lit)
         {
             var paper = Twin.Theme.P.Back;
             var line = lit ? LitColor : ForeColor;
             if (_pictures.TryGetValue((what, size, line, paper), out var dots)) return dots;
             using var picture = what == Piece.Turn ? CornerPicture(size, line, paper) : ArrowPicture(size, what == Piece.Folded, Twin.Theme.Blend(paper, Twin.Theme.P.Text, what == Piece.Folded ? 0.95 : 0.5), paper);
             dots = new();
-            for (int y = 0; y < size.Height; y++) for (int x = 0; x < size.Width; x++) dots.Add((x, y, picture.GetPixel(x, y)));
+            for (int y = 0; y < size.Height; y++)
+                for (int x = 0, end; x < size.Width; x = end)
+                {
+                    var c = picture.GetPixel(x, y);
+                    for (end = x + 1; end < size.Width && picture.GetPixel(end, y) == c; end++) { }
+                    if (c.ToArgb() != paper.ToArgb()) dots.Add((x, y, end - x, c));
+                }
             return _pictures[(what, size, line, paper)] = dots;
         }
 
-        private readonly Dictionary<(Piece, Size, Color, Color), List<(int X, int Y, Color Color)>> _pictures = new();
+        private readonly Dictionary<(Piece, Size, Color, Color), List<(int X, int Y, int Width, Color Color)>> _pictures = new();
     }
 
     // A rounded corner from the top left to the bottom right, as thick as it is higher than wide.
