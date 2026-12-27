@@ -483,6 +483,20 @@ public partial class TextEditorTests
         Assert.AreEqual(wide, Wide("✅"));
     }, "a 💪✅⏳👍 b", ext);
 
+    // As in the file list: the digits of the text's own font are of different widths.
+    [TestMethod]
+    [DataRow(".txt")] [DataRow(".md")]
+    public void Digits_are_of_one_width(string ext) => OnItsThread((editor, _) =>
+    {
+        var box = editor.Input;
+        string Face(string of) { box.Select(box.Text.IndexOf(of, StringComparison.Ordinal), 1); return box.SelectionFont!.Name; }
+        Assert.AreEqual(NameText.Tabular, Face("1"));
+        Assert.AreEqual(Ui.Text, Face("a"));
+        box.Select(box.TextLength, 0); box.SelectedText = "7"; box.SelectedText = "z";
+        Assert.AreEqual(NameText.Tabular, Face("7"));
+        Assert.AreEqual(Ui.Text, Face("z"));
+    }, "a 111", ext);
+
     // The last row of a table that ends the file is broken in two: the grid closes under both.
     [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => OnItsThread((editor, _) =>
     {

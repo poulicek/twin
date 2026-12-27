@@ -170,7 +170,7 @@ internal sealed partial class TextEditor : Control
         {
         _box.Prepare(Four());
         if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
-        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) WidenEmoji(_seen, 0, _seen.Length); _box.Select(0, 0); _box.ClearUndo();
+        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) { EvenDigits(_seen, 0, _seen.Length); WidenEmoji(_seen, 0, _seen.Length); } _box.Select(0, 0); _box.ClearUndo();
         ChangesFromHere();
         KeepZoom();
         _bar?.Hide();
@@ -210,7 +210,7 @@ internal sealed partial class TextEditor : Control
         _seen = _box.Text;
         _doc.Edit(Source(_seen));
         _typedAt = _box.SelectionStart;
-        WidenTyped(before, _seen);
+        FontTyped(before, _seen);
         Restyle();
         CountHits();
         Spell();

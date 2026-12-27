@@ -178,6 +178,7 @@ internal sealed partial class TextEditor
 
         Whole(l);
         _box.Format(mono ? "Consolas" : Ui.Text, size, color, back, heading ? MdLook.Bold : MdLook.None);
+        if (!mono) EvenDigits(_linesOf, l.Start, l.Start + l.Text.Length);      // (code within the line gets its own font below)
         bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
         _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
@@ -235,7 +236,7 @@ internal sealed partial class TextEditor
     private int NumberWidth(MdLine l)
     {
         var item = MarkdownStyle.Item.Match(l.Text);
-        return Wide(item.Groups[2].Value, Ui.Text) + Wide(item.Groups[3].Value, Gap);
+        return NameText.Runs(item.Groups[2].Value).Sum(r => Wide(r.Text, r.Digits ? NameText.Tabular : Ui.Text)) + Wide(item.Groups[3].Value, Gap);
     }
 
     // From the start of an item to its words: the emoji, the spaces behind it and, on the cursor's line, the marks before it.

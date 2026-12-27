@@ -4,7 +4,7 @@ namespace Twin;
 // Segoe UI has digits of one width (as OneDrive on the web shows them). A name is drawn in runs: digits in Segoe UI, the rest in the font of the list.
 internal static class NameText
 {
-    private const string Tabular = "Segoe UI";
+    public const string Tabular = "Segoe UI";
     private const TextFormatFlags Measure = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
     private static readonly Dictionary<(float, FontStyle), Font> Fonts = new();      // (a font that was drawn with is not disposed)
 

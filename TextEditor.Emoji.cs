@@ -36,17 +36,28 @@ internal sealed partial class TextEditor
         foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length <= (_markdown ? 2 : 1))) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
     }
 
-    // The same in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such an emoji does not keep its font.
-    private void WidenTyped(string before, string now)
+    // Digits of one width, as in the names of the file list (NameText): those of the text's own font are not. Code keeps its font. Moves the selection, as above.
+    private void EvenDigits(string text, int from, int to)
+    {
+        foreach (var (run, digits) in NameText.Runs(text[from..to]))
+        {
+            if (digits) { _box.Select(from, run.Length); _box.Format(NameText.Tabular, 0, null, null, MdLook.None); }
+            from += run.Length;
+        }
+    }
+
+    // Both in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such a character does not keep its font.
+    private void FontTyped(string before, string now)
     {
         if (_markdown) return;
         var c = MarkdownEdit.Change(before, now, 0, 0);
         int from = c.Start > 0 ? now.LastIndexOf('\n', c.Start - 1) + 1 : 0, to = now.IndexOf('\n', c.Start + c.Text.Length);
         if (to < 0) to = now.Length;
-        if (!EmojiText.In(now, from, to).Any(e => e.Length == 1)) return;
+        if (_box.SelectionFont?.Name == Ui.Text && !now[from..to].Any(char.IsAsciiDigit) && !EmojiText.In(now, from, to).Any(e => e.Length == 1)) return;
         Painting(() => _box.Quietly(() =>
         {
             _box.Select(from, to - from); _box.Format(Ui.Text, 0, null, null, MdLook.None);
+            EvenDigits(now, from, to);
             WidenEmoji(now, from, to);
         }));
     }
