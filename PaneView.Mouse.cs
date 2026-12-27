@@ -201,6 +201,7 @@ internal sealed partial class PaneView
     // Drag the marked items (or the one under the mouse) to other windows, e.g. onto an Outlook message to attach them.
     private void DragOut(string path)
     {
+        if (InFavorites) return;      // (a row is a pointer: dragged away, its folder itself would be moved)
         // by path: the list may have been reloaded since the button went down (new Entry objects)
         bool marked = _items.Any(x => x.Sel && PathOf(x) == path);
         if (InOnline)

@@ -43,7 +43,7 @@ internal sealed partial class PaneView
         }
         if (k == Keys.Escape && _qs.Length > 0) { _qs = ""; Invalidate(); return true; }
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
-        if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !_search
+        if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !InFavorites && !_search
             && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
         { if (NoBox()) return true; var q = _qs; _qs = ""; BeginSearch(q); Focus(); return true; }      // the keys stay with the list
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }

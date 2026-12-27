@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace Twin;
 
-internal enum LocationKind { ThisPc, Folder, Zip, Online }
+internal enum LocationKind { ThisPc, Folder, Zip, Online, Favorites }
 
 // Where a panel is. A panel's path is a plain string; this is the one place that knows which kind of place it names and what follows from
 // that: what is above it, its root, its breadcrumbs, how to list it, whether it can be watched and why a command cannot run there.
@@ -22,6 +22,7 @@ internal sealed class PaneLocation
     public static PaneLocation Of(string path) => Make(path.StartsWith(@"\\?\") ? Native.Exact(path) : path);      // (leaving a folder with an odd name: back to normal paths)
     private static PaneLocation Make(string path) =>
         path.Length == 0 ? ThisPc
+        : FavoritesFolder.Is(path) ? new(path, LocationKind.Favorites, null)
         : OnlinePath.Is(path) ? new(path, LocationKind.Online, null)
         : ZipPath.Split(path) is { } zip ? new(path, LocationKind.Zip, zip)
         : new(path, LocationKind.Folder, null);
@@ -34,7 +35,7 @@ internal sealed class PaneLocation
 
     // The folder above: "" = This PC, null = nothing above (This PC itself, the roots of OneDrive).
     public static string? ParentOf(string path) =>
-        path.Length == 0 || OnlinePath.IsRoot(path) ? null
+        path.Length == 0 || FavoritesFolder.Is(path) || OnlinePath.IsRoot(path) ? null
         : OnlinePath.Is(path) ? OnlinePath.Parent(path)
         : System.IO.Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
 
@@ -53,7 +54,7 @@ internal sealed class PaneLocation
 
     public string? Root => Kind switch
     {
-        LocationKind.ThisPc => null,
+        LocationKind.ThisPc or LocationKind.Favorites => null,
         LocationKind.Online => OnlinePath.RootFor(Path),
         _ => System.IO.Path.GetPathRoot(Path) is { Length: > 0 } r ? r : null,
     };
@@ -66,12 +67,14 @@ internal sealed class PaneLocation
     {
         LocationKind.Online => "Not available in " + OnlinePath.TitleOf(Path),
         LocationKind.Zip => "Not available inside an archive",
+        LocationKind.Favorites => "Not available in Favorites",
         _ => null,
     };
 
     public static string TitleOf(string path)
     {
         if (path.Length == 0) return "This PC";
+        if (FavoritesFolder.Is(path)) return FavoritesFolder.Name;
         var leaf = OnlinePath.Leaf(path);
         return leaf.Length > 0 ? leaf : OnlineServices.For(path)?.RootName() ?? path;
     }
@@ -81,6 +84,7 @@ internal sealed class PaneLocation
     {
         var parts = new List<(string, string)>();
         if (Kind == LocationKind.ThisPc) { parts.Add(("This PC", "")); return parts; }
+        if (Kind == LocationKind.Favorites) { parts.Add((FavoritesFolder.Name, Path)); return parts; }
         if (Kind == LocationKind.Online)
         {
             if (OnlinePath.Split(Path).Mount == null) parts.Add((OnlineServices.Of(Path).RootName(), OnlinePath.RootFor(Path)));
@@ -102,6 +106,7 @@ internal sealed class PaneLocation
         LocationKind.Zip => (ZipOps.Read(Archive!.Value.Zip, Archive.Value.Inner, filter), -1),
         LocationKind.Online => (OnlineServices.Of(Path).Read(Path, filter), -1),
         LocationKind.ThisPc => (Drives(), -1),
+        LocationKind.Favorites => (new(), -1),      // (the panel lists the settings itself)
         _ => Files(showHidden, filter),
     };
 

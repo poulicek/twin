@@ -71,6 +71,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 
 ### OneDrive
 
+- In Favorites (`favorites:\`) a row's path is the folder it points to. Anything that would work on that folder (move, cut, copy out, drag out, the Explorer menu, folder size) is refused there. Dropping on a row goes into its folder; dropping beside the rows adds favorites.
 - `onedrive:\` is the root of the own drive; `onedrive:\*name@example.com\` the drive of a further account; `onedrive:\?Name\` is a folder opened from a sharing link. Links are separate from the own drive and forgotten on exit unless a favorite points into them. Nobody can go up from any of these roots. A link keeps the account it was opened with; all accounts are tried.
 - The token goes only to `https://graph.microsoft.com/`; pre-authorised upload / download addresses are fetched without it, HTTPS only.
 - Sign-in (`OnlineAuth.cs`): personal accounts, built-in public client id (`OnlineClientId` in the settings overrides it). Start-up never opens a sign-in page. `Gate` is never held while waiting for the browser: the UI thread asks `SignedIn`.

@@ -85,6 +85,19 @@ internal static class QuickMenu
 
         switch (at.At.Kind)
         {
+            case LocationKind.Favorites:
+                if (targets.Count > 0)
+                {
+                    Row(QuickAct.Open, "Open\tEnter", single);
+                    Add(QuickAct.Rename, "Rename", Cmd.Rename, single);
+                    Add(QuickAct.CopyPath, "Copy as path", Cmd.CopyPath);
+                    Add(QuickAct.Delete, "Remove from favorites", Cmd.Delete);
+                    Line();
+                }
+                Add(QuickAct.Paste, "Paste", Cmd.Paste);
+                Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
+                return rows;
+
             case LocationKind.Online:
                 if (targets.Count > 0)
                 {

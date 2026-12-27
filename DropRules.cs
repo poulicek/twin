@@ -8,7 +8,7 @@ namespace Twin;
 internal static class DropRules
 {
     public enum RowKind { Other, Up, Folder, ArchiveFile }      // Folder: a folder or a drive; ArchiveFile: a .zip file of a folder (a place files can be added to)
-    public enum Kind { None, Folder, ArchiveFile, ArchiveFolder, Online }      // the place a drop would go to
+    public enum Kind { None, Folder, ArchiveFile, ArchiveFolder, Online, Favorites }      // the place a drop would go to
     public enum Doer { Nobody, Shell, Transfer, ArchiveAdd }      // the shell's drop target of the folder / Twin's transfer (OneDrive, Drive) / Twin adds disk files to an archive
 
     // The panel: where it is. Parent = the folder above (null: none, "" = This PC). AtArchiveRoot: in an archive at its top (above it is a folder of the disk).
@@ -62,11 +62,11 @@ internal static class DropRules
     }
 
     private static Kind KindOf(PanelFacts p, string dir, bool archiveFile) =>
-        OnlinePath.Is(dir) ? Kind.Online : p.InZip ? Kind.ArchiveFolder : archiveFile ? Kind.ArchiveFile : Kind.Folder;
+        FavoritesFolder.Is(dir) ? Kind.Favorites : OnlinePath.Is(dir) ? Kind.Online : p.InZip ? Kind.ArchiveFolder : archiveFile ? Kind.ArchiveFile : Kind.Folder;
 
     // Twin does the work itself (an online folder is the place, or items of an online service are dragged to a place the shell would have to fetch them for).
     public static bool IsOwn(Dragged d, DropPlace place, DragKeys keys, bool panelInZip) =>
-        place.Dir is { } dir && (OnlinePath.Is(dir) || d.Online.Count > 0 && !panelInZip && !keys.Right && d.KnownMount);
+        place.Dir is { } dir && (FavoritesFolder.Is(dir) || OnlinePath.Is(dir) || d.Online.Count > 0 && !panelInZip && !keys.Right && d.KnownMount);
 
     // What to do with the drag over `place`. Twin does the work itself when OneDrive or Google Drive is on either side (the shell would fetch the items
     // while this window waits; the right button asks for the shell's menu, and a link this window does not know is fetched by the window it comes from);
@@ -74,6 +74,8 @@ internal static class DropRules
     public static Decision Decide(Dragged d, DropPlace place, DragKeys keys, DragDropEffects allowed, bool panelInZip)
     {
         if (place.Dir is not { } dir) return Decision.No;
+        if (place.Kind == Kind.Favorites)      // whatever the keys: a pointer is added, nothing is copied or moved
+            return (d.Files.Count > 0 || d.Online.Count > 0) && allowed.HasFlag(DragDropEffects.Copy) ? new(Doer.Transfer, DragDropEffects.Copy, true) : Decision.No;
         if (IsOwn(d, place, keys, panelInZip))
         {
             if (!FileRoute.MayGo(d.Kinds, place.Kind == Kind.Online ? LocationKind.Online : place.Kind is Kind.ArchiveFile or Kind.ArchiveFolder ? LocationKind.Zip : LocationKind.Folder).Ok) return Decision.No;      // (online items do not go into an archive)

@@ -219,8 +219,11 @@ internal sealed partial class MainForm : ThemedForm
             p.Columns = ColumnSet.Parse(_s.Columns);
             p.ColumnsRequested += ShowColumns;
             p.ViewChoiceRequested += ShowViewChoice;
+            p.Favorites = _saved.Favorites; p.FavoriteView = _saved.ViewOf; p.FavoriteRenamed = (path, name) => { _saved.Rename(path, name); FavoritesChanged(); };
             p.FavoriteToggled += ToggleFavorite; p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
         }
+        _files.AddFavorites = AddFavorites;
+        _files.RemoveFavorites = paths => { foreach (var p in paths) _saved.Remove(p); FavoritesChanged(); };
         _l.SortKey = _s.LeftSort; _l.SortDesc = _s.LeftDesc;
         _r.SortKey = _s.RightSort; _r.SortDesc = _s.RightDesc;
         _split.Dragged += x =>
@@ -302,7 +305,27 @@ internal sealed partial class MainForm : ThemedForm
     private void OpenFavorite(PaneView pane, string path) => pane.Navigate(path, view: _saved.ViewOf(path));
 
     // Other windows may have saved places meanwhile.
-    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); _s.Refresh(); FavoritesChanged(); }
+
+    // Whatever shows the favorites is brought up to date.
+    private void FavoritesChanged()
+    {
+        foreach (var p in new[] { _l, _r }) if (p.InFavorites) p.Refresh2();
+        _l.Invalidate(); _r.Invalidate();
+        if (_hint.Visible) ShowHint();      // the card lists them too
+    }
+
+    // Folders copied, pasted or dropped into the favorites.
+    private void AddFavorites(PaneView from, IReadOnlyList<(string Path, bool IsDir)> items)
+    {
+        int added = 0; string? why = null;
+        foreach (var (path, isDir) in items)
+            if (!FavoritesFolder.Takes(path, isDir)) why = "Only folders can be favorites";
+            else if (IsPreset(path)) why = "A preset folder already has its own shortcut";
+            else if (!_saved.IsFavorite(path)) { _saved.Add(path, null); added++; }
+        FavoritesChanged();
+        from.ShowMessage(why ?? (added == 0 ? "Already in favorites" : added == 1 ? "Favorite added" : $"{added} favorites added"));
+    }
 
     // F4: share the selected items (or the one under the cursor) through the shell's Share command.
     private void ShareSelected()
@@ -327,7 +350,7 @@ internal sealed partial class MainForm : ThemedForm
 
     private void ToggleFavorite(PaneView pane)
     {
-        var p = pane.Path; if (p.Length == 0) return;
+        var p = pane.Path; if (p.Length == 0 || pane.InFavorites) return;
         if (IsPreset(p)) { pane.ShowMessage("This is a preset folder; it already has its own shortcut"); return; }
         if (_saved.IsFavorite(p)) { _saved.Remove(p); pane.ShowMessage("Removed from favorites"); }
         else
@@ -342,8 +365,7 @@ internal sealed partial class MainForm : ThemedForm
             int n = _saved.Add(p, name?.Trim(), pane.View);
             pane.ShowMessage(n <= 9 ? $"Favorite added: {Commands.JumpKey(Jump.Favorite, n)}" : "Favorite added (places menu)");
         }
-        _l.Invalidate(); _r.Invalidate();
-        if (_hint.Visible) ShowHint();      // the card lists the favourites: keep it current
+        FavoritesChanged();
     }
 
 
@@ -495,6 +517,7 @@ internal sealed partial class MainForm : ThemedForm
         switch (c)
         {
             case Cmd.Help: ShowHelp(); break;
+            case Cmd.Favorites: _active.Navigate(FavoritesFolder.Root); break;
             case Cmd.Rename: _active.BeginRename(); break;
             case Cmd.View: _active.ToggleFull(); break;
             case Cmd.Share: ShareSelected(); break;

@@ -86,6 +86,7 @@ internal sealed partial class PaneView
         var cur = o.Item; var text = o.NewName;
         try
         {
+            if (cur.Target is { } target) { FavoriteRenamed?.Invoke(target, text); _nav.Refresh(text); return; }
             if (InOnline) { _ = RenameOnline(cur, text); return; }
             var src = PathOf(cur);
             using (FolderWatch.LetGo(new[] { src })) PlaceOperations.Rename(Place(), src, cur.IsDir, text);

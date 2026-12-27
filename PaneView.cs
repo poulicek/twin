@@ -23,6 +23,8 @@ internal sealed class Entry
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
+    public string? Target;      // favorites: the folder the row points to
+    public int Number;          // favorites: its place among them (1 = the first)
 
     public void Rename(string name)      // sets Name, Stem and Ext (IsDir must be known: a folder has no extension)
     {
@@ -116,6 +118,10 @@ internal sealed partial class PaneView : Control
     public ArchiveAddress? ZipInfo => _loc.Archive;
     public bool InZip => _loc.Kind == LocationKind.Zip;
     public bool InOnline => _loc.Kind == LocationKind.Online;                // a folder of the online OneDrive (onedrive:\...)
+    public bool InFavorites => _loc.Kind == LocationKind.Favorites;          // the list of favorites (FavoritesFolder)
+    public Func<List<SavedPlaces.Favorite>>? Favorites;
+    public Func<string, PanelView>? FavoriteView;
+    public Action<string, string>? FavoriteRenamed;                          // (path, new name)
 
     private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
@@ -148,7 +154,7 @@ internal sealed partial class PaneView : Control
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
         _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor));
-        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
+        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
         _nav.Refused += Unlock;
@@ -170,6 +176,15 @@ internal sealed partial class PaneView : Control
         ShellIcons.Loaded += () => { if (IsHandleCreated) Invalidate(); };
         InitPreview();
         Theme.Changed += () => { ApplyEditTheme(); Invalidate(); _pop?.Invalidate(); _rnPop?.Invalidate(); };
+    }
+
+    // Read on the window's thread: it is the settings that are listed (and a favorite that is gone is taken out of them).
+    private async Task<(List<Entry> Items, long Free)> ListFavorites(Regex? filter)
+    {
+        await Task.Yield();
+        var items = FavoritesFolder.Entries(Favorites?.Invoke() ?? new());
+        if (filter != null) items.RemoveAll(e => !filter.IsMatch(e.Name));
+        return (items, -1);
     }
 
     // ---- metrics ------------------------------------------------------------------------------------------------
@@ -237,7 +252,7 @@ internal sealed partial class PaneView : Control
     // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
     private bool _nameOnly => _layout.NameOnly;
 
-    private ColumnLayout Fit() => ColumnSet.Fit(ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
+    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 
     private void Relayout()
     {
@@ -397,6 +412,7 @@ internal sealed partial class PaneView : Control
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
         _list.Adds = PaneLocation.Of(path).TakesNewText;
+        _list.Best = InFavorites ? (a, b) => a.Number - b.Number : null;      // (sorted "by name" they stay in the order of their keys)
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
@@ -444,7 +460,7 @@ internal sealed partial class PaneView : Control
     public void GoBack() { if (_search) EndSearch(true); else GoHistory(true, 0); }      // in a search Back closes it
     public void GoForward() => GoHistory(false, 0);
 
-    public string PathOf(Entry e) => e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p;
+    public string PathOf(Entry e) => e.Target ?? (e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p);
 
     public void Open(Entry? e)
     {
@@ -454,7 +470,7 @@ internal sealed partial class PaneView : Control
         var full = PathOf(e);
         // Going somewhere with the view open (its button, Enter while it is the active one): the list that changes is the active one then.
         if (_viewer != null && (e.IsDir || !InOnline && !InZip && Commands.IsArchive(e))) LeaveView();
-        if (e.IsDir) { Navigate(full, ".."); return; }
+        if (e.IsDir) { Navigate(full, "..", view: e.Target != null ? FavoriteView?.Invoke(full) : null); return; }
         if (InOnline) { OpenOnlineFile(e, full); return; }
         if (!InZip && Commands.IsArchive(e)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { ExtractToOpen(e, full, zi); return; }
@@ -526,7 +542,7 @@ internal sealed partial class PaneView : Control
 
     public async void CalcDirSize(Entry e)
     {
-        if (!e.IsDir || e.IsUp || e.IsDrive || InZip || InOnline || e.DirSize == FolderSize.Counting) return;
+        if (!e.IsDir || e.IsUp || e.IsDrive || InZip || InOnline || InFavorites || e.DirSize == FolderSize.Counting) return;
         var full = PathOf(e); var stop = _counting.Token; var sizing = _sizing;
         sizing.Add(full); e.DirSize = FolderSize.Counting; Invalidate();
         long total;

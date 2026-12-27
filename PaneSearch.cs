@@ -60,6 +60,7 @@ internal sealed partial class PaneView
 
     public void BeginSearch(string query)
     {
+        if (InFavorites) { ShowMessage("Search does not work in Favorites"); return; }
         BeginSearch();
         _sbox.Text = query; _sbox.SelectionStart = query.Length;
         _sDebounce.Stop(); RunSearch(query);

@@ -155,6 +155,8 @@ internal static class Places
     public static (string Dir, string? Focus)? Resolve(string input, string cwd)
     {
         var s = input.Trim().Trim('"');
+        if (FavoritesFolder.Typed(s)) return (FavoritesFolder.Root, null);
+        if (FavoritesFolder.Is(cwd)) cwd = "";
         if (OnlinePath.Parse(s) is { } op) return OnlineServices.Of(op).KnownMount(op) ? (op, null) : null;      // onedrive:\Mount\folder (the link form is handled by the panel)
         if (s.Length == 0 || s.Equals("this pc", StringComparison.OrdinalIgnoreCase) || s.Equals("computer", StringComparison.OrdinalIgnoreCase)) return ("", null);
         if (s.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))

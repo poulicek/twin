@@ -22,7 +22,7 @@ internal sealed partial class PaneView
     public void BeginRename(bool marked)
     {
         if (Current is not { IsItem: true, IsDrive: false } c) return;
-        var several = marked ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();
+        var several = marked && !InFavorites ? _items.Where(x => x.Sel && Selectable(x)).ToList() : new List<Entry>();      // (favorites: one name at a time)
         if (several.Count > 1) { BeginMultiRename(several); return; }
         _renaming = true; EnsureVisible();
         ShowEdit(EditRect());

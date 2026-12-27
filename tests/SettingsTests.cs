@@ -72,6 +72,12 @@ public class SettingsTests
     // a drive letter nothing is mounted on: what is there may come back
     private static string Unplugged() => Enumerable.Range('D', 23).Select(c => (char)c + @":\").First(r => !Environment.GetLogicalDrives().Contains(r));
 
+    [TestMethod] public void A_renamed_favorite_is_listed_under_its_name()
+    {
+        var p = new SavedPlaces(Load()); p.Add(_dir, null); p.Rename(_dir + "\\", "Work");
+        Assert.AreEqual("Work", new SavedPlaces(Load()).Favorites().Single().Name);
+    }
+
     [TestMethod] public void A_favorite_on_a_drive_that_is_away_keeps_its_number()
     {
         var p = new SavedPlaces(Load()); var away = Unplugged() + "work"; p.Add(away, null); p.Add(@"onedrive:\*nobody@example.com\x", null); p.Add(_dir, null);

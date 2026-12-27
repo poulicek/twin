@@ -26,6 +26,7 @@ internal sealed class HelpDialog : ThemedForm
                 ($"{Commands.Key(Cmd.PlacesLeft)} · {Commands.Key(Cmd.PlacesRight)} · {Commands.Key(Cmd.Places)}", "Places menu"),
                 (Commands.JumpKey(Jump.HotGo), "Preset folders (Ctrl+Alt+Shift+n sets one)"),
                 (Commands.JumpKey(Jump.Favorite), "Favorite folders"),
+                (Commands.Key(Cmd.Favorites), "All favorites as a folder (rename, delete, paste)"),
                 ("Ctrl+D", "Favorite on / off"),
             }),
             new Sec("Tools", new[]

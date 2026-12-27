@@ -40,6 +40,8 @@ internal sealed class SavedPlaces(Settings s)
         return IndexOf(s, path) + 1;
     }
 
+    public void Rename(string path, string name) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) x.FavoriteNames[x.Favorites[i]] = name; });
+
     public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.Favorites.RemoveAt(i); } });
 
     // Surely deleted: the drive answers and the folder (or the archive it is in) is not there. An online place is never asked.
@@ -56,7 +58,7 @@ internal sealed class SavedPlaces(Settings s)
         var all = s.Favorites.ToList();
         foreach (var (path, gone) in all.Zip(Promptly.Ask(all, Gone, late: false, failed: false))) if (gone) Remove(path);
         var paths = s.Favorites.ToList(); var there = There(paths);
-        return paths.Select((p, i) => new Favorite(i + 1, p, Places.NameOf(p), there[i])).ToList();
+        return paths.Select((p, i) => new Favorite(i + 1, p, s.FavoriteNames.GetValueOrDefault(p) is { Length: > 0 } given ? given : Places.NameOf(p), there[i])).ToList();
     }
 
     // Which of them can be opened. A drive that does not answer within a moment counts as there: opening it will tell.
