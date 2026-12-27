@@ -130,17 +130,21 @@ internal sealed partial class TextEditor
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
             bool lit = link.From >= _active && link.To <= activeEnd;
             if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar, lit); continue; }
-            int reach = HasArrow(link.To) ? Arrow(link.To).Left : end.X - end.Room, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
+            // (to an item that can have an arrow the line is two pieces, whether the arrow is seen or not: the places stay, see below)
+            bool parent = _parents.BinarySearch(link.To) >= 0;
+            int stop = end.X - end.Room, reach = parent ? Arrow(link.To).Left : stop, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));
             if (round <= 0) continue;
             if (end.Y - round > y) Add(new(x, y, thin, end.Y - round - y), Piece.Bar, lit);
             Add(new(x, end.Y - round, round, round + thin), Piece.Turn, lit);
             if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), Piece.Bar, lit);
+            if (parent && stop > Math.Max(reach, x + round)) Add(new(Math.Max(reach, x + round), end.Y, stop - Math.Max(reach, x + round), thin), HasArrow(link.To) ? Piece.None : Piece.Bar, lit);
         }
         foreach (int n in _parents)
         {
             if (n < first || n > last || _folds.Hidden(n)) continue;
             _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
-            if (HasArrow(n)) Add(Arrow(n), _folds.Folded(n) ? Piece.Folded : Piece.Open);
+            // (the place of an arrow that is not seen stays in the layer's shape: a new shape has Windows paint all the lines again, which blinks)
+            Add(Arrow(n), !HasArrow(n) ? Piece.None : _folds.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
     }
@@ -153,9 +157,9 @@ internal sealed partial class TextEditor
         return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
     }
 
-    // Bar: a straight line. Dots: a dotted one, down. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it.
+    // Bar: a straight line. Dots: a dotted one, down. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it; None: its empty place.
     private const int Step = 5, Ink = 2;      // from one dot to the next, and how much of it is inked
-    private enum Piece { Bar, Dots, Turn, Open, Folded }
+    private enum Piece { Bar, Dots, Turn, Open, Folded, None }
 
     // Of the lines under the item the cursor is on: the accent colour, as the cursor's row in the list, toned down like the other lines.
     internal static Color LitColor => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.48);
@@ -165,6 +169,8 @@ internal sealed partial class TextEditor
     {
         private List<(Rectangle At, Piece What, bool Lit)> _parts = new();
 
+        private Size _shaped;
+
         public ListLayer() { SetStyle(ControlStyles.Opaque, true); Visible = false; }
 
         public void Set(List<(Rectangle At, Piece What, bool Lit)> parts, Color color, Rectangle area)
@@ -173,7 +179,15 @@ internal sealed partial class TextEditor
             if (Bounds != area) Bounds = area;
             Visible = parts.Count > 0;
             if (same) return;
-            (_parts, ForeColor) = (parts, color);
+            // the same places: only what is in them changed, and only that is painted
+            bool shaped = area.Size == _shaped && parts.Select(p => p.At).SequenceEqual(_parts.Select(p => p.At));
+            var changed = shaped && color == ForeColor ? parts.Where((p, i) => p != _parts[i]).Select(p => p.At).ToList() : null;
+            (_parts, ForeColor, _shaped) = (parts, color, area.Size);
+            if (shaped)
+            {
+                if (changed == null) Invalidate(); else foreach (var at in changed) Invalidate(at);
+                return;
+            }
             using var path = new System.Drawing.Drawing2D.GraphicsPath(System.Drawing.Drawing2D.FillMode.Winding);
             foreach (var (at, _, _) in parts) path.AddRectangle(at);
             var old = Region;
@@ -194,7 +208,7 @@ internal sealed partial class TextEditor
                     e.Graphics.FillRectangles(ink, shade.Select(d => d.At).ToArray());
                 }
             }
-            var dotted = seen.Where(p => p.What == Piece.Dots).Select(p => p.At).ToArray();
+            var dotted = seen.Where(p => p.What is Piece.Dots or Piece.None).Select(p => p.At).ToArray();
             if (dotted.Length > 0) using (var paper = new SolidBrush(Twin.Theme.P.Back)) e.Graphics.FillRectangles(paper, dotted);
             Dots(p => p == Piece.Turn);
             // (only those to be painted: a line may be many screens long)

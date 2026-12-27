@@ -235,6 +235,19 @@ public partial class TextEditorTests
         Go("a"); editor.SelectBranch(); Wait(Task.Delay(30)); Assert.AreEqual("a b", All());
     }, Tree);
 
+    // Only the colours change then: a new shape would have Windows paint the lines and the text under them again, which blinks.
+    [TestMethod] public void Moving_between_items_leaves_the_shape_of_the_lines_alone() => InWindow((editor, box) =>
+    {
+        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Wait(Task.Delay(30)); }
+        Go("a");
+        var layer = box.Controls.Cast<Control>().Single(c => c.GetType().Name == "ListLayer");
+        var shape = layer.Region;
+        foreach (var word in new[] { "b", "e", "end", "a" }) { Go(word); Assert.AreSame(shape, layer.Region, word); }
+        // the mouse over one item after another: their arrows come and go
+        var hover = typeof(TextEditor).GetMethod("Hover", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, new[] { typeof(Point) })!;
+        foreach (var word in new[] { "a", "b", "c", "e", "end" }) { var p = At(box, word); hover.Invoke(editor, new object[] { new Point(p.X + 2, p.Y + 5) }); Wait(Task.Delay(20)); Assert.AreSame(shape, layer.Region, "over " + word); }
+    }, Tree);
+
     [TestMethod] public void While_reading_a_branch_is_selected_and_nothing_is_active_at_first() => OnItsThread((editor, path) =>
     {
         editor.Size = new Size(500, 407);
