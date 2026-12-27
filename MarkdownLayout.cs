@@ -24,6 +24,18 @@ internal static class MarkdownLayout
     // In a list item: where its words begin in its text, behind the emoji that stands for the bullet.
     public static int WordsAt(MdLine l) => l.Sign?.End ?? MarkdownStyle.Item.Match(l.Text).Length;
 
+    // The paragraph line n belongs to: a list item with its further lines (not the items under it), else the line itself. Null: an empty line, a table's row.
+    public static (int First, int Last)? Paragraph(IReadOnlyList<MdLine> lines, int n)
+    {
+        if (n < 0 || n >= lines.Count || lines[n].Block == MdBlock.Table || lines[n].Text.Trim().Length == 0) return null;
+        int first = n;
+        while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
+        int last = first;
+        if (lines[first].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+            while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
+        return (first, last);
+    }
+
     // The place its mark is measured from: a number where its line's words begin, a bullet or emoji before the words.
     public static int MarkAt(MdLine l) => l.Block == MdBlock.Number ? l.Text.Length - l.Text.TrimStart().Length : WordsAt(l);
 

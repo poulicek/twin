@@ -75,6 +75,7 @@ internal sealed partial class PaneView
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
             if (e.Button != MouseButtons.Left) return;
             _of.EnterView();
+            if (TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom) _editor.SelectParagraphAt(e.Y - _editor.Top);
             if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
         }

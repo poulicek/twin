@@ -22,8 +22,9 @@ internal static class MarkdownHtml
         if (lines.Count == 0) return ("", "");
         var html = new StringBuilder();
         var plain = new List<string>();
-        // a part of one line: its words only, no paragraph or heading around them
-        if (lines.Count == 1 && length < Words(lines[0], 0, lines[0].Text.Length).Length)
+        // a part of one line, or an item's words without its beginning (nor the line break after it): the words only, no paragraph, heading or list around them
+        if (lines.Count == 1 && (length < Words(lines[0], 0, lines[0].Text.Length).Length
+            || lines[0].Block is MdBlock.Bullet or MdBlock.Number && start > lines[0].Start && end <= lines[0].Start + lines[0].Text.Length))
         {
             var l = lines[0];
             int a = start - l.Start, b = Math.Min(l.Text.Length, end - l.Start);

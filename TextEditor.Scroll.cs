@@ -56,6 +56,8 @@ internal sealed partial class TextEditor
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
+        // left of the text: the paragraph there (a change's bar keeps its click, TextEditor.Changes)
+        if (e.Button == MouseButtons.Left && e.X < _box.Left && ChangesBeside(e.Location).Count == 0) SelectParagraphAt(e.Y);
         var t = Thumb();
         if (e.Button != MouseButtons.Left || t.IsEmpty || !Strip.Contains(e.Location)) return;
         if (e.Y >= t.Top && e.Y < t.Bottom) _grab = e.Y - t.Top;
