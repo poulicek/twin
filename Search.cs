@@ -54,7 +54,7 @@ internal sealed class Search
         var t = q.Text.Trim();
         var regex = Expression(t, out bool bad); BadPattern = bad;
         _match = Matcher(q, regex);
-        _line = q.Content ? regex ?? (SearchPattern.HasWildcard(t) ? new Regex(SearchPattern.Wild(t), Rx, Patience) : null) : null;
+        _line = q.Content ? LinePattern(t) : null;
         _first = q.Content ? new[] { "" } : q.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
 
@@ -331,6 +331,9 @@ internal sealed class Search
         try { return new Regex(text, Rx, Patience); }
         catch (ArgumentException) { bad = true; return null; }
     }
+
+    // Content: what a line may match besides containing the text (null: nothing). The text view marks the same.
+    internal static Regex? LinePattern(string text) => Expression(text, out _) ?? (SearchPattern.HasWildcard(text) ? new Regex(SearchPattern.Wild(text), Rx, Patience) : null);
 
     private static Func<string, bool> Matcher(SearchQuery q, Regex? regex)
     {

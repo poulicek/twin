@@ -43,6 +43,7 @@ internal sealed partial class TextEditor
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        DrawHits(e.Graphics);      // (the thumb covers them)
         DrawChanges(e.Graphics, ChangeMarks());
         DrawChanges(e.Graphics, ChangeOverview());      // (the thumb covers them)
         if (HotMark is { } hot) { using var ink = new SolidBrush(hot.Color); e.Graphics.FillRectangle(ink, hot.At); }
@@ -58,6 +59,7 @@ internal sealed partial class TextEditor
         var t = Thumb();
         if (e.Button != MouseButtons.Left || t.IsEmpty || !Strip.Contains(e.Location)) return;
         if (e.Y >= t.Top && e.Y < t.Bottom) _grab = e.Y - t.Top;
+        else if (HitMarkAt(e.Location) is var hit and >= 0) ShowHit(hit);
         else if (ChangeAt(e.Location) is { } change) { GoToChange(change.At); HoverChange(e.Location); }
         else Page(e.Y < t.Top ? -1 : 1);
         Invalidate(Strip);
@@ -68,6 +70,7 @@ internal sealed partial class TextEditor
         base.OnMouseMove(e);
         if (_grab >= 0) ScrollTo(e.Y - _grab);
         HoverChange(e.Location);
+        if (HitMarkAt(e.Location) >= 0) Cursor = Cursors.Hand;
         bool over = Strip.Contains(e.Location);
         if (over != _hoverThumb) { _hoverThumb = over; Invalidate(Strip); }
     }

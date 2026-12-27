@@ -23,6 +23,29 @@ internal static class TextFind
         return res;
     }
 
+    // What a content search's pattern finds: per line, its literal text and the matches of the expression; hits do not overlap.
+    public static List<(int At, int Length)> Matches(string text, string what, System.Text.RegularExpressions.Regex pattern, List<MdLine>? lines = null)
+    {
+        var res = new List<(int At, int Length)>();
+        int start = 0, line = 0;
+        foreach (var row in text.Split('\n'))
+        {
+            var found = All(row, what, false).Select(at => (At: at, what.Length)).ToList();
+            try { found.AddRange(pattern.Matches(row).Where(m => m.Length > 0).Select(m => (At: m.Index, m.Length))); }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { }
+            int end = 0;
+            while (lines != null && line + 1 < lines.Count && lines[line + 1].Start <= start) line++;
+            foreach (var (at, length) in found.OrderBy(h => h.At).ThenByDescending(h => h.Length))
+            {
+                if (at < end || lines != null && !Seen(lines[line], start + at - lines[line].Start, row.Substring(at, length))) continue;
+                res.Add((start + at, length));
+                end = at + length;
+            }
+            start += row.Length + 1;
+        }
+        return res;
+    }
+
     private static bool Seen(MdLine l, int at, string what) =>
         !(l.InTable && what.Contains('\t')) && !l.Runs.Any(r => (r.Look & (MdLook.Stays | MdLook.Bar)) != 0 && r.Start < at + what.Length && at < r.Start + r.Length);
 

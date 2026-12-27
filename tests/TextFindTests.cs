@@ -34,6 +34,13 @@ public class TextFindTests
     [DataRow(9, true, 2)]
     public void The_next_hit_goes_round(int from, bool back, int hit) => Assert.AreEqual(hit, TextFind.Next(new() { 0, 4, 8 }, from, back));
 
+    [TestMethod]
+    [DataRow("fo1 x fo22\nfo", @"fo\d+", "0:3,6:4")]
+    [DataRow("a1|b", @"a\d|b", "0:2,3:1")]
+    [DataRow("x (a|b)", "a|b", "3:3")]      // its letters count too, as in the search
+    public void A_content_searchs_pattern_is_found_per_line(string text, string what, string at) =>
+        Assert.AreEqual(at, string.Join(",", TextFind.Matches(text, what, Search.LinePattern(what)!).Select(h => $"{h.At}:{h.Length}")));
+
     [TestMethod] public void No_hits_have_no_next() => Assert.AreEqual(-1, TextFind.Next(new(), 3, false));
 
     [TestMethod] public void What_Markdown_never_shows_is_not_found()

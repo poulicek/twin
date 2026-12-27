@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 namespace Twin;
 
 // TextEditor: while the find bar is open every hit in sight (and a little around it) stands on a colour; the one gone to is selected as well. A look only,
-// kept out of the text and of the undo history, and taken away when the bar closes.
+// kept out of the text and of the undo history, and taken away when the bar closes. In the scroll bar each hit of the whole text has a mark of that colour, beside
+// those of the changes; a click on it goes there.
 internal sealed partial class TextEditor
 {
     private const int Beside = 1500;      // characters coloured before and after what is in sight
@@ -11,11 +12,67 @@ internal sealed partial class TextEditor
     private int _litFrom, _litTo;         // the stretch that was coloured
     private bool _lit, _relight, _lightAsked;      // something of this text was coloured; its look was put on anew since; colouring is on its way
 
-    internal static Color HitColor => Theme.Blend(Theme.P.Back, Theme.P.Amber, Theme.Dark ? 0.38 : 0.35);
+    // A highlighter's colour of its own, not one the text uses otherwise: dark enough under light letters, bright under dark ones.
+    internal static Color HitColor => Theme.Dark ? Color.FromArgb(138, 82, 0) : Color.FromArgb(255, 213, 46);
+    private static Color HitMarkColor => Theme.Dark ? Color.FromArgb(255, 170, 0) : Color.FromArgb(230, 150, 0);      // (small: stronger)
+
+    private List<Rectangle> _hitMarks = new();
+    private List<(int Middle, int Hit)> _hitPlaces = new();      // of each hit marked: the middle of its mark
+    private (object? Hits, string? Text, int Whole, int Track, int Width) _hitMarksOf;
+
+    // In the column left of the changes' marks. None while all of the text is seen.
+    internal List<Rectangle> HitMarks()
+    {
+        if (!_finds || !_box.IsHandleCreated || _seen.Length != _box.TextLength) return [];
+        var hits = Hits();
+        int whole = _box.Whole, track = Strip.Height - Px(8);
+        if (hits.Count == 0 || track <= 0 || Thumb().IsEmpty) return [];
+        var now = ((object?)hits, (string?)_seen, whole, track, Width);
+        if (_hitMarksOf == now) return _hitMarks;      // (scrolling moves none of them)
+        var marks = new List<Rectangle>();
+        var places = new List<(int Middle, int Hit)>();
+        int scrolled = _box.ScrollAt.Y, high = Px(4), near = hits.Count <= track ? 0 : _seen.Length / track, before = -1;
+        for (int i = 0; i < hits.Count; i++)
+        {
+            if (before >= 0 && hits[i] - before < near) continue;      // (asking the box for each place takes long)
+            before = hits[i];
+            var at = new Rectangle(Width - Px(11), Strip.Top + Px(4) + ScrollThumb.Mark(_box.PlaceOf(Shows(hits[i])).Y + scrolled, whole, track, high), Px(4), high);
+            places.Add((at.Top + high / 2, i));
+            if (marks.Count > 0 && at.Top <= marks[^1].Bottom) marks[^1] = Rectangle.Union(marks[^1], at);
+            else marks.Add(at);
+        }
+        (_hitMarksOf, _hitPlaces) = (now, places);
+        return _hitMarks = marks;
+    }
+
+    // Where a place is seen: what is under a folded item is marked at the item.
+    private int Shows(int at)
+    {
+        if (!_markdown || !_folds.Any) return at;
+        var lines = Lines(); int n = LineAt(lines, at);
+        if (!_folds.Hidden(n)) return at;
+        while (n > 0 && _folds.Hidden(n)) n--;
+        return lines[n].Start;
+    }
+
+    // The hit whose mark is at a point (-1: none is; the thumb is over the marks).
+    private int HitMarkAt(Point p)
+    {
+        var thumb = Thumb();
+        if (!Strip.Contains(p) || p.X >= Width - Px(6) || p.Y >= thumb.Top && p.Y < thumb.Bottom) return -1;
+        if (!HitMarks().Any(m => p.Y >= m.Top - Px(2) && p.Y < m.Bottom + Px(2))) return -1;
+        return _hitPlaces.MinBy(h => Math.Abs(h.Middle - p.Y)).Hit;
+    }
+
+    private void DrawHits(Graphics g)
+    {
+        using var ink = new SolidBrush(HitMarkColor);
+        foreach (var at in HitMarks()) g.FillRectangle(ink, at);
+    }
 
     private void Light()
     {
-        if (!_finds && !_lit || _filling || _making || _styling || Box.Held || !_box.IsHandleCreated) return;
+        if (!_finds && !_lit || _filling || _making || _styling || Box.Held && _box.Capture || !_box.IsHandleCreated) return;      // (not under a selection being dragged; a host's button held is none)
         if (_box.TextLength != _seen.Length) return;      // (typing: Typed comes)
         var now = (Text: _seen, What: _find!.What.Text, Case: _find.MatchCase, On: _finds);
         var (seen, end) = _box.InSight();
@@ -82,6 +139,9 @@ internal sealed partial class TextEditor
             if (Document() is not { } doc) return;
             doc.Freeze(IntPtr.Zero);
             doc.Undo(-9999995 /* tomSuspend */, IntPtr.Zero);
+            // a locked box (a text only read) refuses the colours without a word: unlocked while they go in (the property would change its look)
+            bool locked = ReadOnly;
+            if (locked) SendMessage(Handle, 0xCF /* EM_SETREADONLY */, 0, null);
             try
             {
                 foreach (var (from, to, color) in stretches)
@@ -93,6 +153,7 @@ internal sealed partial class TextEditor
             }
             finally
             {
+                if (locked) SendMessage(Handle, 0xCF, 1, null);
                 doc.Undo(-9999994 /* tomResume */, IntPtr.Zero);
                 doc.Unfreeze(IntPtr.Zero);
                 Marshal.ReleaseComObject(doc);
