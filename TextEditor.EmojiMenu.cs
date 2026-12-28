@@ -1,7 +1,7 @@
 namespace Twin;
 
 // TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a list item's words begin, its mark (bullet,
-// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+Down opens it anywhere in Markdown that is edited, Down too on the
+// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+. opens it anywhere in Markdown that is edited, Down too on the
 // last line. It puts in a date, a table and a divider everywhere; the lists and emoji are offered at the start of an item's words or of a line (EmojiMarks.Lists). The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
@@ -57,7 +57,7 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    private bool MenuByCtrlDown()
+    private bool MenuByKey()
     {
         if (!_markdown || !Writable || _box.SelectionLength > 0) return false;
         ShowEmojiMenu(byKeys: true);
