@@ -243,9 +243,7 @@ internal static class MarkdownEdit
     // Only what differs is replaced, so that nothing else is selected or styled anew.
     internal static MdChange Change(string old, string now, int selStart, int selLength)
     {
-        int head = 0, tail = 0, most = Math.Min(old.Length, now.Length);
-        while (head < most && old[head] == now[head]) head++;
-        while (tail < most - head && old[^(tail + 1)] == now[^(tail + 1)]) tail++;
+        var (head, tail) = SameEnds.Of(old, now);
         return new(head, old.Length - head - tail, now[head..^tail], selStart, selLength);
     }
 

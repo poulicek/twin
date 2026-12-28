@@ -146,8 +146,7 @@ internal sealed class MarkdownFolds
         return true;
     }
 
-    // The text has changed: what was folded and is still there stays so. The lines between the same beginning and the same end are taken one by one when
-    // there are as many as before (typing, levels, numbers), else those with the same words. Then what has become struck through is folded, and what was
+    // The text has changed: what was folded and is still there stays so (MovedLines). Then what has become struck through is folded, and what was
     // folded for that and is struck no more unfolded. An item is not folded so over the line the cursor is on (-1: no cursor to mind).
     public void Follow(IReadOnlyList<MdLine> lines, int cursor = -1)
     {
@@ -156,32 +155,8 @@ internal sealed class MarkdownFolds
         _lines = lines;
         if (_folded.Count > 0 || _struck.Count > 0)
         {
-            int head = 0, tail = 0, most = Math.Min(old.Count, lines.Count);
-            while (head < most && old[head].Text == lines[head].Text) head++;
-            while (tail < most - head && old[^(tail + 1)].Text == lines[^(tail + 1)].Text) tail++;
-            int by = lines.Count - old.Count;
-            static string Words(MdLine l) => MarkdownStyle.Item.Replace(l.Text, "").Trim();      // (a number changes with what is put in above)
-            var places = Rearranged(old, lines, head, tail);
-            SortedSet<int> Moved(SortedSet<int> items)
-            {
-                var now = new SortedSet<int>();
-                int from = head;
-                foreach (int i in items)
-                {
-                    int to = i;
-                    if (places != null && places.TryGetValue(i, out var there)) to = there;
-                    else if (i >= old.Count - tail) to = i + by;
-                    else if (i >= head && by != 0)
-                    {
-                        to = from;
-                        while (to < lines.Count - tail && Words(lines[to]) != Words(old[i])) to++;
-                        if (to >= lines.Count - tail) continue;
-                        from = to + 1;
-                    }
-                    if (to >= 0 && to < lines.Count && lines[to].IsItem) now.Add(to);
-                }
-                return now;
-            }
+            var to = MovedLines.Of(old, lines, cursor);
+            SortedSet<int> Moved(SortedSet<int> items) => new(items.Select(i => to[i]).Where(i => i >= 0 && lines[i].IsItem));
             (_folded, _auto, _struck) = (Moved(_folded), Moved(_auto), Moved(_struck));
             _folded.RemoveWhere(i => Under(lines, i) == null);
         }
@@ -192,24 +167,6 @@ internal sealed class MarkdownFolds
         _auto.IntersectWith(_folded);
         _struck = struck;
         Work();
-    }
-
-    // The changed lines are the same ones in another order (items moved, or that undone), as far as their words say: where each now stands. Else null.
-    private static Dictionary<int, int>? Rearranged(IReadOnlyList<MdLine> old, IReadOnlyList<MdLine> now, int head, int tail)
-    {
-        // (the words alone: a moved item has another indent, and may have another number)
-        static string Words(MdLine l) => MarkdownStyle.Item.Replace(l.Text, "").Trim();
-        List<int> Of(IReadOnlyList<MdLine> lines) => Enumerable.Range(head, lines.Count - tail - head).Where(i => lines[i].Text.Trim().Length > 0).ToList();
-        var (was, stands) = (Of(old), Of(now));
-        if (was.Count != stands.Count || was.Select(i => Words(old[i])).SequenceEqual(stands.Select(i => Words(now[i])))) return null;
-        var free = stands.GroupBy(i => Words(now[i])).ToDictionary(g => g.Key, g => new Queue<int>(g));
-        var places = new Dictionary<int, int>();
-        foreach (int i in was)
-        {
-            if (!free.TryGetValue(Words(old[i]), out var those) || those.Count == 0) return null;
-            places[i] = those.Dequeue();
-        }
-        return places;
     }
 
     private void Work() => _by = By(_folded);
