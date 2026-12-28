@@ -24,6 +24,10 @@ internal sealed record MdLine(int Start, string Text, MdBlock Block, int Depth, 
     public MdHref[] Hrefs { get; init; } = [];
     // A row of a real table. A line that only starts with "|" is MdBlock.Table too, and is shown as it is typed.
     public bool InTable => Block == MdBlock.Table && Depth > 0;
+    // The first line of a list item; one of its lines of words; anything that belongs to a list, tables inside an item too.
+    public bool IsItem => Block is MdBlock.Bullet or MdBlock.Number;
+    public bool OfItem => IsItem || Block == MdBlock.Continuation;
+    public bool InList => OfItem || In > 0;
 }
 
 // How Markdown source is shown formatted while it stays the very same text: for each line its kind and which stretches are marks, bold, italic, code or
@@ -79,7 +83,7 @@ internal static class MarkdownStyle
                 if (bullet) sign = Sign(line, i.Length, runs);
             }
             else if (Quote.Match(line) is { Success: true } q) { block = MdBlock.Quote; runs.Add(new(0, q.Length, MdLook.Mark)); Inline(line, q.Length, runs, hrefs); }
-            else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && (res[^1].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation || res[^1].In > 0))
+            else if (levels.Count > 0 && line.Length - t.Length >= 2 && res.Count > 0 && res[^1].InList)
             {
                 block = MdBlock.Continuation; depth = Math.Min(6, levels.Count - 1);
                 runs.Add(new(0, line.Length - t.Length, MdLook.Mark | MdLook.Stays));

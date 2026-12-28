@@ -22,7 +22,7 @@ internal static class MarkdownHtml
         {
             int stop = l.Start + l.Text.Length;
             if (start > stop) continue;
-            if (l.Block is not (MdBlock.Bullet or MdBlock.Number) || end > stop + 1 || start <= l.Start && (end > stop || stop == text.Length && end == stop)) break;
+            if (!l.IsItem || end > stop + 1 || start <= l.Start && (end > stop || stop == text.Length && end == stop)) break;
             int from = Math.Max(start, l.Start + MarkdownLayout.WordsAt(l));
             return (from, Math.Max(0, Math.Min(end, stop) - from));
         }
@@ -41,7 +41,7 @@ internal static class MarkdownHtml
         var plain = new List<string>();
         // a part of one line, or an item's words without its beginning (nor the line break after it): the words only, no paragraph, heading or list around them
         if (lines.Count == 1 && (length < Words(lines[0], 0, lines[0].Text.Length).Length
-            || lines[0].Block is MdBlock.Bullet or MdBlock.Number && start > lines[0].Start && end <= lines[0].Start + lines[0].Text.Length))
+            || lines[0].IsItem && start > lines[0].Start && end <= lines[0].Start + lines[0].Text.Length))
         {
             var l = lines[0];
             int a = start - l.Start, b = Math.Min(l.Text.Length, end - l.Start);
@@ -65,7 +65,7 @@ internal static class MarkdownHtml
         foreach (var l in lines)
         {
             int a = Math.Clamp(start - l.Start, 0, l.Text.Length), b = Math.Clamp(end - l.Start, 0, l.Text.Length);
-            bool item = l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation;
+            bool item = l.OfItem;
             if (!item) Lists(0, "");
             var words = Words(l, a, b);
             if (l.Block is MdBlock.Fence or MdBlock.Comment) { if (l.Block == MdBlock.Fence) Close(); continue; }

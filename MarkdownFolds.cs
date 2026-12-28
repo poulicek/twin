@@ -22,7 +22,7 @@ internal sealed class MarkdownFolds
     // that. No lines (First behind Last): its first line has a picture and nothing is under it. Null: there is nothing to fold.
     public static (int First, int Last)? Under(IReadOnlyList<MdLine> lines, int item)
     {
-        if (!IsItem(lines[item])) return null;
+        if (!lines[item].IsItem) return null;
         int first = item + 1, last = End(lines, item);
         while (first <= last && lines[first].Text.Trim().Length == 0) first++;
         return first <= last || Pictured(lines[item]) ? (first, last) : null;
@@ -31,9 +31,9 @@ internal sealed class MarkdownFolds
     // Is something of its own nested in an item (a sub-item, a table, a block indented under it), more than further lines of words?
     public static bool Nested(IReadOnlyList<MdLine> lines, int item)
     {
-        if (!IsItem(lines[item])) return false;
+        if (!lines[item].IsItem) return false;
         for (int i = item + 1, last = End(lines, item), indent = Indent(lines[item]); i <= last; i++)
-            if (IsItem(lines[i]) || lines[i].In > 0 || Block(lines[i], indent)) return true;
+            if (lines[i].IsItem || lines[i].In > 0 || Block(lines[i], indent)) return true;
         return false;
     }
 
@@ -43,7 +43,7 @@ internal sealed class MarkdownFolds
     // The first item under an item (-1: none).
     public static int Child(IReadOnlyList<MdLine> lines, int item)
     {
-        for (int i = item + 1, last = End(lines, item); i <= last; i++) if (IsItem(lines[i])) return i;
+        for (int i = item + 1, last = End(lines, item); i <= last; i++) if (lines[i].IsItem) return i;
         return -1;
     }
 
@@ -56,7 +56,7 @@ internal sealed class MarkdownFolds
         {
             var l = lines[i];
             if (fenced) { last = i; fenced = l.Block != MdBlock.Fence; }
-            else if (IsItem(l) ? l.Depth > lines[item].Depth : l.Block == MdBlock.Continuation || l.In > 0) last = i;
+            else if (l.IsItem ? l.Depth > lines[item].Depth : l.Block == MdBlock.Continuation || l.In > 0) last = i;
             else if (Block(l, indent)) { last = i; fenced = l.Block == MdBlock.Fence; }
             else if (l.Text.Trim().Length > 0) break;
         }
@@ -68,12 +68,11 @@ internal sealed class MarkdownFolds
     // Code, a quote, a divider or a comment set in under an item (Markdown gives them no level of their own).
     private static bool Block(MdLine l, int item) => l.Block is MdBlock.Fence or MdBlock.Quote or MdBlock.Rule or MdBlock.Comment && Indent(l) >= 2 && Indent(l) > item;
 
-    private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
 
     // Are all the words of an item struck through, on its own lines (not those under it)? Its bullet, number and emoji are no words.
     public static bool Struck(IReadOnlyList<MdLine> lines, int item)
     {
-        if (!IsItem(lines[item])) return false;
+        if (!lines[item].IsItem) return false;
         bool some = false;
         for (int i = item; i < lines.Count && (i == item || lines[i].Block == MdBlock.Continuation); i++)
         {
@@ -105,7 +104,7 @@ internal sealed class MarkdownFolds
     }
 
     // How many levels of list items a text has (0: no list).
-    public static int Levels(IReadOnlyList<MdLine> lines) => lines.Where(IsItem).Select(l => l.Depth + 1).DefaultIfEmpty(0).Max();
+    public static int Levels(IReadOnlyList<MdLine> lines) => lines.Where(l => l.IsItem).Select(l => l.Depth + 1).DefaultIfEmpty(0).Max();
 
     // So many levels of items are seen (0 = all): every item that has some under it is folded from the last level seen down.
     public void Level(int level)
@@ -179,7 +178,7 @@ internal sealed class MarkdownFolds
                         if (to >= lines.Count - tail) continue;
                         from = to + 1;
                     }
-                    if (to >= 0 && to < lines.Count && IsItem(lines[to])) now.Add(to);
+                    if (to >= 0 && to < lines.Count && lines[to].IsItem) now.Add(to);
                 }
                 return now;
             }

@@ -126,7 +126,7 @@ internal sealed partial class TextEditor
     // Is a click at this point of the box for the paragraph? Before the mark of an item.
     private bool InMargin(Point p)
     {
-        if (!_markdown || LineOver(p) is not (var n and >= 0) || _lines[n].Block is not (MdBlock.Bullet or MdBlock.Number)) return false;
+        if (!_markdown || LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem) return false;
         var (x, _, room) = Marked(_lines[n]);
         return p.X < x - room && PartAt(p) == null;
     }

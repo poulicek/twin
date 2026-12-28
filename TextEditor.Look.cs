@@ -206,7 +206,7 @@ internal sealed partial class TextEditor
         // the height is that of the line's style, not of what is in it: digits, emoji and letters of other fonts stand higher and would move all below
         _box.LineHeight(rule ? 1 : RowTwips(size), bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         if (room > 0 && !table) _box.Around(0, Twips(room));
-        _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
+        _box.SelectionIndent = Px(table ? TableIndent(l) : l.IsItem ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
         // a number or an emoji hangs before the column where the words of every item of this level begin, bulleted ones and further lines too
         int mark = l.Sign is { } sign ? SignWidth(l, sign, reveal) : l.Block == MdBlock.Number ? NumberWidth(l) : -1;

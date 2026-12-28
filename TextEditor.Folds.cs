@@ -60,7 +60,7 @@ internal sealed partial class TextEditor
     // The item whose arrow or (while editing) whose mark is at a point of the box.
     private (int Line, bool Arrow)? PartAt(Point p)
     {
-        if (!_markdown || LineOver(p) is not (var n and >= 0) || _lines[n].Block is not (MdBlock.Bullet or MdBlock.Number) || Hidden(n)) return null;
+        if (!_markdown || LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem || Hidden(n)) return null;
         var arrow = Arrow(n);
         arrow.Inflate(Zoomed(3), Zoomed(5));
         if (arrow.Contains(p) && CanFold(n)) return (n, true);
@@ -121,7 +121,7 @@ internal sealed partial class TextEditor
         if (_markdown && _box.Focused && (Edits || _clicked) && _linesOf.Length == _box.TextLength && _lines.Count > 0)
         {
             int n = LineAt(_lines, _box.SelectionStart);
-            for (now = n; now >= 0 && _lines[now].Block is not (MdBlock.Bullet or MdBlock.Number);) now--;
+            for (now = n; now >= 0 && !_lines[now].IsItem;) now--;
             if (now >= 0 && MarkdownFolds.End(_lines, now) < n) now = -1;
         }
         if (now == _active) return;

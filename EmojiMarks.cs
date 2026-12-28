@@ -19,7 +19,7 @@ internal static class EmojiMarks
     public static (int Words, int Number, string? Mark)? At(IReadOnlyList<MdLine> lines, int caret)
     {
         var l = lines.LastOrDefault(x => x.Start <= caret);
-        if (l == null || l.Block is not (MdBlock.Bullet or MdBlock.Number)) return null;
+        if (l == null || !l.IsItem) return null;
         var item = MarkdownStyle.Item.Match(l.Text);
         var (from, sign) = Parts(l);
         bool number = l.Block == MdBlock.Number;
