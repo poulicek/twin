@@ -45,7 +45,7 @@ internal sealed partial class PaneView
         var v = Across?.Invoke() ?? this;
         v.CloseFull(); v._of?.CloseFull(); v.CancelEdit(false);
         _viewer = v; v._of = this; _f3.Opened(); _qs = ""; _viewed = "";
-        _tip.Hide(this); v._tip.Hide(v); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
+        ForgetHover(); v.ForgetHover(); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
     }
 
     // The notes (view button, a favorite): the view at once as wide as it can be, the cursor where ViewSession.NotesEntry says.
@@ -61,8 +61,7 @@ internal sealed partial class PaneView
     }
 
     // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(ShownKind(src), src._f3.Notes);
-    private FullKind ShownKind(PaneView src) => Drafting ? FullKind.Text : src.KindOf(src.Current);
+    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(src.ViewedKind, src._f3.Notes);
 
     // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
     public void Reshared(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged, _of != this);
@@ -117,11 +116,11 @@ internal sealed partial class PaneView
         if (_viewer is not { } v) return;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
-        _viewer = null; v._of = null; _f3.Closed(); v._hoverView = ViewButton.None; SyncSections();
+        _viewer = null; v._of = null; _f3.Closed(); SyncSections();
         v.ResetPicture();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
-        v._tip.Hide(v); v._tipText = "";
+        v.ForgetHover();
         v.PlaceSearchBox(); v.Invalidate(); SyncFwd(); Invalidate();
         ViewClosed?.Invoke();
     }
@@ -208,7 +207,7 @@ internal sealed partial class PaneView
         var area = new Rectangle(Px(8), _barH + Px(8), Width - Px(16), Height - _barH - _statH - Px(16));
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
-        var kind = Drafting ? FullKind.Text : src.KindOf(it);
+        var kind = src.ViewedKind;
         _rNew = _rOpen = Rectangle.Empty;
         DrawViewHead(g, p, Drafting ? (_text.Draft!.Path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(_text.Draft.Title, _ => false)) : it == null ? "" : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
@@ -300,7 +299,7 @@ internal sealed partial class PaneView
     {
         if (r.IsEmpty) return;
         Gfx.FillRound(g, _hoverView == button ? p.Hover : p.Field, r, Px(5));
-        Gfx.StrokeRound(g, _of is { _f3.Active: true, Focused: true } ? p.Accent : p.Stroke, r, Px(5));
+        Gfx.StrokeRound(g, ListKeysView ? p.Accent : p.Stroke, r, Px(5));
         Gfx.Glyph(g, glyph, _icons, new(r.X + Px(10), r.Y, Px(20), r.Height), p.AccentText);
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
@@ -327,25 +326,19 @@ internal sealed partial class PaneView
         int top = _rClose.Top, left = Px(16), right = ViewButtonsLeft - Px(6);
         if (right > left && _title is not { Visible: true }) TextRenderer.DrawText(g, name, _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
         Gfx.Line(g, p.Stroke, Px(8), _barH - 1, Width - Px(8), _barH - 1);
-        void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false)
+        void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)
         {
             if (r.IsEmpty) return;
-            if (on) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), r, Px(5));
-            else if (_hoverView == b) Gfx.FillRound(g, p.Hover, r, Px(5));
-            Gfx.Glyph(g, glyph, font, r, on ? p.AccentText : p.Text);
+            Gfx.Toggle(g, r, Px(5), on, _hoverView == b);
+            Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
         Button(_rPdf, ViewButton.Pdf, "\uEA90", _icons);
         if (!_rTags.IsEmpty && _editor!.FilterTags.Count is var chosen)
         {
-            var mark = _rTags;
+            var mark = _rTags with { Width = _btn };
+            Button(_rTags, ViewButton.Tags, "\uE8EC", _icons, chosen > 0, mark);
             if (chosen > 0)
-            {
-                Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), _rTags, Px(5));
-                mark.Width = _btn;
                 TextRenderer.DrawText(g, chosen.ToString(), _small, Rectangle.FromLTRB(mark.Right - Px(4), _rTags.Top, _rTags.Right, _rTags.Bottom), p.AccentText, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
-            }
-            else if (_hoverView == ViewButton.Tags) Gfx.FillRound(g, p.Hover, _rTags, Px(5));
-            Gfx.Glyph(g, "\uE8EC", _icons, mark, chosen > 0 ? p.AccentText : p.Text);
         }
         Button(_rEdit, ViewButton.Edit, "\uE70F", _icons, _editor?.Edits == true);
         Button(_rFind, ViewButton.Find, "\uE721", _icons, _editor?.Finds == true);
@@ -382,9 +375,7 @@ internal sealed partial class PaneView
     {
         var on = ViewButtonAt(at);
         int level = LevelAt(at);
-        if (on == _hoverView && level == _hoverLevel) return;
-        (_hoverView, _hoverLevel) = (on, level);
-        _tipText = on switch
+        SayTip(on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
@@ -399,8 +390,9 @@ internal sealed partial class PaneView
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",
             ViewButton.Level => OutlineBar.Tip(level),
             _ => "",
-        };
-        _tip.Hide(this); _tip.SetToolTip(this, _tipText.Length > 0 ? _tipText : null);
+        });      // (also where the mouse stays: what the button does may have changed)
+        if (on == _hoverView && level == _hoverLevel) return;
+        (_hoverView, _hoverLevel) = (on, level);
         Invalidate();
     }
 }

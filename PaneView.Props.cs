@@ -10,7 +10,7 @@ internal sealed partial class PaneView
 
     private Rectangle _rProps;               // where the status line shows the properties (empty: it shows something else)
     private string _propsTip = "";           // the tooltip of a cut off line, else ""
-    private bool _propsClick, _hoverProps;
+    private bool _propsClick;
 
     // Called by DrawStatus with what it draws there: text "" = not the properties.
     private void PlaceProps(Graphics g, string text, Rectangle room)
@@ -25,7 +25,7 @@ internal sealed partial class PaneView
         }
         if (tip == _propsTip) return;
         _propsTip = tip;
-        if (_hoverProps && IsHandleCreated) BeginInvoke(() => { if (_hoverProps) UpdateTip(-1, 0); });      // (the cursor moved by keys, or Windows' part arrived, under a resting mouse)
+        if (_hover.Part == Part.Props && IsHandleCreated) BeginInvoke(() => { if (_hover.Part == Part.Props) SayTip(TipOf(_hover), 30000); });      // (the cursor moved by keys, or Windows' part arrived, under a resting mouse)
     }
 
     // The line for the cursor item, or "" when there is none to describe (a drive, a new folder, an empty list). Windows' part arrives a moment later (Invalidate).

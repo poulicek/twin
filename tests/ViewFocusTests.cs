@@ -83,6 +83,11 @@ public class ViewFocusTests
         nint at = 200 << 16 | 200;
         UiThread.SendMessageW(r.Handle, 0x204 /* WM_RBUTTONDOWN */, 2, at); UiThread.SendMessageW(r.Handle, 0x205, 0, at);
         CollectionAssert.AreEqual(new[] { (l, true) }, menus);
+        // closed by its ×: the caption of that button does not stay with the list under it
+        string Tip() => (string)typeof(PaneView).GetField("_tipText", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!;
+        var close = (Rectangle)typeof(PaneView).GetField("_rClose", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!;
+        r.DebugClick(close.X + 5, close.Y + 5);
+        Assert.IsFalse(r.ShowsOther); Assert.AreEqual("", Tip());
     });
 
     [TestMethod] public void F3_activates_the_text_without_editing_F2_edits_and_Esc_goes_back_step_by_step() => WithPanels((l, r, dir) =>

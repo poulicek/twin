@@ -41,9 +41,9 @@ internal sealed partial class PaneView
         Gfx.StrokeRound(g, Active ? Theme.Blend(p.Stroke, p.Accent, 0.55) : p.Stroke, card, _radius);
     }
 
-    private void DrawNav(Graphics g, Palette p, Rectangle r, string glyph, bool enabled, int idx, double alpha = 1)
+    private void DrawNav(Graphics g, Palette p, Rectangle r, string glyph, bool enabled, Part part, double alpha = 1)
     {
-        if (idx == _hoverBtn && enabled && alpha >= 0.99) Gfx.FillRound(g, p.Hover, r, Px(5));
+        if (part == _hover.Part && enabled && alpha >= 0.99) Gfx.FillRound(g, p.Hover, r, Px(5));
         var col = enabled ? p.Text : Theme.Blend(p.Dim, p.Back, 0.55);
         if (alpha < 0.99) col = Color.FromArgb((int)(255 * alpha), col);
         Gfx.Glyph(g, glyph, _icons, r, col);
@@ -51,13 +51,13 @@ internal sealed partial class PaneView
 
     private void DrawBar(Graphics g, Palette p)
     {
-        if (!Covered) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, 0);
-        if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, 1, _fwdT * _fwdT);
+        if (!Covered) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
+        if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
         if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
         {
-            DrawNav(g, p, _rView, ViewGlyph, true, 3, _viewT * _viewT);
+            DrawNav(g, p, _rView, ViewGlyph, true, Part.View, _viewT * _viewT);
         }
         var box = _rAddr;
         Gfx.FillRound(g, p.Field, box, Px(6));
@@ -88,9 +88,9 @@ internal sealed partial class PaneView
 
         // right end of the address bar: the copy-path button while the mouse is over the bar, else a house for the home folder or a filled star for a favourite
         if (Narrow) return;      // (no room for it)
-        if (_path.Length > 0 && _hoverAddr)
+        if (_path.Length > 0 && _hover.Address)
         {
-            if (_hoverIcon == 1) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
+            if (_hover.Part == Part.Copy) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rCopy, -Px(1), -Px(4)), Px(4));
             Gfx.Glyph(g, "", _icons, _rCopy, p.Text);
         }
         else if (_path.Length > 0 && IsHomePath?.Invoke(_path) == true) Gfx.Glyph(g, "\uE80F", _icons, _rCopy, p.AccentText);      // the home folder: a house
@@ -129,7 +129,7 @@ internal sealed partial class PaneView
         const TextFormatFlags keepClip = TextFormatFlags.PreserveGraphicsClipping;
         const TextFormatFlags glyphF = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
-        if (live && _hoverBtn == 2) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
+        if (live && _hover.Part == Part.Places) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
         // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
         if (all ? wiping : mode != 2)
         {
@@ -147,7 +147,7 @@ internal sealed partial class PaneView
         if (Narrow && limit - left < Px(24)) return;      // (beside the view button in the narrowest panel: no room for a letter)
         if (row.CutX >= 0 && mode != 2)
         {
-            if (live && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, cut, Px(4));
+            if (live && _hover.IsCrumb(_crumbs.Count)) Gfx.FillRound(g, p.Hover, cut, Px(4));
             Gfx.Glyph(g, "\uE712", _icons, cut, p.Dim);
             if (live) _crumbs.Add((cut, parts[start - 1].Path, Native.Plain(parts[start - 1].Path)));
         }
@@ -163,7 +163,7 @@ internal sealed partial class PaneView
             if (moves) g.SetClip(shown, CombineMode.Intersect);
             if (i > start) TextRenderer.DrawText(g, "\uE76C", _iconsSmall, new Rectangle(rs[i].X - sep, cy, sep, ch), p.Dim, glyphF | keepClip);
             var r = rs[i];
-            if (live && !moves && _crumbs.Count == _hoverCrumb) Gfx.FillRound(g, p.Hover, r, Px(4));
+            if (live && !moves && _hover.IsCrumb(_crumbs.Count)) Gfx.FillRound(g, p.Hover, r, Px(4));
             TextRenderer.DrawText(g, parts[i].Label, _font, Rectangle.Inflate(r, -pad, 0), c, Gfx.Cell | keepClip);
             g.Restore(st);
             if (live) _crumbs.Add((r, parts[i].Path, r.Width < widths[i] ? parts[i].Label : ""));
@@ -184,15 +184,16 @@ internal sealed partial class PaneView
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
-        void H(string t, int x, int w, string key)              // titles are always left-aligned
+        void H(string t, int x, int w, Col col)              // titles are always left-aligned
         {
             if (w <= Px(14)) return;
-            if (key.Length > 0 && t == _hoverHdr) Gfx.FillRound(g, p.Hover, new Rectangle(x + Px(2), y + Px(4), w - Px(4), _hdrH - Px(8)), Px(4));
+            var key = ColumnSet.SortKey(col);
+            if (_hover.IsHeader(col)) Gfx.FillRound(g, p.Hover, new Rectangle(x + Px(2), y + Px(4), w - Px(4), _hdrH - Px(8)), Px(4));
             bool sorted = SortKey == key && key.Length > 0;
-            var col = sorted ? p.Text : p.HeaderText;
+            var ink = sorted ? p.Text : p.HeaderText;
             int arrow = sorted ? Px(14) : 0;
             var r = new Rectangle(x + Px(6), y, Math.Max(0, w - Px(12) - arrow), _hdrH);
-            TextRenderer.DrawText(g, t, _small, r, col, Gfx.Cell);
+            TextRenderer.DrawText(g, t, _small, r, ink, Gfx.Cell);
             if (sorted)
             {
                 int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
@@ -200,16 +201,16 @@ internal sealed partial class PaneView
                 Gfx.Glyph(g, SortDesc ? "" : "", _iconsSmall, new Rectangle(ax, y, Px(12), _hdrH), p.HeaderText);
             }
         }
-        H("Name", Px(26), _xNameEnd - Px(26), "name");
-        if (ShowStatus) H("Status", _xStatus, _wStatus, "");
-        if (ShowGit) H("Git", _xGit, _wGit, "");
-        if (ShowPath) H("Path", _xPath, _wPath, "");
-        if (ShowExt) H("Ext", _xExt, _wExt, "ext");
-        if (ShowSize) H("Size", _xSize, _wSize, "size");
-        if (ShowBytes) H("Bytes", _xBytes, _wBytes, "size");
-        if (ShowDate) H("Date", _xDate, _wDate, "date");
-        if (ShowTime) H("Time", _xTime, _wTime, "date");
-        if (ShowAttr) H("Attr", _xAttr, _wAttr, "");
+        H("Name", Px(26), _xNameEnd - Px(26), 0);
+        if (ShowStatus) H("Status", _xStatus, _wStatus, Col.Status);
+        if (ShowGit) H("Git", _xGit, _wGit, Col.Git);
+        if (ShowPath) H("Path", _xPath, _wPath, Col.Path);
+        if (ShowExt) H("Ext", _xExt, _wExt, Col.Ext);
+        if (ShowSize) H("Size", _xSize, _wSize, Col.Size);
+        if (ShowBytes) H("Bytes", _xBytes, _wBytes, Col.Bytes);
+        if (ShowDate) H("Date", _xDate, _wDate, Col.Date);
+        if (ShowTime) H("Time", _xTime, _wTime, Col.Time);
+        if (ShowAttr) H("Attr", _xAttr, _wAttr, Col.Attr);
     }
 
     private void DrawRows(Graphics g, Palette p, Rectangle clip)
@@ -230,7 +231,7 @@ internal sealed partial class PaneView
         }
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
-        if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
+        if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         DrawPreview(g, p);
         g.Restore(st);
     }
@@ -392,7 +393,7 @@ internal sealed partial class PaneView
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);
         PlaceProps(g, isProps ? text : "", room);
-        if (_hoverProps && _propsClick) { Gfx.FillRound(g, p.Hover, _rProps, Px(4)); col = p.Text; }
+        if (_hover.Part == Part.Props && _propsClick) { Gfx.FillRound(g, p.Hover, _rProps, Px(4)); col = p.Text; }
         TextRenderer.DrawText(g, text, _small, room, col, Gfx.Cell);
     }
 }

@@ -228,10 +228,9 @@ internal sealed partial class PaneView
         string[] glyph = { "\uE8B7", "\uE8A5" };
         for (int i = 0; i < _rOpt.Length && !_rOpt[i].IsEmpty; i++)      // (a narrow bar has them only while the box is open and wide enough)
         {
-            var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4));
-            if (on[i]) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
-            else if (_hoverIcon == 11 + i) Gfx.FillRound(g, p.Hover, r, Px(4));
-            Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], on[i] ? p.AccentText : _hoverIcon == 11 + i ? p.Text : p.Dim);
+            var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4)); bool lit = _hover.Part == Part.Subfolders + i;
+            Gfx.Toggle(g, r, Px(4), on[i], lit);
+            Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], on[i] ? p.AccentText : lit ? p.Text : p.Dim);
         }
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }

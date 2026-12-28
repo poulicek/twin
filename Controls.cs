@@ -147,7 +147,7 @@ internal sealed class RoundButton : Control, IButtonControl
         g.Clear(p.Field);
         var r = new Rectangle(0, 0, Width, Height);
         bool lit = _hover && Enabled;
-        if (_on || lit) Gfx.FillRound(g, _on ? Theme.Blend(p.Field, p.Accent, 0.25) : p.Hover, r, (int)Math.Round(4 * DeviceDpi / 96f));
+        Gfx.Toggle(g, r, (int)Math.Round(4 * DeviceDpi / 96f), _on, lit);
         TextRenderer.DrawText(g, Text, Font, r, !Enabled ? Theme.Blend(p.Dim, p.Field, 0.55) : _on ? p.AccentText : lit ? p.Text : p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
     }
 

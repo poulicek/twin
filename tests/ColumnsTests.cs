@@ -69,4 +69,7 @@ public class ColumnsTests
         Assert.AreEqual(Native.FormatSize(5), ColumnSet.SizeText(Dir(-1, drive: true), false));
         Assert.AreEqual(Native.FormatSize(5), ColumnSet.SizeText(Dir(-1, drive: true), true));
     }
+
+    [TestMethod] public void A_header_sorts_by_what_its_column_shows() =>
+        CollectionAssert.AreEqual(new[] { "name", "ext", "size", "size", "date", "date", "", "", "" }, new Col[] { 0, Col.Ext, Col.Size, Col.Bytes, Col.Date, Col.Time, Col.Status, Col.Git, Col.Path }.Select(ColumnSet.SortKey).ToArray());
 }

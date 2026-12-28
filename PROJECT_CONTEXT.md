@@ -49,7 +49,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 - **One / two panels.** Ctrl+P is the user's choice (`TogglePanes`, saved); a window narrower than 800 px collapses on its own (not saved) and comes back from 860 px. Widening by hand also ends a chosen single panel, and that is saved; a maximized start keeps the choice (`PanelCount`). Narrow panels drop columns from the right (`WantedCols`). The view over the other panel names the folder above in its header when the cursor is on "..".
 - **System dialogs** are centred by `DialogCenter.cs`: cloaked when created, shown after their last move, otherwise they jump.
 - **DPI.** Layout is by hand from `DeviceDpi` (`Px`). Fonts are pixel-sized and rebuilt in `OnDpiChangedAfterParent`; never use `Control.Font` for them (WinForms rescales it) and never dispose a font a control still has (crash).
-- **Drawing.** Rounded shapes only through `Gfx.FillRound` / `StrokeRound` (`PixelOffsetMode.Half`, otherwise the lower and right edges are cut).
+- **Drawing.** Rounded shapes only through `Gfx.FillRound` / `StrokeRound` (`PixelOffsetMode.Half`, otherwise the lower and right edges are cut). A button that can be switched on gets its ground from `Gfx.Toggle`.
 
 ### Panel
 

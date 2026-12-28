@@ -221,15 +221,15 @@ internal sealed partial class PaneView
     }
 
     // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
-    private static readonly (string Text, string Id, string Key)[] Sorts = { ("Name", "Name", "name"), ("Type", "Ext", "ext"), ("Date", "Date", "date"), ("Size", "Size", "size") };
+    private static readonly (string Text, Col Col)[] Sorts = { ("Name", 0), ("Type", Col.Ext), ("Date", Col.Date), ("Size", Col.Size) };
 
-    // the segments (Id is the name of the list's column it stands for: the same click and hover code serves both)
-    private List<(string Text, string Id, string Key, Rectangle R)> TileChips()
+    // the segments (each stands for a column of the list: the same click and hover code serves both)
+    private List<(string Text, Col Col, Rectangle R)> TileChips()
     {
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int seg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, f).Width) + Px(13) + Px(18);      // one width for all: nothing moves when the order changes
         int h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
-        return Sorts.Select((t, i) => (t.Text, t.Id, t.Key, new Rectangle(x + i * seg, y, seg, h))).ToList();
+        return Sorts.Select((t, i) => (t.Text, t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
     private void DrawTileHeader(Graphics g, Palette p)
@@ -243,11 +243,10 @@ internal sealed partial class PaneView
         if (frame.Left - Px(10) - lw >= Px(12)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(frame.Left - Px(10) - lw, y, lw, _hdrH), p.Dim, Gfx.Cell);
         Gfx.FillRound(g, p.Field, frame, Px(5));
         Gfx.StrokeRound(g, p.Stroke, frame, Px(5));
-        foreach (var (t, id, k, r) in chips)
+        foreach (var (t, col, r) in chips)
         {
-            bool on = SortKey == k;
-            if (on) Gfx.FillRound(g, Theme.Blend(p.Field, p.Accent, 0.25), r, Px(4));
-            else if (id == _hoverHdr) Gfx.FillRound(g, p.Hover, r, Px(4));
+            bool on = SortKey == ColumnSet.SortKey(col);
+            Gfx.Toggle(g, r, Px(4), on, _hover.IsHeader(col));
             int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on ? Px(3) + Px(10) : 0;
             int sx = r.X + (r.Width - tw - aw) / 2;      // the name and its arrow, together in the middle
             TextRenderer.DrawText(g, t, _small, new Rectangle(sx, r.Y, tw + Px(1), r.Height), on ? p.AccentText : p.HeaderText, Gfx.Cell);
@@ -277,7 +276,7 @@ internal sealed partial class PaneView
         g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
-        if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hoverThumb ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
+        if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures or videos", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
