@@ -44,14 +44,24 @@ internal sealed class SavedPlaces(Settings s)
 
     // What was copied, pasted, dropped or picked (Ctrl+D) to be a favorite. Left out: what is one already, a preset folder, and a temporary copy (what
     // Copy in an archive puts on the clipboard: it is gone soon). Number: of the last one added; Why: said instead of the count.
-    public (int Added, int Number, string? Why) AddAll(IEnumerable<(string Path, bool IsDir)> items, Func<string, bool> preset, TempCopies temp, string? name = null, PanelView view = PanelView.List)
+    public (int Added, int Number, string? Why) AddAll(IReadOnlyList<(string Path, bool IsDir)> items, Func<string, bool> preset, TempCopies temp, string? name = null, PanelView view = PanelView.List)
     {
-        int added = 0, number = 0; string? why = null;
+        int number = 0; var offer = Offer(items, preset, temp);
+        foreach (var (path, isDir) in offer.New) number = Add(path, name, view, !isDir);
+        return (offer.New.Count, number, offer.Why);
+    }
+
+    // What Ctrl+D (and its row in the places menu) would do with these: favorites all of them = take them out, else add those that can be one; Why: what kept one out.
+    public readonly record struct Offered(bool Remove, List<(string Path, bool IsDir)> New, string? Why) { public bool Any => Remove || New.Count > 0; }
+    public Offered Offer(IReadOnlyList<(string Path, bool IsDir)> items, Func<string, bool> preset, TempCopies temp)
+    {
+        if (items.Count > 0 && items.All(i => IsFavorite(i.Path))) return new(true, [], null);
+        var add = new List<(string Path, bool IsDir)>(); string? why = null;
         foreach (var (path, isDir) in items)
             if (isDir && preset(path)) why = "A preset folder already has its own shortcut";
             else if (temp.Holds(path)) why = "A temporary copy cannot be a favorite";
-            else if (!IsFavorite(path)) { number = Add(path, name, view, !isDir); added++; }
-        return (added, number, why);
+            else if (!IsFavorite(path) && !add.Any(a => PaneLocation.Same(a.Path, path))) add.Add((path, isDir));
+        return new(false, add, why);
     }
 
     public void Rename(string path, string name) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) x.FavoriteNames[x.Favorites[i]] = name; });

@@ -132,7 +132,8 @@ internal sealed partial class MainForm
         foreach (var t in ShellNew.Items())
             if (!(marked.Count > 0 && t.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase)))
                 list.Add(new NewChoice { Label = string.Concat(t.Desc.Split(Path.GetInvalidFileNameChars())), Ext = t.Ext, Icon = t.Icon, Make = t.Create });
-        pane.BeginNewItem(list, NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
+        var (folders, files) = NamesUsed();
+        pane.BeginNewItem(list, folders, files);
     }
 
     // Right-click on a column header: choose which columns are shown (applies to both panels).

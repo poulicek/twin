@@ -52,8 +52,8 @@ internal sealed partial class MainForm
         if (aim.Count == 0 && cur.Length > 0) aim.Add((cur, true));
         if (aim.Count > 0 && !pane.InFavorites)
         {
-            bool saved = aim.All(i => _saved.IsFavorite(i.Path));
-            m.Add(saved ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), aim.Any(i => !i.IsDir || !IsPreset(i.Path)), icon: MenuGlyph(saved ? "\uE735" : "\uE734"));
+            var offer = _saved.Offer(aim, IsPreset, TempCopies.Default);
+            m.Add(Commands.Menu(offer.Remove ? "Remove from favorites" : "Add to favorites", Cmd.ToggleFavorite), () => ToggleFavorite(pane), offer.Any, icon: MenuGlyph(offer.Remove ? "\uE735" : "\uE734"));
         }
         if (cur.Length > 0 && !pane.InFavorites)      // last: what saves the folder that is shown
         {
