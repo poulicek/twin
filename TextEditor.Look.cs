@@ -41,6 +41,7 @@ internal sealed partial class TextEditor
         var lines = Lines();
         _marks.Follow(_linesOf);
         _folds.Follow(lines);
+        Outline();
         PlanThumbs(lines);
         int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) Reveal(_showing);

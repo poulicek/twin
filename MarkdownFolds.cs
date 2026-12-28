@@ -51,6 +51,30 @@ internal sealed class MarkdownFolds
         Work();
     }
 
+    // How many levels of list items a text has (0: no list).
+    public static int Levels(IReadOnlyList<MdLine> lines) => lines.Where(IsItem).Select(l => l.Depth + 1).DefaultIfEmpty(0).Max();
+
+    // So many levels of items are seen (0 = all): every item that has some under it is folded from the last level seen down.
+    public void Level(int level)
+    {
+        _folded = AtLevel(level);
+        Work();
+    }
+
+    private SortedSet<int> AtLevel(int level) => new(level <= 0 ? [] : Enumerable.Range(0, _lines.Count).Where(i => _lines[i].Depth >= level - 1 && Under(_lines, i) != null));
+
+    // Which level is what is seen: 0 = all, -1 = none of the levels (items folded one by one).
+    public int Shown
+    {
+        get
+        {
+            if (!Any) return 0;
+            for (int level = 1, most = Levels(_lines); level < most; level++)
+                if (By(AtLevel(level)).Select(b => b < 0).SequenceEqual(_by.Select(b => b < 0))) return level;
+            return -1;
+        }
+    }
+
     // Unfolds whatever hides the line. False: it was seen.
     public bool Show(int line)
     {
@@ -91,11 +115,14 @@ internal sealed class MarkdownFolds
         Work();
     }
 
-    private void Work()
+    private void Work() => _by = By(_folded);
+
+    private int[] By(SortedSet<int> folded)
     {
-        _by = new int[_lines.Count];
-        Array.Fill(_by, -1);
-        foreach (int i in _folded)
-            if (_by[i] < 0 && Under(_lines, i) is var (first, last)) Array.Fill(_by, i, first, last - first + 1);
+        var by = new int[_lines.Count];
+        Array.Fill(by, -1);
+        foreach (int i in folded)
+            if (by[i] < 0 && Under(_lines, i) is var (first, last)) Array.Fill(by, i, first, last - first + 1);
+        return by;
     }
 }

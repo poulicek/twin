@@ -56,6 +56,25 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tree);
 
+    [TestMethod] public void A_level_is_shown_by_its_key_while_reading_and_editing() => InWindow((editor, box) =>
+    {
+        int told = 0;
+        editor.StatusChanged += () => told++;
+        Assert.AreEqual(3, editor.OutlineLevels);
+        editor.EndEditing();
+        editor.ShowLevel(1);
+        Assert.AreEqual("a e end", Rows(box));
+        Assert.AreEqual(1, editor.ShownLevel);
+        Assert.IsTrue(told > 0, "the host draws the buttons anew");
+        editor.BeginEdit();
+        editor.ShowLevel(2);
+        Assert.AreEqual("a b d e f end", Rows(box));
+        editor.ShowLevel(0);
+        Assert.AreEqual("a b c d e f end", Rows(box));
+        Assert.AreEqual(Tree, box.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
+    }, Tree);
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();

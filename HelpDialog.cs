@@ -92,6 +92,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"),
                 ("Ctrl+1 … 9", "Editing: emoji (in place of a bullet)"),
                 ("Ctrl+Alt+1 … 3", "Editing Markdown: headings"),
+                ("Alt+Shift+1 … 9 · 0", "Lists: that many levels · all"),
                 ("Ctrl + click", "Editing: open the link (reading: a click)"),
                 ("Esc", "Back · close"),
             }),

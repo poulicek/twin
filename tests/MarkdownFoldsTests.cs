@@ -60,6 +60,39 @@ public class MarkdownFoldsTests
         Assert.AreEqual(hidden, Hidden(folds));
     }
 
+    [TestMethod]
+    public void A_level_folds_all_lists_from_it_down()
+    {
+        const string text = "- a\n  - b\n    - c\n- d\n\ntext\n\n1. e\n   1. f";
+        var folds = On(text);
+        Assert.AreEqual(3, MarkdownFolds.Levels(MarkdownStyle.Of(text)));
+        Assert.AreEqual(0, folds.Shown);
+        folds.Level(1);
+        Assert.AreEqual("1 2 8", Hidden(folds));
+        Assert.AreEqual(1, folds.Shown);
+        folds.Level(2);
+        Assert.AreEqual("2", Hidden(folds));
+        Assert.AreEqual(2, folds.Shown);
+        folds.Toggle(7);
+        Assert.AreEqual(-1, folds.Shown, "folded by hand");
+        folds.Level(0);
+        Assert.AreEqual("", Hidden(folds));
+    }
+
+    [TestMethod]
+    public void The_level_buttons_are_there_for_nested_lists_only()
+    {
+        Assert.AreEqual(0, MarkdownFolds.Levels(MarkdownStyle.Of("text")));
+        Assert.AreEqual("", string.Join(" ", OutlineBar.Cells(1)));
+        Assert.AreEqual("1 All", string.Join(" ", OutlineBar.Cells(2).Select(OutlineBar.Label)));
+        Assert.AreEqual("1 2 3 4 5 All", string.Join(" ", OutlineBar.Cells(7).Select(OutlineBar.Label)));
+        Assert.AreEqual(2, OutlineBar.LevelOf(Keys.Alt | Keys.Shift | Keys.D2));
+        Assert.AreEqual(0, OutlineBar.LevelOf(Keys.Alt | Keys.Shift | Keys.D0));
+        Assert.IsNull(OutlineBar.LevelOf(Keys.Control | Keys.Shift | Keys.D2));
+        Assert.IsNull(OutlineBar.LevelOf(Keys.Alt | Keys.Shift | Keys.A));
+        Assert.AreEqual((Jump.None, 2), Commands.JumpOf(Keys.Alt | Keys.Shift | Keys.D2, _ => false, false), "no jump of the window");
+    }
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

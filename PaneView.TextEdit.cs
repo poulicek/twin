@@ -141,7 +141,7 @@ internal sealed partial class PaneView
     {
         const string action = "Discard changes", dot = "   ·   ";
         int Wide(string s) => TextRenderer.MeasureText(g, s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
-        int left = Px(16), right = Width - Px(12), pad = Px(6), w = changed ? Wide(action) + 2 * pad : 0, between = changed ? Wide(dot) : 0;
+        int left = Px(16), right = Math.Min(Width - Px(12), room.Right - Px(4)), pad = Px(6), w = changed ? Wide(action) + 2 * pad : 0, between = changed ? Wide(dot) : 0;
         int wide = Math.Max(0, Math.Min(Wide(state) + Px(2), right - left - w - between));      // (a long reason is cut, the button stays)
         TextRenderer.DrawText(g, state, _small, new Rectangle(left, room.Y, wide, room.Height), p.Dim, Gfx.Cell);
         _rDiscard = changed ? new Rectangle(left + wide + between - pad, room.Y + Px(3), w, room.Height - Px(6)) : Rectangle.Empty;
