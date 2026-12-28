@@ -75,6 +75,17 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tree);
 
+    [TestMethod] public void Struck_items_are_folded_on_opening_and_when_struck() => InWindow((editor, box) =>
+    {
+        Assert.AreEqual("a c d e", Rows(box));
+        editor.BeginEdit();
+        int c = box.Text.IndexOf('c');
+        box.Select(c, 1); box.SelectedText = "~~c~~"; Wait(Task.Delay(50));
+        Assert.AreEqual("a c e", Rows(box));
+        box.Select(c, 5); box.SelectedText = "c"; Wait(Task.Delay(50));
+        Assert.AreEqual("a c d e", Rows(box));
+    }, "- ~~a~~\n  - b\n- c\n  - d\ne");
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();

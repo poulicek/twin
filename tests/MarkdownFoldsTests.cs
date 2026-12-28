@@ -93,6 +93,34 @@ public class MarkdownFoldsTests
         Assert.AreEqual((Jump.None, 2), Commands.JumpOf(Keys.Alt | Keys.Shift | Keys.D2, _ => false, false), "no jump of the window");
     }
 
+    [TestMethod]
+    [DataRow("- ~~a~~\n  - b", true)]
+    [DataRow("1. ~~a~~ ~~**b** [c](d)~~\n   - e", true)]
+    [DataRow("- ✅ **~~a~~**\n  - b", true)]
+    [DataRow("- ~~a~~\n  ~~more~~\n  - b", true)]
+    [DataRow("- ~~a~~\n  more\n  - b", false)]
+    [DataRow("- ~~a~~ b\n  - c", false)]
+    [DataRow("- a\n  - ~~b~~", false)]
+    [DataRow("- \n  - b", false)]
+    public void An_item_is_struck_when_all_its_words_are(string text, bool struck) => Assert.AreEqual(struck, MarkdownFolds.Struck(MarkdownStyle.Of(text), 0));
+
+    [TestMethod]
+    public void A_struck_item_is_folded_when_the_text_comes_and_when_it_is_struck()
+    {
+        var folds = On("- ~~a~~\n  - b\n- c\n  - d\n- ~~e~~");
+        Assert.AreEqual("1", Hidden(folds));
+        void Now(string text, string hidden, string why = "") { folds.Follow(MarkdownStyle.Of(text)); Assert.AreEqual(hidden, Hidden(folds), why); }
+        Now("- ~~a~~\n  - b\n- ~~c~~\n  - d\n- ~~e~~", "1 3");
+        folds.Toggle(0);
+        Now("- ~~a~~\n  - b!\n- ~~c~~\n  - d\n- ~~e~~", "3", "unfolded by hand it stays so");
+        Now("new\n- ~~a~~\n  - b!\n- ~~c~~\n  - d\n- ~~e~~", "4", "also with a line put in above");
+        Now("new\n- ~~a~~\n  - b!\n- c\n  - d\n- ~~e~~", "", "struck no more: unfolded");
+        Now("new\n- ~~a~~\n  - b!\n- c\n  - d\n- ~~e~~\n  - f", "", "an item struck before it had any under it is not folded under the typing");
+        folds.Toggle(3);
+        Now("new\n- ~~a~~\n  - b!\n- ~~c~~\n  - d\n- ~~e~~\n  - f", "4");
+        Now("new\n- ~~a~~\n  - b!\n- c\n  - d\n- ~~e~~\n  - f", "4", "folded by hand: stays");
+    }
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

@@ -1,13 +1,16 @@
 namespace Twin;
 
 // Which list items of a text are folded, and so which lines are not seen: from the first item under a folded one to the last line of its branch. The item's
-// own further lines stay. It is a state of the view, never of the file; it goes with its item when the text changes. Pure; TextEditor hides the lines
+// own further lines stay. An item all of whose words are struck through (~~done~~) is folded by itself when the text comes and when it becomes struck; unfolded
+// by hand it stays so, and no longer struck it is unfolded again if nobody has touched its fold. It is a state of the view, never of the file; it goes with its item when the text changes. Pure; TextEditor hides the lines
 // (TextEditor.Folds). Tests: tests/MarkdownFoldsTests.cs.
 internal sealed class MarkdownFolds
 {
     private IReadOnlyList<MdLine> _lines = Array.Empty<MdLine>();
     private SortedSet<int> _folded = new();
     private int[] _by = Array.Empty<int>();      // of each line: the outermost folded item that hides it (-1: it is seen)
+    private SortedSet<int> _struck = new();      // the items struck through, with others under them or not (what is new here becomes folded)
+    private SortedSet<int> _auto = new();        // folded because they are struck
 
     public bool Any => _folded.Count > 0;
     public bool Folded(int line) => _folded.Contains(line);
@@ -38,8 +41,28 @@ internal sealed class MarkdownFolds
 
     private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
 
+    // Are all the words of an item struck through, on its own lines (not those under it)? Its bullet, number and emoji are no words.
+    public static bool Struck(IReadOnlyList<MdLine> lines, int item)
+    {
+        if (!IsItem(lines[item])) return false;
+        bool some = false;
+        for (int i = item; i < lines.Count && (i == item || lines[i].Block == MdBlock.Continuation); i++)
+        {
+            var l = lines[i];
+            for (int at = i != item ? 0 : l.Sign?.End ?? MarkdownStyle.Item.Match(l.Text).Length; at < l.Text.Length; at++)
+            {
+                if (char.IsWhiteSpace(l.Text[at])) continue;
+                bool Has(MdLook look) => l.Runs.Any(r => at >= r.Start && at < r.Start + r.Length && (r.Look & look) != 0);
+                if (Has(MdLook.Strike)) some = true;
+                else if (!Has(MdLook.Mark)) return false;
+            }
+        }
+        return some;
+    }
+
     public void Toggle(int item)
     {
+        _auto.Remove(item);
         if (!_folded.Remove(item) && Under(_lines, item) != null) _folded.Add(item);
         Work();
     }
@@ -48,6 +71,7 @@ internal sealed class MarkdownFolds
     public void All(bool folded)
     {
         _folded = new(folded ? Enumerable.Range(0, _lines.Count).Where(i => Under(_lines, i) != null) : []);
+        _auto.Clear();
         Work();
     }
 
@@ -58,6 +82,7 @@ internal sealed class MarkdownFolds
     public void Level(int level)
     {
         _folded = AtLevel(level);
+        _auto.Clear();
         Work();
     }
 
@@ -79,39 +104,52 @@ internal sealed class MarkdownFolds
     public bool Show(int line)
     {
         if (!Hidden(line)) return false;
-        while (HiddenBy(line) is var by and >= 0) { _folded.Remove(by); Work(); }
+        while (HiddenBy(line) is var by and >= 0) { _folded.Remove(by); _auto.Remove(by); Work(); }
         return true;
     }
 
     // The text has changed: what was folded and is still there stays so. The lines between the same beginning and the same end are taken one by one when
-    // there are as many as before (typing, levels, numbers), else those with the same words.
+    // there are as many as before (typing, levels, numbers), else those with the same words. Then what has become struck through is folded, and what was
+    // folded for that and is struck no more unfolded.
     public void Follow(IReadOnlyList<MdLine> lines)
     {
         if (ReferenceEquals(lines, _lines)) return;
         var old = _lines;
         _lines = lines;
-        if (_folded.Count > 0)
+        if (_folded.Count > 0 || _struck.Count > 0)
         {
             int head = 0, tail = 0, most = Math.Min(old.Count, lines.Count);
             while (head < most && old[head].Text == lines[head].Text) head++;
             while (tail < most - head && old[^(tail + 1)].Text == lines[^(tail + 1)].Text) tail++;
-            int by = lines.Count - old.Count, from = head;
-            var now = new SortedSet<int>();
-            foreach (int i in _folded)
+            int by = lines.Count - old.Count;
+            static string Words(MdLine l) => MarkdownStyle.Item.Replace(l.Text, "").Trim();      // (a number changes with what is put in above)
+            SortedSet<int> Moved(SortedSet<int> items)
             {
-                int to = i;
-                if (i >= old.Count - tail) to = i + by;
-                else if (i >= head && by != 0)
+                var now = new SortedSet<int>();
+                int from = head;
+                foreach (int i in items)
                 {
-                    to = from;
-                    while (to < lines.Count - tail && lines[to].Text.Trim() != old[i].Text.Trim()) to++;
-                    if (to >= lines.Count - tail) continue;
-                    from = to + 1;
+                    int to = i;
+                    if (i >= old.Count - tail) to = i + by;
+                    else if (i >= head && by != 0)
+                    {
+                        to = from;
+                        while (to < lines.Count - tail && Words(lines[to]) != Words(old[i])) to++;
+                        if (to >= lines.Count - tail) continue;
+                        from = to + 1;
+                    }
+                    if (to >= 0 && to < lines.Count && IsItem(lines[to])) now.Add(to);
                 }
-                if (Under(lines, to) != null) now.Add(to);
+                return now;
             }
-            _folded = now;
+            (_folded, _auto, _struck) = (Moved(_folded), Moved(_auto), Moved(_struck));
+            _folded.RemoveWhere(i => Under(lines, i) == null);
         }
+        var struck = new SortedSet<int>(Enumerable.Range(0, lines.Count).Where(i => Struck(lines, i)));
+        foreach (int i in struck.Where(i => !_struck.Contains(i) && !_folded.Contains(i) && Under(lines, i) != null)) { _folded.Add(i); _auto.Add(i); }
+        foreach (int i in _auto.Where(i => !struck.Contains(i))) _folded.Remove(i);
+        _auto.IntersectWith(_folded);
+        _struck = struck;
         Work();
     }
 
