@@ -102,8 +102,8 @@ internal sealed partial class TextEditor
     }
 
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
-    // Of a row of letters so high (pixels at 96 DPI): what their own font takes, 1.2 times; in twentieths of a point.
-    private static int RowTwips(float size) => (int)(size * 1.6f) * 15;
+    // Of a row of letters so high (pixels at 96 DPI): what their own font takes, 1.32 times; in twentieths of a point.
+    private static int RowTwips(float size) => (int)(size * 1.76f) * 15;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
 
     // While the look is put on, what the box reports is neither typing nor the cursor moving.

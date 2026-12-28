@@ -475,12 +475,13 @@ internal sealed partial class TextEditor : Control
             if (ReadOnly) Caret();      // (after every message: many make the box show its cursor again, filling it most of all)
         }
 
-        // Lines 1.2 apart, the whole text.
+        // Lines 1.3 apart, the whole text (in twentieths of a line).
+        private const int Apart = 26;
         // The selected line gets exactly this height, in twentieths of a point; 0: the ordinary one.
         // `bare`: and no room around it.
         public void LineHeight(int twips, bool bare)
         {
-            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = bare ? 0x1C0u /* with space before and after */ : 0x100u, LineSpacingRule = (byte)(twips > 0 ? 4 : 5), LineSpacing = twips > 0 ? twips : 24 };
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = bare ? 0x1C0u /* with space before and after */ : 0x100u, LineSpacingRule = (byte)(twips > 0 ? 4 : 5), LineSpacing = twips > 0 ? twips : Apart };
             SendMessagePara(Handle, 0x447, 0, ref f);
         }
 
@@ -512,7 +513,7 @@ internal sealed partial class TextEditor : Control
 
         public void SpaceLines()
         {
-            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 5 /* in twentieths of a line */, LineSpacing = 24 };
+            var f = new ParaFormat { Size = Marshal.SizeOf<ParaFormat>(), Mask = 0x100 /* PFM_LINESPACING */, LineSpacingRule = 5 /* in twentieths of a line */, LineSpacing = Apart };
             SelectAll();
             SendMessagePara(Handle, 0x447 /* EM_SETPARAFORMAT */, 0, ref f);
         }

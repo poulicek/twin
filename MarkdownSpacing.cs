@@ -7,7 +7,7 @@ namespace Twin;
 // sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
-    public const int Space = 8, Add = 24;      // at 96 DPI and 100 %
+    public const int Space = 9, Add = 26;      // at 96 DPI and 100 %
 
     // The "+" where a list or sub-list ends: a new item beside Item; it stands below line Under. Where several levels end together there is one, of the
     // item right before it.
