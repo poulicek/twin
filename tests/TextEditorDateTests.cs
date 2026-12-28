@@ -46,6 +46,20 @@ public partial class TextEditorTests
         finally { TextEditor.ShowCalendar = was; }
     }, "from 5. 3. 2026 on\r\n", ".md");
 
+    [TestMethod] public void A_new_date_goes_to_the_cursor_written_as_the_others() => OnItsThread((editor, _) =>
+    {
+        var was = TextEditor.ShowCalendar;
+        try
+        {
+            TextEditor.ShowCalendar = (_, _, day, pick) => { Assert.AreEqual(DateTime.Today, day); pick(new DateTime(2027, 11, 7)); };
+            editor.Input.Select(editor.Input.Text.IndexOf("x", StringComparison.Ordinal), 1);
+            editor.InsertDate();
+            Assert.AreEqual("2026-03-05 and 2027-11-07 here\n", editor.Input.Text);
+            Assert.AreEqual("2026-03-05 and 2027-11-07".Length, editor.Input.SelectionStart);
+        }
+        finally { TextEditor.ShowCalendar = was; }
+    }, "2026-03-05 and x here\n", ".md");
+
     [TestMethod] public void The_calendar_picks_with_Enter_and_closes_with_Escape() => OnItsThread((_, _) =>
     {
         using var days = new DatePopup.Days();

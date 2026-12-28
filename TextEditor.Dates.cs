@@ -1,7 +1,7 @@
 namespace Twin;
 
 // TextEditor: the dates of the text (TextDates) are underlined, while reading and while editing (TextEditor.Look). While editing a click on one opens a
-// calendar (DatePopup) and the day picked there is written in its place, the way it was written. Tests: tests/TextEditorDateTests.cs.
+// calendar (DatePopup) and the day picked there is written in its place, the way it was written. A new one is put in by the menu of Ctrl+Down. Tests: tests/TextEditorDateTests.cs.
 internal sealed partial class TextEditor
 {
     // the box whose keys the calendar takes and gives back, where it stands (screen), the day it starts on, what is done with the one picked
@@ -41,6 +41,15 @@ internal sealed partial class TextEditor
         if (!Writable || date.Start + date.Length > _box.TextLength) return;
         var was = _box.Text.Substring(date.Start, date.Length);
         Calendar(date.Start, date.Day, day => PutDate(date.Start, was, TextDates.Write(day, date.Form)));
+    }
+
+    // A day picked from the calendar is put in where the cursor is (instead of what is selected), written as the text's other dates are.
+    internal void InsertDate()
+    {
+        if (!Writable) return;
+        int at = _box.SelectionStart;
+        var was = _box.Text.Substring(at, _box.SelectionLength);
+        Calendar(at, DateTime.Today, day => PutDate(at, was, TextDates.New(Lines(), day, System.Globalization.CultureInfo.CurrentCulture)));
     }
 
     // The calendar under the place `at`.

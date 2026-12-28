@@ -87,6 +87,9 @@ internal static class EmojiMarks
     public static bool Starts(IReadOnlyList<MdLine> lines, int caret) =>
         lines.LastOrDefault(x => x.Start <= caret) is { Block: MdBlock.Text } l && caret == l.Start + l.Text.Length - l.Text.TrimStart().Length;
 
+    // The menu offers lists and their marks only there: at the start of an item's words or of a line of plain words.
+    public static bool Lists(IReadOnlyList<MdLine> lines, int caret) => At(lines, caret) != null || Starts(lines, caret);
+
     // Such a line made a bulleted item, with the emoji (or Bullet).
     public static MdChange? Begin(string text, int caret, string emoji)
     {
