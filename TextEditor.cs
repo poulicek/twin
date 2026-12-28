@@ -335,10 +335,9 @@ internal sealed partial class TextEditor : Control
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = TextTop, height = Math.Max(0, Height - top - Px(8));
+        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = BarHeight, height = Math.Max(0, Height - top - Px(8));
         if (_find != null) { _find.Corner = _corner.Width; _find.SetBounds(0, 0, Width, _find.Height); }
         CutHead();
-        if (_tagBar != null) _tagBar.SetBounds(0, BarHeight, Width, Px(32));
         // the clip is narrowed before the box is resized and widened after it, never the other way: its own scroll bar would be seen for a frame or so
         var seen = new Rectangle(0, 0, width, height);
         Clip(Rectangle.Intersect(_clip, seen));

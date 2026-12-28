@@ -6,7 +6,7 @@ internal sealed partial class TextEditor
     private bool _hoverThumb;
     private int _grab = -1;      // where in the thumb it is held (-1 = it is not)
 
-    private Rectangle Strip => new(Width - Px(12), TextTop, Px(12), Height - TextTop);
+    private Rectangle Strip => new(Width - Px(12), BarHeight, Px(12), Height - BarHeight);
 
     internal Rectangle Thumb()
     {

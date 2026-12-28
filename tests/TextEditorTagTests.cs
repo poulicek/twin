@@ -14,7 +14,7 @@ public partial class TextEditorTests
             SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
             Wait(Task.Delay(30));
         }
-        Assert.IsNotNull(editor.Tags);
+        CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.TagNames.ToList());
         editor.EndEditing();
         Press("#x");
         CollectionAssert.AreEqual(new[] { "#x" }, editor.FilterTags.ToList());

@@ -1,21 +1,16 @@
 namespace Twin;
 
-// TextEditor: tags (MarkdownTags) stand on a colour of their own; a click on one, while reading and while editing, shows only the lines with it
-// (MarkdownFilter), another one adds its lines, the same one again takes them away. The bar above the text (TagBar) lists the text's tags. Esc clears the
-// filter before it means anything else. While filtered the folds are not applied, and no change may take an unseen line with it.
+// TextEditor: tags (MarkdownTags) stand in colour; a click on one, while reading and while editing, shows only the lines with it (MarkdownFilter),
+// another one adds its lines, the same one again takes them away. The host's header has a button with a menu of the text's tags (ShowTagMenu). Esc clears
+// the filter before it means anything else. While filtered the folds are not applied, and no change may take an unseen line with it.
 internal sealed partial class TextEditor
 {
     private readonly MarkdownFilter _filter = new();
-    private TagBar? _tagBar;
-    private int _tagsHeight;      // of the bar (0: not there)
+    private List<string> _tagNames = new();      // of the text, and those chosen
 
     internal bool Filtered => _filter.On;
-    internal IReadOnlyList<string> FilterTags => _filter.Tags;
-    internal Control? Tags => _tagsHeight > 0 ? _tagBar : null;
-
-    private int TextTop => BarHeight + _tagsHeight;
-
-    private static Color TagBack => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.16);
+    public IReadOnlyList<string> FilterTags => _filter.Tags;
+    public IReadOnlyList<string> TagNames => _tagNames;
 
     // Not seen: filtered out, or else folded.
     private bool Hidden(int line) => _filter.On ? _filter.Hidden(line) : _folds.Hidden(line);
@@ -28,23 +23,27 @@ internal sealed partial class TextEditor
         _filter.Follow(lines, _filter.On && lines.Count > 0 ? LineAt(lines, _box.SelectionStart) : -1);
     }
 
-    // The bar is there when the text has tags or is filtered.
+    // The host is told when its button is to come, go or look another way.
     private void UpdateTags()
     {
         var tags = _markdown && !_loading ? MarkdownTags.All(Lines(), _filter.Tags) : new();
-        if (tags.Count > 0 && _tagBar == null)
+        if (tags.SequenceEqual(_tagNames)) return;
+        _tagNames = tags;
+        StatusChanged?.Invoke();
+    }
+
+    // The text's tags with a check at the chosen ones; a pick adds or takes one.
+    public void ShowTagMenu(Point screen)
+    {
+        using var menu = new NativeMenu();
+        foreach (var tag in _tagNames)
         {
-            _tagBar = new TagBar();
-            _tagBar.Picked += ToggleTag;
-            _tagBar.Cleared += () => { ClearFilter(); _box.Focus(); };
-            Controls.Add(_tagBar);
+            var name = tag;
+            menu.Add(name, () => { ToggleTag(name); _box.Focus(); }, isChecked: _filter.Chosen(name));
         }
-        _tagBar?.Set(tags, _filter.Tags);
-        int height = tags.Count > 0 ? Px(32) : 0;
-        if (height == _tagsHeight) return;
-        _tagsHeight = height;
-        _tagBar!.Visible = height > 0;
-        PerformLayout(); Invalidate();
+        menu.AddSeparator();
+        menu.Add("Clear filter\tEsc", () => { ClearFilter(); _box.Focus(); }, _filter.On);
+        menu.Show(FindForm()?.Handle ?? Handle, screen);
     }
 
     internal void ToggleTag(string tag)
@@ -166,6 +165,8 @@ internal sealed partial class TextEditor
         if (!_filter.On || _making || _undoing || was != _linesOf || !ReferenceEquals(before, _lines) || !IsHandleCreated) return;
         if (!MarkdownFilter.Keeps(was, n => _filter.Hidden(n), 0, was.Length, now)) BeginInvoke(() => { UndoRedo(_box.Undo); Say("That would change hidden lines: clear the filter (Esc) first"); });
     }
+
+    private static Color TagBack => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.16);
 
     // The tags of a painted line.
     private void PaintTags(MdLine l)
