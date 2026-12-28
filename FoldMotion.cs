@@ -2,7 +2,7 @@ namespace Twin;
 
 // The frames of list items folding and unfolding: between the text as it was seen and as it is seen now, each line's row goes from where it stood to
 // where it stands, a row that goes away or comes shrinking to nothing or growing from it, its lower part first seen (it slides out from under the one
-// above). Pure; TextEditor takes the two pictures and draws (TextEditor.Glide). Tests: tests/FoldMotionTests.cs.
+// above). One seen in both keeps its words where its top is, also when the room below them changes (that of a branch goes to the folded item). Pure; TextEditor takes the two pictures and draws (TextEditor.Glide). Tests: tests/FoldMotionTests.cs.
 internal static class FoldMotion
 {
     public const int Lasts = 150;      // milliseconds
@@ -29,7 +29,11 @@ internal static class FoldMotion
             if (height <= 0 || top >= view || top + height <= 0) continue;
             // (the new picture has it where it is seen there, else only the old one does)
             bool fresh = now.Bottom > now.Top && now.Top < view && now.Bottom > 0;
-            pieces.Add(new(fresh, (fresh ? now : was).Bottom - height, top, height));
+            var (seen, other) = fresh ? (now, was) : (was, now);
+            if (was.Bottom <= was.Top || now.Bottom <= now.Top) { pieces.Add(new(fresh, seen.Bottom - height, top, height)); continue; }
+            int has = seen.Bottom - seen.Top;
+            pieces.Add(new(fresh, seen.Top, top, Math.Min(height, has)));
+            if (height > has) pieces.Add(new(!fresh, other.Top + has, top + has, height - has));
         }
         return pieces;
     }

@@ -55,6 +55,14 @@ public partial class TextEditorTests
         Assert.AreEqual("ax b cy d plainx new end", Rows(box));
     }, Tagged);
 
+    // The mouse comes over a row of the offered tags, or leaves them (null).
+    private static void MouseOverOffer(TextEditor editor, int? row)
+    {
+        var list = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "TagList");
+        int y = (MenuLook.Pad + MenuLook.Row * (row ?? 0) + MenuLook.Row / 2) * list.DeviceDpi / 96;
+        SendMessageW(list.Handle, row == null ? 0x2A3 /* WM_MOUSELEAVE */ : 0x200, 0, y << 16 | list.Width / 2);
+    }
+
     [TestMethod] public void A_typed_tag_is_offered_the_texts_tags() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
@@ -63,8 +71,11 @@ public partial class TextEditorTests
         Type(" #");
         CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.Suggested.ToList());
         Press(editor, Keys.Down);
+        MouseOverOffer(editor, 0);
+        Assert.AreEqual(0, editor.SuggestedRow, "lit under the mouse");
+        MouseOverOffer(editor, null);
         Press(editor, Keys.Enter);
-        Assert.AreEqual(Tagged + " #y", box.Text);
+        Assert.AreEqual(Tagged + " #y", box.Text, "the mouse gone, the row of the keys again");
         Assert.AreEqual(0, editor.Suggested.Count);
         Type(" #");
         Press(editor, Keys.Escape);
@@ -85,6 +96,10 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.Suggested.Count, "before the #");
         To(tag + 1);
         CollectionAssert.AreEqual(new[] { "#abc", "#x" }, editor.Suggested.ToList());
+        MouseOverOffer(editor, 1);
+        Assert.AreEqual(1, editor.SuggestedRow);
+        MouseOverOffer(editor, null);
+        Assert.AreEqual(-1, editor.SuggestedRow, "no row stays lit");
         foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse((bool)typeof(TextEditor).GetMethod("SuggestKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [key])!, key.ToString());
         Press(editor, Keys.Escape);
         Assert.AreEqual(0, editor.Suggested.Count);
