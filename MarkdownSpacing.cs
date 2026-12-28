@@ -6,7 +6,7 @@ namespace Twin;
 // sets the room (TextEditor.Spacing). While editing, the room under each list is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
-    public const int Space = 5, Add = 20;      // at 96 DPI and 100 %
+    public const int Space = 8, Add = 24;      // at 96 DPI and 100 %
 
     // The "+" of a list: a new item like Item (its last one seen); it stands below line Under, or on the empty line Under where one follows the list.
     public readonly record struct Plus(int Item, int Under, bool OnEmpty);
