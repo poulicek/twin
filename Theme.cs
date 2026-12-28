@@ -96,6 +96,7 @@ internal static class Gfx
 internal static class MenuLook
 {
     public const int Row = 22, Pad = 3, Side = 6, TextAt = 14, Font = 12;      // at 96 DPI; Side: of the lit row; TextAt: of the words, from either edge (no check marks)
+    public const int Round = 3;      // the corners of the lit row, in pixels at any DPI (as Windows draws them)
 
     public static Color Back => Theme.Dark ? Color.FromArgb(0x2C, 0x2C, 0x2C) : Color.FromArgb(0xF9, 0xF9, 0xF9);
     public static Color Lit => Theme.Dark ? Color.FromArgb(0x35, 0x35, 0x35) : Color.FromArgb(0xF0, 0xF0, 0xF0);

@@ -27,7 +27,6 @@ internal sealed partial class TextEditor
             if (!_menuDue || !Writable || Math.Abs(p.X - _pressedAt.X) <= slack.Width / 2 && Math.Abs(p.Y - _pressedAt.Y) <= slack.Height / 2) return;
             _menuDue = false;
             var lines = Lines();
-            FollowHidden(lines);
             int item = LineAt(lines, _box.SelectionStart);
             var gaps = MarkdownMove.Gaps(lines, item);
             if (gaps.Count == 0) return;
@@ -87,19 +86,19 @@ internal sealed partial class TextEditor
         {
             int max = gap.Max;
             // behind lines that are folded away: beside the folded item or further out, not among what is unseen
-            if (gap.After >= 0 && _folds.HiddenBy(gap.After) is var by and >= 0)
+            if (gap.After >= 0 && Hidden(gap.After))
             {
-                if (_folds.Hidden(gap.Next)) continue;
-                max = Math.Max(gap.Min, Math.Min(max, _lines[by].Depth));
+                if (Hidden(gap.Next)) continue;
+                max = Math.Max(gap.Min, Math.Min(max, _lines[Math.Max(0, _view.At(gap.After))].Depth));
             }
-            else if (_folds.Hidden(gap.Next)) continue;
+            else if (Hidden(gap.Next)) continue;
             // (around where it is, both its upper and its lower edge)
             if (gap.After < drag.Item && gap.Next > last)
             {
                 Offer(gap, Top(drag.Item), max);
                 Offer(gap, Under(last), max);
             }
-            else Offer(gap, gap.After >= 0 && !_folds.Hidden(gap.After) ? Under(gap.After) : Top(Math.Min(gap.Next, _lines.Count - 1)), max);
+            else Offer(gap, gap.After >= 0 && !Hidden(gap.After) ? Under(gap.After) : Top(Math.Min(gap.Next, _lines.Count - 1)), max);
         }
         if (best is not var (to, at, most)) return;
         int level = Math.Clamp((int)Math.Round((drag.Mouse.X - zero) / (double)step), to.Min, most);

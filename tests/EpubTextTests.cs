@@ -2,6 +2,8 @@ using System.IO.Compression;
 using System.Text;
 using Twin;
 
+using static Twin.Tests.UiThread;
+
 namespace Twin.Tests;
 
 // An EPUB book as the Markdown the F3 view shows.

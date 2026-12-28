@@ -1,4 +1,5 @@
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -36,48 +37,6 @@ public partial class TextEditorTests
         Assert.AreEqual(1f, editor.Input.ZoomFactor, 0.01f);
         Assert.AreEqual(at100, X(editor, "two"));
     }, "| a longer cell | two |\n|---|---|\n| three | four |\n", ".md");
-
-    // The box wants a single-threaded apartment with a message loop, as in the window: the test pumps it while it waits.
-    private static void Wait(Task task)
-    {
-        var until = Environment.TickCount64 + 10_000;
-        while (!task.IsCompleted && Environment.TickCount64 < until) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
-        Assert.IsTrue(task.IsCompleted, "timed out");
-        task.GetAwaiter().GetResult();
-    }
-
-    // For what comes from the background: no longer than it takes.
-    private static void Until(Func<bool> done, string what)
-    {
-        for (var until = Environment.TickCount64 + 10_000; !done() && Environment.TickCount64 < until;) Wait(Task.Delay(5));
-        Assert.IsTrue(done(), what);
-    }
-
-    private static void OnItsThread(Action<TextEditor, string> test, string content, string ext = ".txt")
-    {
-        Exception? failed = null;
-        var thread = new Thread(() =>
-        {
-            // as under Application.Run: what is awaited goes on on this thread, also after DoEvents (which takes the context it installed away again)
-            System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall = false;
-            SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ext);
-            try
-            {
-                File.WriteAllText(path, content);
-                using var editor = new TextEditor();
-                Wait(editor.Open(path));
-                Assert.IsTrue(editor.Input.ReadOnly, "only read at first");
-                editor.BeginEdit();
-                try { test(editor, path); } catch (Exception ex) { failed = ex; }
-            }
-            catch (Exception ex) { failed ??= ex; }      // (the first one says why)
-            finally { File.Delete(path); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start(); thread.Join();
-        if (failed != null) Assert.Fail(failed.ToString());
-    }
 
     [TestMethod] public void Typing_is_saved_and_discarding_brings_the_file_back() => OnItsThread((editor, path) =>
     {
@@ -283,19 +242,19 @@ public partial class TextEditorTests
     {
         using var window = new Unseen { ClientSize = new Size(500, 307) };
         editor.Size = window.ClientSize;
-        window.Controls.Add(editor); window.Show(); editor.Input.Focus(); Wait(Task.Delay(50));
+        window.Controls.Add(editor); window.Show(); editor.Input.Focus(); Settle();
         Assert.IsTrue(CaretWatch.Shown, "one is there while editing");
-        editor.EndEditing(); Wait(Task.Delay(50));
+        editor.EndEditing(); Settle();
         Assert.IsFalse(CaretWatch.Shown);
         var other = path + ".md";
         var watch = new CaretWatch(); watch.AssignHandle(editor.Input.Handle);
         try
         {
             File.WriteAllText(other, "# other\n- file");
-            Wait(editor.Open(other)); Wait(Task.Delay(50));
-            Wait(editor.Open(path)); Wait(Task.Delay(50));
+            Wait(editor.Open(other)); Settle();
+            Wait(editor.Open(path)); Settle();
             Assert.AreEqual("", string.Join(" ", watch.Seen.Distinct()));
-            editor.BeginEdit(); Wait(Task.Delay(50));
+            editor.BeginEdit(); Settle();
             Assert.IsTrue(CaretWatch.Shown, "and again when it is edited");
         }
         finally { watch.ReleaseHandle(); File.Delete(other); }
@@ -307,7 +266,7 @@ public partial class TextEditorTests
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
         var box = editor.Input;
         box.Select(2, 1); box.SelectedText = "longer";
-        Wait(Task.Delay(100));
+        Settle();
         Assert.AreEqual("| longer\t| b\t|\n|---|---|\n| 1\t| 2\t|", box.Text);
         Assert.AreEqual(8, box.SelectionStart);
         // the columns stand under each other, whatever the letters are
@@ -317,7 +276,7 @@ public partial class TextEditorTests
         Assert.AreEqual("| longer | b   |\n|--------|-----|\n| 1      | 2   |", File.ReadAllText(path));
         editor.Table(TableCmd.RowBelow);
         Assert.AreEqual(4, box.Text.Split('\n').Length);
-        Wait(Task.Delay(100));
+        Settle();
         Assert.AreEqual(X("b"), X("2"));      // still, after a change made by a command
     }, "| a   | b   |\n|-----|-----|\n| 1   | 2   |", ".md");
 
@@ -326,26 +285,19 @@ public partial class TextEditorTests
         editor.Size = new Size(500, 300);
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
         var box = editor.Input;
-        Wait(Task.Delay(100));
+        Settle();
         var second = box.Text.Split('\n').Skip(1).Where((_, i) => i != 1).Select(row => box.GetPositionFromCharIndex(box.Text.IndexOf(row, StringComparison.Ordinal) + row.IndexOf('|', 3)).X).ToList();
         Assert.AreEqual(1, second.Distinct().Count(), string.Join(",", second));
         // and after a change made by a key or the menu
         box.Select(box.Text.LastIndexOf('|') - 1, 0);
         editor.Table(TableCmd.RowBelow);
-        Wait(Task.Delay(100));
+        Settle();
         var rows = box.Text.Split('\n').Select((row, i) => (row, i)).Where(r => r.i > 0 && r.i != 2).ToList();
         var after = rows.Select(r => box.GetPositionFromCharIndex(box.Text.Split('\n').Take(r.i).Sum(l => l.Length + 1) + r.row.IndexOf('|', 3)).X).ToList();
         Assert.AreEqual(4, after.Count);
         Assert.AreEqual(1, after.Distinct().Count(), string.Join(",", after));
         Assert.IsTrue(after[0] > box.GetPositionFromCharIndex(box.Text.IndexOf("name", StringComparison.Ordinal) + 3).X, "as wide as the words: " + after[0]);
     }, "- item\n  | name | qty |\n  |---|---|\n  | milk | 2 |\n  |   |   |", ".md");
-
-    private static void Press(TextEditor editor, Keys key)
-    {
-        var m = typeof(TextEditor).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        Assert.IsTrue((bool)m.Invoke(editor, new object[] { new Message(), key })!, key.ToString());
-        Wait(Task.Delay(40));
-    }
 
     [TestMethod] public void Shift_Tab_held_ends_at_the_start_of_the_line_and_Delete_takes_an_empty_table() => OnItsThread((editor, _) =>
     {
@@ -372,19 +324,12 @@ public partial class TextEditorTests
         var fields = Under(editor).OfType<FieldBox>().ToList();
         (fields[0].Text, fields[1].Text) = (what, with);
         Under(editor).OfType<RoundButton>().Single(b => b.Text == button).PerformClick();
-        Wait(Task.Delay(40));
+        Settle();
     }
 
     private static Color Back(TextEditor e, int at) { e.Input.Select(at, 1); return e.Input.SelectionBackColor; }
 
     private static int Top(TextEditor e) => e.Input.GetPositionFromCharIndex(0).Y;
-
-    private static void Click(TextEditor editor, int y)
-    {
-        SendMessage(editor.Input.Handle, 0x201 /* WM_LBUTTONDOWN */, 1, y << 16 | 40); SendMessage(editor.Input.Handle, 0x202, 0, y << 16 | 40);
-        Wait(Task.Delay(30));
-    }
-    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, nint l);
 
     // The wheel goes to the very end, whatever the height of the last line: a click on it has nothing to bring in sight.
     [TestMethod] [DataRow("The end")] [DataRow("# Heading")] [DataRow("---")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |\n")]
@@ -392,29 +337,25 @@ public partial class TextEditorTests
     {
         editor.Size = new Size(500, 307);
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.Input.Focus(); Wait(Task.Delay(30));
+        editor.Input.Focus(); Settle();
         for (int i = 0; i < 300; i++) editor.Wheel(-120);
         int top = Top(editor);
         Assert.IsTrue(top < -1000);
-        Click(editor, editor.Input.ClientSize.Height - 8);
+        UiThread.Click(editor.Input, new(40, editor.Input.ClientSize.Height - 8));
         Assert.IsTrue(editor.Input.SelectionStart > editor.Input.TextLength - 12, "the last line was clicked");
         Assert.AreEqual(top, Top(editor));
     }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
 
     // Numbered items' words, wrapped ones too, begin in the column of bulleted items' words, on every level.
-    [TestMethod] public void Numbers_and_bullets_share_the_words_column() => OnItsThread((editor, _) =>
+    [TestMethod] public void Numbers_and_bullets_share_the_words_column() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(300, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
         Point At(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal));
         foreach (var other in new[] { "one", "ten" }) Assert.AreEqual(At("plain").X, At(other).X, 1.01, other);
         Assert.AreEqual(At("under").X, At("deep").X, 1.01, "nested");
         int wrapped = box.Text.IndexOf("ten", StringComparison.Ordinal);
         while (box.GetPositionFromCharIndex(wrapped).Y == At("ten").Y) wrapped++;
         Assert.AreEqual(At("plain").X, box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
-    }, "- plain\n1. one\n10. ten " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n  - under\n  2. deep", ".md");
+    }, "- plain\n1. one\n10. ten " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n  - under\n  2. deep", new(300, 407), focus: false);
 
     // Backspace on the empty last line of a text takes it away, and nothing else happens.
     [TestMethod] [DataRow(".txt")] [DataRow(".md")]
@@ -428,23 +369,12 @@ public partial class TextEditorTests
     }, "a\n\n", ext);
 
     // Only a box in a window has the keys: this one is transparent and leaves the active window alone.
-    private sealed class Unseen : Form
-    {
-        public Unseen() { ShowInTaskbar = false; FormBorderStyle = FormBorderStyle.None; Opacity = 0; }
-        protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ExStyle |= 0x08000000 | 0x20 /* WS_EX_NOACTIVATE | WS_EX_TRANSPARENT */; return p; } }
-    }
-
     // The picture stands where the bullet would, with a space behind it and without.
     [TestMethod]
     [DataRow(100)] [DataRow(150)] [DataRow(200)]
-    public void An_emoji_for_a_bullet_stands_in_the_bullets_middle(int zoom) => OnItsThread((editor, _) =>
+    public void An_emoji_for_a_bullet_stands_in_the_bullets_middle(int zoom) => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(300, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
-        editor.ZoomTo(zoom); Wait(Task.Delay(50));
+        editor.ZoomTo(zoom); Settle();
         int column = box.GetPositionFromCharIndex(box.Text.IndexOf("plain", StringComparison.Ordinal)).X;
         using var picture = new Bitmap(box.Width, box.Height);
         box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
@@ -456,17 +386,13 @@ public partial class TextEditorTests
             Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96 * zoom / 100, (yellow.Min() + yellow.Max()) / 2.0, 1.6, words);
             Assert.AreEqual(column, at.X, 1.01 * zoom / 100, words);
         }
-    }, "- plain\n- 🟡 loose\n- 🟡tight", ".md");
+    }, "- plain\n- 🟡 loose\n- 🟡tight", new(300, 307), focus: false);
 
     // The box takes short ones (one character) from a narrower font of its own.
     [TestMethod]
     [DataRow(".txt")] [DataRow(".md")]
-    public void Short_emoji_are_as_wide_as_the_others(string ext) => OnItsThread((editor, _) =>
+    public void Short_emoji_are_as_wide_as_the_others(string ext) => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
         int Wide(string of) { int at = box.Text.IndexOf(of, StringComparison.Ordinal); return box.GetPositionFromCharIndex(at + of.Length).X - box.GetPositionFromCharIndex(at).X; }
         int wide = Wide("💪");
         Assert.AreEqual(wide, Wide("✅")); Assert.AreEqual(wide, Wide("⏳"));
@@ -478,7 +404,7 @@ public partial class TextEditorTests
         while (box.CanUndo) box.Undo();
         Assert.AreEqual("a 💪✅⏳👍 b", box.Text);
         Assert.AreEqual(wide, Wide("✅"));
-    }, "a 💪✅⏳👍 b", ext);
+    }, "a 💪✅⏳👍 b", new(500, 307), ext: ext, focus: false);
 
     // As in the file list: the digits of the text's own font are of different widths.
     [TestMethod]
@@ -495,23 +421,16 @@ public partial class TextEditorTests
     }, "a 111", ext);
 
     // The last row of a table that ends the file is broken in two: the grid closes under both.
-    [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => OnItsThread((editor, _) =>
+    [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => InWindow((editor, box) =>
     {
-        editor.Size = new Size(300, 400);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
         int last = editor.Input.GetPositionFromCharIndex(editor.Input.TextLength - 1).Y;
         int under = Under(editor.Input).Where(c => c.Visible && c.Height < 5).Max(c => c.Top);
         Assert.IsTrue(under > last + 10, $"bottom line {under}, last words at {last}");
-    }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", ".md");
+    }, "| a | b |\n|---|---|\n| 1 | " + string.Join(" ", Enumerable.Repeat("words", 20)) + " |", new(300, 400), focus: false);
 
     // They are made anew only when something has moved: after each change they are where a layer made from nothing has them.
-    [TestMethod] public void The_lines_of_a_list_follow_every_change() => OnItsThread((editor, _) =>
+    [TestMethod] public void The_lines_of_a_list_follow_every_change() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(400, 500);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
         string Seen()
         {
             var lines = Under(box).Single(c => c.Visible && c.Height > box.ClientSize.Height);
@@ -523,10 +442,10 @@ public partial class TextEditorTests
         string last = "";
         void Same(string after, bool moved = true)
         {
-            Wait(Task.Delay(30));
+            Settle();
             var now = Seen();
             if (moved) Assert.AreNotEqual(last, now, after + ": moved");
-            editor.Height += 40; Wait(Task.Delay(20)); editor.Height -= 40; Wait(Task.Delay(20));      // (another size: made anew)
+            editor.Height += 40; Settle(); editor.Height -= 40; Settle();      // (another size: made anew)
             Assert.AreEqual(last = Seen(), now, after);
         }
         Same("opened");
@@ -534,14 +453,14 @@ public partial class TextEditorTests
         // the marks of one long line take a row more, then those of another: what is below both stays, what is between them moves
         int one = box.Text.IndexOf("[one", StringComparison.Ordinal), two = box.Text.IndexOf("[two", StringComparison.Ordinal);
         // (the editor leaves the marks alone while a mouse button is down, and it may be: somebody works at this PC)
-        void Put(int at) { do { box.Select(0, 0); while (Control.MouseButtons != MouseButtons.None) Wait(Task.Delay(20)); box.Select(at, 0); } while (Control.MouseButtons != MouseButtons.None); }
+        void Put(int at) { do { box.Select(0, 0); while (Control.MouseButtons != MouseButtons.None) Settle(); box.Select(at, 0); } while (Control.MouseButtons != MouseButtons.None); }
         Put(one); Same("cursor on the first");
         Put(two); Same("cursor on the second");
         box.Select(box.Text.IndexOf("middle", StringComparison.Ordinal), 0); box.SelectedText = "new\n- "; Same("typed");
         box.Undo(); Same("undone");
         editor.ZoomTo(150); Same("zoomed");
         editor.Wheel(-120); Same("scrolled");
-    }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), ".md");
+    }, "- top\n- [one](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n- middle\n  - under\n- [two](http://an.address/of/some/length/that/is/long/enough/to/wrap/for/sure/in/a/narrow/view) words\n" + string.Concat(Enumerable.Repeat("- item\n  - under it\n", 30)), new(400, 500), focus: false);
 
     private static bool Shown(Control field) => field.Bottom <= field.Parent!.Height;      // (the bar has room for it)
 
@@ -558,13 +477,13 @@ public partial class TextEditorTests
         editor.Input.Select(0, 0); editor.Input.SelectedText = "x";
         editor.EndEditing();
         Assert.IsFalse(editor.Edits); Assert.IsFalse(editor.Typing); Assert.IsTrue(editor.Input.ReadOnly); Assert.IsTrue(editor.Input.Focused);
-        for (int i = 0; i < 250 && editor.Status != "Saved"; i++) Wait(Task.Delay(20));
+        Until(() => editor.Status == "Saved", "saved");
         StringAssert.StartsWith(File.ReadAllText(path), "xa line");
         Assert.IsFalse(editor.CanDiscard, "accepted");
         Assert.IsTrue(editor.Input.ReadOnly);
         // read far down, then edited: the cursor is where the eyes are, and nothing moves
         editor.ScrollToEnd(true); int top = Top(editor);
-        editor.BeginEdit(); Wait(Task.Delay(30));
+        editor.BeginEdit(); Settle();
         Assert.AreEqual(top, Top(editor));
         Assert.IsGreaterThan(1000, editor.Input.SelectionStart);
         Wait(editor.Save());
@@ -601,7 +520,7 @@ public partial class TextEditorTests
             editor.EndEditing(); Wait(Task.Delay(100));
             Assert.AreEqual(0, editor.Misspelt.Count, "a text only read");
             editor.BeginEdit();
-            editor.Input.Select(1, 0); Wait(Task.Delay(30));
+            editor.Input.Select(1, 0); Settle();
             test(editor, path);
         }
         finally { TextEditor.Spelling = was; TextEditor.CheckSpelling = true; }
@@ -612,7 +531,7 @@ public partial class TextEditorTests
     // The answers come from the background: waited for, however busy the PC is.
     private static void Expect(TextEditor editor, string wrong)
     {
-        for (int i = 0; i < 1000 && Wrong(editor) != wrong; i++) Wait(Task.Delay(5));
+        for (var until = Environment.TickCount64 + 10_000; Wrong(editor) != wrong && Environment.TickCount64 < until;) Wait(Task.Delay(5));
         Assert.AreEqual(wrong, Wrong(editor));
     }
 
@@ -707,7 +626,7 @@ public partial class TextEditorTests
         using var window = new Unseen { ClientSize = new Size(900, 300) };
         using var elsewhere = new TextBox { Left = 600 };
         window.Controls.Add(editor); window.Controls.Add(elsewhere); window.Show();
-        editor.EndEditing(); Wait(Task.Delay(50));
+        editor.EndEditing(); Settle();
         var box = editor.Input;
         box.Focus(); box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 3);
         bool Bar() => editor.Controls.Cast<Control>().Any(c => c.GetType().Name == "FormatBar" && c.Visible);
@@ -723,14 +642,14 @@ public partial class TextEditorTests
                 case "Ctrl+H": Press(editor, Keys.Control | Keys.H); Assert.AreEqual("two", box.SelectedText); Press(editor, Keys.Escape); break;
                 case "Ctrl+F2": editor.BeginEdit(); break;
             }
-            Wait(Task.Delay(50));
+            Settle();
             Assert.IsTrue(editor.Edits);
             Assert.AreEqual("two", box.SelectedText);
             Assert.IsTrue(Bar(), "the bar over it");
             if (by != "Ctrl+F2") return;
             // the host enlarges the view: the bar stays with the selection
             var bar = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "FormatBar");
-            editor.Width = 130; Wait(Task.Delay(50));
+            editor.Width = 130; Settle();
             Assert.IsLessThanOrEqualTo(editor.Width, bar.Left + Math.Min(bar.Width, editor.Width - 4));
         }
         finally { SetKeyboardState(new byte[256]); }

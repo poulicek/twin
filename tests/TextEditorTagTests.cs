@@ -1,3 +1,5 @@
+using static Twin.Tests.UiThread;
+
 namespace Twin.Tests;
 
 // Tags in the editor: the text filtered by them, what is done beside the unseen lines, and that the file knows nothing of it.
@@ -10,9 +12,7 @@ public partial class TextEditorTests
         void Press(string tag)
         {
             var p = At(box, tag);
-            nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 3 * box.DeviceDpi / 96) & 0xFFFF;
-            SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
-            Wait(Task.Delay(30));
+            UiThread.Click(box, new(p.X + 3 * box.DeviceDpi / 96, p.Y + 9 * box.DeviceDpi / 96));
         }
         CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.TagNames.ToList());
         editor.EndEditing();
@@ -46,7 +46,7 @@ public partial class TextEditorTests
         box.Select(box.Text.IndexOf("#x\nend", StringComparison.Ordinal) + 2, 0);
         Press(editor, Keys.Enter);
         box.SelectedText = "new";
-        Wait(Task.Delay(30));
+        Settle();
         Assert.AreEqual("ax plainx new", Rows(box));
         Assert.AreEqual(Tagged.Replace("plain #x\n", "plain #x\nnew\n"), box.Text);
         Press(editor, Keys.Escape);
@@ -55,16 +55,27 @@ public partial class TextEditorTests
         Assert.AreEqual("ax b cy d plainx new end", Rows(box));
     }, Tagged);
 
+    // The mouse comes over a row of the offered tags, or leaves them (null).
+    private static void MouseOverOffer(TextEditor editor, int? row)
+    {
+        var list = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "TagList");
+        int y = (MenuLook.Pad + MenuLook.Row * (row ?? 0) + MenuLook.Row / 2) * list.DeviceDpi / 96;
+        SendMessageW(list.Handle, row == null ? 0x2A3 /* WM_MOUSELEAVE */ : 0x200, 0, y << 16 | list.Width / 2);
+    }
+
     [TestMethod] public void A_typed_tag_is_offered_the_texts_tags() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
         box.Select(box.TextLength, 0);
-        void Type(string letters) { foreach (char c in letters) { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); } }
+        void Type(string letters) { foreach (char c in letters) { box.SelectedText = c.ToString(); Settle(); } }
         Type(" #");
         CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.Suggested.ToList());
         Press(editor, Keys.Down);
+        MouseOverOffer(editor, 0);
+        Assert.AreEqual(0, editor.SuggestedRow, "lit under the mouse");
+        MouseOverOffer(editor, null);
         Press(editor, Keys.Enter);
-        Assert.AreEqual(Tagged + " #y", box.Text);
+        Assert.AreEqual(Tagged + " #y", box.Text, "the mouse gone, the row of the keys again");
         Assert.AreEqual(0, editor.Suggested.Count);
         Type(" #");
         Press(editor, Keys.Escape);
@@ -80,12 +91,16 @@ public partial class TextEditorTests
     {
         editor.BeginEdit();
         int tag = box.Text.IndexOf("#ab", StringComparison.Ordinal);
-        void To(int at) { box.Select(at, 0); Wait(Task.Delay(20)); }
+        void To(int at) { box.Select(at, 0); Settle(); }
         To(tag);
         Assert.AreEqual(0, editor.Suggested.Count, "before the #");
         To(tag + 1);
         CollectionAssert.AreEqual(new[] { "#abc", "#x" }, editor.Suggested.ToList());
-        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse((bool)typeof(TextEditor).GetMethod("SuggestKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [key])!, key.ToString());
+        MouseOverOffer(editor, 1);
+        Assert.AreEqual(1, editor.SuggestedRow);
+        MouseOverOffer(editor, null);
+        Assert.AreEqual(-1, editor.SuggestedRow, "no row stays lit");
+        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse(editor.SuggestKey(key), key.ToString());
         Press(editor, Keys.Escape);
         Assert.AreEqual(0, editor.Suggested.Count);
         To(tag + 2);
@@ -103,7 +118,7 @@ public partial class TextEditorTests
         var p = At(box, "#ab");
         nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 12 * box.DeviceDpi / 96) & 0xFFFF;
         PostMessageW(box.Handle, 0x202, 0, at); SendMessageW(box.Handle, 0x201, 1, at);
-        Wait(Task.Delay(60));
+        Settle();
         Assert.IsFalse(editor.Filtered);
         Assert.IsTrue(box.SelectionStart > box.Text.IndexOf("#ab", StringComparison.Ordinal) && box.SelectionStart <= box.Text.IndexOf('\n'), box.SelectionStart.ToString());
         CollectionAssert.Contains(editor.Suggested.ToList(), "#abc");
@@ -117,7 +132,7 @@ public partial class TextEditorTests
         editor.Size = new Size(500, 170);
         editor.BeginEdit();
         box.Select(box.TextLength, 0);
-        foreach (char c in "\n\n #") { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); }
+        foreach (char c in "\n\n #") { box.SelectedText = c.ToString(); Settle(); }
         var list = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "TagList");
         Assert.AreEqual(8, editor.Suggested.Count);
         Assert.IsTrue(list.Visible && list.Top >= 0 && list.Bottom <= editor.Height, list.Bounds.ToString());

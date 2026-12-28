@@ -43,9 +43,8 @@ internal sealed partial class TextEditor : Control
         _box.MouseCaptureChanged += (_, _) => { if (_drag != null) BeginInvoke(() => { if (!_box.Capture) CancelItemDrag(); }); };      // (taken away, not let go)
         _box.MovingItem = () => _drag != null;
         _box.Pressed = Pressed;
-        _box.Margin = InMargin;
         _box.Dragged = () => DraggingParagraphs;
-        _box.Hand = p => TagAt(p) != null || PartAt(p) != null || PlusItemAt(p) != null || Follows(LinkAt(p)) || Writable && DateAt(p) != null;
+        _box.CursorAt = CursorAt;
         _pictures.Loaded += ThumbsLoaded;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
@@ -84,7 +83,7 @@ internal sealed partial class TextEditor : Control
         if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
-            if (AnyHidden) { if (_undoing) Unfold(to); else to = OutOfFolds(to, _keyed && to > _at); }
+            if (_undoing) ShowPlace(to); else to = OutOfHidden(to, _keyed && to > _at);
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -105,15 +104,14 @@ internal sealed partial class TextEditor : Control
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
         Tell(Finish());
-        var folds = other ? new() : _folds;
-        var chosen = other ? [] : _filter.Tags.ToList();
-        _filter.Clear();
+        var view = other ? new() : _view;
+        _view = new();
         int load = ++_load;
         bool book = EpubText.Is(path);
         _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;
         ForgetThumbs();
         UpdateTags();
-        Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
+        Fill(""); _box.ReadOnly = true; Say("Opening…");
         var before = Saves.After(path);
         var (doc, why, shown) = await Task.Run(async () =>
         {
@@ -131,20 +129,17 @@ internal sealed partial class TextEditor : Control
         if (load != _load || IsDisposed) return;      // (another one was asked for meanwhile, or this one again)
         _loading = false;
         // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
-        _box.Hold(true);
-        try
+        AtOnce(() =>
         {
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
-            _folds = folds;
-            if (_markdown && chosen.Count > 0) _filter.Choose(Lines(), chosen.Where(MarkdownTags.All(Lines()).Contains));
+            if (_markdown) view.Reopened(Lines());
+            _view = view;
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
-            if (_markdown) _box.Select(_at = OutOfFolds(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
+            if (_markdown) _box.Select(_at = OutOfHidden(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
+        }, Anew.Rows);
         if (_wantEnd) ToEnd();      // (after the columns: they change the height)
         _wantEnd = false;
         UpdateTags();
@@ -163,10 +158,8 @@ internal sealed partial class TextEditor : Control
         Tell(Finish());
         _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
         ForgetThumbs();
-        _filter.Clear();
-        _box.Hold(true);
-        try { Fill(""); _folds = new(); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
-        finally { _box.Hold(false); }
+        _view = new();
+        AtOnce(() => { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }, 0);
         UpdateTags();
         ModeChanged();
         Say("Not created yet");
@@ -214,7 +207,7 @@ internal sealed partial class TextEditor : Control
 
     public void ToEnd()
     {
-        _box.Select(_markdown && AnyHidden ? OutOfFolds(_box.TextLength, false) : _box.TextLength, 0);
+        _box.Select(_markdown ? OutOfHidden(_box.TextLength, false) : _box.TextLength, 0);
         _box.ToEnd();
     }
 
@@ -267,17 +260,13 @@ internal sealed partial class TextEditor : Control
     {
         if (_doc == null || !CanDiscard) return;
         ClearFilter();
-        int at = _box.SelectionStart, top = _box.ScrollAt.Y;
-        _box.Hold(true);      // (all of it is selected on the way: not to be seen)
-        try
+        int at = _box.SelectionStart;
+        AtOnce(() =>
         {
             _box.SelectAll();
             AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
             _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
-        _box.ScrollAt = new(0, top);
+        }, Anew.Rows, Keep.Scroll);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
         _ = Save();
     }
@@ -391,8 +380,8 @@ internal sealed partial class TextEditor : Control
         public event Action? Released, Scrolled;      // Scrolled: also after every paint
         public event Action<Point>? MenuAsked;
         public event Action<Point>? MovedHeld;      // the mouse moved with the left button down, as the message says
-        public Func<Point, bool>? Pressed, Hand;      // the left button went down there: true = the box does not hear of it; there it can be pressed
-        public Func<Point, bool>? Margin;      // there a click selects the paragraph
+        public Func<Point, bool>? Pressed;      // the left button went down there: true = the box does not hear of it
+        public Func<Point, Cursor?>? CursorAt;      // the cursor over something there (null: the box's own)
         public Func<bool>? Dragged;      // paragraphs are being dragged over: the cursor stays the margin's
         public Func<bool>? MovingItem;      // an item is being dragged: the cursor says so
         public event Action<int>? Zooming;      // Ctrl + wheel
@@ -410,16 +399,10 @@ internal sealed partial class TextEditor : Control
             }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
             if (m.Msg is 0x201 or 0x203 /* the left button down, twice */ && Pressed?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true) return;
-            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 /* HTCLIENT */ && !Held && Hand?.Invoke(PointToClient(MousePosition)) == true)
+            // (the box would put its I-beam over it at once)
+            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 /* HTCLIENT */ && !Held && CursorAt?.Invoke(PointToClient(MousePosition)) is { } cursor)
             {
-                Cursor.Current = Cursors.Hand;
-                m.Result = 1;
-                return;
-            }
-            // (the box would put its I-beam over its own margin cursor at once)
-            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 && !Held && Margin?.Invoke(PointToClient(MousePosition)) == true)
-            {
-                Cursor.Current = MarginCursor;
+                Cursor.Current = cursor;
                 m.Result = 1;
                 return;
             }
@@ -438,7 +421,7 @@ internal sealed partial class TextEditor : Control
             try { if (m.Msg == 0x0F /* WM_PAINT */) PaintWithEmoji(ref m); else base.WndProc(ref m); }
             finally { if (held) Dragging--; }
             if (m.Msg is 0x201 or 0x202 or 0x203) ReleasedAt = new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16));
-            if (m.Msg == 0x200 /* the mouse moved: the box sets a cursor of its own */ && (Dragged?.Invoke() == true || !Held && Margin?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true)) Cursor.Current = MarginCursor;
+            if (m.Msg == 0x200 /* the mouse moved: the box sets a cursor of its own */ && (Dragged?.Invoke() == true ? MarginCursor : Held ? null : CursorAt?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16)))) is { } over) Cursor.Current = over;
             if (m.Msg == 0x200 && ((long)m.WParam & 1 /* MK_LBUTTON */) != 0) MovedHeld?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16)));
             if (m.Msg == 0x200 && MovingItem?.Invoke() == true) Cursor.Current = Cursors.SizeAll;
             switch (m.Msg)

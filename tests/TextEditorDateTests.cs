@@ -1,4 +1,5 @@
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 

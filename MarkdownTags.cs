@@ -75,7 +75,7 @@ internal static class MarkdownTags
         if (l.InTable)
             foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
                 if (bar.Start < start - l.Start) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
-        if (!l.InTable && l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+        if (!l.InTable && l.OfItem)
         {
             while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
             while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
@@ -162,23 +162,22 @@ internal sealed class MarkdownFilter
                 if (head + 1 < lines.Count) _hidden[head + 1] = false;
                 if (l.In > 0) Item(head);
             }
-            else if (IsItem(l) || l.Block == MdBlock.Continuation) Item(i);
+            else if (l.OfItem) Item(i);
             else _hidden[i] = false;
         }
         if (!_hidden.Contains(false)) _hidden = new bool[lines.Count];      // (nothing has the tags: all is seen)
     }
 
-    private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
 
     // The item a line belongs to, and every item that one is under.
     private void Item(int line)
     {
         int n = line;
-        while (n >= 0 && !IsItem(_lines[n])) n--;
+        while (n >= 0 && !_lines[n].IsItem) n--;
         if (n < 0) { _hidden[line] = false; return; }
         Unit(n);
         for (int k = n - 1, depth = _lines[n].Depth; k >= 0 && depth > 0; k--)
-            if (IsItem(_lines[k]) && _lines[k].Depth < depth) { Unit(k); depth = _lines[k].Depth; }
+            if (_lines[k].IsItem && _lines[k].Depth < depth) { Unit(k); depth = _lines[k].Depth; }
     }
 
     private void Unit(int item)

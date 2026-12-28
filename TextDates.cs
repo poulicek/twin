@@ -54,7 +54,7 @@ internal static class TextDates
         var text = line.Text;
         if (MarkdownStyle.IsCode(line.Block) || line.InTable && line.Depth == 2) return found;
         // (a date does not begin in the mark of a list item)
-        int words = line.Block is MdBlock.Number or MdBlock.Bullet ? MarkdownStyle.Item.Match(text).Length : 0;
+        int words = line.IsItem ? MarkdownStyle.Item.Match(text).Length : 0;
         foreach (Match m in Written.Matches(text))
         {
             int end = m.Index + m.Length;

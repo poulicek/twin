@@ -12,7 +12,7 @@ internal sealed partial class TextEditor
     private List<Rectangle> TagPills()
     {
         var pills = new List<Rectangle>();
-        if (!_markdown || Edits || _filling || _making || _linesOf.Length != _box.TextLength || _seen.Length != _box.TextLength || _lines.Count == 0) return pills;
+        if (!InStep || Edits || _filling || _making || _seen.Length != _box.TextLength || _lines.Count == 0) return pills;
         var (from, to) = _box.InSight();
         int picked = _box.SelectionStart, end = picked + _box.SelectionLength;
         var hits = _finds ? Hits(_seen) : null;

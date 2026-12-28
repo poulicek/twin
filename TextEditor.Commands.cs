@@ -106,7 +106,7 @@ internal sealed partial class TextEditor
                 _box.Select(c.Start, c.Length);
                 Insert(c.Text);
                 _box.Select(c.SelStart, c.SelLength);
-                if (Unfold(c.SelStart)) { Restyle(); _box.Select(c.SelStart, c.SelLength); }      // (the box had put it beside what was hidden)
+                if (ShowPlace(c.SelStart)) { Restyle(); _box.Select(c.SelStart, c.SelLength); }      // (the box had put it beside what was hidden)
             });
             CursorMoved();
         });
@@ -162,7 +162,7 @@ internal sealed partial class TextEditor
     // Inside of one link that shows its definition, more than its words: all of it, or its address.
     private bool SeesDefinition(int at, int length)
     {
-        if (_revealed < 0 || _linesOf.Length != _box.TextLength || _revealed >= _lines.Count) return false;
+        if (_revealed < 0 || !InStep || _revealed >= _lines.Count) return false;
         var l = _lines[_revealed];
         int a = at - l.Start, b = a + length;
         if (a < 0 || b > l.Text.Length) return false;
@@ -178,6 +178,8 @@ internal sealed partial class TextEditor
         Make(c);
         return true;
     }
+
+    internal bool TakesKey(Keys key) { var m = new Message(); return ProcessCmdKey(ref m, key); }      // (for tests)
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
@@ -259,19 +261,11 @@ internal sealed partial class TextEditor
     {
         var old = _box.Text;
         int at = _box.SelectionStart + _box.SelectionLength;
-        var scroll = _box.ScrollAt;
-        _box.Hold(true);
-        try
+        AtOnce(() => AsItWas(() =>
         {
-            AsItWas(() =>
-            {
-                step();
-                if (_box.Text is var now && now != old) _box.Select(MarkdownEdit.CursorAfter(old, now, at), 0);
-            });
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
-        _box.ScrollAt = scroll;
+            step();
+            if (_box.Text is var now && now != old) _box.Select(MarkdownEdit.CursorAfter(old, now, at), 0);
+        }), Anew.Rows, Keep.Scroll);
         _box.BringInSight();
     }
 

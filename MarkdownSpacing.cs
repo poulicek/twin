@@ -43,13 +43,13 @@ internal static class MarkdownSpacing
         for (int i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
-            if (IsItem(l))
+            if (l.IsItem)
             {
                 int end = MarkdownFolds.End(lines, i);
                 bool more = end > i || wraps(i);
                 if (more) below[end] = true;
             }
-            else if (!InList(l)) below[i] = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3 or MdBlock.Rule or MdBlock.Quote || l.Block == MdBlock.Text && !HardBreak(l.Text);
+            else if (!l.InList) below[i] = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3 or MdBlock.Rule or MdBlock.Quote || l.Block == MdBlock.Text && !HardBreak(l.Text);
         }
         foreach (int item in Lasts(lines)) if (lines[item].Depth == 0) below[MarkdownFolds.End(lines, item)] = true;
         // what is folded away gives its room to the last line seen before it
@@ -70,11 +70,9 @@ internal static class MarkdownSpacing
     private static IEnumerable<int> Lasts(List<MdLine> lines)
     {
         var goesOn = MarkdownLinks.Of(lines).Where(k => !k.Child).Select(k => k.From).ToHashSet();
-        return Enumerable.Range(0, lines.Count).Where(i => IsItem(lines[i]) && !goesOn.Contains(i));
+        return Enumerable.Range(0, lines.Count).Where(i => lines[i].IsItem && !goesOn.Contains(i));
     }
 
-    private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
-    private static bool InList(MdLine l) => IsItem(l) || l.Block == MdBlock.Continuation || l.In > 0;
     private static bool Empty(MdLine l) => l.Text.Trim().Length == 0;
     private static bool HardBreak(string line) => line.Trim().Length > 0 && (line.EndsWith("  ", StringComparison.Ordinal) || line.EndsWith('\\'));
 }

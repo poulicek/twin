@@ -38,38 +38,27 @@ public class ViewFocusTests
         return done;
     }
 
-    private static void WithPanels(Action<PaneView, PaneView, string> test)
+    private static void WithPanels(Action<PaneView, PaneView, string> test) => UiThread.Run(() =>
     {
-        Exception? error = null;
-        var t = new Thread(() =>
+        var dir = Path.Combine(Path.GetTempPath(), "vf" + Guid.NewGuid().ToString("N"));
+        try
         {
-            var dir = Path.Combine(Path.GetTempPath(), "vf" + Guid.NewGuid().ToString("N"));
-            try
-            {
-                WindowsFormsSynchronizationContext.AutoInstall = false;
-                SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-                typeof(Thumbnails).GetField("_ui", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(Thumbnails.Shared, SynchronizationContext.Current);      // (that of the test before has ended)
-                Directory.CreateDirectory(dir);
-                File.WriteAllText(Path.Combine(dir, "a.txt"), "first"); File.WriteAllText(Path.Combine(dir, "b.txt"), "second");
-                using (var picture = new Bitmap(40, 30)) picture.Save(Path.Combine(dir, "c.png"));
-                using var f = new Behind { Width = 900, Height = 500 };
-                var l = new PaneView { Bounds = new(0, 0, 440, 450) }; var r = new PaneView { Bounds = new(445, 0, 440, 450) };
-                l.Across = () => r; r.Across = () => l;
-                f.Controls.Add(l); f.Controls.Add(r); f.Show(); _window = f; KeepKeys();
-                l.Navigate(dir, "a.txt"); r.Navigate(Path.GetTempPath());
-                Until(() => l.Current?.Name == "a.txt", "listed");
-                l.Focus(); Pump(50);
-                test(l, r, dir);
-                l.CloseFull(); Pump(30); TextSaves.Shared.Wait(TimeSpan.FromSeconds(5), dir);      // (what is still being saved goes into the folder)
-            }
-            catch (Exception ex) { error = ex; }
-            finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
-        }) { IsBackground = true };
-        t.SetApartmentState(ApartmentState.STA); t.Start();
-        if (!t.Join(TimeSpan.FromSeconds(60))) Assert.Fail("The window did not answer within 60 s");
-        if (error is AssertInconclusiveException) Assert.Inconclusive(error.Message);
-        if (error != null) Assert.Fail(error.ToString());
-    }
+            typeof(Thumbnails).GetField("_ui", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(Thumbnails.Shared, SynchronizationContext.Current);      // (that of the test before has ended)
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "a.txt"), "first"); File.WriteAllText(Path.Combine(dir, "b.txt"), "second");
+            using (var picture = new Bitmap(40, 30)) picture.Save(Path.Combine(dir, "c.png"));
+            using var f = new Behind { Width = 900, Height = 500 };
+            var l = new PaneView { Bounds = new(0, 0, 440, 450) }; var r = new PaneView { Bounds = new(445, 0, 440, 450) };
+            l.Across = () => r; r.Across = () => l;
+            f.Controls.Add(l); f.Controls.Add(r); f.Show(); _window = f; KeepKeys();
+            l.Navigate(dir, "a.txt"); r.Navigate(Path.GetTempPath());
+            Until(() => l.Current?.Name == "a.txt", "listed");
+            l.Focus(); Pump(50);
+            test(l, r, dir);
+            l.CloseFull(); Pump(30); TextSaves.Shared.Wait(TimeSpan.FromSeconds(5), dir);      // (what is still being saved goes into the folder)
+        }
+        finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
+    });
 
     private static TextEditor Editor(PaneView p) => p.Controls.OfType<TextEditor>().Single();
 

@@ -166,7 +166,7 @@ internal sealed partial class TextEditor
                 During(Own.Making, () =>      // (nothing on the way is a place of the cursor)
                 {
                     _showing = Hits()[hit];
-                    Unfold(_showing);
+                    ShowPlace(_showing);
                     Restyle();      // (first: the box moves a selection beside hidden text)
                     _box.Select(_showing, _lengths[hit]);
                     _box.BringInSight();
@@ -192,7 +192,7 @@ internal sealed partial class TextEditor
     }
 
     // The keys while the bar has them.
-    private bool FindKey(Keys key)
+    internal bool FindKey(Keys key)
     {
         var f = _find!;
         switch (key)

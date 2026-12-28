@@ -26,6 +26,16 @@ public class FoldMotionTests
         Assert.AreEqual("n0>0+20 n20>20+20 n40>40+20", Frame(Folded, Open, 1));
     }
 
+    // The room below a branch goes to the folded item: its row is higher (8 here), its words stay where they are.
+    [TestMethod]
+    public void The_words_of_a_folded_item_stay_while_its_row_grows_or_shrinks()
+    {
+        FoldMotion.Row[] open = [new(0, 20), new(20, 48)], folded = [new(0, 28), new(28, 28)];
+        Assert.AreEqual("n0>0+20 o20>20+28", Frame(open, folded, 0));
+        Assert.AreEqual("n0>0+27 o45>27+3", Frame(open, folded, 0.5));
+        Assert.AreEqual("n0>0+20 o20>20+8", Frame(folded, open, 0), "the room that goes is still the old picture's");
+    }
+
     [TestMethod]
     public void A_line_pushed_out_of_sight_is_drawn_from_the_old_picture()
     {

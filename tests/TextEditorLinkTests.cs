@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -32,7 +33,7 @@ public partial class TextEditorTests
                 var files = System.Text.RegularExpressions.Regex.Matches(content, @"\]\(([^)]+)\)").Select(m => m.Groups[1].Value).Where(a => !a.StartsWith("http")).ToList();
                 int there = files.Count(a => a == PicFile);
                 Until(() => files.TrueForAll(a => a == PicFile || editor.Missing(a)) && editor.ThumbsShown.Count(t => !t.Seen.IsEmpty) == there, "the linked files are known");
-                Wait(Task.Delay(30));
+                Settle();
                 test(editor, path);
             }, content, ext);
         }
@@ -42,7 +43,7 @@ public partial class TextEditorTests
     [TestMethod] public void Pictures_and_marks_under_a_folded_item_are_not_seen() => WithMedia((editor, _) =>
     {
         Assert.AreEqual(1, editor.ThumbsShown.Count(t => !t.Seen.IsEmpty));
-        editor.ShowLevel(1); Wait(Task.Delay(30));
+        editor.ShowLevel(1); Settle();
         Assert.AreEqual(0, editor.ThumbsShown.Count);
         Assert.AreEqual(0, editor.MissingShown.Count);
         Assert.IsFalse(editor.Input.Controls.Cast<Control>().Any(c => c.GetType().Name is "ThumbView" or "MissingMark" && c.Visible));
@@ -55,7 +56,7 @@ public partial class TextEditorTests
     {
         int below = editor.Input.GetPositionFromCharIndex(editor.Input.Text.IndexOf("end", StringComparison.Ordinal)).Y;
         editor.BeginEdit();
-        void Fold(Action<MarkdownFolds> change) { typeof(TextEditor).GetMethod("Fold", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, new object[] { change, 0 }); Wait(Task.Delay(60)); }
+        void Fold(Action<MarkdownFolds> change) { editor.Fold(change, 0); Settle(); }
         Fold(f => f.Toggle(0));
         Assert.AreEqual(0, editor.ThumbsShown.Count);
         Assert.IsTrue(editor.Input.GetPositionFromCharIndex(editor.Input.Text.IndexOf("end", StringComparison.Ordinal)).Y < below - 50, "its room goes, too");
@@ -113,13 +114,6 @@ public partial class TextEditorTests
         Assert.AreEqual((LinkKind.File, Path.Combine(Path.GetDirectoryName(path)!, "Attachments", "a b.pdf")), opened);
     }, "- see [words](http://x) or https://y.org");
 
-    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern nint Send(nint h, int msg, nint w, nint l);
-    private static void ClickOn(TextEditor e, Point p)
-    {
-        nint at = p.Y << 16 | p.X;
-        Send(e.Input.Handle, 0x201, 1, at); Send(e.Input.Handle, 0x202, 0, at);
-        Wait(Task.Delay(30));
-    }
     // A second click so soon after one that opened something would be a double click, which opens nothing.
     private static void NoDoubleClick() => Wait(Task.Delay(SystemInformation.DoubleClickTime + 50));
 
@@ -127,16 +121,16 @@ public partial class TextEditorTests
     {
         var opened = new List<string>();
         editor.LinkOpened += (_, t) => opened.Add(Path.GetFileName(t));
-        ClickOn(editor, On(editor, "words"));
+        UiThread.Click(editor.Input, On(editor, "words"));
         Assert.AreEqual("", string.Join(",", opened), "while editing it puts the cursor there");
         var thumb = editor.ThumbsShown.Single().Seen;
-        ClickOn(editor, new(thumb.X + 20, thumb.Y + 20));
+        UiThread.Click(editor.Input, new(thumb.X + 20, thumb.Y + 20));
         Assert.AreEqual("twin-test.png", string.Join(",", opened));
         editor.EndEditing(); NoDoubleClick();
-        ClickOn(editor, On(editor, "words")); NoDoubleClick();
-        ClickOn(editor, On(editor, "plain"));
+        UiThread.Click(editor.Input, On(editor, "words")); NoDoubleClick();
+        UiThread.Click(editor.Input, On(editor, "plain"));
         thumb = editor.ThumbsShown.Single().Seen;
-        ClickOn(editor, new(thumb.X + 20, thumb.Y + 20));
+        UiThread.Click(editor.Input, new(thumb.X + 20, thumb.Y + 20));
         Assert.AreEqual("twin-test.png,b.md,twin-test.png", string.Join(",", opened));
     }, $"plain [words](b.md) end\n\n{Pic}\n\nlast");
 
@@ -150,7 +144,7 @@ public partial class TextEditorTests
             var files = new[] { "x 1.png", "y.pdf" }.Select(n => Path.Combine(dir, Guid.NewGuid().ToString("N") + n)).ToList();
             foreach (var f in files) { File.WriteAllText(f, "x"); made.Add(Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileName(f))); }
             box.Select(box.Text.Length, 0);
-            Wait(editor.Attach(files.ConvertAll(Attachment.File))); Until(() => editor.ThumbsShown.Count > 0, "the picture is shown"); Wait(Task.Delay(30));
+            Wait(editor.Attach(files.ConvertAll(Attachment.File))); Until(() => editor.ThumbsShown.Count > 0, "the picture is shown"); Settle();
             var links = files.Select(f => LinkTarget.Write(Path.GetFileName(f))).ToList();
             Assert.AreEqual($"- one\n  {links[0]}\n  {links[1]}", box.Text);
             Assert.IsTrue(made.TrueForAll(File.Exists)); Assert.IsFalse(box.ReadOnly);
@@ -197,7 +191,7 @@ public partial class TextEditorTests
         try
         {
             int at = box.Text.IndexOf(link, StringComparison.Ordinal), words = box.Text.IndexOf("words", StringComparison.Ordinal);
-            box.Select(words + 2, 0); Wait(Task.Delay(50));      // the cursor in it: all of it is seen
+            box.Select(words + 2, 0); Settle();      // the cursor in it: all of it is seen
             box.Select(at, link.Length); editor.Copy();
             Assert.AreEqual(link, copied!.GetData(DataFormats.UnicodeText)); Assert.AreEqual(link, copied.GetData("Twin.Markdown"));
             Assert.IsFalse(copied.GetDataPresent(DataFormats.Html));
@@ -205,7 +199,7 @@ public partial class TextEditorTests
             box.Select(address, 4); editor.Copy();
             Assert.AreEqual(box.Text.Substring(address, 4), copied!.GetData(DataFormats.UnicodeText));
             // only read, its words are what is seen; Twin gets the link with them
-            editor.EndEditing(); Wait(Task.Delay(50));
+            editor.EndEditing(); Settle();
             box.Select(words, 5); editor.Copy();
             Assert.AreEqual("words", copied!.GetData(DataFormats.UnicodeText)); Assert.AreEqual(link, copied.GetData("Twin.Markdown"));
             box.Select(words, 3); editor.Copy();

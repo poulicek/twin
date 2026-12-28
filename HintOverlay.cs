@@ -4,7 +4,7 @@
 // While it is visible the arrow keys (Ctrl held) move a highlight and releasing Ctrl runs it; the mouse hovers and clicks rows too.
 // A borderless owned window that never takes focus (so it cannot disturb typing). It is faded until the mouse comes over it or
 // the keyboard starts picking a row; real window opacity, so the panels stay visible through it.
-internal sealed class HintOverlay : Form
+internal sealed class HintOverlay : PopupForm
 {
     public sealed record Row(string Key, string Label, Action? Do = null, bool Dim = false);
     public sealed record Column(string Title, List<Row> Rows);
@@ -12,38 +12,16 @@ internal sealed class HintOverlay : Form
     public event Action<Row>? Chosen;
 
     private List<Column> _cols = new();
-    private Font _f = null!, _small = null!, _bold = null!;
     private int _col, _idx = -1;                                   // highlighted row (keyboard or mouse)
     public bool Kbd { get; private set; }                          // highlight was set with the keyboard: releasing Ctrl confirms it
     private readonly List<(Rectangle R, int Col, int Idx)> _rects = new();
 
-    public HintOverlay()
-    {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-    }
-
-    protected override bool ShowWithoutActivation => true;
-    protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x80; return cp; } }      // NOACTIVATE | TOOLWINDOW
-
     public void ShowOver(Form owner) { if (!Visible) Show(owner); }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4);            // rounded corners (Windows 11)
-    }
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
-
-    private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
 
     public void SetContent(params Column[] cols)
     {
         _cols = cols.Where(c => c.Rows.Count > 0).ToList();
         _col = 0; _idx = 0; Kbd = false;
-        float s = DeviceDpi / 96f;
-        _f = Ui.Font(13f * s); _small = Ui.Font(12f * s); _bold = Ui.Font(12f * s, FontStyle.Bold);
     }
 
     // Arrow keys: up/down within a column, left/right between the columns (keeping the row where possible).
@@ -83,18 +61,17 @@ internal sealed class HintOverlay : Form
         return true;
     }
 
-    private int RowH => Px(26);
     // key cap width: fits the widest key text of the column
     private int KeyW(List<Row> rows)
     {
         int w = Px(34);
-        foreach (var r in rows) w = Math.Max(w, TextRenderer.MeasureText(r.Key, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(14));
+        foreach (var r in rows) w = Math.Max(w, Wide(r.Key, SmallFont) + Px(14));
         return w;
     }
     private int ColW(List<Row> rows)
     {
         int w = Px(110);
-        foreach (var r in rows) w = Math.Max(w, TextRenderer.MeasureText(r.Label, _f, Size.Empty, TextFormatFlags.NoPadding).Width);
+        foreach (var r in rows) w = Math.Max(w, Wide(r.Label, TextFont));
         return Math.Min(w, Px(300)) + KeyW(rows) + Px(22);
     }
 
@@ -133,8 +110,7 @@ internal sealed class HintOverlay : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; var p = Theme.P;
-        g.Clear(Theme.Blend(p.Dialog, p.Text, 0.03));
-        using (var pen = new Pen(Theme.Blend(p.Stroke, p.Text, 0.12))) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        DrawGround(g, Size);
         _rects.Clear();
         int pad = Px(16), gap = Px(22), x = pad;
         for (int c = 0; c < _cols.Count; c++)
@@ -148,7 +124,7 @@ internal sealed class HintOverlay : Form
     private void DrawColumn(Graphics g, Palette p, int col, int x, string title, List<Row> rows, int w)
     {
         int y = Px(14);
-        TextRenderer.DrawText(g, title, _bold, new Rectangle(x, y, w, Px(22)), p.HeaderText, Gfx.Cell);
+        TextRenderer.DrawText(g, title, BoldFont, new Rectangle(x, y, w, Px(22)), p.HeaderText, Gfx.Cell);
         y += Px(26);
         const TextFormatFlags nf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
         int kw = KeyW(rows);
@@ -157,23 +133,18 @@ internal sealed class HintOverlay : Form
             var row = rows[i];
             if (row.Key.Length == 0)
             {
-                TextRenderer.DrawText(g, row.Label, _bold, new Rectangle(x, y + Px(6), w, RowH - Px(4)), p.HeaderText, nf);
+                TextRenderer.DrawText(g, row.Label, BoldFont, new Rectangle(x, y + Px(6), w, RowH - Px(4)), p.HeaderText, nf);
                 y += RowH; continue;
             }
             var area = new Rectangle(x - Px(6), y, w + Px(6), RowH);
             _rects.Add((area, col, i));
-            bool sel = col == _col && i == _idx;
-            if (sel)
-            {
-                Gfx.FillRound(g, p.CursorOn, area, Px(5));
-                Gfx.StrokeRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.5), area, Px(5), 1f);
-            }
+            LightRow(g, area, picked: col == _col && i == _idx, hot: false);
             var cap = new Rectangle(x, y + Px(3), kw, RowH - Px(6));
             Gfx.FillRound(g, p.Field, cap, Px(4));
             Gfx.StrokeRound(g, p.Stroke, cap, Px(4));
-            TextRenderer.DrawText(g, row.Key, _small, cap, p.AccentText, nf | TextFormatFlags.HorizontalCenter);
+            TextRenderer.DrawText(g, row.Key, SmallFont, cap, p.AccentText, nf | TextFormatFlags.HorizontalCenter);
             int tx = cap.Right + Px(10);
-            TextRenderer.DrawText(g, row.Label, _f, new Rectangle(tx, y, Math.Max(0, x + w - tx), RowH), row.Dim ? p.Dim : p.Text, nf | TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g, row.Label, TextFont, new Rectangle(tx, y, Math.Max(0, x + w - tx), RowH), row.Dim ? p.Dim : p.Text, nf | TextFormatFlags.EndEllipsis);
             y += RowH;
         }
     }

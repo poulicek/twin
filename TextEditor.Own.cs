@@ -19,6 +19,27 @@ internal sealed partial class TextEditor
         finally { _own = was; }
     }
 
+    // What stays where it was on the screen over a change.
+    private enum Keep { Nothing, Scroll, Line }
+
+    // A change of the text, or of which of its lines are seen, made in one: nothing is drawn until it is done; only then can anything be measured (`then`:
+    // what is looked at anew); and the view is put back last, when the heights are those that stay. False: the line to be kept is not seen any more.
+    private bool AtOnce(Action change, Anew then, Keep keep = Keep.Nothing, int line = -1)
+    {
+        const Anew Measured = Anew.Rows | Anew.Columns;
+        var scroll = _box.ScrollAt;
+        int y = keep == Keep.Line ? _box.PlaceOf(_lines[line].Start).Y : 0;
+        _box.Hold(true);
+        try { change(); }
+        finally { _box.Hold(false); }
+        Relook(then & Measured);
+        bool kept = keep != Keep.Line || line < _lines.Count && !Hidden(line);
+        if (keep == Keep.Scroll) _box.ScrollAt = scroll;
+        else if (keep == Keep.Line && kept && _box.PlaceOf(_lines[line].Start).Y - y is var moved && moved != 0) _box.GoTo(_box.ScrollAt.Y + moved);
+        Relook(then & ~Measured);
+        return kept;
+    }
+
     private sealed partial class Box
     {
         // Runs `paint` (which moves the selection) without the screen, the scroll position, the selection or the undo history showing it.

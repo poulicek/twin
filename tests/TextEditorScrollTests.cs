@@ -1,4 +1,5 @@
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -48,13 +49,13 @@ public partial class TextEditorTests
         {
             editor.Input.Focus(); editor.Input.Select(cursor, 0); editor.ScrollToEnd(end);
             int top = Top(editor);
-            field.Focus(); Wait(Task.Delay(30));
+            field.Focus(); Settle();
             Assert.AreEqual(top, Top(editor), $"the keys go, cursor {cursor}, end {end}");
-            editor.Input.Focus(); Wait(Task.Delay(30));
+            editor.Input.Focus(); Settle();
             Assert.AreEqual(top, Top(editor), $"the keys come back, cursor {cursor}, end {end}");
         }
         int before = Top(editor);
-        editor.Format(MdCmd.Bold); Wait(Task.Delay(30));
+        editor.Format(MdCmd.Bold); Settle();
         Assert.AreEqual(before, Top(editor), "bold");
     }, "# Title\n\n" + string.Concat(Enumerable.Repeat("## Part\n\nSome **bold** words\n\n- item\n\n", 20)) + "The **last** one", ".md");
 
@@ -79,20 +80,16 @@ public partial class TextEditorTests
     }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
 
     // Tab gives the keys and nothing else: the text stays where it was scrolled to, the cursor where it was (at first: at the start of the first words).
-    [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => OnItsThread((editor, _) =>
+    [TestMethod] public void Tab_leaves_the_cursor_at_the_start_and_the_text_where_it_is() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show();
         int start = box.Text.IndexOf("first", StringComparison.Ordinal);
         for (int i = 0; i < 300; i++) editor.Wheel(-120);
         int top = Top(editor);
-        editor.Activate(toEnd: false); Wait(Task.Delay(30));
+        editor.Activate(toEnd: false); Settle();
         Assert.IsTrue(box.Focused);
         Assert.AreEqual((start, 0), (box.SelectionStart, box.SelectionLength));
         Assert.AreEqual(top, Top(editor));
-    }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", ".md");
+    }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", new(500, 307), focus: false);
 
     // End, PageDown and the Edit key stop where the wheel does: the box's own scroll range is that of the longer file before.
     [TestMethod] public void The_keys_do_not_scroll_a_shorter_file_into_nothing() => OnItsThread((editor, path) =>
@@ -126,46 +123,36 @@ public partial class TextEditorTests
     }, string.Concat(Enumerable.Repeat("words\n", 200)));
 
     // The lines of a list are one child over the text, taller than the view: the box takes it along when it scrolls, and it goes on covering the view.
-    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => OnItsThread((editor, _) =>
+    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => InWindow((editor, box) =>
     {
-        editor.Size = new Size(400, 300);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
         for (int i = 0; i < 20; i++)
         {
             var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
             Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
-            editor.Wheel(-240); Wait(Task.Delay(20));
+            editor.Wheel(-240); Settle();
         }
-    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), new(400, 300), focus: false);
 
     // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
-    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => OnItsThread((editor, _) =>
+    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => InWindow((editor, box) =>
     {
-        editor.Size = new Size(400, 300);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(100));
         int painted = 0; editor.Paint += (_, _) => painted++;
         for (int i = 1; i <= 10; i++) { editor.Wheel(-120); Assert.IsGreaterThanOrEqualTo(i, painted, $"step {i}"); }
-    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), ".md");
+    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), new(400, 300), focus: false);
 
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
-    [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => OnItsThread((editor, _) =>
+    [TestMethod] public void A_clicked_line_stays_where_it_is_when_marks_above_it_go() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(500, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show();
         int first = box.Text.IndexOf("[some", 1500, StringComparison.Ordinal), below = box.Text.IndexOf("below", first, StringComparison.Ordinal);
         int plain = box.GetPositionFromCharIndex(below).Y - box.GetPositionFromCharIndex(first).Y;
-        box.Focus(); box.Select(first, 0); box.ScrollToCaret(); Wait(Task.Delay(30));
+        box.Focus(); box.Select(first, 0); box.ScrollToCaret(); Settle();
         int y = box.GetPositionFromCharIndex(below).Y;
         Assert.IsTrue(y - box.GetPositionFromCharIndex(first).Y > plain, "the marks take a row more");
         Assert.IsTrue(y > 0 && y + 20 < box.ClientSize.Height, $"in sight: {y}");
-        Click(editor, y + 8);
+        UiThread.Click(editor.Input, new(40, y + 8));
         Assert.AreEqual(y, box.GetPositionFromCharIndex(below).Y);
         Assert.AreEqual(below, box.GetFirstCharIndexOfCurrentLine());
-    }, string.Concat(Enumerable.Repeat(string.Concat(Enumerable.Repeat("[some](http://an.address/of/some/length) words ", 6)) + "\n\nbelow\n\n", 30)), ".md");
+    }, string.Concat(Enumerable.Repeat(string.Concat(Enumerable.Repeat("[some](http://an.address/of/some/length) words ", 6)) + "\n\nbelow\n\n", 30)), focus: false);
 
     // Hits that come in sight by scrolling are coloured where the text then stands: it does not go back to the cursor.
     [TestMethod] public void Scrolling_colours_what_comes_in_sight_and_stays_there() => OnItsThread((editor, _) =>

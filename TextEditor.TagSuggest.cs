@@ -13,6 +13,7 @@ internal sealed partial class TextEditor
     private Point _suggestAt;           // and where the tag was seen
 
     internal IReadOnlyList<string> Suggested => _suggest?.Items ?? [];
+    internal int SuggestedRow => _suggest?.Selected ?? -1;      // the lit one (-1: none)
 
     // The text has been typed into.
     private void SuggestTyped()
@@ -80,7 +81,7 @@ internal sealed partial class TextEditor
         _suggestCursor = -1;
     }
 
-    private bool SuggestKey(Keys key)
+    internal bool SuggestKey(Keys key)
     {
         // (also brings back a list that Esc or a scroll has taken)
         if (key == (Keys.Control | Keys.Space) && Edits && MarkdownTags.Typing(Lines(), _box.SelectionStart) != null)
@@ -121,7 +122,8 @@ internal sealed partial class TextEditor
     {
         public event Action<string>? Picked;
         public IReadOnlyList<string> Items { get; private set; } = [];
-        public int Selected { get; private set; }
+        public int Selected { get; private set; }      // the lit row: the one under the mouse, else that of the keys (-1: none)
+        private int _byKeys = -1;
         private int _first;
         private const int Most = 8;
         private int _rows = Most;      // as many as are shown
@@ -130,7 +132,7 @@ internal sealed partial class TextEditor
         {
             SetStyle(ControlStyles.Selectable, false);
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Hand;
+            Cursor = Cursors.Default;      // (as in a menu, not the I-beam of the text)
         }
 
         private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
@@ -140,7 +142,7 @@ internal sealed partial class TextEditor
         {
             Items = items;
             _first = 0;
-            Selected = lit ? 0 : -1;
+            Selected = _byKeys = lit ? 0 : -1;
             _rows = Most;
             Invalidate();
         }
@@ -161,7 +163,7 @@ internal sealed partial class TextEditor
 
         public void Move(int by)
         {
-            Selected = (Selected + by + Items.Count) % Items.Count;
+            Selected = _byKeys = (Selected + by + Items.Count) % Items.Count;
             _first = Math.Clamp(_first, Math.Max(0, Selected - _rows + 1), Selected);
             Invalidate();
         }
@@ -176,7 +178,7 @@ internal sealed partial class TextEditor
             for (int i = _first; i < Math.Min(Items.Count, _first + _rows); i++)
             {
                 var row = new Rectangle(Px(MenuLook.Side), Px(MenuLook.Pad) + (i - _first) * RowHeight, Width - 2 * Px(MenuLook.Side), RowHeight);
-                if (i == Selected) Gfx.FillRound(g, MenuLook.Lit, row, Px(4));
+                if (i == Selected) Gfx.FillRound(g, MenuLook.Lit, row, MenuLook.Round);
                 TextRenderer.DrawText(g, Items[i][1..], font, Rectangle.FromLTRB(Px(MenuLook.TextAt), row.Top, Width - Px(MenuLook.TextAt), row.Bottom), MenuLook.Text, TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
         }
@@ -187,6 +189,12 @@ internal sealed partial class TextEditor
         {
             base.OnMouseMove(e);
             if (RowAt(e.Location) is var i and >= 0 && i != Selected) { Selected = i; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (Selected != _byKeys) { Selected = _byKeys; Invalidate(); }
         }
 
         protected override void OnMouseDown(MouseEventArgs e)

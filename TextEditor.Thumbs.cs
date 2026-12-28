@@ -65,7 +65,7 @@ internal sealed partial class TextEditor
         for (int n = 0; n < lines.Count; n++)
         {
             var l = lines[n];
-            if (l.Hrefs.Length == 0 || Hidden(n) || !_filter.On && _folds.Folded(n)) continue;      // (a folded item shows its words alone)
+            if (l.Hrefs.Length == 0 || Hidden(n) || _view.Folded(n)) continue;      // (a folded item shows its words alone)
             bool table = l.InTable;
             var here = new List<MediaThumb>();
             foreach (var h in l.Hrefs)
@@ -101,7 +101,7 @@ internal sealed partial class TextEditor
         int used = 0;
         var view = _box.ClientSize;
         var near = new Rectangle(0, -view.Height, view.Width, 3 * view.Height);      // (what comes in sight by scrolling is there already)
-        if (_thumbs.Count > 0 && _linesOf.Length == _box.TextLength)
+        if (_thumbs.Count > 0 && InStep)
         {
             foreach (var line in _thumbs.GroupBy(t => t.Line))
             {

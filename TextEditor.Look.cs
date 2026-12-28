@@ -34,13 +34,12 @@ internal sealed partial class TextEditor
         if ((what & Anew.Strip) != 0) Invalidate(Strip);
     }
 
-    private void Restyle(bool all = false)
+    internal void Restyle(bool all = false)
     {
         if (all) _stops = "";
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
         var lines = Lines();
         _marks.Follow(_linesOf);
-        FollowHidden(lines);
         Outline();
         PlanThumbs(lines);
         _spaced = Spacing(lines);
@@ -57,7 +56,7 @@ internal sealed partial class TextEditor
         var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) + Space(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
-        if (!all && !_filter.On)      // (unseen lines are anywhere: all is painted)
+        if (!all && !_view.Filtered)      // (unseen lines are anywhere: all is painted)
         {
             while (head < keys.Count && head < _looks.Count && keys[head] == _looks[head]) head++;
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
@@ -73,7 +72,7 @@ internal sealed partial class TextEditor
         var looked = _looks;
         _looks = keys; _revealed = reveal; _opened = opened;
         _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal && !Hidden(i)).Select(l => l.Start).ToList();
-        if (head >= keys.Count - tail || _filter.On && !all && keys.SequenceEqual(looked)) return;
+        if (head >= keys.Count - tail || _view.Filtered && !all && keys.SequenceEqual(looked)) return;
         // a selection beside hidden text is widened over it by the box: folded lines are painted with what follows, shown first and hidden last, and the
         // first line seen behind lines that are or were folded is painted, too (its unseen beginning is shown with them)
         while (head > 0 && Hidden(head - 1)) head--;
@@ -102,6 +101,7 @@ internal sealed partial class TextEditor
     {
         var text = _box.Text;
         if (text != _linesOf) { _linesOf = text; _lines = MarkdownStyle.Of(text); }
+        _view.Follow(_lines, () => LineAt(_lines, _box.SelectionStart));
         return _lines;
     }
 
@@ -206,7 +206,7 @@ internal sealed partial class TextEditor
         // the height is that of the line's style, not of what is in it: digits, emoji and letters of other fonts stand higher and would move all below
         _box.LineHeight(rule ? 1 : RowTwips(size), bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         if (room > 0 && !table) _box.Around(0, Twips(room));
-        _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
+        _box.SelectionIndent = Px(table ? TableIndent(l) : l.IsItem ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
         // a number or an emoji hangs before the column where the words of every item of this level begin, bulleted ones and further lines too
         int mark = l.Sign is { } sign ? SignWidth(l, sign, reveal) : l.Block == MdBlock.Number ? NumberWidth(l) : -1;

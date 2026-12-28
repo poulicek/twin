@@ -31,7 +31,7 @@ internal static class MarkdownLayout
         int first = n;
         while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
         int last = first;
-        if (lines[first].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+        if (lines[first].OfItem)
             while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
         return (first, last);
     }

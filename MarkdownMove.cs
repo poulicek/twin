@@ -12,14 +12,14 @@ internal static class MarkdownMove
     public static List<Gap> Gaps(IReadOnlyList<MdLine> lines, int item)
     {
         var gaps = new List<Gap>();
-        if (item < 0 || item >= lines.Count || !IsItem(lines[item])) return gaps;
+        if (item < 0 || item >= lines.Count || !lines[item].IsItem) return gaps;
         int last = MarkdownFolds.End(lines, item), after = -1;
         var open = new List<int>();
         for (int next = 0; next <= lines.Count; next++)
         {
             MdLine? q = next < lines.Count ? lines[next] : null;
             if (q != null && (next >= item && next <= last || Blank(q.Text))) continue;
-            bool list = after >= 0 && InList(lines[after]), before = q != null && IsItem(q);
+            bool list = after >= 0 && lines[after].InList, before = q != null && q.IsItem;
             // (not into an item: between it and a further line, a table or code of its own)
             if ((list || before) && (q == null || before || q.In == 0 && !(list && Indent(q.Text) >= 2)))
             {
@@ -49,7 +49,7 @@ internal static class MarkdownMove
         else
         {
             // (a list with empty lines between its items keeps them so)
-            bool loose = gap.After >= 0 && InList(lines[gap.After]) && gap.Next < lines.Count && IsItem(lines[gap.Next]) && gap.Next > gap.After + 1
+            bool loose = gap.After >= 0 && lines[gap.After].InList && gap.Next < lines.Count && lines[gap.Next].IsItem && gap.Next > gap.After + 1
                 && Enumerable.Range(gap.After + 1, gap.Next - gap.After - 1).All(i => Blank(lines[i].Text));
             int count = branch.Count;
             // (no two empty lines where it was)
@@ -59,7 +59,7 @@ internal static class MarkdownMove
             if (last + 1 == lines.Count && item > 0 && Blank(lines[item - 1].Text)) { from--; count++; }
             all.RemoveRange(from, count);
             if (loose) branch.Add(("", -1));
-            int to = gap.After >= 0 && InList(lines[gap.After]) && !loose ? all.FindIndex(l => l.Was == gap.After) + 1 : gap.Next < lines.Count ? all.FindIndex(l => l.Was == gap.Next) : all.Count;
+            int to = gap.After >= 0 && lines[gap.After].InList && !loose ? all.FindIndex(l => l.Was == gap.After) + 1 : gap.Next < lines.Count ? all.FindIndex(l => l.Was == gap.Next) : all.Count;
             all.InsertRange(to, branch);
         }
         Renumber(lines, all, item);
@@ -77,8 +77,8 @@ internal static class MarkdownMove
         int last = MarkdownFolds.End(lines, item);
         var open = new List<int>();
         for (int i = 0; i <= gap.After; i++) if ((i < item || i > last) && !Blank(lines[i].Text)) Open(lines, open, i);
-        bool list = gap.After >= 0 && InList(lines[gap.After]);
-        var next = gap.Next < lines.Count && IsItem(lines[gap.Next]) ? lines[gap.Next] : null;
+        bool list = gap.After >= 0 && lines[gap.After].InList;
+        var next = gap.Next < lines.Count && lines[gap.Next].IsItem ? lines[gap.Next] : null;
         if (list && level < open.Count) return Indent(lines[open[level]].Text);
         if (next != null && level == gap.Min) return Indent(next.Text);
         if (!list || open.Count == 0) return 0;
@@ -90,12 +90,12 @@ internal static class MarkdownMove
     private static void Open(IReadOnlyList<MdLine> lines, List<int> open, int i)
     {
         var l = lines[i];
-        if (IsItem(l))
+        if (l.IsItem)
         {
             while (open.Count > 0 && Indent(lines[open[^1]].Text) >= Indent(l.Text)) open.RemoveAt(open.Count - 1);
             open.Add(i);
         }
-        else if (!InList(l)) open.Clear();
+        else if (!l.InList) open.Clear();
     }
 
     // The numbered lists beside where the item was, and the one it is in now.
@@ -166,6 +166,4 @@ internal static class MarkdownMove
     private static string Shift(string line, int by) => Blank(line) ? line : by >= 0 ? new string(' ', by) + line : line[Math.Min(-by, Indent(line))..];
     private static int Indent(string line) => line.Length - line.TrimStart(' ', '\t').Length;
     private static bool Blank(string line) => line.Trim().Length == 0;
-    private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
-    private static bool InList(MdLine l) => IsItem(l) || l.Block == MdBlock.Continuation || l.In > 0;
 }

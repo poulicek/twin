@@ -56,6 +56,6 @@ internal static class MarkdownKeys
     {
         var lines = MarkdownStyle.Of(text);
         int a = lines.FindLastIndex(l => l.Start <= start), b = lines.FindLastIndex(l => l.Start <= start + Math.Max(0, length - 1));
-        return lines.Skip(a).Take(b - a + 1).Any(l => l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation);
+        return lines.Skip(a).Take(b - a + 1).Any(l => l.OfItem);
     }
 }

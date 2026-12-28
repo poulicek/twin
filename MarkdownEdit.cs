@@ -23,7 +23,7 @@ internal static class MarkdownEdit
         var lines = MarkdownStyle.Of(text);
         int n = lines.FindLastIndex(l => l.Start <= at);
         while (n > 0 && lines[n].Block == MdBlock.Continuation) n--;
-        if (n < 0 || lines[n].Block is not (MdBlock.Bullet or MdBlock.Number)) return null;
+        if (n < 0 || !lines[n].IsItem) return null;
         var on = lines[n];
         var pad = on.Text[..(on.Text.Length - on.Text.TrimStart().Length)];
         var block = string.Join("\n", added.Select(a => pad + a[indent..]));
@@ -433,7 +433,7 @@ internal static class MarkdownEdit
         var mark = m.Groups[2].Value;
         // (the first of its level: the next one takes its number)
         bool first = true;
-        for (int k = i - 1; k >= 0 && kinds[k].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation; k--)
+        for (int k = i - 1; k >= 0 && kinds[k].OfItem; k--)
             if (Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Length <= m.Groups[1].Length) { first = o.Groups[1].Length < m.Groups[1].Length; break; }
         if (first && Ordered(mark) && i + 1 < lines.Count && Item.Match(lines[i + 1]) is { Success: true } next && next.Groups[1].Value == m.Groups[1].Value && Ordered(next.Groups[2].Value))
             lines[i + 1] = next.Groups[1].Value + mark[..^1] + lines[i + 1][(next.Groups[1].Length + next.Groups[2].Length - 1)..];

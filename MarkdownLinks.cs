@@ -14,7 +14,7 @@ internal static class MarkdownLinks
         for (int i = 0; i < lines.Count; i++)
         {
             var l = lines[i];
-            if (l.Block is MdBlock.Bullet or MdBlock.Number)
+            if (l.IsItem)
             {
                 if (open.Count > l.Depth + 1) open.RemoveRange(l.Depth + 1, open.Count - l.Depth - 1);
                 if (open.Count > l.Depth) { if (!gap || lines[open[l.Depth]].Block == l.Block) links.Add(new(open[l.Depth], i, false)); open[l.Depth] = i; }

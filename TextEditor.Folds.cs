@@ -2,21 +2,22 @@ namespace Twin;
 
 // TextEditor: list items that have something under their first line, or a picture on it, are folded and unfolded by a small arrow before their mark, while reading and while editing. A folded one
 // always has it, an unfolded one while the mouse is over its line. What is
-// folded says MarkdownFolds; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
+// folded says MarkdownFolds, what is seen MarkdownSeen; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
 // delete by itself reaches into them. A click on an item's mark opens its menu (TextEditor.EmojiMenu; while
 // reading only of an item with others under it); dragged, the item moves (TextEditor.Drag). The lines under the item the cursor is on are coloured (TextEditor.Look).
 internal sealed partial class TextEditor
 {
-    private MarkdownFolds _folds = new();
+    private MarkdownSeen _view = new();      // goes with _lines (Lines)
     private bool _menuDue;      // the button went down on an item's mark: the menu comes when it goes up
 
     private int _hover = -1;    // the line the mouse is over
 
-    private bool HasArrow(int n) => !_filter.On && (_folds.Folded(n) || n == _hover && _parents.BinarySearch(n) >= 0);
+    private bool Hidden(int line) => _view.Hidden(line);
+    private bool HasArrow(int n) => _view.Folded(n) || !_view.Filtered && n == _hover && _parents.BinarySearch(n) >= 0;
 
     private void Hover() => Hover(_box.PointToClient(MousePosition));
 
-    private void Hover(Point p)
+    internal void Hover(Point p)
     {
         HoverPlus(p);
         if (Hovers(p)) PlaceRules();
@@ -26,21 +27,12 @@ internal sealed partial class TextEditor
     private bool Hovers(Point p)
     {
         int n = -1;
-        if (_markdown && _box.ClientRectangle.Contains(p) && LineOver(p) is var over and >= 0 && p.Y >= _box.PlaceOf(_lines[over].Start).Y && p.Y < _box.Below(EndOf(over))) n = over;
+        if (LineOver(p) is var over and >= 0 && p.Y >= _box.PlaceOf(_lines[over].Start).Y && p.Y < _box.Below(EndOf(over))) n = over;
         if (n == _hover) return false;
         bool shown = _hover >= 0 && _parents.Contains(_hover) || n >= 0 && _parents.Contains(n);
         _hover = n;
         if (shown) _listStands = null;
         return shown;
-    }
-
-    // The line at a point (-1: the text is just changing).
-    private int LineOver(Point p)
-    {
-        if (_linesOf.Length != _box.TextLength || _lines.Count == 0) return -1;
-        int n = LineAt(_lines, _box.CharAt(p));
-        while (Hidden(n) && n + 1 < _lines.Count) n++;      // (for the box the row begins with the hidden lines before it)
-        return n;
     }
 
     // The arrow of an item, in the box: before its mark, on the line that comes to it from the left.
@@ -55,34 +47,26 @@ internal sealed partial class TextEditor
         return new(Math.Max(0, middle - size / 2), at.Y + Zoomed(9) - size / 2, size, size);
     }
 
-    private bool CanFold(int n) => !_filter.On && MarkdownFolds.Under(_lines, n) != null;
-
     // The item whose arrow or (while editing) whose mark is at a point of the box.
     private (int Line, bool Arrow)? PartAt(Point p)
     {
-        if (!_markdown || LineOver(p) is not (var n and >= 0) || _lines[n].Block is not (MdBlock.Bullet or MdBlock.Number) || Hidden(n)) return null;
+        if (LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem) return null;
         var arrow = Arrow(n);
         arrow.Inflate(Zoomed(3), Zoomed(5));
-        if (arrow.Contains(p) && CanFold(n)) return (n, true);
+        if (arrow.Contains(p) && _view.CanFold(n)) return (n, true);
         var (x, y, room) = Marked(_lines[n]);
         int words = _box.PlaceOf(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n])).X;
         return (Writable || MarkdownFolds.Nested(_lines, n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
-    // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
-    private bool Pressed(Point p)
+    // The menu comes when the button goes up, unless the item is dragged.
+    private void PressMark(int n, Point p)
     {
-        StopGlide();
-        if (PressedTag(p) || PressedLink(p) || PressedPlus(p)) return true;
-        _pressedDate = Writable && ModifierKeys == Keys.None ? DateAt(p) : null;      // (the box hears of it: the cursor goes there)
-        if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
-        if (arrow) { Glide(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;
         _box.Select(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n]), 0);
         _pressedAt = p;
         _box.Capture = _menuDue = true;
-        return true;
     }
 
     private void MenuByClick()
@@ -113,15 +97,16 @@ internal sealed partial class TextEditor
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)
+    internal int ActiveItem => _active;
     private bool _clicked;        // the text was clicked into: from then on the cursor, unseen while reading, is somewhere the user has put it
 
     private void MarkActive()
     {
         int now = -1;
-        if (_markdown && _box.Focused && (Edits || _clicked) && _linesOf.Length == _box.TextLength && _lines.Count > 0)
+        if (InStep && _box.Focused && (Edits || _clicked) && _lines.Count > 0)
         {
             int n = LineAt(_lines, _box.SelectionStart);
-            for (now = n; now >= 0 && _lines[now].Block is not (MdBlock.Bullet or MdBlock.Number);) now--;
+            for (now = n; now >= 0 && !_lines[now].IsItem;) now--;
             if (now >= 0 && MarkdownFolds.End(_lines, now) < n) now = -1;
         }
         if (now == _active) return;
@@ -139,7 +124,7 @@ internal sealed partial class TextEditor
     private void Outline()
     {
         var levels = _markdown && !_loading ? MarkdownFolds.Levels(Lines()) : 0;
-        var now = levels < 2 ? (levels, 0) : (levels, _folds.Shown);
+        var now = levels < 2 ? (levels, 0) : (levels, _view.Level);
         if (now == _outline) return;
         _outline = now;
         StatusChanged?.Invoke();
@@ -152,7 +137,6 @@ internal sealed partial class TextEditor
         int at = _box.SelectionStart, y = _box.PlaceOf(at).Y;
         if (y < 0 || y >= _box.ClientSize.Height) at = _box.InSight().From;
         int keep = LineAt(_lines, at);
-        FollowHidden(_lines);
         Glide(f => f.Level(level >= MarkdownFolds.Levels(_lines) ? 0 : level), keep);
     }
 
@@ -164,63 +148,38 @@ internal sealed partial class TextEditor
     }
 
     // Folds or unfolds; the item `keep` stays where it is seen.
-    private void Fold(Action<MarkdownFolds> change, int keep)
+    internal void Fold(Action<MarkdownFolds> change, int keep)
     {
-        if (_filter.On) return;
-        FollowHidden(Lines());
-        int y = _box.PlaceOf(_lines[keep].Start).Y;
-        _box.Hold(true);
-        try
+        if (_view.Filtered) return;
+        Lines();
+        AtOnce(() =>
         {
-            change(_folds);
-            if (_folds.HiddenBy(LineAt(_lines, _box.SelectionStart)) is var by and >= 0 || _box.SelectionLength > 0 && (by = _folds.HiddenBy(LineAt(_lines, _box.SelectionStart + _box.SelectionLength))) >= 0)
-                During(Own.Making, () => _box.Select(_at = EndOf(by), 0));
+            _view.Fold(change);
+            int hidden = LineAt(_lines, _box.SelectionStart);
+            if (!Hidden(hidden) && _box.SelectionLength > 0) hidden = LineAt(_lines, _box.SelectionStart + _box.SelectionLength);
+            if (Hidden(hidden)) During(Own.Making, () => _box.Select(_at = EndOf(_view.At(hidden)), 0));
             Restyle();
-        }
-        finally { _box.Hold(false); }
-        if (_folds.Hidden(keep)) keep = _folds.HiddenBy(keep);
-        else if (_box.PlaceOf(_lines[keep].Start).Y - y is var moved && moved != 0) _box.GoTo(_box.ScrollAt.Y + moved);
-        Relook(Anew.Columns | Anew.Rules);      // (tables that came back)
+        }, Anew.Columns | Anew.Rules, Keep.Line, keep);      // (columns: of tables that came back)
         CursorMoved();
         Invalidate(Strip);
     }
 
     private int EndOf(int line) => _lines[line].Start + _lines[line].Text.Length;
 
-    // Where a cursor goes that came to a folded line: on with a key that went forward, else to the end of the folded item.
-    private int OutOfFolds(int at, bool forward)
+    // Where the cursor may stand instead of a place that is not seen.
+    private int OutOfHidden(int at, bool forward)
     {
         var lines = Lines();
-        FollowHidden(lines);
-        int n = LineAt(lines, at), by = _folds.HiddenBy(n);
-        if (_filter.On)
-        {
-            if (!_filter.Hidden(n)) return at;
-            int k = n;
-            while (forward && k < lines.Count && _filter.Hidden(k)) k++;
-            if (!forward || k == lines.Count) for (k = n; k >= 0 && _filter.Hidden(k);) k--;
-            else return MarkdownKeys.Place(_box.Text, lines, lines[k].Start);
-            if (k >= 0) return EndOf(k);
-            for (k = n; k < lines.Count && _filter.Hidden(k);) k++;
-            return k < lines.Count ? MarkdownKeys.Place(_box.Text, lines, lines[k].Start) : at;
-        }
-        if (by < 0) return at;
-        while (forward && n < lines.Count && _folds.Hidden(n)) n++;
-        return forward && n < lines.Count ? MarkdownKeys.Place(_box.Text, lines, lines[n].Start) : EndOf(by);
+        return !_view.AnyHidden || _view.Out(LineAt(lines, at), forward) is not var (n, begin) ? at : begin ? MarkdownKeys.Place(_box.Text, lines, lines[n].Start) : EndOf(n);
     }
 
     // What a change, an undo or the search went to is seen.
-    private bool Unfold(int at)
-    {
-        if (!_markdown || !AnyHidden) return false;
-        FollowHidden(Lines());
-        return _filter.On ? _filter.Show(LineAt(_lines, at)) : _folds.Show(LineAt(_lines, at));
-    }
+    private bool ShowPlace(int at) => _markdown && Lines() is var lines && _view.AnyHidden && _view.Show(LineAt(lines, at));
 
     // Keys beside folded lines: Enter behind a folded item makes the next one of its level, and what would delete into the folded lines unfolds them first.
     private bool FoldKey(Keys key)
     {
-        if (!_markdown || !Writable || _filter.On || !_folds.Any) return false;
+        if (!_markdown || !Writable || !_view.AnyFolded) return false;
         int at = _box.SelectionStart, length = _box.SelectionLength;
         var code = key & Keys.KeyCode;
         if (length > 0)
@@ -230,16 +189,15 @@ internal sealed partial class TextEditor
             if (!ClearCells()) Make(new(at, length, "", at, 0));
             return true;
         }
-        FollowHidden(Lines());
-        int n = LineAt(_lines, at);
+        int n = LineAt(Lines(), at);
         var l = _lines[n];
-        if (at == EndOf(n) && _folds.Hidden(n + 1))
+        if (at == EndOf(n) && Hidden(n + 1))
         {
             if (key == Keys.Enter && MarkdownEdit.NewItem(_box.Text, at, under: false) is { } c) { Make(c); return true; }
             if (code == Keys.Delete && (key & Keys.Shift) == 0) { Glide(f => f.Show(n + 1), n); return true; }
         }
         int begin = (key & Keys.Control) != 0 ? MarkdownKeys.Place(_box.Text, _lines, l.Start) : l.Start;
-        if (code == Keys.Back && (key & Keys.Alt) == 0 && at <= begin && _folds.Hidden(n - 1)) { Glide(f => f.Show(n - 1), n); return true; }
+        if (code == Keys.Back && (key & Keys.Alt) == 0 && at <= begin && Hidden(n - 1)) { Glide(f => f.Show(n - 1), n); return true; }
         return false;
     }
 
@@ -247,24 +205,23 @@ internal sealed partial class TextEditor
     private void TypeOver()
     {
         int at = _box.SelectionStart, length = _box.SelectionLength;
-        if (_filter.On && Writable && length > 0) (at, length) = SeenSelection();
-        if (!_markdown || !Writable || !AnyHidden || length == 0) return;
+        if (_view.Filtered && Writable && length > 0) (at, length) = SeenSelection();
+        if (!_markdown || !Writable || !_view.AnyHidden || length == 0) return;
         if (length > 1 && _box.Text[at + length - 1] == '\n') length--;
         Make(new(at, length, "", at, 0));
     }
 
     private void AddFolding(NativeMenu m)
     {
-        if (!_markdown || _loading || _filter.On) return;
-        FollowHidden(Lines());
-        int n = LineAt(_lines, _box.SelectionStart);
+        if (!_markdown || _loading || _view.Filtered) return;
+        int n = LineAt(Lines(), _box.SelectionStart);
         bool some = false;
-        for (int i = 0; i < _lines.Count && !some; i++) some = CanFold(i);
+        for (int i = 0; i < _lines.Count && !some; i++) some = _view.CanFold(i);
         if (!some) return;
         m.AddSeparator();
-        if (CanFold(n)) m.Add(_folds.Folded(n) ? "Expand item" : "Collapse item", () => Glide(f => f.Toggle(n), n));
+        if (_view.CanFold(n)) m.Add(_view.Folded(n) ? "Expand item" : "Collapse item", () => Glide(f => f.Toggle(n), n));
         m.Add("Collapse all items", () => Glide(f => f.All(true), n));
-        m.Add("Expand all items", () => Glide(f => f.All(false), n), _folds.Any);
+        m.Add("Expand all items", () => Glide(f => f.All(false), n), _view.AnyFolded);
         m.AddSeparator();
     }
 
@@ -279,8 +236,7 @@ internal sealed partial class TextEditor
         var lines = Lines();
         int n = LineAt(lines, _box.SelectionStart), last = MarkdownFolds.End(lines, n);
         // (seen to its end: a selection that ends in hidden lines the box would widen over the bullet of the next item)
-        FollowHidden(lines);
-        if (!_filter.On && _folds.Hidden(last)) Fold(f => f.Show(last), n);
+        if (!_view.Filtered && Hidden(last)) Fold(f => f.Show(last), n);
         _box.Select(lines[n].Start, Math.Min(EndOf(last) + 1, _box.TextLength) - lines[n].Start);
         _box.Focus();
         UpdateBar();

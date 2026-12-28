@@ -20,7 +20,7 @@ internal sealed partial class TextEditor
     private void PlaceMissing()
     {
         int used = 0, height = _box.ClientSize.Height;
-        if (_markdown && _linesOf.Length == _box.TextLength)
+        if (InStep)
             for (int n = 0; n < _lines.Count; n++)
             {
                 var l = _lines[n];
