@@ -17,17 +17,16 @@ internal sealed partial class TextEditor
     // The text has been typed into.
     private void SuggestTyped()
     {
-        if (!_making && !_undoing) Suggest(narrow: true, keys: true);
+        if (!_making && !_undoing) Suggest(typed: true);
     }
 
     private void SuggestMoved()
     {
         if (_box.TextLength != _seen.Length || _box.SelectionStart == _suggestCursor && _box.SelectionLength == 0) return;      // (typing: Typed comes)
-        Suggest(narrow: false, keys: false);
+        Suggest(typed: false);
     }
 
-    // `narrow`: only names that begin as what is left of the cursor does (while typing); else every other one, wherever in the tag the cursor is.
-    private void Suggest(bool narrow, bool keys)
+    private void Suggest(bool typed)
     {
         int at = _box.SelectionStart;
         _suggestCursor = at;
@@ -38,7 +37,7 @@ internal sealed partial class TextEditor
             return;
         }
         if (start != _suggestOff) _suggestOff = -1;
-        var offered = _suggestOff < 0 ? MarkdownTags.Offered(Lines(), start, narrow ? part : "#") : [];
+        var offered = _suggestOff < 0 ? MarkdownTags.Offered(Lines(), start, part) : [];
         if (offered.Count == 0) { HideSuggestions(); return; }
         if (_suggest == null)
         {
@@ -46,10 +45,10 @@ internal sealed partial class TextEditor
             _suggest.Picked += TakeSuggestion;
             Controls.Add(_suggest);
         }
-        _suggestKeys = keys;
+        _suggestKeys = typed;
         _suggestFrom = start;
         _suggestAt = _box.PlaceOf(start);
-        _suggest.Set(offered, lit: keys);
+        _suggest.Set(offered, lit: typed);
         var size = _suggest.Wanted();
         // under the line if all of it fits there, else over it if it does, else on the roomier side with as many rows as fit: never cut off
         int under = _box.Top + _suggestAt.Y + Zoomed(22), over = _box.Top + _suggestAt.Y - Px(2);
@@ -87,9 +86,7 @@ internal sealed partial class TextEditor
         if (key == (Keys.Control | Keys.Space) && Edits && MarkdownTags.Typing(Lines(), _box.SelectionStart) != null)
         {
             _suggestOff = -1;
-            // (a list that is open keeps its names)
-            if (_suggest is { Items.Count: > 0 } open) { _suggestKeys = true; open.Move(open.Selected < 0 ? 1 : 0); }
-            else Suggest(narrow: false, keys: true);
+            Suggest(typed: true);
             return true;
         }
         if (_suggest is not { Items.Count: > 0 } list) return false;
