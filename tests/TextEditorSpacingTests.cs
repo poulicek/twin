@@ -39,6 +39,18 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.Pluses.Count, "not while reading");
     }, "1. one\n2. two\ntext\n- end");
 
+    [TestMethod] public void A_plus_ends_every_sub_list_at_its_own_column() => InWindow((editor, box) =>
+    {
+        Wait(Task.Delay(100));
+        Assert.AreEqual(3, editor.Pluses.Count);
+        var (inner, middle, outer) = (editor.Pluses[0].At, editor.Pluses[2].At, editor.Pluses[1].At);
+        Assert.IsTrue(inner.Bottom <= At(box, "dd").Y, "in the middle of the list the room is there");
+        Assert.AreEqual(middle.Top, outer.Top, "levels that end together share the row");
+        Assert.IsTrue(outer.Right < middle.Left, $"{outer} {middle}");
+        Press(box, new(inner.X + inner.Width / 2, inner.Y + inner.Height / 2));
+        Assert.AreEqual("- aa\n  - bb\n  - cc\n  - \n- dd\n  - ee\ntext", box.Text);
+    }, "- aa\n  - bb\n  - cc\n- dd\n  - ee\ntext");
+
     [TestMethod] public void The_lines_of_the_plus_are_alike_and_in_the_middle()
     {
         for (int size = 10; size <= 80; size++)

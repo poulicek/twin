@@ -38,9 +38,10 @@ public partial class TextEditorTests
 
     [TestMethod] public void A_click_on_the_arrow_folds_and_unfolds_an_item() => InWindow((editor, box) =>
     {
-        int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;
         Assert.AreEqual("a b c d e f end", Rows(box));
         editor.EndEditing();
+        Wait(Task.Delay(30));
+        int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;      // (read: no room for a "+" under d)
         Click(box, "a", Arrow);
         Assert.AreEqual("a e f end", Rows(box));
         Assert.AreEqual(below, At(box, "e").Y, 1, "no room is left");

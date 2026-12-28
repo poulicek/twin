@@ -3,29 +3,30 @@ namespace Twin;
 // Which lines of the shown Markdown have a little room below: the end of a paragraph (a line that Enter ended, not a hard break of Ctrl+Enter: two spaces
 // or a backslash), and of a list only the end of an item of more than one row (further lines, sub-items: below the last line of its branch; a wrapped
 // line) and of the list itself. Never at an empty line or right before one, in code, or between quoted lines; a table has room of its own. Pure; TextEditor
-// sets the room (TextEditor.Spacing). While editing, the room under each list is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
+// sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
     public const int Space = 8, Add = 24;      // at 96 DPI and 100 %
 
-    // The "+" of a list: a new item like Item (its last one seen); it stands below line Under, or on the empty line Under where one follows the list.
+    // The "+" of a list or sub-list: a new item beside Item (the last one of its level); it stands below line Under, or on the empty line Under where one
+    // follows. Where several levels end together they share the line, each at the column of its own Item.
     public readonly record struct Plus(int Item, int Under, bool OnEmpty);
 
+    // In the order of the lines they stand at.
     public static List<Plus> Adds(List<MdLine> lines, Func<int, bool> hidden)
     {
         var adds = new List<Plus>();
-        foreach (int end in ListEnds(lines))
+        foreach (int item in Lasts(lines))
         {
-            int last = end;
-            while (last > 0 && (hidden(last) || Empty(lines[last]))) last--;
-            int item = last;
-            while (item > 0 && !IsItem(lines[item])) item--;
+            if (hidden(item)) continue;
+            int end = MarkdownFolds.End(lines, item), last = end;
+            while (last > item && (hidden(last) || Empty(lines[last]))) last--;
             int next = end + 1;
             while (next < lines.Count && hidden(next)) next++;
             bool empty = next < lines.Count && Empty(lines[next]);
             adds.Add(new(item, empty ? next : last, empty));
         }
-        return adds;
+        return adds.OrderBy(a => a.Under).ThenBy(a => a.Item).ToList();
     }
 
     // The room below each line, at 96 DPI and 100 %.
@@ -51,7 +52,7 @@ internal static class MarkdownSpacing
             }
             else if (!InList(l)) below[i] = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3 or MdBlock.Rule or MdBlock.Quote || l.Block == MdBlock.Text && !HardBreak(l.Text);
         }
-        foreach (int end in ListEnds(lines)) below[end] = true;
+        foreach (int item in Lasts(lines)) if (lines[item].Depth == 0) below[MarkdownFolds.End(lines, item)] = true;
         // what is folded away gives its room to the last line seen before it
         for (int i = lines.Count - 1; i > 0; i--)
             if (hidden(i)) { below[i - 1] |= below[i]; below[i] = false; }
@@ -66,11 +67,11 @@ internal static class MarkdownSpacing
         return below;
     }
 
-    // The last line of each list. Which items are one list says MarkdownLinks.
-    private static IEnumerable<int> ListEnds(List<MdLine> lines)
+    // The last item of each list and sub-list. Which items are one list says MarkdownLinks.
+    private static IEnumerable<int> Lasts(List<MdLine> lines)
     {
         var goesOn = MarkdownLinks.Of(lines).Where(k => !k.Child).Select(k => k.From).ToHashSet();
-        return Enumerable.Range(0, lines.Count).Where(i => IsItem(lines[i]) && lines[i].Depth == 0 && !goesOn.Contains(i)).Select(i => MarkdownFolds.End(lines, i));
+        return Enumerable.Range(0, lines.Count).Where(i => IsItem(lines[i]) && !goesOn.Contains(i));
     }
 
     private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
