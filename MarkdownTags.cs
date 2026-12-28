@@ -38,9 +38,9 @@ internal static class MarkdownTags
         return Regex.Replace(before, @"^\s*(?:(?:[-*+]|\d+[.)]|>)(?:\s+|$))*(?:\[[ xX]\](?:\s+|$))?", "").Length > 0;
     }
 
-    // The tag being typed with the cursor at `at`: where its "#" stands and what there is of it. Null: the cursor is at no place for a tag (not behind "#"
-    // and letters, or something other than tags follows on the line or in the cell).
-    public static (int Start, string Typed)? Typing(IReadOnlyList<MdLine> lines, int at)
+    // The tag the cursor at `at` is behind the "#" of or in: where it stands, how long all of it is and what of it is left of the cursor. Null: the cursor is
+    // at no place for a tag (not in a word that begins with "#", or something other than tags follows on the line or in the cell).
+    public static (int Start, int Length, string Typed)? Typing(IReadOnlyList<MdLine> lines, int at)
     {
         int n = 0;
         while (n + 1 < lines.Count && lines[n + 1].Start <= at) n++;
@@ -50,18 +50,44 @@ internal static class MarkdownTags
         if (l.InTable)
             foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
                 if (bar.Start < column) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
-        int start = column;
+        int start = column, end = column;
         while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
-        if (start == column || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, column - start - 1) >= 0 || Taken(l, start, column)) return null;
-        if (column < to && !char.IsWhiteSpace(l.Text[column])) return null;
-        var rest = l.Text[column..to].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return rest.All(w => w.Length > 1 && w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, l.Text[start..column]) : null;
+        while (end < to && !char.IsWhiteSpace(l.Text[end])) end++;
+        if (start == column || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, end - start - 1) >= 0 || Taken(l, start, end)) return null;
+        var rest = l.Text[end..to].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return rest.All(w => w.Length > 1 && w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, end - start, l.Text[start..column]) : null;
     }
 
-    // What is offered for it: the other tags of the text that begin so and say more.
-    public static List<string> Offered(IReadOnlyList<MdLine> lines, int start, string typed) =>
-        lines.SelectMany(l => Of(l).Where(t => l.Start + t.Start != start)).Select(t => t.Name)
-            .Where(t => t.Length > typed.Length && t.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).Distinct(Same).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+    // What is offered for it: the other tags of the text that begin so and say more, but none its paragraph (line, item or cell) has already.
+    public static List<string> Offered(IReadOnlyList<MdLine> lines, int start, string typed)
+    {
+        var used = Used(lines, start).ToHashSet(Same);
+        return All(lines).Where(t => t.Length > typed.Length && t.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && !used.Contains(t)).ToList();
+    }
+
+    // The tags of the paragraph the one at `start` is in, that one too.
+    private static IEnumerable<string> Used(IReadOnlyList<MdLine> lines, int start)
+    {
+        int n = 0;
+        while (n + 1 < lines.Count && lines[n + 1].Start <= start) n++;
+        int first = n, last = n, from = 0, to = int.MaxValue;
+        var l = lines[n];
+        if (l.InTable)
+            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
+                if (bar.Start < start - l.Start) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        if (!l.InTable && l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+        {
+            while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
+            while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
+        }
+        // (read without the word under the cursor: a lone "#" or one half typed keeps the tags before it from counting)
+        int a = start - l.Start, b = a;
+        while (b < l.Text.Length && !char.IsWhiteSpace(l.Text[b])) b++;
+        yield return l.Text[a..b];      // (the word itself is nothing to offer)
+        for (int i = first; i <= last; i++)
+            foreach (var t in Of(i == n ? l with { Text = l.Text[..a] + new string(' ', b - a) + l.Text[b..] } : lines[i]))
+                if (t.Start >= from && t.Start < to) yield return t.Name;
+    }
 
     // The tags at the end of a stretch of the line, from the last one back.
     private static void At(MdLine l, int from, int to, List<MdTag> tags)

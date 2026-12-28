@@ -95,7 +95,7 @@ internal static class Gfx
 // The look of the system's popup menus (NativeMenu draws itself), for popups of our own that offer a list: colours and sizes as measured on Windows 11.
 internal static class MenuLook
 {
-    public const int Row = 22, Pad = 3, Side = 6, TextAt = 38, Font = 12;      // at 96 DPI; Side: of the lit row; TextAt: behind the check marks' gutter
+    public const int Row = 22, Pad = 3, Side = 6, TextAt = 14, Font = 12;      // at 96 DPI; Side: of the lit row; TextAt: of the words, from either edge (no check marks)
 
     public static Color Back => Theme.Dark ? Color.FromArgb(0x2C, 0x2C, 0x2C) : Color.FromArgb(0xF9, 0xF9, 0xF9);
     public static Color Lit => Theme.Dark ? Color.FromArgb(0x35, 0x35, 0x35) : Color.FromArgb(0xF0, 0xF0, 0xF0);

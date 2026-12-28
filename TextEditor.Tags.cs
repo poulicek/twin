@@ -87,10 +87,10 @@ internal sealed partial class TextEditor
         StatusChanged?.Invoke();
     }
 
-    // The tag at a point of the box.
+    // The tag at a point of the box that a click filters by: only while reading, edited a tag is text like any other.
     internal string? TagAt(Point p)
     {
-        if (!_markdown || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p) || LineOver(p) is not (var n and >= 0) || Hidden(n)) return null;
+        if (!_markdown || Edits || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p) || LineOver(p) is not (var n and >= 0) || Hidden(n)) return null;
         var l = _lines[n];
         foreach (var t in MarkdownTags.Of(l))
             for (int i = l.Start + t.Start; i < l.Start + t.Start + t.Length; i++)

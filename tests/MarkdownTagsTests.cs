@@ -38,7 +38,9 @@ public class MarkdownTagsTests
     [DataRow("a #x| #y", "#x")]
     [DataRow("| h |\n|---|\n| a #x| |", "#x")]
     [DataRow("a #x| words", "")]
-    [DataRow("a #x|y", "")]
+    [DataRow("a #x|y", "#x")]
+    [DataRow("a #|xy #z", "#")]
+    [DataRow("a |#x", "")]
     [DataRow("a x#|", "")]
     [DataRow("##|", "")]
     [DataRow("# head #|", "")]
@@ -55,6 +57,18 @@ public class MarkdownTagsTests
         var lines = MarkdownStyle.Of("#home\n#Hobby\n#work\n#ho");
         CollectionAssert.AreEqual(new[] { "#Hobby", "#home" }, MarkdownTags.Offered(lines, 19, "#ho"));
         CollectionAssert.AreEqual(new string[0], MarkdownTags.Offered(lines, 0, "#home"));
+    }
+
+    [TestMethod]
+    [DataRow("x #a\ny #b #|", "#a")]
+    [DataRow("x #b #|\ny #a #b", "#a")]
+    [DataRow("- x #a\n  more #|\n- y #b", "#b")]
+    [DataRow("- x #|\n  more #a\n- y #b", "#b")]
+    [DataRow("| h #a |\n|---|\n| x #b #| |", "#a")]
+    public void A_tag_the_paragraph_has_is_not_offered(string text, string offered)
+    {
+        int at = text.IndexOf("#|", StringComparison.Ordinal);
+        Assert.AreEqual(offered, string.Join(" ", MarkdownTags.Offered(MarkdownStyle.Of(text.Remove(at + 1, 1)), at, "#")));
     }
 
     [TestMethod]

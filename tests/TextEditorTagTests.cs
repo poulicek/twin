@@ -19,11 +19,12 @@ public partial class TextEditorTests
         Press("#x");
         CollectionAssert.AreEqual(new[] { "#x" }, editor.FilterTags.ToList());
         Assert.AreEqual("ax plainx", Rows(box));
+        // edited, a click is the cursor's: it goes into the tag, whose list is shown
         editor.BeginEdit();
         editor.ToggleTag("#y");
         Assert.AreEqual("ax cy plainx", Rows(box));
         Press("#y");
-        Assert.AreEqual("ax plainx", Rows(box));
+        Assert.AreEqual("ax cy plainx", Rows(box));
         Assert.IsTrue(editor.ClearFilter());
         Assert.AreEqual("ax b cy d plainx end", Rows(box));
         Assert.IsFalse(editor.ClearFilter());
@@ -74,6 +75,41 @@ public partial class TextEditorTests
         Type(" #z");
         Assert.AreEqual(0, editor.Suggested.Count, "typing on is free");
     }, Tagged);
+
+    [TestMethod] public void A_tag_the_cursor_walks_into_leaves_the_keys_to_the_text() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        int tag = box.Text.IndexOf("#ab", StringComparison.Ordinal);
+        void To(int at) { box.Select(at, 0); Wait(Task.Delay(20)); }
+        To(tag);
+        Assert.AreEqual(0, editor.Suggested.Count, "before the #");
+        To(tag + 1);
+        CollectionAssert.AreEqual(new[] { "#abc", "#x" }, editor.Suggested.ToList());
+        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse((bool)typeof(TextEditor).GetMethod("SuggestKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [key])!, key.ToString());
+        Press(editor, Keys.Escape);
+        Assert.AreEqual(0, editor.Suggested.Count);
+        To(tag + 2);
+        Assert.AreEqual(0, editor.Suggested.Count, "closed while in that tag");
+        To(0); To(tag + 2);
+        CollectionAssert.AreEqual(new[] { "#abc" }, editor.Suggested.ToList());
+        Press(editor, Keys.Control | Keys.Space);
+        Press(editor, Keys.Enter);
+        Assert.AreEqual("one #abc\ntwo #abc #x", box.Text);
+    }, "one #ab\ntwo #abc #x");
+
+    [TestMethod] public void A_click_into_a_tag_while_editing_offers_the_others() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        var p = At(box, "#ab");
+        nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 12 * box.DeviceDpi / 96) & 0xFFFF;
+        PostMessageW(box.Handle, 0x202, 0, at); SendMessageW(box.Handle, 0x201, 1, at);
+        Wait(Task.Delay(60));
+        Assert.IsFalse(editor.Filtered);
+        Assert.IsTrue(box.SelectionStart > box.Text.IndexOf("#ab", StringComparison.Ordinal) && box.SelectionStart <= box.Text.IndexOf('\n'), box.SelectionStart.ToString());
+        CollectionAssert.Contains(editor.Suggested.ToList(), "#abc");
+    }, "one #ab\ntwo #abc #x");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(nint window, int message, nint wParam, nint lParam);
 
     // Neither side of the line has room for all the rows: fewer are shown, the list is never cut off.
     [TestMethod] public void The_offer_stays_inside_a_low_view() => InWindow((editor, box) =>
