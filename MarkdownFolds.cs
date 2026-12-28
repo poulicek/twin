@@ -72,11 +72,13 @@ internal sealed class MarkdownFolds
             while (head < most && old[head].Text == lines[head].Text) head++;
             while (tail < most - head && old[^(tail + 1)].Text == lines[^(tail + 1)].Text) tail++;
             int by = lines.Count - old.Count, from = head;
+            var places = Rearranged(old, lines, head, tail);
             var now = new SortedSet<int>();
             foreach (int i in _folded)
             {
                 int to = i;
-                if (i >= old.Count - tail) to = i + by;
+                if (places != null && places.TryGetValue(i, out var there)) to = there;
+                else if (i >= old.Count - tail) to = i + by;
                 else if (i >= head && by != 0)
                 {
                     to = from;
@@ -89,6 +91,24 @@ internal sealed class MarkdownFolds
             _folded = now;
         }
         Work();
+    }
+
+    // The changed lines are the same ones in another order (items moved, or that undone), as far as their words say: where each now stands. Else null.
+    private static Dictionary<int, int>? Rearranged(IReadOnlyList<MdLine> old, IReadOnlyList<MdLine> now, int head, int tail)
+    {
+        // (the words alone: a moved item has another indent, and may have another number)
+        static string Words(MdLine l) => MarkdownStyle.Item.Replace(l.Text, "").Trim();
+        List<int> Of(IReadOnlyList<MdLine> lines) => Enumerable.Range(head, lines.Count - tail - head).Where(i => lines[i].Text.Trim().Length > 0).ToList();
+        var (was, stands) = (Of(old), Of(now));
+        if (was.Count != stands.Count || was.Select(i => Words(old[i])).SequenceEqual(stands.Select(i => Words(now[i])))) return null;
+        var free = stands.GroupBy(i => Words(now[i])).ToDictionary(g => g.Key, g => new Queue<int>(g));
+        var places = new Dictionary<int, int>();
+        foreach (int i in was)
+        {
+            if (!free.TryGetValue(Words(old[i]), out var those) || those.Count == 0) return null;
+            places[i] = those.Dequeue();
+        }
+        return places;
     }
 
     private void Work()

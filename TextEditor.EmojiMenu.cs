@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
     private void UpdateEmojiButton()
     {
         if (Marker() is not var (at, mark, number)) { _marker?.Hide(); return; }
-        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); }
+        if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); DragByButton(_marker); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
         if (_marker.Visible) return;
@@ -28,7 +28,7 @@ internal sealed partial class TextEditor
     // Over the item's mark, showing it. Null: no button.
     private (Rectangle At, string? Mark, bool Number)? Marker()
     {
-        if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held) return null;
+        if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held || _drag != null) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
         var words = _box.PlaceOf(item.Words);
         int size = Zoomed(20), y = words.Y + (Zoomed(19) - size) / 2;

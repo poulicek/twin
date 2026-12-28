@@ -38,7 +38,10 @@ internal sealed partial class TextEditor : Control
         _box.SelectionChanged += (_, _) => CursorMoved();
         _box.MouseMove += (_, e) => { if (e.Button == MouseButtons.Left) DragParagraphsTo(e.Y + _box.Top); };
         _box.MouseUp += (_, _) => EndParagraphDrag();
-        _box.Released += () => { EndParagraphDrag(); CursorMoved(); Light(); MenuByClick(); OpenByClick(); };
+        _box.Released += () => { EndParagraphDrag(); CursorMoved(); Light(); DropItem(); MenuByClick(); OpenByClick(); };
+        _box.MovedHeld += DragItemTo;
+        _box.MouseCaptureChanged += (_, _) => { if (_drag != null) BeginInvoke(() => { if (!_box.Capture) CancelItemDrag(); }); };      // (taken away, not let go)
+        _box.MovingItem = () => _drag != null;
         _box.Pressed = Pressed;
         _box.Margin = InMargin;
         _box.Dragged = () => DraggingParagraphs;
@@ -67,7 +70,7 @@ internal sealed partial class TextEditor : Control
         Theme.Changed += Colors;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _linkedFiles?.Forget(); StopScroll(); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _linkedFiles?.Forget(); StopScroll(); CancelItemDrag(); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
 
     // The cursor is kept out of the unseen beginning of a list item, and its line shows its marks. Not while the mouse button is held: that would
     // break what is being selected.
@@ -171,6 +174,7 @@ internal sealed partial class TextEditor : Control
 
     private void Fill(string text)
     {
+        CancelItemDrag();
         During(Own.Filling, () =>
         {
         _box.Prepare(Four());
@@ -363,9 +367,11 @@ internal sealed partial class TextEditor : Control
 
         public event Action? Released, Scrolled;      // Scrolled: also after every paint
         public event Action<Point>? MenuAsked;
+        public event Action<Point>? MovedHeld;      // the mouse moved with the left button down, as the message says
         public Func<Point, bool>? Pressed, Hand;      // the left button went down there: true = the box does not hear of it; there it can be pressed
         public Func<Point, bool>? Margin;      // there a click selects the paragraph
         public Func<bool>? Dragged;      // paragraphs are being dragged over: the cursor stays the margin's
+        public Func<bool>? MovingItem;      // an item is being dragged: the cursor says so
         public event Action<int>? Zooming;      // Ctrl + wheel
         public Point ReleasedAt;      // where the button came up (or went down, when the box took the release itself)
         public static bool Held => (MouseButtons & MouseButtons.Left) != 0;
@@ -410,6 +416,8 @@ internal sealed partial class TextEditor : Control
             finally { if (held) Dragging--; }
             if (m.Msg is 0x201 or 0x202 or 0x203) ReleasedAt = new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16));
             if (m.Msg == 0x200 /* the mouse moved: the box sets a cursor of its own */ && (Dragged?.Invoke() == true || !Held && Margin?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true)) Cursor.Current = MarginCursor;
+            if (m.Msg == 0x200 && ((long)m.WParam & 1 /* MK_LBUTTON */) != 0) MovedHeld?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16)));
+            if (m.Msg == 0x200 && MovingItem?.Invoke() == true) Cursor.Current = Cursors.SizeAll;
             switch (m.Msg)
             {
                 case 0x202 /* button up */: Released?.Invoke(); break;

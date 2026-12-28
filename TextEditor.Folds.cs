@@ -4,7 +4,7 @@ namespace Twin;
 // always has it, an unfolded one while the mouse is over its line. What is
 // folded says MarkdownFolds; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
 // delete by itself reaches into them. A click on an item's mark opens its menu (TextEditor.EmojiMenu; while
-// reading only of an item with others under it). The lines under the item the cursor is on are coloured (TextEditor.Look).
+// reading only of an item with others under it); dragged, the item moves (TextEditor.Drag). The lines under the item the cursor is on are coloured (TextEditor.Look).
 internal sealed partial class TextEditor
 {
     private MarkdownFolds _folds = new();
@@ -77,6 +77,7 @@ internal sealed partial class TextEditor
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;
         _box.Select(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n]), 0);
+        _pressedAt = p;
         _box.Capture = _menuDue = true;
         return true;
     }
