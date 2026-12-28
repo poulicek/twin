@@ -8,32 +8,36 @@ internal static class MarkdownSpacing
 {
     public const int Space = 8, Add = 24;      // at 96 DPI and 100 %
 
-    // The "+" of a list or sub-list: a new item beside Item (the last one of its level); it stands below line Under, or on the empty line Under where one
-    // follows. Where several levels end together they share the line, each at the column of its own Item.
-    public readonly record struct Plus(int Item, int Under, bool OnEmpty);
+    // The "+" where a list or sub-list ends: a new item beside Item; it stands below line Under. Where several levels end together there is one, of the
+    // item right before it.
+    public readonly record struct Plus(int Item, int Under);
 
-    // In the order of the lines they stand at.
+    // In the order of the lines they stand below.
     public static List<Plus> Adds(List<MdLine> lines, Func<int, bool> hidden)
     {
-        var adds = new List<Plus>();
+        var adds = new SortedDictionary<int, int>();      // the line -> the item (the later one is the nearer)
         foreach (int item in Lasts(lines))
         {
             if (hidden(item)) continue;
-            int end = MarkdownFolds.End(lines, item), last = end;
+            int last = MarkdownFolds.End(lines, item);
             while (last > item && (hidden(last) || Empty(lines[last]))) last--;
-            int next = end + 1;
-            while (next < lines.Count && hidden(next)) next++;
-            bool empty = next < lines.Count && Empty(lines[next]);
-            adds.Add(new(item, empty ? next : last, empty));
+            adds[last] = item;
         }
-        return adds.OrderBy(a => a.Under).ThenBy(a => a.Item).ToList();
+        return adds.Select(a => new Plus(a.Value, a.Key)).ToList();
     }
 
-    // The room below each line, at 96 DPI and 100 %.
+    // The room below each line, at 96 DPI and 100 %. That of a "+" is its own row and, as below the last item of a list, room behind it (none before an
+    // empty line).
     public static int[] Rooms(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps, bool editing)
     {
         var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
-        if (editing) foreach (var plus in Adds(lines, hidden)) if (!plus.OnEmpty) rooms[plus.Under] = Add;
+        if (editing)
+            foreach (var plus in Adds(lines, hidden))
+            {
+                int next = plus.Under + 1;
+                while (next < lines.Count && hidden(next)) next++;
+                rooms[plus.Under] = Add;
+            }
         return rooms;
     }
 

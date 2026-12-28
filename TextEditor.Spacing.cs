@@ -27,13 +27,11 @@ internal sealed partial class TextEditor
                 var item = _lines[plus.Item];
                 int size = Zoomed(20), start = _box.PlaceOf(_lines[plus.Under].Start).Y;
                 if (start > _box.ClientSize.Height) break;
-                int middle = start + Zoomed(9);
-                if (!plus.OnEmpty)
-                {
-                    int next = plus.Under + 1;
-                    while (next < _lines.Count && _folds.Hidden(next)) next++;
-                    middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(MarkdownSpacing.Add / 2);
-                }
+                int next = plus.Under + 1;
+                while (next < _lines.Count && _folds.Hidden(next)) next++;
+                // (its row is above the room that follows it)
+                int behind = Math.Max(0, Space(plus.Under) - MarkdownSpacing.Add);
+                int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(behind + MarkdownSpacing.Add / 2);
                 var at = new Rectangle(Marked(item).X - size / 2, middle - size / 2, size, size);
                 if (at.Bottom > 0 && at.Top < _box.ClientSize.Height) _plusAt.Add((at, plus.Item));
             }
