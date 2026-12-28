@@ -387,7 +387,7 @@ internal sealed partial class PaneView
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Pdf => "Save as PDF…",
-            ViewButton.Tags => _editor?.FilterTags is { Count: > 0 } tags ? $"Filtered by {string.Join(", ", tags)} (Esc clears)" : "Filter by tags",
+            ViewButton.Tags => _editor?.FilterTags is { Count: > 0 } tags ? $"Filtered by {string.Join(", ", tags.Select(t => t[1..]))} (Esc clears)" : "Filter by tags",
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
             ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.Open => _of is { _f3.Active: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",

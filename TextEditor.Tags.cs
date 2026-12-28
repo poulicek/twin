@@ -39,7 +39,7 @@ internal sealed partial class TextEditor
         foreach (var tag in _tagNames)
         {
             var name = tag;
-            menu.Add(name, () => { ToggleTag(name); _box.Focus(); }, isChecked: _filter.Chosen(name));
+            menu.Add(name[1..], () => { ToggleTag(name); _box.Focus(); }, isChecked: _filter.Chosen(name));
         }
         menu.AddSeparator();
         menu.Add("Clear filter\tEsc", () => { ClearFilter(); _box.Focus(); }, _filter.On);
@@ -166,17 +166,22 @@ internal sealed partial class TextEditor
         if (!MarkdownFilter.Keeps(was, n => _filter.Hidden(n), 0, was.Length, now)) BeginInvoke(() => { UndoRedo(_box.Undo); Say("That would change hidden lines: clear the filter (Esc) first"); });
     }
 
-    // The tags of a painted line: their colour, and a wider space before each, for the round ends of the pills behind them (TagPills). (The box keeps a
-    // spacing of characters but does not show it.)
+    private const string Wider = "Lucida Console";      // a wide space and "#", and low: a line with tags is as high in both modes
+
+    // The tags of a painted line. While editing they are text like any other, only in the accent colour. While reading each stands on a chip (TagPills)
+    // without its "#": the "#" keeps its place in the paper's colour, which is the chip's padding, and it and a space before it are a little wider, so that
+    // chips stand apart. A look only: the text is the same.
     private void PaintTags(MdLine l)
     {
+        var p = Theme.P;
         foreach (var t in MarkdownTags.Of(l))
         {
             _box.Select(l.Start + t.Start, t.Length);
-            _box.Format(null, 0, Theme.P.Accent, null, MdLook.None);
-            if (t.Start == 0 || l.Text[t.Start - 1] != ' ') continue;      // (a tab is as wide as its stop)
-            _box.Select(l.Start + t.Start - 1, 1);
-            _box.Format(Gap, 15f, null, null, MdLook.None);
+            _box.Format(null, 0, Edits ? p.AccentText : p.Text, null, MdLook.None);
+            if (Edits) continue;
+            bool space = MarkdownTags.FollowsWords(l, t);
+            _box.Select(l.Start + t.Start - (space ? 1 : 0), space ? 2 : 1);
+            _box.Format(Wider, 14f, p.Back, null, MdLook.None);
         }
     }
 }

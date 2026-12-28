@@ -52,7 +52,7 @@ internal sealed partial class TextEditor
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
-        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
+        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all && !_filter.On)      // (unseen lines are anywhere: all is painted)

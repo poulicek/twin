@@ -140,7 +140,13 @@ internal sealed partial class TextEditor
         // Over what the box has painted into `dc`: each outline goes under the colour it stands on (paper, selection, hit, code), then comes the picture.
         private void OverlayEmoji(nint dc)
         {
-            foreach (var pill in _duePills ?? Pills()) DrawPill(dc, pill);      // (first: they need the letters as the box drew them)
+            PutEmoji(dc);
+            // then the chips: what an emoji has left of the paper around it becomes the chip's, too
+            foreach (var pill in _duePills ?? Pills()) DrawPill(dc, pill);
+        }
+
+        private void PutEmoji(nint dc)
+        {
             var emoji = _due ?? Emojis();
             if (emoji.Count == 0) return;
             var under = emoji.ConvertAll(e => Under(dc, e.At));

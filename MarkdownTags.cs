@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace Twin;
 
 // A tag: where it stands in its line (from the line's beginning, the "#" included) and its name (with the "#").
@@ -25,6 +27,15 @@ internal static class MarkdownTags
         }
         tags.Sort((a, b) => a.Start - b.Start);
         return tags;
+    }
+
+    // Whether a space stands before the tag with words (or another tag) before it, not just the line's marker or the cell's border.
+    public static bool FollowsWords(MdLine l, MdTag t)
+    {
+        if (t.Start == 0 || l.Text[t.Start - 1] != ' ') return false;      // (a tab is as wide as its stop)
+        var before = l.Text[..t.Start];
+        if (l.InTable) before = before[(before.LastIndexOf('|') + 1)..];
+        return Regex.Replace(before, @"^\s*(?:(?:[-*+]|\d+[.)]|>)(?:\s+|$))*(?:\[[ xX]\](?:\s+|$))?", "").Length > 0;
     }
 
     // The tag being typed with the cursor at `at`: where its "#" stands and what there is of it. Null: the cursor is at no place for a tag (not behind "#"
@@ -214,4 +225,30 @@ internal sealed class MarkdownFilter
         }
         return true;
     }
+}
+
+// The colour of the chip a tag stands on while the text is read: the accent on the paper, as strong as the text on it stays well read (WCAG 4.5 : 1).
+// Pure. Tests: tests/MarkdownTagsTests.cs.
+internal static class TagChip
+{
+    public static Color Fill(Color paper, Color ink, Color accent, bool dark)
+    {
+        double share = dark ? 0.55 : 0.25;
+        var fill = Mix(paper, accent, share);
+        while (share > 0.05 && Contrast(ink, fill) < 4.5) fill = Mix(paper, accent, share -= 0.05);
+        return fill;
+    }
+
+    public static double Contrast(Color a, Color b)
+    {
+        static double Light(Color c)
+        {
+            static double Part(int v) { double s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
+            return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
+        }
+        double x = Light(a), y = Light(b);
+        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
+    }
+
+    private static Color Mix(Color a, Color b, double t) => Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
 }
