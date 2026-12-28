@@ -27,9 +27,9 @@ internal sealed partial class PaneView
             x = at.Right;
             _levelCells.Add((at, level));
         }
-        // a level indicator: the levels seen are filled from the left, those folded away are one muted stretch to the right
+        // a level indicator, grey and quiet: the levels seen are filled from the left, those folded away are one fainter stretch to the right
         int filled = OutlineBar.Filled(levels, _editor!.ShownLevel);
-        Color seen = Theme.Blend(p.Back, p.Accent, 0.24), folded = Theme.Blend(p.Back, p.Text, 0.09), here = Theme.Blend(p.Back, p.Accent, 0.48);
+        Color seen = Theme.Blend(p.Back, p.Text, 0.11), folded = Theme.Blend(p.Back, p.Text, 0.035), here = Theme.Blend(p.Back, p.Text, 0.22);
         if (_editor.ShownLevel >= 0) Gfx.FillRound(g, folded, all, Px(4));
         for (int i = 0; i < _levelCells.Count; i++)
         {
@@ -44,7 +44,7 @@ internal sealed partial class PaneView
                 Gfx.FillRound(g, fill, all, Px(4));      // (the corners of the whole control, cut to this segment)
                 g.Restore(state);
             }
-            TextRenderer.DrawText(g, OutlineBar.Label(level), _small, at, current || hover ? p.Text : on ? p.AccentText : p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, OutlineBar.Label(level), _small, at, current || hover ? p.Text : on || _editor.ShownLevel < 0 ? p.Dim : Theme.Blend(p.Dim, p.Back, 0.25), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         Gfx.StrokeRound(g, p.Stroke, all, Px(4));
         return Rectangle.FromLTRB(room.X, room.Y, all.X - Px(4), room.Bottom);
