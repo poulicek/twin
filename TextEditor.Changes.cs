@@ -175,7 +175,7 @@ internal sealed partial class TextEditor
     // The lines a change is marked at, the last one not included: what is under a folded item is marked at the item.
     private (int First, int End) Seen(LineChange change)
     {
-        int first = change.First < _starts.Length ? SeenLine(change.First) : change.First, end = change.First + change.Count;
+        int first = change.First < _starts.Length && _markdown ? Math.Max(0, _view.At(change.First)) : change.First, end = change.First + change.Count;
         while (_markdown && end < _starts.Length && Hidden(end)) end++;
         return (first, end);
     }

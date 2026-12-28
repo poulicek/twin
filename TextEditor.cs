@@ -84,7 +84,7 @@ internal sealed partial class TextEditor : Control
         if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
-            if (AnyHidden) { if (_undoing) Unfold(to); else to = OutOfFolds(to, _keyed && to > _at); }
+            if (_undoing) ShowPlace(to); else to = OutOfHidden(to, _keyed && to > _at);
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -105,15 +105,14 @@ internal sealed partial class TextEditor : Control
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
         Tell(Finish());
-        var folds = other ? new() : _folds;
-        var chosen = other ? [] : _filter.Tags.ToList();
-        _filter.Clear();
+        var view = other ? new() : _view;
+        _view = new();
         int load = ++_load;
         bool book = EpubText.Is(path);
         _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;
         ForgetThumbs();
         UpdateTags();
-        Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
+        Fill(""); _box.ReadOnly = true; Say("Opening…");
         var before = Saves.After(path);
         var (doc, why, shown) = await Task.Run(async () =>
         {
@@ -137,11 +136,11 @@ internal sealed partial class TextEditor : Control
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
-            _folds = folds;
-            if (_markdown && chosen.Count > 0) _filter.Choose(Lines(), chosen.Where(MarkdownTags.All(Lines()).Contains));
+            if (_markdown) view.Reopened(Lines());
+            _view = view;
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
-            if (_markdown) _box.Select(_at = OutOfFolds(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
+            if (_markdown) _box.Select(_at = OutOfHidden(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
         }
         finally { _box.Hold(false); }
         Relook(Anew.Rows);      // (measured only once the box draws again)
@@ -163,9 +162,9 @@ internal sealed partial class TextEditor : Control
         Tell(Finish());
         _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
         ForgetThumbs();
-        _filter.Clear();
+        _view = new();
         _box.Hold(true);
-        try { Fill(""); _folds = new(); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
+        try { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
         finally { _box.Hold(false); }
         UpdateTags();
         ModeChanged();
@@ -214,7 +213,7 @@ internal sealed partial class TextEditor : Control
 
     public void ToEnd()
     {
-        _box.Select(_markdown && AnyHidden ? OutOfFolds(_box.TextLength, false) : _box.TextLength, 0);
+        _box.Select(_markdown ? OutOfHidden(_box.TextLength, false) : _box.TextLength, 0);
         _box.ToEnd();
     }
 

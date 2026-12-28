@@ -108,7 +108,7 @@ internal sealed partial class TextEditor
     {
         var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (_linesOf.Length != _box.TextLength) return parts;
-        if (_linksOf != _lines) (_linksOf, _links, _parents, _branches) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList(), Enumerable.Range(0, _lines.Count).Where(i => MarkdownFolds.Nested(_lines, i)).ToHashSet());
+        if (_linksOf != _lines) (_linksOf, _links, _parents, _branches) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(_view.CanFold).ToList(), Enumerable.Range(0, _lines.Count).Where(i => MarkdownFolds.Nested(_lines, i)).ToHashSet());
         if (_links.Count == 0 && _parents.Count == 0) return parts;      // (an item by itself can have an arrow)
         // the first line that begins at or below a height (lines stand one under another)
         int LineFrom(int y)
@@ -153,7 +153,7 @@ internal sealed partial class TextEditor
             if (n < first || n > last || Hidden(n)) continue;
             _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
             // (the place of an arrow that is not seen stays in the layer's shape: a new shape has Windows paint all the lines again, which blinks)
-            Add(ArrowAt(n), !HasArrow(n) ? Piece.None : _folds.Folded(n) ? Piece.Folded : Piece.Open);
+            Add(ArrowAt(n), !HasArrow(n) ? Piece.None : _view.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
     }
@@ -161,8 +161,8 @@ internal sealed partial class TextEditor
     // Filtered, the items that are seen are joined among themselves.
     private List<MdLink> SeenLinks()
     {
-        if (!_filter.On) return MarkdownLinks.Of(_lines);
-        var seen = Enumerable.Range(0, _lines.Count).Where(i => !_filter.Hidden(i)).ToList();
+        if (!_view.Filtered) return MarkdownLinks.Of(_lines);
+        var seen = Enumerable.Range(0, _lines.Count).Where(i => !Hidden(i)).ToList();
         return MarkdownLinks.Of(seen.ConvertAll(i => _lines[i])).ConvertAll(l => new MdLink(seen[l.From], seen[l.To], l.Child));
     }
 

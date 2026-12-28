@@ -21,7 +21,7 @@ internal sealed partial class TextEditor
     private void PlacePluses()
     {
         _plusAt.Clear();
-        if (_markdown && Edits && !_filter.On && _linesOf.Length == _box.TextLength)
+        if (_markdown && Edits && !_view.Filtered && _linesOf.Length == _box.TextLength)
             foreach (var plus in MarkdownSpacing.Adds(_lines, Hidden))
             {
                 var item = _lines[plus.Item];

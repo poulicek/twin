@@ -5,29 +5,16 @@ namespace Twin;
 // the filter before it means anything else. While filtered the folds are not applied, and no change may take an unseen line with it.
 internal sealed partial class TextEditor
 {
-    private readonly MarkdownFilter _filter = new();
     private List<string> _tagNames = new();      // of the text, and those chosen
 
-    internal bool Filtered => _filter.On;
-    public IReadOnlyList<string> FilterTags => _filter.Tags;
+    internal bool Filtered => _view.Filtered;
+    public IReadOnlyList<string> FilterTags => _view.Tags;
     public IReadOnlyList<string> TagNames => _tagNames;
-
-    // Not seen: filtered out, or else folded.
-    private bool Hidden(int line) => _filter.On ? _filter.Hidden(line) : _folds.Hidden(line);
-    private bool AnyHidden => _filter.On || _folds.Any;
-
-    // Folds and filter go with the text.
-    private void FollowHidden(List<MdLine> lines)
-    {
-        int cursor = lines.Count > 0 ? LineAt(lines, _box.SelectionStart) : -1;
-        _folds.Follow(lines, cursor);
-        _filter.Follow(lines, _filter.On ? cursor : -1);
-    }
 
     // The host is told when its button is to come, go or look another way.
     private void UpdateTags()
     {
-        var tags = _markdown && !_loading ? MarkdownTags.All(Lines(), _filter.Tags) : new();
+        var tags = _markdown && !_loading ? MarkdownTags.All(Lines(), _view.Tags) : new();
         if (tags.SequenceEqual(_tagNames)) return;
         _tagNames = tags;
         StatusChanged?.Invoke();
@@ -40,39 +27,38 @@ internal sealed partial class TextEditor
         foreach (var tag in _tagNames)
         {
             var name = tag;
-            menu.Add(name[1..], () => { ToggleTag(name); _box.Focus(); }, isChecked: _filter.Chosen(name));
+            menu.Add(name[1..], () => { ToggleTag(name); _box.Focus(); }, isChecked: _view.Chosen(name));
         }
         menu.AddSeparator();
-        menu.Add("Clear filter\tEsc", () => { ClearFilter(); _box.Focus(); }, _filter.On);
+        menu.Add("Clear filter\tEsc", () => { ClearFilter(); _box.Focus(); }, _view.Filtered);
         menu.Show(FindForm()?.Handle ?? Handle, screen);
     }
 
     internal void ToggleTag(string tag)
     {
         if (!_markdown || _loading) return;
-        Filter(() => _filter.Toggle(Lines(), tag));
+        Filter(() => _view.Toggle(tag));
     }
 
     // False: there was none.
     public bool ClearFilter()
     {
-        if (!_filter.On) return false;
-        Filter(_filter.Clear);
+        if (!_view.Filtered) return false;
+        Filter(_view.ClearFilter);
         return true;
     }
 
     // Another filter: the cursor comes out of what is hidden, its line stays where it is seen if it can.
     private void Filter(Action change)
     {
-        FollowHidden(Lines());
-        int keep = LineAt(_lines, _box.SelectionStart);
+        int keep = LineAt(Lines(), _box.SelectionStart);
         int y = _box.PlaceOf(_lines[keep].Start).Y;
         _box.Hold(true);
         try
         {
             if (_box.SelectionLength > 0) During(Own.Making, () => _box.Select(_box.SelectionStart, 0));
             change();
-            if (OutOfFolds(_box.SelectionStart, true) is var to && to != _box.SelectionStart) During(Own.Making, () => _box.Select(_at = to, 0));
+            if (OutOfHidden(_box.SelectionStart, true) is var to && to != _box.SelectionStart) During(Own.Making, () => _box.Select(_at = to, 0));
             _listStands = null; _linksOf = null;
             Restyle(true);
         }
@@ -115,9 +101,9 @@ internal sealed partial class TextEditor
     // May the selection (or a stretch) be replaced by `with` without taking an unseen line with it? Says why not.
     private bool Allowed(int start, int length, string with)
     {
-        if (!_filter.On) return true;
-        FollowHidden(Lines());
-        if (MarkdownFilter.Keeps(_box.Text, n => _filter.Hidden(n), start, length, with)) return true;
+        if (!_view.Filtered) return true;
+        Lines();
+        if (_view.Keeps(_box.Text, start, length, with)) return true;
         Say("That would change hidden lines: clear the filter (Esc) first");
         return false;
     }
@@ -126,7 +112,6 @@ internal sealed partial class TextEditor
     private (int Start, int Length) SeenSelection()
     {
         var lines = Lines();
-        FollowHidden(lines);
         int start = _box.SelectionStart, end = start + _box.SelectionLength;
         for (int n = LineAt(lines, start); start < end && Hidden(n) && n + 1 < lines.Count; n++) start = Math.Min(end, lines[n + 1].Start);
         while (start < end && LineAt(lines, end - 1) is var last && Hidden(last)) end = Math.Max(start, lines[last].Start);
@@ -136,7 +121,7 @@ internal sealed partial class TextEditor
     // Keys beside lines filtered out: nothing unseen is deleted or joined to what is seen.
     private bool FilterKey(Keys key)
     {
-        if (!_filter.On || !Writable) return false;
+        if (!_view.Filtered || !Writable) return false;
         var code = key & Keys.KeyCode;
         if (code is not (Keys.Back or Keys.Delete or Keys.Enter) || (key & Keys.Alt) != 0 || (key & Keys.Shift) != 0 && code != Keys.Enter) return false;
         int at = _box.SelectionStart;
@@ -148,7 +133,6 @@ internal sealed partial class TextEditor
             return true;
         }
         var lines = Lines();
-        FollowHidden(lines);
         int n = LineAt(lines, at);
         var l = lines[n];
         int begin = _markdown ? MarkdownKeys.Place(_box.Text, lines, l.Start) : l.Start;
@@ -163,8 +147,8 @@ internal sealed partial class TextEditor
     // What the box did by itself (text dragged about) and took unseen lines with it is taken back.
     private void GuardHidden(List<MdLine> before, string was, string now)
     {
-        if (!_filter.On || _making || _undoing || was != _linesOf || !ReferenceEquals(before, _lines) || !IsHandleCreated) return;
-        if (!MarkdownFilter.Keeps(was, n => _filter.Hidden(n), 0, was.Length, now)) BeginInvoke(() => { UndoRedo(_box.Undo); Say("That would change hidden lines: clear the filter (Esc) first"); });
+        if (!_view.Filtered || _making || _undoing || was != _linesOf || !ReferenceEquals(before, _lines) || !IsHandleCreated) return;
+        if (!_view.Keeps(was, 0, was.Length, now)) BeginInvoke(() => { UndoRedo(_box.Undo); Say("That would change hidden lines: clear the filter (Esc) first"); });
     }
 
     private const string Wider = "Lucida Console";      // a wide space and "#", and low: a line with tags is as high in both modes

@@ -106,7 +106,7 @@ internal sealed partial class TextEditor
                 _box.Select(c.Start, c.Length);
                 Insert(c.Text);
                 _box.Select(c.SelStart, c.SelLength);
-                if (Unfold(c.SelStart)) { Restyle(); _box.Select(c.SelStart, c.SelLength); }      // (the box had put it beside what was hidden)
+                if (ShowPlace(c.SelStart)) { Restyle(); _box.Select(c.SelStart, c.SelLength); }      // (the box had put it beside what was hidden)
             });
             CursorMoved();
         });
