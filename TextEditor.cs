@@ -129,8 +129,7 @@ internal sealed partial class TextEditor : Control
         if (load != _load || IsDisposed) return;      // (another one was asked for meanwhile, or this one again)
         _loading = false;
         // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
-        _box.Hold(true);
-        try
+        AtOnce(() =>
         {
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
@@ -140,9 +139,7 @@ internal sealed partial class TextEditor : Control
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
             if (_markdown) _box.Select(_at = OutOfHidden(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
+        }, Anew.Rows);
         if (_wantEnd) ToEnd();      // (after the columns: they change the height)
         _wantEnd = false;
         UpdateTags();
@@ -162,9 +159,7 @@ internal sealed partial class TextEditor : Control
         _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
         ForgetThumbs();
         _view = new();
-        _box.Hold(true);
-        try { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
-        finally { _box.Hold(false); }
+        AtOnce(() => { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }, 0);
         UpdateTags();
         ModeChanged();
         Say("Not created yet");
@@ -265,17 +260,13 @@ internal sealed partial class TextEditor : Control
     {
         if (_doc == null || !CanDiscard) return;
         ClearFilter();
-        int at = _box.SelectionStart, top = _box.ScrollAt.Y;
-        _box.Hold(true);      // (all of it is selected on the way: not to be seen)
-        try
+        int at = _box.SelectionStart;
+        AtOnce(() =>
         {
             _box.SelectAll();
             AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
             _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
-        _box.ScrollAt = new(0, top);
+        }, Anew.Rows, Keep.Scroll);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
         _ = Save();
     }

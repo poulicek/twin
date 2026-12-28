@@ -53,19 +53,16 @@ internal sealed partial class TextEditor
     {
         int keep = LineAt(Lines(), _box.SelectionStart);
         int y = _box.PlaceOf(_lines[keep].Start).Y;
-        _box.Hold(true);
-        try
+        bool seen = y >= 0 && y < _box.ClientSize.Height;
+        bool kept = AtOnce(() =>
         {
             if (_box.SelectionLength > 0) During(Own.Making, () => _box.Select(_box.SelectionStart, 0));
             change();
             if (OutOfHidden(_box.SelectionStart, true) is var to && to != _box.SelectionStart) During(Own.Making, () => _box.Select(_at = to, 0));
             _listStands = null; _linksOf = null;
             Restyle(true);
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Columns | Anew.Rules);
-        if (keep < _lines.Count && !Hidden(keep) && y >= 0 && y < _box.ClientSize.Height) _box.GoTo(_box.ScrollAt.Y + _box.PlaceOf(_lines[keep].Start).Y - y);
-        else _box.BringInSight();
+        }, Anew.Columns | Anew.Rules, seen ? Keep.Line : Keep.Nothing, keep);
+        if (!seen || !kept) _box.BringInSight();
         UpdateTags();
         CursorMoved();
         // once more: with a heading filtered out the box has been seen to draw the words after it at its size until they are painted again

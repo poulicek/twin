@@ -381,7 +381,7 @@ public partial class TextEditorTests
         Assert.AreEqual(text, box.Text); Assert.IsFalse(editor.Changed);
     }, "- a\n  - b\n    | a longer cell | two |\n    |---|---|\n    | three | four |\n- end");
 
-    [TestMethod] public void The_folded_item_stays_in_place_in_a_long_text() => InWindow((editor, box) =>
+    [TestMethod] public void The_folded_item_stays_in_place_in_a_long_text_and_the_cursors_line_when_filtered() => InWindow((editor, box) =>
     {
         for (int i = 0; i < 4; i++) editor.Page(1);
         Settle();
@@ -391,7 +391,12 @@ public partial class TextEditorTests
         Assert.AreEqual(y, At(box, word + " ").Y, 1);
         Click(box, word + " ", Arrow);
         Assert.AreEqual(y, At(box, word + " ").Y, 1);
-    }, string.Join("\n", Enumerable.Range(1, 60).Select(i => $"- top{i} x\n  - one\n  - two")));
+        box.Select(box.Text.IndexOf(word + " "), 0); Settle();
+        editor.ToggleTag("#x"); Settle();
+        Assert.IsTrue(editor.Filtered); Assert.AreEqual(y, At(box, word + " ").Y, 1);
+        editor.ClearFilter(); Settle();
+        Assert.AreEqual(y, At(box, word + " ").Y, 1);
+    }, string.Join("\n", Enumerable.Range(1, 60).Select(i => $"- top{i} #x\n  - one\n  - two")));
 
     // What is folded under a is not seen, and the look is the one a text painted anew has.
     private static void Check(TextEditor editor, RichTextBox box, string step)

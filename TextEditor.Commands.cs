@@ -261,19 +261,11 @@ internal sealed partial class TextEditor
     {
         var old = _box.Text;
         int at = _box.SelectionStart + _box.SelectionLength;
-        var scroll = _box.ScrollAt;
-        _box.Hold(true);
-        try
+        AtOnce(() => AsItWas(() =>
         {
-            AsItWas(() =>
-            {
-                step();
-                if (_box.Text is var now && now != old) _box.Select(MarkdownEdit.CursorAfter(old, now, at), 0);
-            });
-        }
-        finally { _box.Hold(false); }
-        Relook(Anew.Rows);      // (measured only once the box draws again)
-        _box.ScrollAt = scroll;
+            step();
+            if (_box.Text is var now && now != old) _box.Select(MarkdownEdit.CursorAfter(old, now, at), 0);
+        }), Anew.Rows, Keep.Scroll);
         _box.BringInSight();
     }
 

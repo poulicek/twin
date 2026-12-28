@@ -152,19 +152,14 @@ internal sealed partial class TextEditor
     {
         if (_view.Filtered) return;
         Lines();
-        int y = _box.PlaceOf(_lines[keep].Start).Y;
-        _box.Hold(true);
-        try
+        AtOnce(() =>
         {
             _view.Fold(change);
             int hidden = LineAt(_lines, _box.SelectionStart);
             if (!Hidden(hidden) && _box.SelectionLength > 0) hidden = LineAt(_lines, _box.SelectionStart + _box.SelectionLength);
             if (Hidden(hidden)) During(Own.Making, () => _box.Select(_at = EndOf(_view.At(hidden)), 0));
             Restyle();
-        }
-        finally { _box.Hold(false); }
-        if (!Hidden(keep) && _box.PlaceOf(_lines[keep].Start).Y - y is var moved && moved != 0) _box.GoTo(_box.ScrollAt.Y + moved);
-        Relook(Anew.Columns | Anew.Rules);      // (tables that came back)
+        }, Anew.Columns | Anew.Rules, Keep.Line, keep);      // (columns: of tables that came back)
         CursorMoved();
         Invalidate(Strip);
     }
