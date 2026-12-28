@@ -15,31 +15,22 @@ internal sealed partial class TextEditor
 
     private (int Line, MdHref Href, bool Thumb)? HrefAt(Point p)
     {
-        if (!_markdown || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p)) return null;
+        if (!InStep || !_box.ClientRectangle.Contains(p)) return null;
         if (_thumbs.Find(t => t.Seen.Contains(p)) is { } thumb) return (thumb.Line, thumb.Href, true);
-        if (LineOver(p) is not (var n and >= 0) || _lines[n].Hrefs.Length == 0 || Hidden(n)) return null;
+        if (LineOver(p) is not (var n and >= 0)) return null;
         var l = _lines[n];
-        int near = _box.CharAt(p);
-        foreach (var h in l.Hrefs)
-            for (int i = Math.Max(l.Start + h.Words, near - 1); i <= near + 1 && i < l.Start + h.Words + h.WordsLength; i++)
-            {
-                Point from = _box.PlaceOf(i), to = _box.PlaceOf(i + 1);
-                int right = to.Y == from.Y && to.X > from.X ? to.X : from.X + Zoomed(8);      // (the last one before a wrap)
-                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(MarkdownLayout.ClickRow(l.Block))) return (n, h, false);
-            }
+        foreach (var h in l.Hrefs) if (Covers(l, l.Start + h.Words, h.WordsLength, p)) return (n, h, false);
         return null;
     }
 
-    private bool Follows((string Address, bool Thumb)? link) =>
-        link is { } l && LinkTarget.Of(l.Address, _path).Kind != LinkKind.None && (l.Thumb || !Edits || (ModifierKeys & Keys.Control) != 0);
+    private bool Follows((string Address, bool Thumb) link) =>
+        LinkTarget.Of(link.Address, _path).Kind != LinkKind.None && (link.Thumb || !Edits || (ModifierKeys & Keys.Control) != 0);
 
     // The left button went down. True: the box does not hear of it (it would move the cursor, or select a sentence for Ctrl).
-    private bool PressedLink(Point p)
+    private bool PressLink(Spot link, Point p)
     {
-        _pressedLink = null; _ownPress = false;
-        if (LinkAt(p) is not { } link || !Follows(link)) return false;
-        _pressedLink = (link.Address, p);
-        if (!link.Thumb && !Edits) return false;      // (text can be selected from there on)
+        _pressedLink = (link.Name, p);
+        if (link.What == Target.Link && !Edits) return false;      // (text can be selected from there on)
         _box.Focus();
         return _ownPress = _box.Capture = true;
     }

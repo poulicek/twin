@@ -162,7 +162,7 @@ internal sealed partial class TextEditor
     // Inside of one link that shows its definition, more than its words: all of it, or its address.
     private bool SeesDefinition(int at, int length)
     {
-        if (_revealed < 0 || _linesOf.Length != _box.TextLength || _revealed >= _lines.Count) return false;
+        if (_revealed < 0 || !InStep || _revealed >= _lines.Count) return false;
         var l = _lines[_revealed];
         int a = at - l.Start, b = a + length;
         if (a < 0 || b > l.Text.Length) return false;

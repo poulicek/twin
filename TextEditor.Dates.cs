@@ -19,19 +19,8 @@ internal sealed partial class TextEditor
     // The date at a point of the box.
     internal TextDate? DateAt(Point p)
     {
-        if (!_markdown || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p)) return null;
-        if (LineOver(p) is not (var n and >= 0) || Hidden(n)) return null;
-        var l = _lines[n];
-        var dates = TextDates.In(l);
-        if (dates.Count == 0) return null;
-        int near = _box.CharAt(p);
-        foreach (var d in dates)
-            for (int i = Math.Max(d.Start, near - 1); i <= near + 1 && i < d.Start + d.Length; i++)
-            {
-                Point from = _box.PlaceOf(i), to = _box.PlaceOf(i + 1);
-                int right = to.Y == from.Y && to.X > from.X ? to.X : from.X + Zoomed(8);
-                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(MarkdownLayout.ClickRow(l.Block))) return d;
-            }
+        if (LineOver(p) is not (var n and >= 0)) return null;
+        foreach (var d in TextDates.In(_lines[n])) if (Covers(_lines[n], d.Start, d.Length, p)) return d;
         return null;
     }
 

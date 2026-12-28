@@ -6,7 +6,7 @@ namespace Twin;
 // ground and fonts, made anew on a monitor of another scale, and how a row is lit. Popups that stand for a system menu look like one instead: MenuLook.
 internal abstract class PopupForm : Form
 {
-    public const int Row = 26;      // at 96 DPI
+    public const int RowAt96 = 26;
 
     private Font? _text, _small, _bold, _icons;
     private int _fontsOf;      // the DPI they were made for
@@ -40,7 +40,7 @@ internal abstract class PopupForm : Form
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     protected int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-    protected int RowH => Px(Row);
+    protected int RowH => Px(RowAt96);
 
     protected Font TextFont { get { Fonts(); return _text!; } }
     protected Font SmallFont { get { Fonts(); return _small!; } }

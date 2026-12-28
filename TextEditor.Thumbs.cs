@@ -101,7 +101,7 @@ internal sealed partial class TextEditor
         int used = 0;
         var view = _box.ClientSize;
         var near = new Rectangle(0, -view.Height, view.Width, 3 * view.Height);      // (what comes in sight by scrolling is there already)
-        if (_thumbs.Count > 0 && _linesOf.Length == _box.TextLength)
+        if (_thumbs.Count > 0 && InStep)
         {
             foreach (var line in _thumbs.GroupBy(t => t.Line))
             {

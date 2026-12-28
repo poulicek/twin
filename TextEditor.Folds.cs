@@ -27,21 +27,12 @@ internal sealed partial class TextEditor
     private bool Hovers(Point p)
     {
         int n = -1;
-        if (_markdown && _box.ClientRectangle.Contains(p) && LineOver(p) is var over and >= 0 && p.Y >= _box.PlaceOf(_lines[over].Start).Y && p.Y < _box.Below(EndOf(over))) n = over;
+        if (LineOver(p) is var over and >= 0 && p.Y >= _box.PlaceOf(_lines[over].Start).Y && p.Y < _box.Below(EndOf(over))) n = over;
         if (n == _hover) return false;
         bool shown = _hover >= 0 && _parents.Contains(_hover) || n >= 0 && _parents.Contains(n);
         _hover = n;
         if (shown) _listStands = null;
         return shown;
-    }
-
-    // The line at a point (-1: the text is just changing).
-    private int LineOver(Point p)
-    {
-        if (_linesOf.Length != _box.TextLength || _lines.Count == 0) return -1;
-        int n = LineAt(_lines, _box.CharAt(p));
-        while (Hidden(n) && n + 1 < _lines.Count) n++;      // (for the box the row begins with the hidden lines before it)
-        return n;
     }
 
     // The arrow of an item, in the box: before its mark, on the line that comes to it from the left.
@@ -59,7 +50,7 @@ internal sealed partial class TextEditor
     // The item whose arrow or (while editing) whose mark is at a point of the box.
     private (int Line, bool Arrow)? PartAt(Point p)
     {
-        if (!_markdown || LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem || Hidden(n)) return null;
+        if (LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem) return null;
         var arrow = Arrow(n);
         arrow.Inflate(Zoomed(3), Zoomed(5));
         if (arrow.Contains(p) && _view.CanFold(n)) return (n, true);
@@ -68,20 +59,14 @@ internal sealed partial class TextEditor
         return (Writable || MarkdownFolds.Nested(_lines, n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
-    // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
-    private bool Pressed(Point p)
+    // The menu comes when the button goes up, unless the item is dragged.
+    private void PressMark(int n, Point p)
     {
-        StopGlide();
-        if (PressedTag(p) || PressedLink(p) || PressedPlus(p)) return true;
-        _pressedDate = Writable && ModifierKeys == Keys.None ? DateAt(p) : null;      // (the box hears of it: the cursor goes there)
-        if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
-        if (arrow) { Glide(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;
         _box.Select(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n]), 0);
         _pressedAt = p;
         _box.Capture = _menuDue = true;
-        return true;
     }
 
     private void MenuByClick()
@@ -118,7 +103,7 @@ internal sealed partial class TextEditor
     private void MarkActive()
     {
         int now = -1;
-        if (_markdown && _box.Focused && (Edits || _clicked) && _linesOf.Length == _box.TextLength && _lines.Count > 0)
+        if (InStep && _box.Focused && (Edits || _clicked) && _lines.Count > 0)
         {
             int n = LineAt(_lines, _box.SelectionStart);
             for (now = n; now >= 0 && !_lines[now].IsItem;) now--;

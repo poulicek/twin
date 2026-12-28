@@ -77,25 +77,9 @@ internal sealed partial class TextEditor
     // The tag at a point of the box that a click filters by: only while reading, edited a tag is text like any other.
     internal string? TagAt(Point p)
     {
-        if (!_markdown || Edits || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p) || LineOver(p) is not (var n and >= 0) || Hidden(n)) return null;
+        if (Edits || LineOver(p) is not (var n and >= 0)) return null;
         var l = _lines[n];
-        foreach (var t in MarkdownTags.Of(l))
-            for (int i = l.Start + t.Start; i < l.Start + t.Start + t.Length; i++)
-            {
-                Point from = _box.PlaceOf(i), to = _box.PlaceOf(i + 1);
-                int right = to.Y == from.Y && to.X > from.X ? to.X : from.X + Zoomed(8);      // (the last one before a wrap)
-                if (p.X >= from.X && p.X < right && p.Y >= from.Y && p.Y < from.Y + Zoomed(MarkdownLayout.ClickRow(l.Block))) return t.Name;
-            }
-        return null;
-    }
-
-    private bool PressedTag(Point p)
-    {
-        if (TagAt(p) is not { } tag) return false;
-        _box.Focus();
-        _clicked = true;
-        ToggleTag(tag);
-        return true;
+        return MarkdownTags.Of(l).Where(t => Covers(l, l.Start + t.Start, t.Length, p)).Select(t => t.Name).FirstOrDefault();
     }
 
     // May the selection (or a stretch) be replaced by `with` without taking an unseen line with it? Says why not.

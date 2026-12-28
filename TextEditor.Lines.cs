@@ -88,11 +88,11 @@ internal sealed partial class TextEditor
         // only scrolled: its first and last item still stand where they did in it, and so does all between them (what restyles the text says so)
         (List<MdLine>, int, Color, Point, Point)? Stands()
         {
-            if (_linesOf.Length != _box.TextLength || _listEnds.Last >= _lines.Count) return null;
+            if (!InStep || _listEnds.Last >= _lines.Count) return null;
             Point In(int n) { var p = _box.PlaceOf(_lines[n].Start); return new(p.X, p.Y - top); }
             return (_lines, Zoom, Theme.P.Back, In(_listEnds.First), In(_listEnds.Last));
         }
-        if (_markdown && _list?.Top == top && _listStands != null && _listStands == Stands()) return;
+        if (_list?.Top == top && _listStands != null && _listStands == Stands()) return;
         var area = new Rectangle(new Point(0, top), size);
         var parts = _markdown ? ListLines(area) : new();
         if (_list == null && parts.Count > 0) _box.Controls.Add(_list = new ListLayer { Enabled = false });
@@ -107,7 +107,7 @@ internal sealed partial class TextEditor
     private List<(Rectangle At, Piece What, bool Lit)> ListLines(Rectangle area)
     {
         var parts = new List<(Rectangle At, Piece What, bool Lit)>();
-        if (_linesOf.Length != _box.TextLength) return parts;
+        if (!InStep) return parts;
         if (_linksOf != _lines) (_linksOf, _links, _parents, _branches) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(_view.CanFold).ToList(), Enumerable.Range(0, _lines.Count).Where(i => MarkdownFolds.Nested(_lines, i)).ToHashSet());
         if (_links.Count == 0 && _parents.Count == 0) return parts;      // (an item by itself can have an arrow)
         // the first line that begins at or below a height (lines stand one under another)

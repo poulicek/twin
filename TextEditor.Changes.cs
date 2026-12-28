@@ -158,7 +158,7 @@ internal sealed partial class TextEditor
     // Is there anything to mark, and is the box where it can be asked for the places?
     private bool HasChanges()
     {
-        if (!Changed || _asOpened is [""] || !_box.IsHandleCreated || _seen.Length != _box.TextLength || _markdown && _linesOf.Length != _seen.Length) return false;
+        if (!Changed || _asOpened is [""] || !_box.IsHandleCreated || _seen.Length != _box.TextLength || _markdown && !InStep) return false;
         if (!ReferenceEquals(_changesOf, _seen))
         {
             var lines = _seen.Split('\n');

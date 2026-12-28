@@ -43,9 +43,8 @@ internal sealed partial class TextEditor : Control
         _box.MouseCaptureChanged += (_, _) => { if (_drag != null) BeginInvoke(() => { if (!_box.Capture) CancelItemDrag(); }); };      // (taken away, not let go)
         _box.MovingItem = () => _drag != null;
         _box.Pressed = Pressed;
-        _box.Margin = InMargin;
         _box.Dragged = () => DraggingParagraphs;
-        _box.Hand = p => TagAt(p) != null || PartAt(p) != null || PlusItemAt(p) != null || Follows(LinkAt(p)) || Writable && DateAt(p) != null;
+        _box.CursorAt = CursorAt;
         _pictures.Loaded += ThumbsLoaded;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
@@ -390,8 +389,8 @@ internal sealed partial class TextEditor : Control
         public event Action? Released, Scrolled;      // Scrolled: also after every paint
         public event Action<Point>? MenuAsked;
         public event Action<Point>? MovedHeld;      // the mouse moved with the left button down, as the message says
-        public Func<Point, bool>? Pressed, Hand;      // the left button went down there: true = the box does not hear of it; there it can be pressed
-        public Func<Point, bool>? Margin;      // there a click selects the paragraph
+        public Func<Point, bool>? Pressed;      // the left button went down there: true = the box does not hear of it
+        public Func<Point, Cursor?>? CursorAt;      // the cursor over something there (null: the box's own)
         public Func<bool>? Dragged;      // paragraphs are being dragged over: the cursor stays the margin's
         public Func<bool>? MovingItem;      // an item is being dragged: the cursor says so
         public event Action<int>? Zooming;      // Ctrl + wheel
@@ -409,16 +408,10 @@ internal sealed partial class TextEditor : Control
             }
             if (m.Msg == 0x7B /* WM_CONTEXTMENU */) { long l = m.LParam.ToInt64(); MenuAsked?.Invoke(new Point((short)l, (short)(l >> 16))); return; }
             if (m.Msg is 0x201 or 0x203 /* the left button down, twice */ && Pressed?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true) return;
-            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 /* HTCLIENT */ && !Held && Hand?.Invoke(PointToClient(MousePosition)) == true)
+            // (the box would put its I-beam over it at once)
+            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 /* HTCLIENT */ && !Held && CursorAt?.Invoke(PointToClient(MousePosition)) is { } cursor)
             {
-                Cursor.Current = Cursors.Hand;
-                m.Result = 1;
-                return;
-            }
-            // (the box would put its I-beam over its own margin cursor at once)
-            if (m.Msg == 0x20 /* WM_SETCURSOR */ && (short)(long)m.LParam == 1 && !Held && Margin?.Invoke(PointToClient(MousePosition)) == true)
-            {
-                Cursor.Current = MarginCursor;
+                Cursor.Current = cursor;
                 m.Result = 1;
                 return;
             }
@@ -437,7 +430,7 @@ internal sealed partial class TextEditor : Control
             try { if (m.Msg == 0x0F /* WM_PAINT */) PaintWithEmoji(ref m); else base.WndProc(ref m); }
             finally { if (held) Dragging--; }
             if (m.Msg is 0x201 or 0x202 or 0x203) ReleasedAt = new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16));
-            if (m.Msg == 0x200 /* the mouse moved: the box sets a cursor of its own */ && (Dragged?.Invoke() == true || !Held && Margin?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16))) == true)) Cursor.Current = MarginCursor;
+            if (m.Msg == 0x200 /* the mouse moved: the box sets a cursor of its own */ && (Dragged?.Invoke() == true ? MarginCursor : Held ? null : CursorAt?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16)))) is { } over) Cursor.Current = over;
             if (m.Msg == 0x200 && ((long)m.WParam & 1 /* MK_LBUTTON */) != 0) MovedHeld?.Invoke(new Point((short)(long)m.LParam, (short)((long)m.LParam >> 16)));
             if (m.Msg == 0x200 && MovingItem?.Invoke() == true) Cursor.Current = Cursors.SizeAll;
             switch (m.Msg)

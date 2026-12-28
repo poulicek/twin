@@ -18,7 +18,7 @@ public class SuggestPopupTests
             using (list)
             {
                 list.Size = new Size(400, 100);
-                int row = PopupForm.Row * list.DeviceDpi / 96, top = 6 * list.DeviceDpi / 96;
+                int row = PopupForm.RowAt96 * list.DeviceDpi / 96, top = 6 * list.DeviceDpi / 96;
                 Point first = new(200, top + row / 2), second = new(200, first.Y + row);
                 int picked = -1, forgotten = -1;
                 list.Picked += i => picked = i;

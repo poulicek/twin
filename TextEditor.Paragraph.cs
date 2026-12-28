@@ -123,20 +123,6 @@ internal sealed partial class TextEditor
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr dc);
     [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 
-    // Is a click at this point of the box for the paragraph? Before the mark of an item.
-    private bool InMargin(Point p)
-    {
-        if (!_markdown || LineOver(p) is not (var n and >= 0) || !_lines[n].IsItem) return false;
-        var (x, _, room) = Marked(_lines[n]);
-        return p.X < x - room && PartAt(p) == null;
-    }
-
-    // The button went down in the box before a line's mark (before its words, where it has none there is no such place). True: the box does not hear of it.
-    private bool PressedMargin(Point p)
-    {
-        if (!InMargin(p)) return false;
-        SelectParagraphAt(p.Y + _box.Top);
-        _box.Capture = DraggingParagraphs;
-        return true;
-    }
+    // Is a click at this point of the box for the paragraph? Before the mark of an item (a line that has none has no such place).
+    private bool BeforeMark(Point p) => LineOver(p) is var n and >= 0 && _lines[n].IsItem && Marked(_lines[n]) is var (x, _, room) && p.X < x - room;
 }

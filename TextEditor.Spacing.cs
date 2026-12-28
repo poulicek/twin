@@ -21,7 +21,7 @@ internal sealed partial class TextEditor
     private void PlacePluses()
     {
         _plusAt.Clear();
-        if (_markdown && Edits && !_view.Filtered && _linesOf.Length == _box.TextLength)
+        if (Edits && !_view.Filtered && InStep)
             foreach (var plus in MarkdownSpacing.Adds(_lines, Hidden))
             {
                 var item = _lines[plus.Item];
@@ -59,13 +59,11 @@ internal sealed partial class TextEditor
     }
 
     // A click on a "+": the next item of that level, the cursor where its words begin.
-    private bool PressedPlus(Point p)
+    private void PressPlus(int item)
     {
-        if (PlusItemAt(p) is not { } item || !Writable) return false;
         _box.Focus();
         _keyed = _wentLeft = false; _clicked = true;
         if (MarkdownEdit.NewItem(_box.Text, _lines[item].Start, under: false) is { } made) Make(made);
-        return true;
     }
 
     // Where the lines of the "+" lie in a square: two of one length and thickness, both exactly in its middle.
