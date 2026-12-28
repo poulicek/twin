@@ -1,51 +1,135 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// Windows' month calendar in a popup: a click on a day or Enter picks it, the arrows walk the days, Esc or a click elsewhere closes it.
+// A month to pick a day from, drawn as Twin's other popups are, in a popup: a click on a day or Enter picks it, the arrows walk the days, PageUp /
+// PageDown and the wheel the months, Esc or a click elsewhere closes it. Names and the first day of the week are those of the region.
 internal static class DatePopup
 {
     public static void Show(Control keys, Point screen, DateTime day, Action<DateTime> pick)
     {
-        var calendar = new Days();
+        var calendar = new Days(keys.DeviceDpi);
         calendar.SetDate(day);
-        var drop = new ToolStripDropDown { Padding = Padding.Empty, AutoSize = false, BackColor = Theme.P.Back };
+        var drop = new ToolStripDropDown { Padding = Padding.Empty, AutoSize = false, BackColor = Theme.P.Dialog, DropShadowEnabled = true };
         var host = new ToolStripControlHost(calendar) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false };
         drop.Items.Add(host);
         calendar.Picked += picked => { drop.Close(); pick(picked); };
         calendar.Cancelled += () => { drop.Close(); keys.Focus(); };
         drop.Closed += (_, _) => { if (!keys.IsDisposed) keys.BeginInvoke(drop.Dispose); };
-        calendar.CreateControl();
-        calendar.Size = calendar.Wanted();
-        host.Size = drop.Size = calendar.Size;      // (the calendar rounds what it is given)
+        host.Size = drop.Size = calendar.Size;
+        int round = 2;
+        DwmSetWindowAttribute(drop.Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4);      // rounded corners (Windows 11)
         drop.Show(screen);
         calendar.Focus();
     }
 
-    internal sealed class Days : MonthCalendar
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+
+    internal sealed class Days : Control
     {
         public event Action<DateTime>? Picked;
         public event Action? Cancelled;
 
-        public Days() { MaxSelectionCount = 1; }
+        private readonly float _scale;
+        private readonly CultureInfo _culture = CultureInfo.CurrentCulture;
+        private readonly Font _font, _bold, _small, _icons;
+        private DateTime _day = DateTime.Today, _month = DateTime.Today;      // the day marked; the month shown
+        private int _hover = Nothing;      // a cell, Back or On
+        private const int Nothing = -1, Back = -2, On = -3;
 
-        // Windows draws a themed calendar in its own light colours only: in the dark it is drawn unthemed, in ours.
-        protected override void OnHandleCreated(EventArgs e)
+        public Days(int dpi = 96)
         {
-            base.OnHandleCreated(e);
-            if (!Theme.Dark) return;
-            SetWindowTheme(Handle, "", "");
-            var p = Theme.P;
-            BackColor = p.Back; ForeColor = p.Text; TitleBackColor = p.Accent; TitleForeColor = Color.White;      // (the names of the days are written in the title's back colour) TrailingForeColor = p.Dim;
+            _scale = dpi / 96f;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            _font = Ui.Font(13f * _scale); _bold = Ui.Font(13f * _scale, FontStyle.Bold); _small = Ui.Font(11f * _scale);
+            _icons = Ui.IconFont(11f * _scale);
+            Size = new Size(2 * Edge + 7 * Cell, Edge + Head + Names + 6 * Cell + Edge);
         }
 
-        // the size of one month as it is drawn now
-        public Size Wanted()
+        private int Px(float v) => (int)Math.Round(v * _scale);
+        private int Edge => Px(10);
+        private int Cell => Px(34);
+        private int Head => Px(34);
+        private int Names => Px(24);
+        private DayOfWeek FirstDay => _culture.DateTimeFormat.FirstDayOfWeek;
+
+        public DateTime Day => _day;
+        public void SetDate(DateTime day) { _day = _month = day.Date; Invalidate(); }
+
+        private Rectangle CellAt(int i) => new(Edge + i % 7 * Cell, Edge + Head + Names + i / 7 * Cell, Cell, Cell);
+        private Rectangle BackAt => new(Width - Edge - 2 * Px(30), Edge, Px(30), Px(28));
+        private Rectangle OnAt => new(Width - Edge - Px(30), Edge, Px(30), Px(28));
+
+        private int HitAt(Point p)
         {
-            var r = new Rect();
-            SendMessage(Handle, 0x1009 /* MCM_GETMINREQRECT */, 0, ref r);
-            return r.Right > r.Left ? new Size(r.Right - r.Left, r.Bottom - r.Top) : Size;
+            if (BackAt.Contains(p)) return Back;
+            if (OnAt.Contains(p)) return On;
+            for (int i = 0; i < MonthGrid.Cells; i++) if (CellAt(i).Contains(p)) return i;
+            return Nothing;
         }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; var p = Theme.P;
+            g.Clear(p.Dialog);
+            const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+
+            var title = _month.ToString("Y", _culture);
+            title = char.ToUpper(title[0], _culture) + title[1..];
+            TextRenderer.DrawText(g, title, _bold, new Rectangle(Edge + Px(8), Edge, Width - 2 * Edge - Px(68), Px(28)), p.Text,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            foreach (var (at, sign, hit) in new[] { (BackAt, "\uE70E", Back), (OnAt, "\uE70D", On) })      // chevrons up, down
+            {
+                if (_hover == hit) Gfx.FillRound(g, p.Hover, at, Px(4));
+                TextRenderer.DrawText(g, sign, _icons, at, p.Text, Middle);
+            }
+
+            var start = MonthGrid.Start(_month, FirstDay);
+            for (int c = 0; c < 7; c++)
+                TextRenderer.DrawText(g, _culture.DateTimeFormat.ShortestDayNames[((int)FirstDay + c) % 7], _small, new Rectangle(Edge + c * Cell, Edge + Head, Cell, Names), p.Dim, Middle);
+            for (int i = 0; i < MonthGrid.Cells; i++)
+            {
+                var day = start.AddDays(i);
+                var round = Rectangle.Inflate(CellAt(i), -Px(2), -Px(2));
+                bool picked = day == _day, today = day == DateTime.Today;
+                if (picked) Gfx.FillRound(g, p.Accent, round, round.Width / 2);
+                else if (_hover == i) Gfx.FillRound(g, p.Hover, round, round.Width / 2);
+                if (today && !picked) Gfx.StrokeRound(g, p.Accent, round, round.Width / 2, Math.Max(1f, 1.5f * _scale));
+                var ink = picked ? Color.White : day.Month == _month.Month ? p.Text : p.Dim;
+                TextRenderer.DrawText(g, day.Day.ToString(_culture), today ? _bold : _font, CellAt(i), ink, Middle);
+            }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int hit = HitAt(e.Location);
+            Cursor = hit == Nothing ? Cursors.Default : Cursors.Hand;
+            if (hit != _hover) { _hover = hit; Invalidate(); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { _hover = Nothing; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button == MouseButtons.Left) Click(e.Location);
+        }
+
+        internal void Click(Point p)
+        {
+            int hit = HitAt(p);
+            if (hit is Back or On) Turn(hit == Back ? -1 : 1);
+            else if (hit >= 0) Picked?.Invoke(MonthGrid.Start(_month, FirstDay).AddDays(hit));
+        }
+
+        // Where a day of the month shown stands (for tests).
+        internal Point PlaceOf(DateTime day) { var at = CellAt((day - MonthGrid.Start(_month, FirstDay)).Days); return new(at.X + at.Width / 2, at.Y + at.Height / 2); }
+
+        private void Turn(int months) { _month = MonthGrid.Months(_month, months); Invalidate(); }
+
+        protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (e.Delta != 0) Turn(e.Delta > 0 ? -1 : 1); }
 
         protected override bool IsInputKey(Keys keyData) => true;      // (the popup would take the arrows)
 
@@ -53,22 +137,13 @@ internal static class DatePopup
 
         internal bool Key(Keys key)
         {
-            if (key == Keys.Enter) { Picked?.Invoke(SelectionStart); return true; }
+            if (key == Keys.Enter) { Picked?.Invoke(_day); return true; }
             if (key == Keys.Escape) { Cancelled?.Invoke(); return true; }
-            return false;
+            if (MonthGrid.Move(_day, key, FirstDay) is not { } to) return false;
+            SetDate(to);
+            return true;
         }
 
-        // A click on a day picks it (the arrows at the top only turn the months).
-        protected override void WndProc(ref Message m)
-        {
-            base.WndProc(ref m);
-            if (m.Msg != 0x202 /* WM_LBUTTONUP */) return;
-            var hit = HitTest((short)(long)m.LParam, (short)((long)m.LParam >> 16));
-            if (hit.HitArea is HitArea.Date or HitArea.PrevMonthDate or HitArea.NextMonthDate) Picked?.Invoke(SelectionStart);
-        }
-
-        [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-        [DllImport("user32.dll", EntryPoint = "SendMessageW")] private static extern IntPtr SendMessage(IntPtr h, int msg, nint w, ref Rect r);
-        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr h, string app, string ids);
+        protected override void Dispose(bool disposing) { if (disposing) { _font.Dispose(); _bold.Dispose(); _small.Dispose(); _icons.Dispose(); } base.Dispose(disposing); }
     }
 }

@@ -68,6 +68,11 @@ public partial class TextEditorTests
         days.SetDate(new DateTime(2026, 3, 5));
         Assert.IsTrue(days.Key(Keys.Enter));
         Assert.AreEqual(new DateTime(2026, 3, 5), picked);
+        days.Click(days.PlaceOf(new DateTime(2026, 3, 17)));
+        Assert.AreEqual(new DateTime(2026, 3, 17), picked);
+        Assert.IsTrue(days.Key(Keys.Right));
+        days.Key(Keys.Enter);
+        Assert.AreEqual(new DateTime(2026, 3, 6), picked);
         Assert.IsTrue(days.Key(Keys.Escape));
         Assert.IsTrue(closed);
     }, "x\n");
