@@ -28,7 +28,7 @@ internal sealed partial class TextEditor
     private sealed class FormatBar : Control
     {
         // what stands on a button: a letter in its own look, or a sign of Windows' icon font
-        private static (string Sign, FontStyle Style, bool Icon) Face(MdCmd cmd) => cmd switch
+        internal static (string Sign, FontStyle Style, bool Icon) Face(MdCmd cmd) => cmd switch
         {
             MdCmd.Bold => ("B", FontStyle.Bold, false), MdCmd.Italic => ("I", FontStyle.Italic, false), MdCmd.Strike => ("S", FontStyle.Strikeout, false),
             MdCmd.Code => ("\uE943", FontStyle.Regular, true), MdCmd.Link => ("\uE71B", FontStyle.Regular, true),

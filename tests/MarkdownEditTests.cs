@@ -140,9 +140,11 @@ public class MarkdownEditTests
 
     [TestMethod] public void A_divider_stands_between_empty_lines()
     {
-        Assert.AreEqual("a\n\n---\n|\nb", Done("a|\nb", MdCmd.Divider));
-        Assert.AreEqual("a\n\n---\n|", Done("a\n|", MdCmd.Divider));
+        Assert.AreEqual("a\n***\n|b", Done("a|\nb", MdCmd.Divider));
+        Assert.AreEqual("a\n***\n|", Done("a\n|", MdCmd.Divider));
         Assert.AreEqual("---\n|", Done("|", MdCmd.Divider));
+        Assert.AreEqual("a\n\n---\n|b", Done("a\n\n|\nb", MdCmd.Divider));
+        Assert.AreEqual(MdBlock.Rule, MarkdownStyle.Of("a\n***")[1].Block);
     }
 
     [TestMethod] public void A_link_waits_for_what_is_missing()

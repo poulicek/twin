@@ -92,6 +92,23 @@ public class MarkdownTableTests
         Assert.AreEqual("\n  | \t| \t|\n  |---|---|\n  | \t| \t|", under.Text);
     }
 
+    [TestMethod] public void A_new_table_has_no_empty_lines_around_it()
+    {
+        const string New = "| \t| \t|\n|---|---|\n| \t| \t|", Old = "| a |\n|---|";
+        string Put(string text)
+        {
+            int at = text.IndexOf('^');
+            var c = MarkdownTable.New(text.Remove(at, 1), at);
+            return text.Remove(at, 1).Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+        }
+        Assert.AreEqual("text\n" + New + "\nmore", Put("text^\nmore"));
+        Assert.AreEqual("text\n" + New, Put("text\n^"));
+        Assert.AreEqual(Old + "\n\n" + New, Put(Old + "\n^"), "not one table with the one above");
+        Assert.AreEqual("a\n" + New + "\n\n" + Old, Put("a^\n" + Old), "nor with the one below");
+        var lines = MarkdownStyle.Of(Put("text^"));
+        Assert.AreEqual((MdBlock.Table, 3), (lines[1].Block, lines[1].Depth));
+    }
+
     [TestMethod] public void No_edit_takes_a_pipe_or_pulls_a_line_in()
     {
         const string T = "x\n| a\t| b\t|\n|---|---|\n| cd\t| ef\t|\nyz";

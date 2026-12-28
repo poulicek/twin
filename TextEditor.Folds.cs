@@ -73,6 +73,7 @@ internal sealed partial class TextEditor
     {
         StopGlide();
         if (PressedTag(p) || PressedLink(p)) return true;
+        _pressedDate = Writable && ModifierKeys == Keys.None ? DateAt(p) : null;      // (the box hears of it: the cursor goes there)
         if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
         if (arrow) { Glide(f => f.Toggle(n), n); return true; }
@@ -100,9 +101,9 @@ internal sealed partial class TextEditor
         menu.Show(FindForm()?.Handle ?? Handle, _box.PointToScreen(new Point(x - Zoomed(10), y + Zoomed(12))));
     }
 
-    private void AddSelectBranch(NativeMenu menu)
+    private void AddSelectBranch(NativeMenu menu, Bitmap? icon = null)
     {
-        if (MarkdownFolds.Under(Lines(), LineAt(Lines(), _box.SelectionStart)) != null) menu.Add("Select with sub-items", SelectBranch);
+        if (MarkdownFolds.Under(Lines(), LineAt(Lines(), _box.SelectionStart)) != null) menu.Add("Select with sub-items", SelectBranch, icon: icon);
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)

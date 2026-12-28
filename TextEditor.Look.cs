@@ -229,6 +229,7 @@ internal sealed partial class TextEditor
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
         PaintTags(l);
+        UnderlineDates(l, l.Start, l.Start + l.Text.Length);
     }
 
     private int Wide(string text, string face)

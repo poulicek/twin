@@ -65,7 +65,7 @@ internal static class MarkdownEdit
     private static int LineEnd(string t, int at) { int i = t.IndexOf('\n', at); return i < 0 ? t.Length : i; }
 
     // indent, then what makes the line a heading, an item or a quote
-    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|\d{1,3}[.)][ \t]+|>[ \t]?)?");
+    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|" + MarkdownStyle.NotDate + @"\d{1,3}[.)][ \t]+|>[ \t]?)?");
 
     // ---- bold, italic, strikethrough, code ----
     private const string Marks = "*_~`";
@@ -146,10 +146,12 @@ internal static class MarkdownEdit
     {
         int line = LineStart(text, at), stop = LineEnd(text, at);
         bool empty = text[line..stop].Trim().Length == 0;
-        bool above = line == 0 || text[LineStart(text, line - 1)..(line - 1)].Trim().Length == 0;      // the line before is empty
+        // right under words "---" makes them a heading for other readers of Markdown: "***" is a divider anywhere
+        bool words = !empty || line > 0 && text[LineStart(text, line - 1)..(line - 1)].Trim().Length > 0;
         int from = empty ? line : stop;
-        var s = (empty ? above ? "" : "\n" : "\n\n") + "---\n";
-        int caret = from + s.Length;
+        // no empty lines around it; at the end of the text a line for the cursor follows
+        var s = (empty ? "" : "\n") + (words ? "***" : "---") + (stop == text.Length ? "\n" : "");
+        int caret = from + s.Length + (stop == text.Length ? 0 : 1);
         return new(from, stop - from, s, caret, 0);
     }
 

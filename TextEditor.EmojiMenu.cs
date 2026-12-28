@@ -1,8 +1,8 @@
 namespace Twin;
 
 // TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a list item's words begin, its mark (bullet,
-// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+Down opens it there and at the start of a line of plain words,
-// Down too on the last line. The button stands where it covers no words, and never takes the focus.
+// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+. opens it anywhere in Markdown that is edited, Down too on the
+// last line. It puts in a date, a table and a divider everywhere; the lists and emoji are offered at the start of an item's words or of a line (EmojiMarks.Lists). The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
@@ -57,34 +57,60 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    // at the start of an item's words, or of a line that can become one
-    private bool MenuByCtrlDown()
+    private bool MenuByKey()
     {
         if (!_markdown || !Writable || _box.SelectionLength > 0) return false;
-        int at = _box.SelectionStart;
-        if (EmojiMarks.At(Lines(), at) == null && !EmojiMarks.Starts(Lines(), at)) return false;
         ShowEmojiMenu(byKeys: true);
         return true;
     }
 
     private void ShowEmojiMenu(bool byKeys = false)
     {
-        var item = EmojiMarks.At(Lines(), _box.SelectionStart);      // (null: a line of plain words)
-        void Apply(MdChange? c) { if (Writable && c is { } made) Make(made); }
+        var item = EmojiMarks.At(Lines(), _box.SelectionStart);      // (null: not where an item's words begin)
+        bool lists = EmojiMarks.Lists(Lines(), _box.SelectionStart);
         using var menu = new NativeMenu();
-        using var dot = Dot(Px(16), Theme.P.Text);
-        using var one = Letters(Px(16), Theme.P.Text, "1.");
+        using var bullet = Sign(Px(16), MdCmd.Bullet);
+        using var one = Sign(Px(16), MdCmd.Number);
+        using var add = Glyph(Px(16), "\uE710");
+        using var under = Sign(Px(16), MdCmd.Indent);
+        using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
         if (item != null)
         {
-            menu.Add("New item", () => NewItem(under: false));
-            menu.Add("New sub-item", () => NewItem(under: true));
-            AddSelectBranch(menu);
+            menu.Add("New item", () => NewItem(under: false), icon: add);
+            menu.Add("New sub-item", () => NewItem(under: true), icon: under);
+            AddSelectBranch(menu, select);
             menu.AddSeparator();
         }
-        menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);
+        AddInserting(menu);
+        if (lists) AddMarks(menu, item != null, bullet, one, none);
+        _box.Focus();
+        // under the button, or under the cursor's line where there is none
+        var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
+        var at = item != null && _marker is { Visible: true } ? _marker.PointToScreen(new Point(0, _marker.Height + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
+        menu.Show(FindForm()?.Handle ?? Handle, at, byKeys);
+    }
+
+    // What can be put in at the cursor; a table or a divider not where the command does nothing (in code, in a table).
+    private void AddInserting(NativeMenu menu)
+    {
+        bool Takes(MdCmd cmd) => MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) != null;
+        using var date = Glyph(Px(16), "\uE787");      // a calendar
+        using var table = Sign(Px(16), MdCmd.Table);
+        using var divider = Sign(Px(16), MdCmd.Divider);
+        menu.Add("Date…", InsertDate, icon: date);
+        menu.Add("Table", () => _ = Format(MdCmd.Table), Takes(MdCmd.Table), icon: table);
+        menu.Add("Horizontal divider\tCtrl+Shift+H", () => _ = Format(MdCmd.Divider), Takes(MdCmd.Divider), icon: divider);
+    }
+
+    // The bullet, the numbered list, none and the emoji. `item`: the cursor is where an item's words begin, else a line of plain words.
+    private void AddMarks(NativeMenu menu, bool isItem, Bitmap bullet, Bitmap one, Bitmap none)
+    {
+        void Apply(MdChange? c) { if (Writable && c is { } made) Make(made); }
+        menu.AddSeparator();
+        menu.Add("Bullet\tCtrl+Shift+8", () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: bullet);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
-        if (item != null)
+        if (isItem)
         {
             // (Backspace does the same only at the first level: further in it goes a level back)
             var line = Lines()[LineAt(Lines(), _box.SelectionStart)];
@@ -96,15 +122,10 @@ internal sealed partial class TextEditor
             var (emoji, label) = EmojiMarks.All[i];
             var glyph = ColorEmoji.Get(emoji, Px(16), Px(16), Theme.P.Text);
             int which = i;
-            var key = item != null && i < 9 ? $"\tCtrl+{i + 1}" : "";      // (in a line of plain words the key types the emoji)
+            var key = isItem && i < 9 ? $"\tCtrl+{i + 1}" : "";      // (in a line of plain words the key types the emoji)
             menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}",
-                () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, emoji)); else PutEmoji(which); }, icon: glyph?.Picture);
+                () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, emoji)); else PutEmoji(which); }, icon: glyph?.Picture);
         }
-        _box.Focus();
-        // under the button, or under the cursor's line where there is none
-        var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
-        var at = item != null && _marker is { Visible: true } ? _marker.PointToScreen(new Point(0, _marker.Height + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
-        menu.Show(FindForm()?.Handle ?? Handle, at, byKeys);
     }
 
     // The plain bullet's picture, as large as those of the emoji.
@@ -119,13 +140,22 @@ internal sealed partial class TextEditor
         return dot;
     }
 
-    // And those of the numbered list and of none.
-    private static Bitmap Letters(int size, Color color, string letters)
+    // A command's sign as the bar over a selection shows it, and one of Windows' icon font.
+    private static Bitmap Sign(int size, MdCmd cmd)
+    {
+        var (sign, _, icon) = FormatBar.Face(cmd);
+        return icon ? Glyph(size, sign) : Letters(size, Theme.P.Text, sign);
+    }
+
+    private static Bitmap Glyph(int size, string sign) => Letters(size, Theme.P.Text, sign, Ui.Icons);
+
+    // Letters as a picture: of the numbered list, the divider, of none.
+    private static Bitmap Letters(int size, Color color, string letters, string? face = null)
     {
         var one = new Bitmap(size, size);
         using var g = Graphics.FromImage(one);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var font = new Font(Ui.Text, size * 0.75f, GraphicsUnit.Pixel);
+        using var font = new Font(face ?? Ui.Text, size * (face == null ? 0.75f : 0.875f), GraphicsUnit.Pixel);
         using var fill = new SolidBrush(color);
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(letters, font, fill, new RectangleF(0, 0, size, size), middle);

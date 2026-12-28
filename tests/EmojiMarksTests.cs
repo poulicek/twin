@@ -16,6 +16,18 @@ public class EmojiMarksTests
         return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
     }
 
+    [TestMethod]
+    [DataRow("- |a", true)]
+    [DataRow("1. |a", true)]
+    [DataRow("|a", true)]
+    [DataRow("|", true)]
+    [DataRow("- a|", false)]
+    [DataRow("a |b", false)]
+    [DataRow("# |a", false)]
+    [DataRow("```\n|a\n```", false)]
+    public void Lists_are_offered_only_where_an_item_or_a_line_begins(string text, bool offered) =>
+        Assert.AreEqual(offered, EmojiMarks.Lists(MarkdownStyle.Of(text.Replace("|", "")), text.IndexOf('|')));
+
     [TestMethod] public void The_emoji_in_their_order() =>
         Assert.AreEqual("🔳✅⏳❌❔❗💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
 
