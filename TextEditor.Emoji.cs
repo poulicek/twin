@@ -75,47 +75,63 @@ internal sealed partial class TextEditor
         // are only smaller.)
         private void EmojiWidths() => SendMessageNumber(Handle, 0x4CA /* EM_SETTYPOGRAPHYOPTIONS */, 0x1000, 0x1000);
 
+        // What lies over the box's own painting (the emoji here, the pills of TagPills) is left out of what it paints and comes ready from memory.
         private void PaintWithEmoji(ref Message m)
         {
             var before = Emojis();
-            if (before.Count == 0) { base.WndProc(ref m); before = Emojis(); if (before.Count > 0) DrawEmoji(before); return; }
+            var pills = Pills();
+            // (where a pill was and is no more, the box paints again)
+            foreach (var old in _drawnPills.Except(pills)) { Rect r = old; InvalidateRect(Handle, ref r, false); }
+            _drawnPills = pills;
+            if (before.Count == 0 && pills.Count == 0)
+            {
+                base.WndProc(ref m);
+                (before, _drawnPills) = (Emojis(), pills = Pills());
+                if (before.Count > 0 || pills.Count > 0) Draw(before, pills);
+                return;
+            }
             var due = CreateRectRgn(0, 0, 0, 0);
             GetUpdateRgn(Handle, due, false);
-            var asked = before.FindAll(e => { Rect r = e.At; return RectInRegion(due, ref r); });
+            bool Due(Rectangle at) { Rect r = at; return RectInRegion(due, ref r); }
+            var asked = before.FindAll(e => Due(e.At));
+            var round = pills.FindAll(Due);
             DeleteObject(due);
-            foreach (var e in asked) { Rect r = e.At; ValidateRect(Handle, ref r); }
+            foreach (var at in asked.Select(e => e.At).Concat(round)) { Rect r = at; ValidateRect(Handle, ref r); }
             base.WndProc(ref m);
             // painting may have laid the text out anew: then the first or the last one stands elsewhere
-            if (Stands(before[0]) && Stands(before[^1])) DrawEmoji(asked);
-            else { DrawEmoji(Emojis()); Invalidate(); }
+            var now = Pills();
+            if ((before.Count == 0 || Stands(before[0]) && Stands(before[^1])) && now.SequenceEqual(pills)) Draw(asked, round);
+            else { Draw(Emojis(), _drawnPills = now); Invalidate(); }
         }
 
         private List<Emoji>? _due;      // being drawn: their places are known already
+        private List<Rectangle>? _duePills;
 
         private bool Stands(Emoji e) => GetPositionFromCharIndex(e.Start) == e.From;
 
-        // The box paints into a picture (WM_PRINTCLIENT, where WndProc lays the emoji over it), of which only the emoji's places go to the screen.
-        private void DrawEmoji(List<Emoji> emoji)
+        // The box paints into a picture (WM_PRINTCLIENT, where WndProc lays the pills and emoji over it), of which only their places go to the screen.
+        private void Draw(List<Emoji> emoji, List<Rectangle> pills)
         {
-            if (emoji.Count == 0) return;
-            _due = emoji;
+            if (emoji.Count == 0 && pills.Count == 0) return;
+            (_due, _duePills) = (emoji, pills);
+            var all = emoji.Select(e => e.At).Concat(pills).ToList();
             var screen = GetDC(Handle);
             var dc = CreateCompatibleDC(screen);
             var bitmap = CreateCompatibleBitmap(screen, Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height));
             var old = SelectObject(dc, bitmap);
             var places = CreateRectRgn(0, 0, 0, 0);
-            foreach (var e in emoji)
+            foreach (var at in all)
             {
-                var one = CreateRectRgn(e.At.Left, e.At.Top, e.At.Right, e.At.Bottom);
+                var one = CreateRectRgn(at.Left, at.Top, at.Right, at.Bottom);
                 CombineRgn(places, places, one, 2 /* both */);
                 DeleteObject(one);
             }
             SelectClipRgn(dc, places);
             SendMessageNumber(Handle, 0x318 /* WM_PRINTCLIENT */, dc, 4 | 8 /* the client area with its background */);
-            _due = null;
+            (_due, _duePills) = (null, null);
             SelectClipRgn(dc, 0);
             HideCaret(Handle);
-            foreach (var e in emoji) BitBlt(screen, e.At.Left, e.At.Top, e.At.Width, e.At.Height, dc, e.At.Left, e.At.Top, 0xCC0020 /* SRCCOPY */);
+            foreach (var at in all) BitBlt(screen, at.Left, at.Top, at.Width, at.Height, dc, at.Left, at.Top, 0xCC0020 /* SRCCOPY */);
             ShowCaret(Handle);
             SelectObject(dc, old);
             DeleteObject(bitmap); DeleteObject(places); DeleteDC(dc); ReleaseDC(Handle, screen);
@@ -124,6 +140,7 @@ internal sealed partial class TextEditor
         // Over what the box has painted into `dc`: each outline goes under the colour it stands on (paper, selection, hit, code), then comes the picture.
         private void OverlayEmoji(nint dc)
         {
+            foreach (var pill in _duePills ?? Pills()) DrawPill(dc, pill);      // (first: they need the letters as the box drew them)
             var emoji = _due ?? Emojis();
             if (emoji.Count == 0) return;
             var under = emoji.ConvertAll(e => Under(dc, e.At));
@@ -195,6 +212,7 @@ internal sealed partial class TextEditor
         [DllImport("user32.dll")] private static extern nint GetDC(nint h);
         [DllImport("user32.dll")] private static extern int ReleaseDC(nint h, nint dc);
         [DllImport("user32.dll")] private static extern bool HideCaret(nint h);
+        [DllImport("user32.dll")] private static extern bool InvalidateRect(nint h, ref Rect r, bool erase);
         [DllImport("user32.dll")] private static extern bool ShowCaret(nint h);
         [DllImport("gdi32.dll")] private static extern bool RectInRegion(nint region, ref Rect r);
         [DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int l, int t, int r, int b);

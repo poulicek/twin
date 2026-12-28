@@ -166,124 +166,17 @@ internal sealed partial class TextEditor
         if (!MarkdownFilter.Keeps(was, n => _filter.Hidden(n), 0, was.Length, now)) BeginInvoke(() => { UndoRedo(_box.Undo); Say("That would change hidden lines: clear the filter (Esc) first"); });
     }
 
-    private static Color TagBack => Theme.Blend(Theme.P.Back, Theme.P.Accent, 0.16);
-
-    // The tags of a painted line.
+    // The tags of a painted line: their colour, and a wider space before each, for the round ends of the pills behind them (TagPills). (The box keeps a
+    // spacing of characters but does not show it.)
     private void PaintTags(MdLine l)
     {
         foreach (var t in MarkdownTags.Of(l))
         {
             _box.Select(l.Start + t.Start, t.Length);
-            _box.Format(null, 0, Theme.P.Accent, TagBack, MdLook.None);
-        }
-    }
-
-    // The tags of the text as buttons in a row; those chosen are lit. What has no room is in the menu behind "…".
-    internal sealed class TagBar : Control
-    {
-        public event Action<string>? Picked;
-        public event Action? Cleared;
-
-        private List<string> _tags = new(), _chosen = new();
-        private readonly List<(Rectangle At, string? Tag, string Text, bool Lit)> _chips = new();      // Tag null: "…" or "Show all"
-        private int _over = -1;
-
-        public TagBar()
-        {
-            SetStyle(ControlStyles.Selectable, false);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Cursor = Cursors.Default;
-            Twin.Theme.Changed += Invalidate;
-        }
-
-        protected override void Dispose(bool disposing) { if (disposing) Twin.Theme.Changed -= Invalidate; base.Dispose(disposing); }
-
-        private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-
-        public void Set(IReadOnlyList<string> tags, IReadOnlyList<string> chosen)
-        {
-            if (_tags.SequenceEqual(tags) && _chosen.SequenceEqual(chosen)) return;
-            (_tags, _chosen) = (tags.ToList(), chosen.ToList());
-            Place();
-        }
-
-        internal IEnumerable<(string Text, bool Lit)> Shown => _chips.Select(c => (c.Text, c.Lit));
-
-        private const TextFormatFlags Flat = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-
-        private void Place()
-        {
-            _chips.Clear(); _over = -1;
-            using var font = Ui.Font(Px(12));
-            int Wide(string s) => TextRenderer.MeasureText(s, font, Size.Empty, Flat).Width + Px(16);
-            int x = Px(8), y = Px(4), high = Px(22), gap = Px(6);
-            const string All = "Show all", More = "…";
-            int right = Width - Px(8) - (_chosen.Count > 0 ? Wide(All) + gap : 0);
-            bool Lit(string t) => _chosen.Contains(t, MarkdownTags.Same);
-            for (int i = 0; i < _tags.Count; i++)
-            {
-                int w = Wide(_tags[i]);
-                if (x + w > right - (i + 1 < _tags.Count ? Wide(More) + gap : 0)) { _chips.Add((new(x, y, Wide(More), high), null, More, _tags.Skip(i).Any(Lit))); x += Wide(More) + gap; break; }
-                _chips.Add((new(x, y, w, high), _tags[i], _tags[i], Lit(_tags[i])));
-                x += w + gap;
-            }
-            if (_chosen.Count > 0) _chips.Add((new(Math.Max(x, right + gap), y, Wide(All), high), null, All, false));
-            Invalidate();
-        }
-
-        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Place(); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics; var p = Twin.Theme.P;
-            g.Clear(p.Back);
-            using var font = Ui.Font(Px(12));
-            for (int i = 0; i < _chips.Count; i++)
-            {
-                var (at, _, text, lit) = _chips[i];
-                var all = new Rectangle(at.X, at.Y, at.Width - 1, at.Height - 1);
-                var fill = lit ? Twin.Theme.Blend(p.Back, p.Accent, i == _over ? 0.5 : 0.38) : Twin.Theme.Blend(p.Dialog, p.Text, i == _over ? 0.14 : 0.05);
-                Gfx.FillRound(g, fill, all, Px(11));
-                Gfx.StrokeRound(g, lit ? p.Accent : Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, Px(11));
-                TextRenderer.DrawText(g, text, font, at, p.Text, Flat | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            }
-            Gfx.Line(g, p.Stroke, 0, Height - 1, Width, Height - 1);
-        }
-
-        private int At(Point p) => _chips.FindIndex(c => c.At.Contains(p));
-
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            base.OnMouseMove(e);
-            int now = At(e.Location);
-            if (now == _over) return;
-            _over = now; Cursor = now >= 0 ? Cursors.Hand : Cursors.Default; Invalidate();
-        }
-
-        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _over = -1; Invalidate(); }
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) Press(At(e.Location));
-        }
-
-        private void Press(int i)
-        {
-            if (i < 0) return;
-            var (at, tag, text, _) = _chips[i];
-            if (tag != null) Picked?.Invoke(tag);
-            else if (text != "…") Cleared?.Invoke();
-            else
-            {
-                using var menu = new NativeMenu();
-                foreach (var t in _tags.Where(t => !_chips.Exists(c => c.Tag == t)))
-                {
-                    var name = t;
-                    menu.Add(name.Replace("&", "&&"), () => Picked?.Invoke(name), isChecked: _chosen.Contains(name, MarkdownTags.Same));
-                }
-                menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(at.X, at.Bottom + Px(2))));
-            }
+            _box.Format(null, 0, Theme.P.Accent, null, MdLook.None);
+            if (t.Start == 0 || l.Text[t.Start - 1] != ' ') continue;      // (a tab is as wide as its stop)
+            _box.Select(l.Start + t.Start - 1, 1);
+            _box.Format(Gap, 15f, null, null, MdLook.None);
         }
     }
 }

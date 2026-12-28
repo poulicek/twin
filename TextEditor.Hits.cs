@@ -131,9 +131,6 @@ internal sealed partial class TextEditor
         }
         foreach (var (a, b) in code)
             if (Math.Max(a, from) < Math.Min(b, to)) yield return (Math.Max(a, from), Math.Min(b, to), CodeBack);
-        foreach (var l in Lines().Where(l => l.Start < to && l.Start + l.Text.Length + 1 > from))
-            foreach (var t in MarkdownTags.Of(l))
-                if (Math.Max(l.Start + t.Start, from) < Math.Min(l.Start + t.Start + t.Length, to)) yield return (Math.Max(l.Start + t.Start, from), Math.Min(l.Start + t.Start + t.Length, to), TagBack);
     }
 
     private static Color CodeBack => Theme.Blend(Theme.P.Back, Theme.P.Text, 0.08);
