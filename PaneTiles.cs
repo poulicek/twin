@@ -14,20 +14,19 @@ internal sealed partial class PaneView
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
-    private bool _canTiles, _canNotes; private int _canCount = -1;      // is there something to show as tiles / notes here (ViewSession.Button)
+    private bool _canTiles, _canNotes;      // is there something to show as tiles / notes here (ViewSession.Button)
     private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
     public bool Tiles => _tiles && !InZip;
 
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
-    // Kept as a value (UpdateCanTiles, whenever the list changes): the view button slides in and out with it.
+    // Kept as a value (UpdateCanTiles, told by PaneList.Changed): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
     private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, _canNotes ? KindOf(Current) : FullKind.Empty, Current is { IsDir: false } c && Media.Is(c));
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
-    public void UpdateCanTiles()
+    private void UpdateCanTiles()
     {
-        _canCount = _items.Count;
         bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
         bool notes = !InZip && _items.Any(Note);
         if (now == _canTiles && notes == _canNotes) return;

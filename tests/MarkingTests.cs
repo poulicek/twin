@@ -90,4 +90,16 @@ public class MarkingTests
         left.MarkFiles(PaneList.DiffersFrom(right.Items));
         CollectionAssert.AreEquivalent(new[] { "bigger.txt", "newer.txt", "only.txt" }, left.Marked.Select(e => e.Name).ToList());      // (older there: not marked; folders: never)
     }
+
+    [TestMethod] public void A_renamed_item_keeps_its_mark_takes_its_hits_along_and_the_list_says_that_it_changed()
+    {
+        var dir = D("old"); dir.Folder = @"C:\x"; var inside = F("a.txt"); inside.Folder = @"C:\x\OLD\deep"; var beside = F("b.txt"); beside.Folder = @"C:\x\older";
+        var l = List(Up(), dir, inside, beside); dir.Sel = true;
+        int said = 0; l.Changed += () => said++;
+        l.Rename(dir, "new");
+        Assert.AreEqual(@"C:\x\new\deep", inside.Folder); Assert.AreEqual(@"C:\x\older", beside.Folder); Assert.IsTrue(dir.Sel); Assert.AreEqual(1, said);
+        CollectionAssert.AreEquivalent(new[] { "new", "b.txt" }, l.Names(but: inside).ToList());
+        l.Keep(_ => { }); Assert.AreEqual(1, said, "nothing came, nothing went");
+        l.Keep(x => x.Remove(beside)); l.Renew([dir, inside]); l.Sort(); l.Clear(); Assert.AreEqual(5, said);
+    }
 }

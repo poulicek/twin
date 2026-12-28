@@ -54,7 +54,6 @@ internal sealed partial class PaneView
         if (!Covered) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
-        if (_items.Count != _canCount) UpdateCanTiles();      // (a safety net: the buttons always follow the list)
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
         {
             DrawNav(g, p, _rView, ViewGlyph, true, Part.View, _viewT * _viewT);

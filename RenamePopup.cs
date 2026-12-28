@@ -20,6 +20,13 @@ internal sealed class RenamePopup : SuggestPopup
     protected override bool Remembered(int row) => _pats.Count > 0 && row >= Fixed;
     private int PrevH => Px(24);
 
+    // What an editing session offers under its field (on the screen).
+    public void Offer(EditSession.Display v, Rectangle field, int minWidth)
+    {
+        SetState(v.Vars.ToList(), v.VarSel, v.Preview.Select(p => new Prev(p.Old, p.New, p.Bad)).ToList(), v.More, v.Hint.Length > 0 ? v.Hint : v.Note, v.Pats.ToList(), v.PatSel);
+        PlaceAt(field, minWidth);
+    }
+
     public void SetState(List<RenameMask.Var> sugg, int sel, List<Prev> prev, int more, string hint, List<string>? pats = null, int patSel = -1)
     {
         _sugg = sugg; _sel = sel; _prev = prev; _more = more; _hint = hint; _pats = pats ?? new(); _patSel = patSel;

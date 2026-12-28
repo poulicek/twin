@@ -161,7 +161,8 @@ internal sealed partial class PaneView : Control
         Controls.Add(_edit);
         InitSearch();
         _fwdTimer.Tick += (_, _) => FwdTick();
-        InitEditEvents();
+        _field = new(_edit, ShowSession);
+        _list.Changed += UpdateCanTiles;
         InitTips();
         _edit.KeyDown += EditKey;
         _edit.GotFocus += (_, _) => Activated?.Invoke(this);
@@ -362,7 +363,6 @@ internal sealed partial class PaneView : Control
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
             if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
-            UpdateCanTiles();
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -404,7 +404,7 @@ internal sealed partial class PaneView : Control
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
-        UpdateCanTiles(); Relayout(); SyncFwd();
+        Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
         if (_wantView is { } want) { _wantView = null; if (PaneLocation.Same(want.Path, path)) Apply(want.View); }

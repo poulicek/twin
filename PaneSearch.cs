@@ -180,9 +180,8 @@ internal sealed partial class PaneView
         if (_results is not { } s) { _sPump.Stop(); return; }
         if (_edit.Visible) return;      // a name is being edited: the rows stay where they are until it is done
         var into = _again ?? _items; int had = into.Count;
-        s.Take(into);
-        if (_tiles) { if (into == _items) _list.Keep(l => l.RemoveAll(x => !Media.Is(x))); else into.RemoveAll(x => !Media.Is(x)); }      // (tiles show only pictures and videos)
-        if (into.Count != had) UpdateCanTiles();
+        void Take(List<Entry> l) { s.Take(l); if (_tiles) l.RemoveAll(x => !Media.Is(x)); }      // (tiles show only pictures and videos)
+        if (_again is { } later) Take(later); else _list.Keep(Take);
         if (s.Running) { if (into.Count != had || s.Query.Content) Invalidate(); return; }
         _sPump.Stop();
         if (s.Error != null) ShowMessage(s.Error);
@@ -194,7 +193,7 @@ internal sealed partial class PaneView
         }
         else _list.Sort();
         if (at == null || !_list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase))) _cursor = at == null ? 0 : _cursor;
-        _view.Keep(); UpdateCanTiles(); Invalidate();
+        _view.Keep(); Invalidate();
     }
 
     // Ctrl+Enter on a result: close the search and show the item in its own folder.
@@ -218,7 +217,7 @@ internal sealed partial class PaneView
             gone.RemoveWhere(x => PathOf(x) != was[x]);      // renamed meanwhile
             if (gone.Count > 0) { _list.Keep(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
         }
-        _view.Keep(); UpdateCanTiles(); Invalidate();
+        _view.Keep(); Invalidate();
     }
 
     private void DrawSearchBar(Graphics g, Palette p)

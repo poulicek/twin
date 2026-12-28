@@ -45,7 +45,7 @@ internal sealed partial class PaneView
         ForgetKept(); CancelEdit(false);
         var ne = new Entry { IsDir = true, IsNew = true, Name = name, Stem = name };
         int at = _items.Count > 0 && _items[0].IsUp ? 1 : 0;
-        _items.Insert(at, ne); _newEntry = ne; _cursor = at; _renaming = true; _qs = "";
+        _list.Keep(l => l.Insert(at, ne)); _newEntry = ne; _cursor = at; _renaming = true; _qs = "";
         EnsureVisible(); Invalidate();
         int y = RowY(_cursor);
         ShowEdit(new Rectangle(Px(30), y, Math.Max(Px(120), _xNameEnd - Px(34)), _rowH));
@@ -54,8 +54,8 @@ internal sealed partial class PaneView
     }
 
     // ---- naming a new item: the editing session decides (EditSession.cs), this only shows it and carries out what Enter comes to ----
-    private EditSession? _ses;      // the session of the new item being named; null otherwise
-    private bool _writing;      // the editor is being written to from the session: its change events are not the user's
+    private SessionField _field = null!;
+    private EditSession? _ses => _field.Session;      // of what the inline editor names; null while it is closed
     public event Action<string, bool>? PatternUsed;      // (pattern, folder?) a new item was named with variables
     public event Action<string, bool>? PatternForgotten;      // (pattern, folder?) its × or Shift+Del
     private NewPopup? _pop;
@@ -66,20 +66,12 @@ internal sealed partial class PaneView
         ForgetKept(); CancelEdit(false);
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
-            () => _list.All.Where(e => !e.IsUp && e != _newEntry).Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            () => _list.Names(but: _newEntry),
             n => !online && new DiskPlace().Taken(folder, n),
             choices, folderPatterns ?? Array.Empty<string>(), filePatterns ?? Array.Empty<string>()));
         BeginNew(ses.Text);
         StartSession(ses);
     }
-
-    private void InitEditEvents()
-    {
-        _edit.TextChanged += (_, _) => { if (_ses != null && !_writing) { _ses.Typed(_edit.Text, _edit.SelectionStart, _edit.SelectionLength); ShowSession(); } };
-        _edit.KeyUp += (_, _) => NewMoved();
-        _edit.MouseUp += (_, _) => NewMoved();
-    }
-    private void NewMoved() { if (_ses == null || _writing) return; _ses.Moved(_edit.Text, _edit.SelectionStart, _edit.SelectionLength); ShowSession(); }
 
     // What the session offers, shown: the editor's text and selection, then the popups. A new item shows the types (and the type of the new row) or the
     // variables of an open "[", renaming the variables or the remembered names and the preview of the new names.
@@ -88,19 +80,12 @@ internal sealed partial class PaneView
         if (_ses == null || _rnPop == null) return;
         foreach (var (pattern, folder) in _ses.TakeForgotten()) PatternForgotten?.Invoke(pattern, folder);
         var v = _ses.View;
-        _writing = true;
-        try
-        {
-            if (_edit.Text != v.Text) _edit.Text = v.Text;
-            if (_edit.SelectionStart != v.SelStart || _edit.SelectionLength != v.SelLen) _edit.Select(v.SelStart, v.SelLen);
-        }
-        finally { _writing = false; }
+        _field.Write(caret: true);
         if (_ses.Mode == EditSession.Kind.Address) return;      // the text only
         var at = _edit.RectangleToScreen(_edit.ClientRectangle);
         if (_ses.Mode != EditSession.Kind.NewItem)
         {
-            _rnPop.SetState(v.Vars.ToList(), v.VarSel, v.Preview.Select(p => new RenamePopup.Prev(p.Old, p.New, p.Bad)).ToList(), v.More, v.Hint, v.Pats.ToList(), v.PatSel);
-            _rnPop.PlaceAt(at, Px(380));
+            _rnPop.Offer(v, at, Px(380));
             return;
         }
         if (_pop == null) return;
@@ -109,7 +94,7 @@ internal sealed partial class PaneView
             _newEntry.IsDir = shape.IsFolder; _newEntry.Ext = shape.IsFolder ? "" : shape.Ext; Invalidate();
         }
         bool vars = v.Vars.Count > 0;
-        if (vars) { _rnPop.SetState(v.Vars.ToList(), v.VarSel, new(), 0, v.Note); _rnPop.PlaceAt(at, Px(380)); }
+        if (vars) _rnPop.Offer(v, at, Px(380));
         else { _pop.SetItems(v.Rows.ToList(), v.RowSel); _pop.SetNote(v.Note, v.NoteBad); _pop.PlaceAt(at, Px(300)); }
         Form show = vars ? _rnPop : _pop, hide = vars ? _pop : _rnPop;
         if (!show.Visible) show.Show(FindForm());
@@ -120,17 +105,17 @@ internal sealed partial class PaneView
     private void PopPicked(int i)
     {
         if (_ses == null) return;
-        _ses.PickRow(i); ShowSession();
+        _field.PickRow(i);
         BeginInvoke(() => { if (_ses != null && _edit.Visible) { if (!_edit.Focused) _edit.Focus(); var v = _ses.View; _edit.Select(v.SelStart, v.SelLen); } });
     }
     // A remembered name goes from the list and the settings; what is typed stays.
     private void ForgetPattern(int i)
     {
         if (_ses == null) return;
-        _ses.Forget(i); ShowSession();
+        _field.Forget(i);
         BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
     }
-    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _ses = null; }
+    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _field.End(); }
 
     private void DropNewEntry()
     {
@@ -202,9 +187,9 @@ internal sealed partial class PaneView
         if (_ses != null && !e.Alt && !e.Control)
         {
             EditSession.EditKey? k = e.KeyCode switch { Keys.Up => EditSession.EditKey.Up, Keys.Down => EditSession.EditKey.Down, Keys.Enter => EditSession.EditKey.Enter, Keys.Delete when e.Shift => EditSession.EditKey.Forget, _ => null };
-            if (k != null && _ses.Key(k.Value))
+            if (k != null && _field.Key(k.Value))
             {
-                e.SuppressKeyPress = true; e.Handled = true; ShowSession();
+                e.SuppressKeyPress = true; e.Handled = true;
                 if (k == EditSession.EditKey.Forget) BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
                 return;
             }
@@ -249,8 +234,9 @@ internal sealed partial class PaneView
         }
     }
 
-    // The operations on the items of this panel's place; online, a name is taken when the list shown has it.
-    private IPlace Place() => InOnline ? new OnlinePlace(n => _list.All.Any(x => !x.IsUp && x.Name.Equals(n, StringComparison.OrdinalIgnoreCase))) : new DiskPlace();
+    // The operations on the items of this panel's place; online, a name is taken when the list shown now has it (asked on other threads, too).
+    private IPlace Place() => InOnline ? new OnlinePlace(_list.Names().Contains) : new DiskPlace();
+    private HashSet<string> TakenPaths() => _list.All.Where(x => !x.IsUp).Select(PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private async Task RenameOnline(Entry e, string name)
     {
