@@ -60,6 +60,16 @@ public class MarkdownFoldsTests
         Assert.AreEqual(hidden, Hidden(folds));
     }
 
+    [TestMethod]
+    [DataRow("- a\n  - y\n- b\n  - x", "- b\n  - x\n1. a\n   - y", "3")]      // down, with another mark
+    [DataRow("- a\n  - y\n- b\n  - x\n- c", "- c\n- a\n  - y\n- b\n  - x", "2")]
+    public void A_fold_goes_with_a_moved_item(string was, string now, string hidden)
+    {
+        var folds = On(was, 0);
+        folds.Follow(MarkdownStyle.Of(now));
+        Assert.AreEqual(hidden, Hidden(folds));
+    }
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

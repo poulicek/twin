@@ -179,6 +179,7 @@ internal sealed partial class TextEditor
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (_drag != null) { if (keyData == Keys.Escape) CancelItemDrag(); return true; }      // (nothing changes the text under a dragged item)
         if (SwitchKey(keyData)) return true;
         if (ZoomKey(keyData)) return true;
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
