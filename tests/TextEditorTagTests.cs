@@ -19,11 +19,12 @@ public partial class TextEditorTests
         Press("#x");
         CollectionAssert.AreEqual(new[] { "#x" }, editor.FilterTags.ToList());
         Assert.AreEqual("ax plainx", Rows(box));
+        // edited, a click is the cursor's: it goes into the tag, whose list is shown
         editor.BeginEdit();
         editor.ToggleTag("#y");
         Assert.AreEqual("ax cy plainx", Rows(box));
         Press("#y");
-        Assert.AreEqual("ax plainx", Rows(box));
+        Assert.AreEqual("ax cy plainx", Rows(box));
         Assert.IsTrue(editor.ClearFilter());
         Assert.AreEqual("ax b cy d plainx end", Rows(box));
         Assert.IsFalse(editor.ClearFilter());
@@ -95,6 +96,20 @@ public partial class TextEditorTests
         Press(editor, Keys.Enter);
         Assert.AreEqual("one #abc\ntwo #abc #x", box.Text);
     }, "one #ab\ntwo #abc #x");
+
+    [TestMethod] public void A_click_into_a_tag_while_editing_offers_the_others() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        var p = At(box, "#ab");
+        nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 12 * box.DeviceDpi / 96) & 0xFFFF;
+        PostMessageW(box.Handle, 0x202, 0, at); SendMessageW(box.Handle, 0x201, 1, at);
+        Wait(Task.Delay(60));
+        Assert.IsFalse(editor.Filtered);
+        Assert.IsTrue(box.SelectionStart > box.Text.IndexOf("#ab", StringComparison.Ordinal) && box.SelectionStart <= box.Text.IndexOf('\n'), box.SelectionStart.ToString());
+        CollectionAssert.Contains(editor.Suggested.ToList(), "#abc");
+    }, "one #ab\ntwo #abc #x");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(nint window, int message, nint wParam, nint lParam);
 
     // Neither side of the line has room for all the rows: fewer are shown, the list is never cut off.
     [TestMethod] public void The_offer_stays_inside_a_low_view() => InWindow((editor, box) =>
