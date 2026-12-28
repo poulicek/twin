@@ -102,15 +102,6 @@ public class TextDatesTests
     public void A_date_with_names_or_without_a_year_is_written_as_it_was(string old, string now) =>
         Assert.AreEqual(now, TextDates.Write(new DateTime(2027, 11, 7), TextDates.In(MarkdownStyle.Of(old))[0].Form));
 
-    [TestMethod] public void A_new_date_of_another_year_says_its_year()
-    {
-        string New(string text, int year) => TextDates.New(MarkdownStyle.Of(text), new DateTime(year, 11, 7), CultureInfo.GetCultureInfo("cs-CZ"));
-        Assert.AreEqual("Nov 7", New("Dec 28", Year));
-        Assert.AreEqual($"Nov 7, {Year + 1}", New("Dec 28", Year + 1));
-        Assert.AreEqual($"7. 11. {Year + 1}", New("28. 12.", Year + 1));
-        Assert.AreEqual("7. listopadu 2027", New("1. 1. 2. prosince 2026, 3.1. a 4.1.".Replace("1. 1. ", "dne "), 2027), "those with a year count first");
-    }
-
     [TestMethod]
     [DataRow("28. 12.", MdBlock.Text)]
     [DataRow("28. 12. party", MdBlock.Text)]
@@ -143,15 +134,21 @@ public class TextDatesTests
         Assert.AreEqual(put, TextDates.Spaced(text.Remove(at, 1), at, 0, "D"));
     }
 
-    [TestMethod] public void A_new_date_is_written_as_the_others_of_the_text_are()
+    [TestMethod]
+    [DataRow("en-US", "Dec 26, 2026")]
+    [DataRow("cs-CZ", null)]
+    [DataRow("en-GB", null)]
+    [DataRow("de-DE", null)]
+    public void A_new_date_is_written_as_the_keyboards_language_does(string culture, string? written)
     {
-        var day = new DateTime(2027, 1, 2);
-        string New(string text, string culture = "cs-CZ") => TextDates.New(MarkdownStyle.Of(text), day, CultureInfo.GetCultureInfo(culture));
-        Assert.AreEqual("2027-01-02", New("a 2026-03-05 b 2026-03-06 c 5.3.2026"));
-        Assert.AreEqual("2.1.2027", New("a 2026-03-05 b 5.3.2026"), "of equally many, the last");
-        Assert.AreEqual(day.ToString("d", CultureInfo.GetCultureInfo("cs-CZ")), New("none"));
-        Assert.AreEqual("2027-01-02", New("none", "en-US"), "month before day would be read the other way round");
+        var day = new DateTime(2026, 12, 26);
+        var made = TextDates.New(day, CultureInfo.GetCultureInfo(culture));
+        Assert.AreEqual(written ?? day.ToString("d", CultureInfo.GetCultureInfo(culture)), made);
+        Assert.AreEqual(day, TextDates.In(MarkdownStyle.Of(made)).Single().Day);
     }
+
+    [TestMethod] [DataRow("th-TH")] [DataRow("en-PH")] public void A_short_date_that_would_be_read_otherwise_is_not_used(string culture) =>
+        Assert.AreEqual("2026-03-05", TextDates.New(new DateTime(2026, 3, 5), CultureInfo.GetCultureInfo(culture)));
 
     [TestMethod] public void A_date_at_the_start_of_a_line_is_no_numbered_item()
     {

@@ -159,25 +159,11 @@ internal static class TextDates
         return (starts ? "" : " ") + date + (end < text.Length && char.IsLetterOrDigit(text[end]) ? " " : "");
     }
 
-    // A form with its year written: where the day picked is of another year than the form can say.
-    private static DateForm WithYear(DateForm form) => form.Year ? form : form with
+    // A new date, as the keyboard's language writes it: the culture's short date, of US English the one with the month's short name ("Dec 26, 2026"). Where
+    // that is not read back as the same day here (month before day, another calendar), year-month-day.
+    public static string New(DateTime day, CultureInfo culture)
     {
-        Year = true,
-        Words = form.Words is { } w ? w with { YearGap = !w.DayFirst && w.Set is MonthSet.English or MonthSet.EnglishShort ? ", " : " " } : null,
-    };
-
-    // A new date of a text: written as most of its dates are (of equally many, as the last one), those with a year before those without. Without any, the
-    // short date of `culture`, where that is read back as the same day here; else year-month-day.
-    public static string New(IReadOnlyList<MdLine> lines, DateTime day, CultureInfo culture)
-    {
-        var dates = In(lines);
-        if (dates.Count > 0)
-        {
-            if (dates.Any(d => d.Form.Year)) dates.RemoveAll(d => !d.Form.Year);
-            var form = dates.GroupBy(d => d.Form).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Last().Start).First().Key;
-            return Write(day, day.Year == DateTime.Today.Year ? form : WithYear(form));
-        }
-        var shortDate = day.ToString("d", culture);
-        return In(MarkdownStyle.Of(shortDate)) is [var read] && read.Length == shortDate.Length && read.Day == day.Date ? shortDate : Write(day, new("-", true));
+        var written = culture.Name == "en-US" ? day.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) : day.ToString("d", culture);
+        return In(MarkdownStyle.Of(written)) is [var read] && read.Length == written.Length && read.Day == day.Date && read.Form.Year ? written : Write(day, new("-", true));
     }
 }
