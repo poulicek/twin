@@ -28,6 +28,9 @@ internal static class OutlineBar
         return to == shown ? null : to;
     }
 
+    // How many buttons from the left are filled: those of the levels that are seen ("All": every one). None after folding by hand.
+    public static int Filled(int[] cells, int shown) => shown == 0 ? cells.Length : shown < 0 ? 0 : Math.Min(shown, cells.Length - 1);
+
     // Alt+Shift+1…9: that many levels, Alt+Shift+0: all. Null: another key.
     public static int? LevelOf(Keys key)
     {

@@ -26,10 +26,25 @@ internal sealed partial class PaneView
             var at = new Rectangle(x, all.Y, Wide(level), all.Height);
             x = at.Right;
             _levelCells.Add((at, level));
-            bool shown = _editor!.ShownLevel == level, hover = _hoverView == ViewButton.Level && _hoverLevel == level;
-            if (shown) Gfx.FillRound(g, Theme.Blend(p.Back, p.Accent, 0.22), at, Px(4));
-            else if (hover) Gfx.FillRound(g, p.Hover, at, Px(4));
-            TextRenderer.DrawText(g, OutlineBar.Label(level), _small, at, shown ? p.AccentText : hover ? p.Text : p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+        // a level indicator: the levels seen are filled from the left, those folded away are one muted stretch to the right
+        int filled = OutlineBar.Filled(levels, _editor!.ShownLevel);
+        Color seen = Theme.Blend(p.Back, p.Accent, 0.24), folded = Theme.Blend(p.Back, p.Text, 0.09), here = Theme.Blend(p.Back, p.Accent, 0.48);
+        if (_editor.ShownLevel >= 0) Gfx.FillRound(g, folded, all, Px(4));
+        for (int i = 0; i < _levelCells.Count; i++)
+        {
+            var (at, level) = _levelCells[i];
+            bool on = i < filled, current = level == _editor.ShownLevel, hover = _hoverView == ViewButton.Level && _hoverLevel == level;
+            var fill = current ? here : on ? seen : _editor.ShownLevel >= 0 ? folded : p.Back;
+            if (hover) fill = Theme.Blend(fill, p.Text, 0.1);
+            if (hover || on)
+            {
+                var state = g.Save();
+                g.SetClip(at, System.Drawing.Drawing2D.CombineMode.Intersect);
+                Gfx.FillRound(g, fill, all, Px(4));      // (the corners of the whole control, cut to this segment)
+                g.Restore(state);
+            }
+            TextRenderer.DrawText(g, OutlineBar.Label(level), _small, at, current || hover ? p.Text : on ? p.AccentText : p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         Gfx.StrokeRound(g, p.Stroke, all, Px(4));
         return Rectangle.FromLTRB(room.X, room.Y, all.X - Px(4), room.Bottom);

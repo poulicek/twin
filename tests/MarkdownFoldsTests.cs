@@ -157,6 +157,14 @@ public class MarkdownFoldsTests
         Assert.AreEqual(1, OutlineBar.ByWheel(1, sideways: true));
     }
 
+    [TestMethod]
+    [DataRow(1, 1)]
+    [DataRow(2, 2)]
+    [DataRow(0, 3)]
+    [DataRow(6, 2)]
+    [DataRow(-1, 0)]
+    public void The_buttons_of_the_levels_seen_are_filled(int shown, int filled) => Assert.AreEqual(filled, OutlineBar.Filled(OutlineBar.Cells(3), shown));
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]
