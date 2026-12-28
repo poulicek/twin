@@ -1,7 +1,8 @@
 namespace Twin;
 
-// Which list items of a text are folded, and so which lines are not seen: from the first item under a folded one to the last line of its branch. The item's
-// own further lines stay. An item all of whose words are struck through (~~done~~) is folded by itself when the text comes and when it becomes struck; unfolded
+// Which list items of a text are folded, and so which lines are not seen: all from under a folded item's first line to the last line of its branch (its further
+// lines, sub-items, tables, blocks). An item can be folded when there is such a line, or when its first line links to a picture or video, whose thumbnail a
+// fold takes away (TextEditor.Thumbs). An item all of whose words are struck through (~~done~~) is folded by itself when the text comes and when it becomes struck; unfolded
 // by hand it stays so, and no longer struck it is unfolded again if nobody has touched its fold. It is a state of the view, never of the file; it goes with its item when the text changes. Pure; TextEditor hides the lines
 // (TextEditor.Folds). Tests: tests/MarkdownFoldsTests.cs.
 internal sealed class MarkdownFolds
@@ -17,15 +18,27 @@ internal sealed class MarkdownFolds
     public bool Hidden(int line) => HiddenBy(line) >= 0;
     public int HiddenBy(int line) => line >= 0 && line < _by.Length ? _by[line] : -1;
 
-    // The lines under an item: from the first that is nested in it (a sub-item, a table, a block indented under it) to the last line of its branch,
-    // without the empty ones behind it. The words of its own further lines stay. Null: nothing is nested in it.
+    // What a fold of an item hides: from the first line with something on it behind its first one to the last of its branch, without the empty ones behind
+    // that. No lines (First behind Last): its first line has a picture and nothing is under it. Null: there is nothing to fold.
     public static (int First, int Last)? Under(IReadOnlyList<MdLine> lines, int item)
     {
         if (!IsItem(lines[item])) return null;
-        int first = -1, last = End(lines, item), indent = Indent(lines[item]);
-        for (int i = item + 1; i <= last && first < 0; i++) if (IsItem(lines[i]) || lines[i].In > 0 || Block(lines[i], indent)) first = i;
-        return first < 0 ? null : (first, last);
+        int first = item + 1, last = End(lines, item);
+        while (first <= last && lines[first].Text.Trim().Length == 0) first++;
+        return first <= last || Pictured(lines[item]) ? (first, last) : null;
     }
+
+    // Is something of its own nested in an item (a sub-item, a table, a block indented under it), more than further lines of words?
+    public static bool Nested(IReadOnlyList<MdLine> lines, int item)
+    {
+        if (!IsItem(lines[item])) return false;
+        for (int i = item + 1, last = End(lines, item), indent = Indent(lines[item]); i <= last; i++)
+            if (IsItem(lines[i]) || lines[i].In > 0 || Block(lines[i], indent)) return true;
+        return false;
+    }
+
+    // A link to a picture or video that may be a file (an address of the web has no thumbnail).
+    private static bool Pictured(MdLine l) => l.Hrefs.Any(h => !h.Address.Contains("://") && LinkTarget.IsMedia(h.Address));
 
     // The first item under an item (-1: none).
     public static int Child(IReadOnlyList<MdLine> lines, int item)
@@ -110,8 +123,18 @@ internal sealed class MarkdownFolds
         get
         {
             if (!Any) return 0;
+            // what is seen: the lines, and the folded items in sight (their pictures are not)
+            (IEnumerable<bool> Lines, IEnumerable<int> Items) Seen(SortedSet<int> folded)
+            {
+                var by = By(folded);
+                return (by.Select(b => b < 0), folded.Where(i => by[i] < 0));
+            }
+            var now = Seen(_folded);
             for (int level = 1, most = Levels(_lines); level < most; level++)
-                if (By(AtLevel(level)).Select(b => b < 0).SequenceEqual(_by.Select(b => b < 0))) return level;
+            {
+                var at = Seen(AtLevel(level));
+                if (at.Lines.SequenceEqual(now.Lines) && at.Items.SequenceEqual(now.Items)) return level;
+            }
             return -1;
         }
     }
@@ -126,8 +149,8 @@ internal sealed class MarkdownFolds
 
     // The text has changed: what was folded and is still there stays so. The lines between the same beginning and the same end are taken one by one when
     // there are as many as before (typing, levels, numbers), else those with the same words. Then what has become struck through is folded, and what was
-    // folded for that and is struck no more unfolded.
-    public void Follow(IReadOnlyList<MdLine> lines)
+    // folded for that and is struck no more unfolded. An item is not folded so over the line the cursor is on (-1: no cursor to mind).
+    public void Follow(IReadOnlyList<MdLine> lines, int cursor = -1)
     {
         if (ReferenceEquals(lines, _lines)) return;
         var old = _lines;
@@ -164,7 +187,8 @@ internal sealed class MarkdownFolds
             _folded.RemoveWhere(i => Under(lines, i) == null);
         }
         var struck = new SortedSet<int>(Enumerable.Range(0, lines.Count).Where(i => Struck(lines, i)));
-        foreach (int i in struck.Where(i => !_struck.Contains(i) && !_folded.Contains(i) && Under(lines, i) != null)) { _folded.Add(i); _auto.Add(i); }
+        foreach (int i in struck.Where(i => !_struck.Contains(i) && !_folded.Contains(i) && Nested(lines, i)))
+            if (!(cursor > i && cursor <= End(lines, i))) { _folded.Add(i); _auto.Add(i); }
         foreach (int i in _auto.Where(i => !struck.Contains(i))) _folded.Remove(i);
         _auto.IntersectWith(_folded);
         _struck = struck;

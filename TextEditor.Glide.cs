@@ -19,7 +19,7 @@ internal sealed partial class TextEditor
     {
         StopGlide();
         if (!Visible || !_box.IsHandleCreated || _clip.Width <= 0 || _clip.Height <= 0 || !Animates()) { Fold(change, keep); return; }
-        _folds.Follow(Lines());
+        FollowHidden(Lines());
         var before = FoldRows();
         var layer = new GlideLayer(Snapshot()) { Bounds = new(_box.Location, _clip.Size) };
         Controls.Add(_glide = layer);

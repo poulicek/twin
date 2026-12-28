@@ -7,7 +7,8 @@ internal sealed partial class TextEditor
 {
     private ListLayer? _list;
     private List<MdLink> _links = new();      // of the lines _linksOf
-    private List<int> _parents = new();       // and the items there that have others under them
+    private List<int> _parents = new();       // and the items there that can be folded
+    private HashSet<int> _branches = new();   // and those with something nested in them
     private List<MdLine>? _linksOf;
     private (List<MdLine> Lines, int Zoom, Color Back, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
     private (int First, int Last) _listEnds;      // the lines of its first and last item
@@ -107,8 +108,8 @@ internal sealed partial class TextEditor
     {
         var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (_linesOf.Length != _box.TextLength) return parts;
-        if (_linksOf != _lines) (_linksOf, _links, _parents) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList());
-        if (_links.Count == 0) return parts;      // (nor is there anything to fold)
+        if (_linksOf != _lines) (_linksOf, _links, _parents, _branches) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList(), Enumerable.Range(0, _lines.Count).Where(i => MarkdownFolds.Nested(_lines, i)).ToHashSet());
+        if (_links.Count == 0 && _parents.Count == 0) return parts;      // (an item by itself can have an arrow)
         // the first line that begins at or below a height (lines stand one under another)
         int LineFrom(int y)
         {
@@ -137,7 +138,7 @@ internal sealed partial class TextEditor
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
             bool lit = link.From >= _active && link.To <= activeEnd;
-            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _parents.BinarySearch(link.From) >= 0 ? Piece.Dots : Piece.Bar, lit); continue; }
+            if (!link.Child) { if (end.Y - end.Room > y) Add(new(x, y, thin, end.Y - end.Room - y), _branches.Contains(link.From) ? Piece.Dots : Piece.Bar, lit); continue; }
             // (to an item that can have an arrow the line is two pieces, whether the arrow is seen or not: the places stay, see below)
             bool parent = _parents.BinarySearch(link.To) >= 0;
             int stop = end.X - end.Room, reach = parent ? ArrowAt(link.To).Left : stop, round = Math.Min(Zoomed(6), Math.Min(reach - x, end.Y - y));

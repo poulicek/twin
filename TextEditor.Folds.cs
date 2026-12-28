@@ -1,6 +1,6 @@
 namespace Twin;
 
-// TextEditor: list items that have others under them are folded and unfolded by a small arrow before their mark, while reading and while editing. A folded one
+// TextEditor: list items that have something under their first line, or a picture on it, are folded and unfolded by a small arrow before their mark, while reading and while editing. A folded one
 // always has it, an unfolded one while the mouse is over its line. What is
 // folded says MarkdownFolds; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
 // delete by itself reaches into them. A click on an item's mark opens its menu (TextEditor.EmojiMenu; while
@@ -66,7 +66,7 @@ internal sealed partial class TextEditor
         if (arrow.Contains(p) && CanFold(n)) return (n, true);
         var (x, y, room) = Marked(_lines[n]);
         int words = _box.PlaceOf(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n])).X;
-        return (Writable || CanFold(n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
+        return (Writable || MarkdownFolds.Nested(_lines, n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
     // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
@@ -109,7 +109,7 @@ internal sealed partial class TextEditor
 
     private void AddSelectBranch(NativeMenu menu, Bitmap? icon = null)
     {
-        if (MarkdownFolds.Under(Lines(), LineAt(Lines(), _box.SelectionStart)) != null) menu.Add("Select with sub-items", SelectBranch, icon: icon);
+        if (MarkdownFolds.Nested(Lines(), LineAt(Lines(), _box.SelectionStart))) menu.Add("Select with sub-items", SelectBranch, icon: icon);
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)
@@ -152,7 +152,7 @@ internal sealed partial class TextEditor
         int at = _box.SelectionStart, y = _box.PlaceOf(at).Y;
         if (y < 0 || y >= _box.ClientSize.Height) at = _box.InSight().From;
         int keep = LineAt(_lines, at);
-        _folds.Follow(_lines);
+        FollowHidden(_lines);
         Glide(f => f.Level(level >= MarkdownFolds.Levels(_lines) ? 0 : level), keep);
     }
 
@@ -230,7 +230,7 @@ internal sealed partial class TextEditor
             if (!ClearCells()) Make(new(at, length, "", at, 0));
             return true;
         }
-        _folds.Follow(Lines());
+        FollowHidden(Lines());
         int n = LineAt(_lines, at);
         var l = _lines[n];
         if (at == EndOf(n) && _folds.Hidden(n + 1))
@@ -256,7 +256,7 @@ internal sealed partial class TextEditor
     private void AddFolding(NativeMenu m)
     {
         if (!_markdown || _loading || _filter.On) return;
-        _folds.Follow(Lines());
+        FollowHidden(Lines());
         int n = LineAt(_lines, _box.SelectionStart);
         bool some = false;
         for (int i = 0; i < _lines.Count && !some; i++) some = CanFold(i);

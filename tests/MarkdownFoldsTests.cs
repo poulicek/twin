@@ -17,7 +17,9 @@ public class MarkdownFoldsTests
     [DataRow("- a\n  - b\n  - c\n- d", 0, "1 2")]
     [DataRow("- a\n  - b\n    - c\n  - d", 1, "2")]
     [DataRow("1. a\n   - b\n2. c", 0, "1")]
-    [DataRow("- a\n  further\n  - b", 0, "2")]                       // its own further line stays
+    [DataRow("- a\n  further\n  - b", 0, "1 2")]                     // its own further line goes, too
+    [DataRow("- a\n  further\n- b", 0, "1")]
+    [DataRow("- a\n  \n- b", 0, "")]                                   // nothing on it
     [DataRow("- a\n  - b\n    further\n- c", 0, "1 2")]
     [DataRow("- a\n  - b\n    | x |\n    |---|\n- c", 0, "1 2 3")]
     [DataRow("- a\n\n  - b\n\n  - c\n\n- d", 0, "2 3 4")]              // empty lines around the branch are seen
@@ -152,11 +154,11 @@ public class MarkdownFoldsTests
 
     [TestMethod]
     [DataRow("- a\n  | t |\n  |---|\n- b", "1 2")]
-    [DataRow("- a\n  more\n  | t |\n  - c\nend", "2 3")]
+    [DataRow("- a\n  more\n  | t |\n  - c\nend", "1 2 3")]
     [DataRow("- a\n  ```\nx\n\n  ```\nend", "1 2 3 4")]
     [DataRow("- a\n  > q\n  ---\n- b", "1 2")]
     [DataRow("- a\n> q", "")]
-    [DataRow("- a\n  more", "")]
+    [DataRow("- a\n  more", "1")]
     public void What_is_nested_in_an_item_is_folded_with_it(string text, string hidden) => Assert.AreEqual(hidden, Hidden(On(text, 0)));
 
     [TestMethod]
@@ -174,6 +176,39 @@ public class MarkdownFoldsTests
     [DataRow(6, 2)]
     [DataRow(-1, 0)]
     public void The_buttons_of_the_levels_seen_are_filled(int shown, int filled) => Assert.AreEqual(filled, OutlineBar.Filled(OutlineBar.Cells(3), shown));
+
+    [TestMethod]
+    [DataRow("- [p](a.png)", true)]
+    [DataRow("1. ![](b%20c.mp4) x", true)]
+    [DataRow("- [d](a.md)", false)]
+    [DataRow("- [p](https://x.org/a.png)", false)]
+    [DataRow("- a long line that the view wraps", false)]
+    public void An_item_with_nothing_under_it_is_folded_for_its_picture_alone(string text, bool can)
+    {
+        Assert.AreEqual(can, MarkdownFolds.Under(MarkdownStyle.Of(text), 0) != null);
+        var folds = On(text, 0);
+        Assert.AreEqual(can, folds.Folded(0));
+        Assert.AreEqual("", Hidden(folds));
+    }
+
+    [TestMethod]
+    public void A_level_takes_the_further_lines_of_its_last_seen_items()
+    {
+        var folds = On("- a\n  more\n  - b\n    more\n    - c");
+        folds.Level(2);
+        Assert.AreEqual("3 4", Hidden(folds), "what is above the last level stays whole");
+        folds.Level(1);
+        Assert.AreEqual("1 2 3 4", Hidden(folds));
+    }
+
+    [TestMethod]
+    public void A_struck_item_folds_by_itself_for_what_is_nested_and_never_over_the_cursor()
+    {
+        Assert.AreEqual("", Hidden(On("- ~~a~~\n  ~~more~~")), "further lines alone: not by itself");
+        var folds = On("- ~~a~~\n  more\n  - b");
+        folds.Follow(MarkdownStyle.Of("- ~~a~~\n  ~~more~~\n  - b"), cursor: 1);
+        Assert.AreEqual("", Hidden(folds), "the cursor is in it");
+    }
 
     // "|" is the cursor
     [TestMethod]
