@@ -1,42 +1,54 @@
 namespace Twin;
 
-// TextEditor: while a tag is typed, the other tags of the text are offered in a list under it: Up / Down, Enter or Tab (or a click) takes one, Esc closes
-// it. It opens with a typed "#" and never takes the focus. Where a tag can be typed and what is offered: MarkdownTags.
+// TextEditor: with the cursor behind a "#" or in a tag while editing, the text's other tags are offered in a list under it; it never takes the focus. Where
+// that is and what is offered: MarkdownTags. A list that typing opened has the keys: Up / Down, Enter or Tab takes one. One that the cursor only walked
+// into leaves them to the text, so arrows pass through tags; Ctrl+Space or a click takes from it. Esc closes it until the cursor has left that tag.
 internal sealed partial class TextEditor
 {
     private TagList? _suggest;
-    private int _suggestLine = -1;      // the line the list is open for (-1: it is closed)
-    private int _suggestFrom;           // where the tag being typed begins
-    private Point _suggestAt;           // and where that was seen
+    private bool _suggestKeys;          // the list has the keys (no row is lit when it has not)
+    private int _suggestFrom;           // where the tag under the cursor begins
+    private int _suggestCursor = -1;    // the cursor the list is for
+    private int _suggestOff = -1;       // the tag Esc closed it for
+    private Point _suggestAt;           // and where the tag was seen
 
-    internal IReadOnlyList<string> Suggested => _suggestLine >= 0 ? _suggest!.Items : [];
+    internal IReadOnlyList<string> Suggested => _suggest?.Items ?? [];
 
-    // The text has been typed into; `grew`: something came in.
-    private void SuggestTyped(bool grew)
+    // The text has been typed into.
+    private void SuggestTyped()
     {
-        if (!_markdown || !Writable || _making || _undoing || _box.SelectionLength > 0) return;
-        var lines = Lines();
+        if (!_making && !_undoing) Suggest(typed: true);
+    }
+
+    private void SuggestMoved()
+    {
+        if (_box.TextLength != _seen.Length || _box.SelectionStart == _suggestCursor && _box.SelectionLength == 0) return;      // (typing: Typed comes)
+        Suggest(typed: false);
+    }
+
+    private void Suggest(bool typed)
+    {
         int at = _box.SelectionStart;
-        if (MarkdownTags.Typing(lines, at) is not var (start, typed) || !(_suggestLine == LineAt(lines, start) || grew && typed == "#")) { CloseSuggestions(); return; }
-        var offered = MarkdownTags.Offered(lines, start, typed);
-        if (offered.Count == 0)
+        _suggestCursor = at;
+        if (!_markdown || !Edits || !Writable || _box.SelectionLength > 0 || MarkdownTags.Typing(Lines(), at) is not var (start, _, part))
         {
-            // (stays open out of sight: a letter deleted brings it back)
-            _suggestLine = LineAt(lines, start);
-            _suggest?.Hide();
-            _suggest?.Set([]);
+            CloseSuggestions();
+            _suggestOff = -1;
             return;
         }
+        if (start != _suggestOff) _suggestOff = -1;
+        var offered = _suggestOff < 0 ? MarkdownTags.Offered(Lines(), start, part) : [];
+        if (offered.Count == 0) { HideSuggestions(); return; }
         if (_suggest == null)
         {
             _suggest = new TagList { Visible = false };
             _suggest.Picked += TakeSuggestion;
             Controls.Add(_suggest);
         }
-        _suggestLine = LineAt(lines, start);
+        _suggestKeys = typed;
         _suggestFrom = start;
         _suggestAt = _box.PlaceOf(start);
-        _suggest.Set(offered);
+        _suggest.Set(offered, lit: typed);
         var size = _suggest.Wanted();
         // under the line if all of it fits there, else over it if it does, else on the roomier side with as many rows as fit: never cut off
         int under = _box.Top + _suggestAt.Y + Zoomed(22), over = _box.Top + _suggestAt.Y - Px(2);
@@ -50,44 +62,59 @@ internal sealed partial class TextEditor
         _suggest.Invalidate();
     }
 
-    private void SuggestMoved()
-    {
-        if (_suggestLine < 0 || _box.TextLength != _seen.Length) return;      // (typing: Typed comes)
-        var lines = Lines();
-        if (_box.SelectionLength > 0 || MarkdownTags.Typing(lines, _box.SelectionStart) is not var (start, _) || LineAt(lines, start) != _suggestLine) CloseSuggestions();
-    }
-
     private void SuggestScrolled()
     {
-        if (_suggest is { Visible: true } && _box.PlaceOf(Math.Min(_suggestFrom, _box.TextLength)) != _suggestAt) CloseSuggestions();
+        if (_suggest is { Items.Count: > 0 } && _box.PlaceOf(Math.Min(_suggestFrom, _box.TextLength)) != _suggestAt) HideSuggestions();
+    }
+
+    private void HideSuggestions()
+    {
+        _suggestKeys = false;
+        _suggest?.Hide();
+        _suggest?.Set([], lit: false);
     }
 
     private void CloseSuggestions()
     {
-        _suggestLine = -1;
-        _suggest?.Hide();
-        _suggest?.Set([]);
+        HideSuggestions();
+        _suggestCursor = -1;
     }
 
     private bool SuggestKey(Keys key)
     {
-        if (_suggest is not { Items.Count: > 0 } list || _suggestLine < 0) return false;
+        // (also brings back a list that Esc or a scroll has taken)
+        if (key == (Keys.Control | Keys.Space) && Edits && MarkdownTags.Typing(Lines(), _box.SelectionStart) != null)
+        {
+            _suggestOff = -1;
+            Suggest(typed: true);
+            return true;
+        }
+        if (_suggest is not { Items.Count: > 0 } list) return false;
+        if (key == Keys.Escape)
+        {
+            _suggestOff = _suggestFrom;
+            HideSuggestions();
+            return true;
+        }
+        if (!_suggestKeys) return false;
         switch (key)
         {
             case Keys.Up: list.Move(-1); return true;
             case Keys.Down: list.Move(1); return true;
             case Keys.Enter or Keys.Tab: TakeSuggestion(list.Items[list.Selected]); return true;
-            case Keys.Escape: CloseSuggestions(); return true;
         }
         return false;
     }
 
+    // The whole of the tag under the cursor becomes the one taken.
     private void TakeSuggestion(string tag)
     {
-        int at = _box.SelectionStart;
-        var typing = MarkdownTags.Typing(Lines(), at);
-        CloseSuggestions();
-        if (typing is var (start, _)) Make(new(start, at - start, tag, start + tag.Length, 0));
+        var typing = MarkdownTags.Typing(Lines(), _box.SelectionStart);
+        HideSuggestions();
+        if (typing is not var (start, length, _)) return;
+        _suggestOff = start;      // (done with: nothing longer is offered at once)
+        Make(new(start, length, tag, start + tag.Length, 0));
+        _suggestCursor = _box.SelectionStart;
     }
 
     private sealed class TagList : Control
@@ -109,10 +136,11 @@ internal sealed partial class TextEditor
         private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
         private int RowHeight => Px(MenuLook.Row);
 
-        public void Set(IReadOnlyList<string> items)
+        public void Set(IReadOnlyList<string> items, bool lit)
         {
             Items = items;
-            Selected = _first = 0;
+            _first = 0;
+            Selected = lit ? 0 : -1;
             _rows = Most;
             Invalidate();
         }

@@ -75,6 +75,27 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.Suggested.Count, "typing on is free");
     }, Tagged);
 
+    [TestMethod] public void A_tag_the_cursor_walks_into_leaves_the_keys_to_the_text() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        int tag = box.Text.IndexOf("#ab", StringComparison.Ordinal);
+        void To(int at) { box.Select(at, 0); Wait(Task.Delay(20)); }
+        To(tag);
+        Assert.AreEqual(0, editor.Suggested.Count, "before the #");
+        To(tag + 1);
+        CollectionAssert.AreEqual(new[] { "#abc", "#x" }, editor.Suggested.ToList());
+        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse((bool)typeof(TextEditor).GetMethod("SuggestKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [key])!, key.ToString());
+        Press(editor, Keys.Escape);
+        Assert.AreEqual(0, editor.Suggested.Count);
+        To(tag + 2);
+        Assert.AreEqual(0, editor.Suggested.Count, "closed while in that tag");
+        To(0); To(tag + 2);
+        CollectionAssert.AreEqual(new[] { "#abc" }, editor.Suggested.ToList());
+        Press(editor, Keys.Control | Keys.Space);
+        Press(editor, Keys.Enter);
+        Assert.AreEqual("one #abc\ntwo #abc #x", box.Text);
+    }, "one #ab\ntwo #abc #x");
+
     // Neither side of the line has room for all the rows: fewer are shown, the list is never cut off.
     [TestMethod] public void The_offer_stays_inside_a_low_view() => InWindow((editor, box) =>
     {

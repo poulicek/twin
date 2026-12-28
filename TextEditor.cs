@@ -237,7 +237,7 @@ internal sealed partial class TextEditor : Control
         FontTyped(before, _seen);
         Restyle();
         UpdateTags();
-        SuggestTyped(_seen.Length > before.Length);
+        SuggestTyped();
         CountHits();
         Spell();
         Invalidate(Strip);
