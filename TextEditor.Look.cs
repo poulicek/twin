@@ -226,6 +226,7 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
+        UnderlineDates(l, l.Start, l.Start + l.Text.Length);
     }
 
     private int Wide(string text, string face)

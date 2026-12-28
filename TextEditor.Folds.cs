@@ -72,6 +72,7 @@ internal sealed partial class TextEditor
     private bool Pressed(Point p)
     {
         if (PressedLink(p)) return true;
+        _pressedDate = Writable && ModifierKeys == Keys.None ? DateAt(p) : null;      // (the box hears of it: the cursor goes there)
         if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
         if (arrow) { Fold(f => f.Toggle(n), n); return true; }

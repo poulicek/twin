@@ -74,12 +74,15 @@ internal sealed partial class TextEditor
             {
                 _box.Select(a, b - a); _box.Underline(0);
                 if (!_markdown) continue;
-                foreach (var l in Lines().Where(l => l.Start < b && l.Start + l.Text.Length > a))      // (a link has a line of its own)
+                foreach (var l in Lines().Where(l => l.Start < b && l.Start + l.Text.Length > a))      // (a link and a date have a line of their own)
+                {
+                    UnderlineDates(l, a, b);
                     foreach (var r in l.Runs.Where(r => (r.Look & MdLook.Link) != 0))
                     {
                         int s = Math.Max(a, l.Start + r.Start), e = Math.Min(b, l.Start + r.Start + r.Length);
                         if (e > s) { _box.Select(s, e - s); _box.Underline(1); }
                     }
+                }
             }
             Wave(line);
         }));
