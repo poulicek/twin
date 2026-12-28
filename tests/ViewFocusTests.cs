@@ -77,6 +77,12 @@ public class ViewFocusTests
         l.Navigate(dir, "c.png");
         Until(() => l.Current?.Name == "c.png", "moved");
         Until(() => { r.Refresh(); return Button().IsEmpty; }, "no button over a picture");
+        // the menu of the right button is that of the item seen, not of the panel under it
+        var menus = new List<(PaneView, bool)>();
+        foreach (var p in new[] { l, r }) p.ContextRequested += (pane, _, _) => menus.Add((pane, pane.ContextOnItem));
+        nint at = 200 << 16 | 200;
+        UiThread.SendMessageW(r.Handle, 0x204 /* WM_RBUTTONDOWN */, 2, at); UiThread.SendMessageW(r.Handle, 0x205, 0, at);
+        CollectionAssert.AreEqual(new[] { (l, true) }, menus);
     });
 
     [TestMethod] public void F3_activates_the_text_without_editing_F2_edits_and_Esc_goes_back_step_by_step() => WithPanels((l, r, dir) =>

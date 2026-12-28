@@ -174,7 +174,7 @@ internal sealed partial class MainForm : ThemedForm
         Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
         ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
-        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
+        _files = new FileCommands(this, () => _active, p => _maxPane ? null : p == _l ? _r : _l, RefreshBoth, _work)
         {
             Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns)),
             PatternUsed = (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); },
@@ -534,12 +534,12 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Share: ShareSelected(); break;
             case Cmd.Copy: _files.CopyMove(false); break;
             case Cmd.Move: _files.CopyMove(true); break;
-            case Cmd.New: MakeDir(); break;
+            case Cmd.New: MakeDir(_active); break;
             case Cmd.NewFile: NewFile(); break;
             case Cmd.Delete: _files.DeleteItems(false); break;
             case Cmd.DeleteForever: _files.DeleteItems(true); break;
             case Cmd.Edit: if (!_active.EditText()) EditFile(); break;      // (a text that is shown is edited there)
-            case Cmd.Reveal: RevealInExplorer(); break;
+            case Cmd.Reveal: RevealInExplorer(_active); break;
             case Cmd.Cut: _files.Copy(true); break;
             case Cmd.ClipCopy: _files.Copy(false); break;
             case Cmd.Paste: if (_files.PathCopied() is { } to) _active.Navigate(to.Dir, to.Focus); else _files.Paste(); break;

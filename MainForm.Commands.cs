@@ -11,16 +11,16 @@ internal sealed partial class MainForm
     private void RefreshBoth(IReadOnlyCollection<string>? removed = null) { _l.Refresh2(removed); _r.Refresh2(removed); }
 
     // Ctrl+E: open File Explorer with the item under the cursor selected (search results too); on ".." the current folder itself.
-    private void RevealInExplorer()
+    private void RevealInExplorer(PaneView pane)
     {
         try
         {
-            string? target = _active.Current is { IsItem: true, IsDrive: false } c ? _active.PathOf(c) : _active.Path;
+            string? target = pane.Current is { IsItem: true, IsDrive: false } c ? pane.PathOf(c) : pane.Path;
             if (string.IsNullOrEmpty(target)) { Process.Start(new ProcessStartInfo("explorer.exe") { UseShellExecute = true }); return; }
-            if (_active.ZipInfo is { } zi) target = zi.Zip;      // inside an archive: select the archive itself
+            if (pane.ZipInfo is { } zi) target = zi.Zip;      // inside an archive: select the archive itself
             Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true });
         }
-        catch (Exception ex) { _active.ShowMessage(ex); }
+        catch (Exception ex) { pane.ShowMessage(ex); }
     }
 
     private static void OpenInExplorer(string folder) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
@@ -112,9 +112,8 @@ internal sealed partial class MainForm
 
     // F7: a name row opens at once (folder by default); Up / Down pick the type from the suggestions (ZIP from the marked items,
     // folder, the file types Explorer offers), typing an extension narrows them
-    private void MakeDir()
+    private void MakeDir(PaneView pane)
     {
-        var pane = _active;
         var marked = pane.InOnline ? new List<Entry>() : pane.Marked();      // (no ZIP of the marked items on OneDrive)
         var list = new List<NewChoice>();
         if (marked.Count > 0)

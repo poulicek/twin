@@ -73,8 +73,9 @@ internal sealed partial class PaneView
         if (_of != null)      // (a view is shown here: its buttons, and a click anywhere else activates it)
         {
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
-            if (e.Button != MouseButtons.Left) return;
+            if (e.Button is not (MouseButtons.Left or MouseButtons.Right)) return;
             _of.EnterView();
+            if (e.Button == MouseButtons.Right) return;      // (the menu comes with the button up)
             if (TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom) _editor.SelectParagraphAt(e.Y - _editor.Top);
             if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
@@ -149,6 +150,12 @@ internal sealed partial class PaneView
         _dragItem = null; _push = null; _levelDrag = false;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
+        if (e.Button == MouseButtons.Right && _of is { } src)      // (what is seen here is the other list's item, not this panel's)
+        {
+            src.ContextOnItem = src.Current is { IsItem: true };
+            if (src.ContextOnItem) src.ContextRequested?.Invoke(src, PointToScreen(e.Location), (ModifierKeys & Keys.Shift) != 0 ? ContextKind.Full : ContextKind.Quick);
+            return;
+        }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
         {
             ContextOnItem = Tiles ? TileAt(e.Location) >= 0 : RowAt(e.Y) is var i && i >= 0 && i < _items.Count;

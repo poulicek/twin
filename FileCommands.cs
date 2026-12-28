@@ -1,16 +1,16 @@
 namespace Twin;
 
 // Copy, move, delete, pack and paste between the panels, whatever kind of place they show: local folders (the shell does the work), ZIP
-// archives (ZipOps) and OneDrive (OnlineDrive). The commands act on the active panel; `other` is null while only one panel is shown.
+// archives (ZipOps) and OneDrive (OnlineDrive). The commands act on the active panel, or on what a menu was opened for (`Aim`: items never go without their panel); `other` is null while only one panel is shown.
 internal sealed class FileCommands
 {
     private readonly Form _owner;
     private readonly Func<PaneView> _active;
-    private readonly Func<PaneView?> _other;
+    private readonly Func<PaneView, PaneView?> _other;
     private readonly RunningWork _work;                                  // every command here is in it while it runs (closing the window waits)
     private readonly Action<IReadOnlyCollection<string>?> _refresh;      // both panels; the OneDrive items that are gone (search results there cannot look)
 
-    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView?> other, Action<IReadOnlyCollection<string>?> refresh, RunningWork work) { _work = work; _owner = owner; _active = active; _other = other; _refresh = refresh; }
+    public FileCommands(Form owner, Func<PaneView> active, Func<PaneView, PaneView?> other, Action<IReadOnlyCollection<string>?> refresh, RunningWork work) { _work = work; _owner = owner; _active = active; _other = other; _refresh = refresh; }
 
     public Func<(List<string> Folders, List<string> Files)>? Patterns;      // the remembered names (as for new items and renaming)
     public Action<string, bool>? PatternUsed, PatternForgotten;
@@ -19,6 +19,9 @@ internal sealed class FileCommands
     public Action<IReadOnlyList<string>>? RemoveFavorites;
 
     private void Refresh(IEnumerable<string>? gone = null) => _refresh(gone?.ToArray() ?? Array.Empty<string>());      // gone: the online items that were taken away (search results there cannot look)
+
+    public readonly record struct Aim(PaneView Pane, List<Entry> Items);
+    private Aim Of(Aim? given) => given ?? new(_active(), _active().Targets());
 
     // ---- shared steps ------------------------------------------------------------------------------------------------
     // The shell's copy / move / delete (with its own dialogs). False = cancelled, or not everything was done.
@@ -111,12 +114,11 @@ internal sealed class FileCommands
     }
 
     // ---- copy / move to the other panel (F5 / F6) --------------------------------------------------------------------
-    public async void CopyMove(bool move, List<Entry>? only = null)
+    public async void CopyMove(bool move, Aim? given = null)
     {
         using var work = _work.Start(move ? "moving" : "copying");
-        var src = _active();
-        if (_other() is not { } dst) { if (!move) DuplicateSelected(only); return; }
-        var items = only ?? src.Targets();
+        var (src, items) = Of(given);
+        if (_other(src) is not { } dst) { if (!move) DuplicateSelected(src, items); return; }
         if (items.Count == 0) return;
         if (dst.InFavorites) { AddFavorites?.Invoke(src, items.Select(i => (src.PathOf(i), i.IsDir)).ToList()); src.ClearSelection(); return; }
         string verb = move ? "Move" : "Copy", root = dst.Path, question = CopyPlan.Question(move, items);
@@ -220,10 +222,9 @@ internal sealed class FileCommands
     private static List<OnlineItem> Items(PaneView pane, List<Entry> items) => items.Select(i => new OnlineItem(pane.PathOf(i), i.IsDir, i.Time)).ToList();
 
     // F5 with one panel: copy the item(s) next to the original ("name - Copy.ext"); a single copy goes straight into rename
-    private async void DuplicateSelected(List<Entry>? only)
+    private async void DuplicateSelected(PaneView pane, List<Entry> items)
     {
         using var work = _work.Start("copying");
-        var pane = _active(); var items = only ?? pane.Targets();
         if (pane.InOnline) { await PasteItems(pane, pane.Path, Items(pane, items), false, new()); return; }      // (pasting where they are: copies)
         var made = new List<string>();
         try { made = await Duplicate(items.Select(pane.PathOf).ToList()); }
@@ -233,11 +234,10 @@ internal sealed class FileCommands
     }
 
     // ---- delete --------------------------------------------------------------------------------------------------------
-    public async void DeleteItems(bool permanent, List<Entry>? only = null)
+    public async void DeleteItems(bool permanent, Aim? given = null)
     {
         using var work = _work.Start("deleting");
-        var src = _active();
-        var items = only ?? src.Targets();
+        var (src, items) = Of(given);
         if (items.Count == 0) return;
         if (src.InFavorites)
         {
@@ -258,10 +258,9 @@ internal sealed class FileCommands
 
     // ---- ZIP archives --------------------------------------------------------------------------------------------------
     // Alt+F5: pack the marked items into a new .zip next to them
-    public async void Compress(List<Entry>? only = null)
+    public async void Compress(Aim? given = null)
     {
-        var src = _active();
-        var items = only ?? src.Targets();
+        var (src, items) = Of(given);
         var paths = items.Select(src.PathOf).ToList();
         if (await Pack(src, paths, p => ZipOps.Compress(paths, p), "Compressing…") is not { } made) return;
         src.ClearSelection();
@@ -285,10 +284,10 @@ internal sealed class FileCommands
     }
 
     // Alt+F9: unpack the marked .zip files (or the open archive) into a folder named after the archive; `here` = into the folder the archive is in
-    public async void Extract(bool here, List<Entry>? only = null)
+    public async void Extract(bool here, Aim? given = null)
     {
-        var src = _active();
-        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : (only ?? src.Targets()).Where(Commands.IsArchive).Select(src.PathOf).ToList();
+        var (src, marked) = Of(given);
+        var zips = src.ZipInfo is { } zi ? new List<string> { zi.Zip } : marked.Where(Commands.IsArchive).Select(src.PathOf).ToList();
         bool inside = src.InZip; string? last = null;
         using var work = _work.Start("extracting"); using var busy = src.Busy("Extracting…");
         try
@@ -312,10 +311,9 @@ internal sealed class FileCommands
     }
 
     // ---- clipboard -----------------------------------------------------------------------------------------------------
-    public async void Copy(bool cut, List<Entry>? only = null)
+    public async void Copy(bool cut, Aim? given = null)
     {
-        var src = _active();
-        var items = only ?? src.Targets();
+        var (src, items) = Of(given);
         if (items.Count == 0) return;
         if (src.InOnline) Clip.SetOnline(Items(src, items), cut);
         else if (src.InZip)
@@ -344,9 +342,9 @@ internal sealed class FileCommands
         return Clip.HasItems || pane.Path.Length == 0 || Clip.TextLine() is not { } text ? null : Places.Resolve(text, pane.Path);
     }
 
-    public async void Paste()
+    public async void Paste(PaneView? into = null)
     {
-        var pane = _active(); var dir = pane.Path;      // the panel may show something else by the time the copy is done
+        var pane = into ?? _active(); var dir = pane.Path;      // the panel may show something else by the time the copy is done
         if (dir.Length == 0) return;
         using var work = _work.Start("pasting");
         if (Clip.Get() is not { } clip) return;
