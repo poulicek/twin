@@ -24,7 +24,7 @@ internal sealed partial class TextEditor
             for (int n = 0; n < _lines.Count; n++)
             {
                 var l = _lines[n];
-                if (l.Hrefs.Length == 0 || _folds.Hidden(n)) continue;
+                if (l.Hrefs.Length == 0 || Hidden(n)) continue;
                 for (int i = 0; i < l.Hrefs.Length; i++)
                 {
                     var h = l.Hrefs[i];

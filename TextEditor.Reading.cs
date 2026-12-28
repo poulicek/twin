@@ -47,6 +47,7 @@ internal sealed partial class TextEditor
     private void ModeChanged()
     {
         _worked = Edits;
+        CloseSuggestions();
         if (_find != null) _find.CanReplace = Writable;
         Relook(Anew.Look | Anew.Bar | Anew.Spelling | Anew.Hits);
         StatusChanged?.Invoke();

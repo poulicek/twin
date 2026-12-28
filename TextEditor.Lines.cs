@@ -32,11 +32,12 @@ internal sealed partial class TextEditor
             for (int n = 0; n < _lines.Count; n++)
             {
                 var l = _lines[n];
-                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || _folds.Hidden(n)) continue;
+                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || Hidden(n)) continue;
                 var top = _box.PlaceOf(l.Start);
                 if (top.Y > _box.ClientSize.Height) break;
                 // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
                 int next = RowUnder(_lines, n);
+                while (next < _lines.Count && Hidden(next) && _lines[next].InTable) next++;
                 bool more = next < _lines.Count && _lines[next].Start <= length;
                 // under the table's last row
                 bool last = EndsTable(_lines, next);
@@ -105,7 +106,7 @@ internal sealed partial class TextEditor
     {
         var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (_linesOf.Length != _box.TextLength) return parts;
-        if (_linksOf != _lines) (_linksOf, _links, _parents) = (_lines, MarkdownLinks.Of(_lines), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList());
+        if (_linksOf != _lines) (_linksOf, _links, _parents) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(CanFold).ToList());
         if (_links.Count == 0) return parts;      // (nor is there anything to fold)
         // the first line that begins at or below a height (lines stand one under another)
         int LineFrom(int y)
@@ -130,7 +131,7 @@ internal sealed partial class TextEditor
         _listEnds = (int.MaxValue, 0);
         foreach (var link in _links)
         {
-            if (link.To < first || link.From > last || _folds.Hidden(link.To)) continue;      // (what is under a folded item: both ends or the lower one)
+            if (link.To < first || link.From > last || Hidden(link.To)) continue;      // (what is under a folded item: both ends or the lower one)
             _listEnds = (Math.Min(_listEnds.First, link.From), Math.Max(_listEnds.Last, link.To));
             var (top, end) = (Mark(link.From), Mark(link.To));
             int x = link.Child ? top.X : end.X, y = top.Y + top.Room;
@@ -147,12 +148,20 @@ internal sealed partial class TextEditor
         }
         foreach (int n in _parents)
         {
-            if (n < first || n > last || _folds.Hidden(n)) continue;
+            if (n < first || n > last || Hidden(n)) continue;
             _listEnds = (Math.Min(_listEnds.First, n), Math.Max(_listEnds.Last, n));
             // (the place of an arrow that is not seen stays in the layer's shape: a new shape has Windows paint all the lines again, which blinks)
             Add(ArrowAt(n), !HasArrow(n) ? Piece.None : _folds.Folded(n) ? Piece.Folded : Piece.Open);
         }
         return parts;
+    }
+
+    // Filtered, the items that are seen are joined among themselves.
+    private List<MdLink> SeenLinks()
+    {
+        if (!_filter.On) return MarkdownLinks.Of(_lines);
+        var seen = Enumerable.Range(0, _lines.Count).Where(i => !_filter.Hidden(i)).ToList();
+        return MarkdownLinks.Of(seen.ConvertAll(i => _lines[i])).ConvertAll(l => new MdLink(seen[l.From], seen[l.To], l.Child));
     }
 
     // Where an item's bullet, number or emoji stands: the middle of its mark, and how far from there the lines end.
