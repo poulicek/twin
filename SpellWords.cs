@@ -94,9 +94,7 @@ internal sealed class SpellMarks
     public void Follow(string now)
     {
         if (now == _text) return;
-        int head = 0, tail = 0, least = Math.Min(now.Length, _text.Length);
-        while (head < least && now[head] == _text[head]) head++;
-        while (tail < least - head && now[^(tail + 1)] == _text[^(tail + 1)]) tail++;
+        var (head, tail) = SameEnds.Of(_text, now);
         int oldEnd = _text.Length - tail, newEnd = now.Length - tail, by = now.Length - _text.Length;
         bool several = newEnd - head > 1;
         // a character typed beside an equal one: it may be either of them

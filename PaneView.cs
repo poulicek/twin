@@ -130,9 +130,6 @@ internal sealed partial class PaneView : Control
     private int _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
     private readonly Rectangle[] _rOpt = new Rectangle[2];      // search mode: option toggles (subfolders, contents)
-    private bool _hoverAddr;
-    private string _hoverHdr = "";                                     // title of the hovered column header ("" none)
-    private int _hoverIcon;                                           // 0 none, 1 copy path, 4 search options, 6 close search
     public Func<Keys, bool>? Intercept;                               // lets the main window grab keys first (Ctrl card navigation)
     public event Action<PaneView, string>? OnlineLinkEntered;      // a OneDrive sharing link was typed in the address bar
     public Func<string, bool>? IsFavorite, IsHomePath;
@@ -145,8 +142,7 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _watchTimer = new() { Interval = 400 };
     private readonly FolderWatch _watch;
     private readonly List<(Rectangle R, string Path, string Tip)> _crumbs = new();      // Tip: what is not to be seen of it ("" = nothing)
-    private int _hoverCrumb = -1, _hoverBtn = -1;
-    private bool _dragThumb, _hoverThumb;
+    private bool _dragThumb;
     private int _dragY, _dragTop;
     private Point _dragFrom; private string? _dragItem;      // left button went down on a row: dragging the files out of the window starts after a few pixels
 
@@ -165,7 +161,8 @@ internal sealed partial class PaneView : Control
         Controls.Add(_edit);
         InitSearch();
         _fwdTimer.Tick += (_, _) => FwdTick();
-        InitEditEvents();
+        _field = new(_edit, ShowSession);
+        _list.Changed += UpdateCanTiles;
         InitTips();
         _edit.KeyDown += EditKey;
         _edit.GotFocus += (_, _) => Activated?.Invoke(this);
@@ -267,7 +264,8 @@ internal sealed partial class PaneView : Control
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); if (HandBack()) return; Activated?.Invoke(this); Invalidate(); _viewer?.Invalidate(); }
     protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); _viewer?.Invalidate(); }
     // (over a picture the keys stay with the list, though the view is the active one)
-    private bool Active => _viewer is { } v && v != this && _f3.Active && Focused ? false : ContainsFocus || _of is { _f3.Active: true, Focused: true };
+    private bool Active => _viewer is { } v && v != this && _f3.Active && Focused ? false : ContainsFocus || ListKeysView;
+    private bool ListKeysView => _of is { _f3.Active: true, Focused: true };      // in the viewer
     private bool InBox => _sbox.Visible && _sbox.Focused;      // the address / search box has the keys: the cursor row is only outlined
 
     // The user went on from this box to something else in the window. Another window in front does not count: what was typed waits for the way back.
@@ -365,7 +363,6 @@ internal sealed partial class PaneView : Control
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
             if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
-            UpdateCanTiles();
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -407,7 +404,7 @@ internal sealed partial class PaneView : Control
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
-        UpdateCanTiles(); Relayout(); SyncFwd();
+        Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
         if (_wantView is { } want) { _wantView = null; if (PaneLocation.Same(want.Path, path)) Apply(want.View); }

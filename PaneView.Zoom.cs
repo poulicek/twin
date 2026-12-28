@@ -11,7 +11,7 @@ internal sealed partial class PaneView
     private Point? _push;                // the mouse holds the picture here
     private Rectangle _rZoomOut, _rZoom, _rZoomIn;      // at the right end of the status line: smaller, the size (a click: 100%), larger
 
-    private bool PictureActive => _of is { _f3.Active: true, Focused: true } src && src.KindOf(src.Current) == FullKind.Picture;
+    private bool PictureActive => ListKeysView && _of!.ViewedKind == FullKind.Picture;
     private bool ViewActive => TextShown ? EditorFocused : PictureActive;
     internal int Zoom => TextShown ? _editor!.Zoom : _picZoom;
     private bool PictureCut => !_picFit.IsEmpty && ViewZoom.Cut(_picView.Size, _picFit, _picZoom);

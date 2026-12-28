@@ -37,10 +37,12 @@ internal sealed class PaneList
     public bool Focus(string? key) { if (key == null || Find(key) is not (var i and >= 0)) return false; _cursor = i; return true; }
     public bool Focus(Predicate<Entry> which) { int i = Items.FindIndex(which); if (i < 0) return false; _cursor = i; return true; }
 
-    public void Clear() { Items = new(); _aside.Clear(); _cursor = 0; }
+    public event Action? Changed;                                                     // other items than before, in another order, or one has another name
+
+    public void Clear() { Items = new(); _aside.Clear(); _cursor = 0; Changed?.Invoke(); }
 
     // Another place: nothing is marked, the cursor is on `focus` or at the top.
-    public void Show(List<Entry> items, string? focus) { Items = items; _aside.Clear(); _cursor = 0; Sort(); if (!Focus(focus)) _cursor = 0; }
+    public void Show(List<Entry> items, string? focus) { Items = items; _aside.Clear(); _cursor = 0; Order(); if (!Focus(focus)) _cursor = 0; Changed?.Invoke(); }
 
     // The same place, read again: marks, cursor and calculated folder sizes stay. An item that is gone leaves the cursor on its row.
     public void Renew(List<Entry> items)
@@ -49,17 +51,39 @@ internal sealed class PaneList
         foreach (var e in items)
             if (old.TryGetValue(Key(e), out var o)) { e.Sel = o.Sel && Selectable(e); if (e.IsDir && o.IsDir && e.Time == o.Time) e.DirSize = o.DirSize; }
         var at = Current is { } c ? Key(c) : null; int row = _cursor;
-        Items = items; _aside.Clear(); _cursor = 0; Sort();
+        Items = items; _aside.Clear(); _cursor = 0; Order();
         if (!Focus(at)) Cursor = row;
+        Changed?.Invoke();
     }
 
     // Something changes the list in place; the cursor stays on its item or, when that is gone, on its row.
     public void Keep(Action<List<Entry>> change)
     {
+        int had = Items.Count;
+        InPlace(change);
+        if (Items.Count != had) Changed?.Invoke();
+    }
+
+    private void InPlace(Action<List<Entry>> change)
+    {
         var at = Current; change(Items);
         int i = at == null ? -1 : Items.IndexOf(at);
         Cursor = i >= 0 ? i : _cursor;
     }
+
+    // An item has a new name on the disk: it stays where it is, with its mark; hits inside a renamed folder are in the folder of the new name.
+    public void Rename(Entry e, string name)
+    {
+        string old = Key(e);
+        e.Rename(name);
+        if (e.IsDir && !string.IsNullOrEmpty(e.Folder))
+            foreach (var x in Items)
+                if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = Key(e) + f[old.Length..];
+        Changed?.Invoke();
+    }
+
+    // The names in this place, shown or not, as they are now.
+    public HashSet<string> Names(Entry? but = null) => All.Where(x => !x.IsUp && x != but).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // ---- marks ----
     public List<Entry> Marked => Items.Where(x => x.Sel).ToList();
@@ -169,7 +193,8 @@ internal sealed class PaneList
     }
 
     // ---- order ----
-    public void Sort() => Keep(l =>
+    public void Sort() { Order(); Changed?.Invoke(); }
+    private void Order() => InPlace(l =>
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();

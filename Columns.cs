@@ -11,6 +11,9 @@ internal readonly record struct ColumnWidths(int Ext, int Status, int Git, int S
 
 internal static class ColumnSet
 {
+    // What a click on a header sorts by; "" = the column has no order. (0 is the name.)
+    public static string SortKey(Col col) => col switch { 0 => "name", Col.Ext => "ext", Col.Size or Col.Bytes => "size", Col.Date or Col.Time => "date", _ => "" };
+
     // Off unless the setting names them; Status and Git are on unless it says "nostatus" / "nogit".
     private static readonly (Col Col, string Key)[] Keys = [(Col.Ext, "ext"), (Col.Size, "size"), (Col.Bytes, "bytes"), (Col.Date, "date"), (Col.Time, "time"), (Col.Attr, "attr")];
     private static readonly (Col Col, string Key)[] Off = [(Col.Status, "nostatus"), (Col.Git, "nogit")];

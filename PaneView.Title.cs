@@ -9,9 +9,9 @@ internal sealed partial class PaneView
     private bool _retitling;              // a rename is under way (online it takes a moment)
     private Task _opening = Task.CompletedTask;      // of the text shown
     private RenamePopup? _titlePop;
-    private EditSession? _titleSes;      // what is offered while the title is typed
+    private SessionField? _titleField;
+    private EditSession? _titleSes => _titleField?.Session;      // what is offered while the title is typed
     private string _titlePick = "";      // the remembered name picked for it
-    private bool _titleWriting;
 
     private bool TitleFocused => _title?.ContainsFocus == true;
 
@@ -40,14 +40,9 @@ internal sealed partial class PaneView
             _title.Input.LostFocus += (_, _) => WhenLeft(_title.Input, () => _ = RenameByTitle());
             _title.Input.GotFocus += (_, _) => OfferTitle();
             _title.Input.LostFocus += (_, _) => HideTitleOffer();
-            _title.Input.KeyUp += (_, _) => TitleMoved();
-            _title.Input.MouseUp += (_, _) => TitleMoved();
             if (FindForm() is { } form) { form.Deactivate += (_, _) => HideTitleOffer(); form.LocationChanged += (_, _) => HideTitleOffer(); }
-            _title.Input.TextChanged += (_, _) =>
-            {
-                if (_text.Draft is { } d && d.Key == _text.Titled) d.Title = TitleWords();
-                if (!_titleWriting && _titleSes != null) { _titleSes.Typed(_title.Text, _title.Input.SelectionStart, _title.Input.SelectionLength); ShowTitleOffer(); }
-            };
+            _title.Input.TextChanged += (_, _) => { if (_text.Draft is { } d && d.Key == _text.Titled) d.Title = TitleWords(); };
+            _titleField = new(_title.Input, ShowTitleOffer);
             Controls.Add(_title);
         }
         if (!_retitling && _text.Retitle())
@@ -76,22 +71,16 @@ internal sealed partial class PaneView
         var e = new Entry { Name = name, Stem = TextTitle.Of(name), Ext = dot > 0 ? name[(dot + 1)..] : "", Time = DateTime.Now };
         var (folders, files) = src.Patterns?.Invoke() ?? (new List<string>(), new List<string>());
         var folder = path[..^name.Length].TrimEnd('\\', '/');
-        _titleSes = EditSession.TitleItem(new(new[] { e }, _ => folder, _ => path, () => null, folders, files), _title.Text);
+        _titleField!.Start(EditSession.TitleItem(new(new[] { e }, _ => folder, _ => path, () => null, folders, files), _title.Text));
         _titlePick = "";
         if (_titlePop == null)
         {
             _titlePop = new RenamePopup();
-            _titlePop.Picked += i => { if (_titleSes == null) return; if (_titleSes.View.Vars.Count > 0) _titleSes.PickVar(i); else _titleSes.PickRow(i); ShowTitleOffer(); };
-            _titlePop.Forget += i => { _titleSes?.Forget(i); ShowTitleOffer(); };
+            _titlePop.Picked += _titleField.PickOffered;
+            _titlePop.Forget += _titleField.Forget;
             Theme.Changed += () => _titlePop.Invalidate();
         }
         ShowTitleOffer();
-    }
-
-    private void TitleMoved()
-    {
-        if (_titleSes == null || _titleWriting) return;
-        _titleSes.Moved(_title!.Text, _title.Input.SelectionStart, _title.Input.SelectionLength); ShowTitleOffer();
     }
 
     private void ShowTitleOffer()
@@ -99,20 +88,13 @@ internal sealed partial class PaneView
         if (_titleSes == null || _title == null || _titlePop == null) return;
         var src = _of ?? this;
         foreach (var (pattern, isFolder) in _titleSes.TakeForgotten()) src.PatternForgotten?.Invoke(pattern, isFolder);
-        var v = _titleSes.View;
         _titlePick = _titleSes.PickedPattern;
-        if (_title.Text != v.Text)
-        {
-            _titleWriting = true;
-            try { _title.Text = v.Text; _title.Input.Select(v.SelStart, v.SelLen); }
-            finally { _titleWriting = false; }
-        }
-        _titlePop.SetState(v.Vars.ToList(), v.VarSel, v.Preview.Select(p => new RenamePopup.Prev(p.Old, p.New, p.Bad)).ToList(), v.More, v.Hint, v.Pats.ToList(), v.PatSel);
-        _titlePop.PlaceAt(_title.RectangleToScreen(_title.ClientRectangle), Px(380));
+        _titleField!.Write(caret: false);
+        _titlePop.Offer(_titleSes.View, _title.RectangleToScreen(_title.ClientRectangle), Px(380));
         if (!_titlePop.Visible && FindForm() is { } form) _titlePop.Show(form);
     }
 
-    private void HideTitleOffer() { _titleSes = null; _titlePop?.Hide(); }
+    private void HideTitleOffer() { _titleField?.End(); _titlePop?.Hide(); }
 
     // A name with variables was used: offered the next time, as after F2.
     private void RememberTitle(string typed)
@@ -143,7 +125,7 @@ internal sealed partial class PaneView
         void ToText() => _editor!.Activate(toEnd: false);
         var v = _titleSes?.View;
         bool vars = v is { Vars.Count: > 0 }, walks = vars || v is { Pats.Count: > 0 };
-        bool Offer(EditSession.EditKey k) { if (_titleSes?.Key(k) != true) return false; ShowTitleOffer(); return true; }
+        void Offer(EditSession.EditKey k) => _titleField!.Key(k);
         switch (key)
         {
             case Keys.Down when walks: Offer(EditSession.EditKey.Down); return true;
@@ -175,7 +157,7 @@ internal sealed partial class PaneView
         _retitling = true; _title.Input.ReadOnly = true;
         try
         {
-            var taken = online ? src._list.All.Where(x => !x.IsUp).Select(src.PathOf).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+            var taken = online ? src.TakenPaths() : null;
             if (Renaming.Problem([new(from, false, name)], taken == null ? null : taken.Contains) is { } problem) throw new IOException(problem);
             using var busy = online ? src.Busy("Renaming…") : null;
             if (!_opening.IsCompleted) await _opening;
@@ -211,9 +193,7 @@ internal sealed partial class PaneView
     // In the viewer.
     private void StartDraft(PaneView src)
     {
-        bool online = src.InOnline;
-        var taken = online ? src._list.All.Where(x => !x.IsUp).Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : null;      // (asked on the saving thread)
-        var draft = new TextDraft(online ? new OnlinePlace(taken!.Contains) : new DiskPlace(), src._path);
+        var draft = new TextDraft(src.Place(), src._path);
         draft.Made += path => { if (IsHandleCreated) BeginInvoke(() => DraftMade(src, draft, path)); };
         _ = RenameByTitle();
         MakeEditor();

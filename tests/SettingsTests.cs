@@ -85,6 +85,9 @@ public class SettingsTests
         Assert.AreEqual((0, 0, "A temporary copy cannot be a favorite"), new SavedPlaces(Load()).AddAll([(Path.Combine(_dir, "temp", "clip", "a.txt"), false)], _ => false, temp), "what Copy in an archive puts on the clipboard");
         Assert.AreEqual((1, 1, (string?)null), new SavedPlaces(Load()).AddAll([(file, false)], _ => false, temp));
         var p = new SavedPlaces(Load()); var f = p.Favorites().Single();
+        SavedPlaces.Offered Offer(params string[] paths) => p.Offer(paths.Select(x => (x, x != file)).ToList(), x => x == @"C:\preset", temp);
+        Assert.IsTrue(Offer(file).Remove); Assert.IsFalse(Offer(@"C:\preset").Any);
+        CollectionAssert.AreEqual(new[] { (_dir, true) }, Offer(file, _dir, _dir + "\\", @"C:\preset").New, "what is one already, a preset and the same folder again are left out");
         Assert.IsTrue(f.IsFile); Assert.IsTrue(f.There); Assert.AreEqual("a.txt", f.Name);
         p.Remove(file); Assert.IsFalse(Load().FavoriteFiles.Contains(file));
     }

@@ -114,6 +114,8 @@ public class MarkdownTagsTests
     [DataRow("a #x\nb\nc #x", "a #x\n\nb\nc #x", 1, "a #x||c #x")]      // a new line is seen
     [DataRow("a #x\n\n\nc #x", "a #x\n\n\n\nc #x", 1, "a #x||c #x")]      // also among equal ones
     [DataRow("1. a #x\n2. b\n3. c #x", "1. a #x\n2. \n3. b\n4. c #x", 1, "1. a #x|2. |4. c #x")]      // numbers move on
+    [DataRow("- a #x\n- b\n- c #x\n- d", "- c #x\n- a #x\n- b\n- d", 0, "- c #x|- a #x")]      // an item moved past an unseen one
+    [DataRow("- a #x\n  - b\n- c #x\n- d", "- c #x\n- a #x\n  - b\n- d", 0, "- c #x|- a #x")]
     public void What_is_edited_stays_seen(string before, string after, int cursor, string seen)
     {
         var (filter, _) = Filtered(before, "#x");

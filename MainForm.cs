@@ -174,11 +174,9 @@ internal sealed partial class MainForm : ThemedForm
         Thumbnails.Shared.Enabled = _s.ShowPreviews; _bar.SetPreviews(_s.ShowPreviews);
         ApplyMinSize();
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
-        _files = new FileCommands(this, () => _active, () => _maxPane ? null : Other, RefreshBoth, _work)
+        _files = new FileCommands(this, () => _active, p => _maxPane ? null : p == _l ? _r : _l, RefreshBoth, _work)
         {
-            Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns)),
-            PatternUsed = (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); },
-            PatternForgotten = (pat, folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pat)),
+            Patterns = NamesUsed, PatternUsed = NameUsed, PatternForgotten = NameForgotten,
         };
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
@@ -208,9 +206,7 @@ internal sealed partial class MainForm : ThemedForm
             p.ItemsDropped += _files.Drop;
             p.ContextRequested += ShowContext;
             p.OnlineLinkEntered += OpenOnlineLink;
-            p.Patterns = () => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
-            p.PatternForgotten += (pat, folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pat));
-            p.PatternUsed += (pat, folder) => { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pat, now)); };
+            p.Patterns = NamesUsed; p.PatternUsed += NameUsed; p.PatternForgotten += NameForgotten;
             p.RecentSearches = () => _s.RecentSearches.ToList();
             p.SearchRemembered += text => _s.Change(s => SearchSuggestions.Record(s.RecentSearches, text));
             p.SearchForgotten += text => _s.Change(s => SearchSuggestions.Forget(s.RecentSearches, text));
@@ -296,6 +292,11 @@ internal sealed partial class MainForm : ThemedForm
     }
 
     // Preset folders (Home, Downloads, Documents…) already have shortcuts and cannot be favourites.
+    // The remembered names, for whatever names files and folders.
+    private (List<string> Folders, List<string> Files) NamesUsed() => (NamePatterns.Top(_s.FolderPatterns), NamePatterns.Top(_s.FilePatterns));
+    private void NameUsed(string pattern, bool folder) { var now = DateTime.Now; _s.Change(s => NamePatterns.Record(folder ? s.FolderPatterns : s.FilePatterns, pattern, now)); }
+    private void NameForgotten(string pattern, bool folder) => _s.Change(s => NamePatterns.Forget(folder ? s.FolderPatterns : s.FilePatterns, pattern));
+
     private static bool IsPreset(string path)
     {
         return Places.Quick().Any(x => PaneLocation.Same(x.Path, path));
@@ -358,14 +359,15 @@ internal sealed partial class MainForm : ThemedForm
     {
         var items = pane.FavoriteAim(); bool folderShown = items.Count == 0;
         if (folderShown) { if (pane.Path.Length == 0) return; items.Add((pane.Path, true)); }
-        if (items.All(i => _saved.IsFavorite(i.Path)))
+        var offer = _saved.Offer(items, IsPreset, TempCopies.Default);
+        if (offer.Remove)
         {
             foreach (var i in items) _saved.Remove(i.Path);
             pane.ShowMessage(items.Count == 1 ? "Removed from favorites" : $"{items.Count} favorites removed");
             FavoritesChanged(); return;
         }
-        var add = items.Where(i => !_saved.IsFavorite(i.Path) && !(i.IsDir && IsPreset(i.Path)) && !TempCopies.Default.Holds(i.Path)).ToList();
-        if (add.Count == 0) { pane.ShowMessage(_saved.AddAll(items, IsPreset, TempCopies.Default).Why ?? "Already in favorites"); return; }
+        var add = offer.New;
+        if (add.Count == 0) { pane.ShowMessage(offer.Why ?? "Already in favorites"); return; }
         string? name = null;
         if (folderShown && OnlinePath.Is(pane.Path))
         {
@@ -534,12 +536,12 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Share: ShareSelected(); break;
             case Cmd.Copy: _files.CopyMove(false); break;
             case Cmd.Move: _files.CopyMove(true); break;
-            case Cmd.New: MakeDir(); break;
+            case Cmd.New: MakeDir(_active); break;
             case Cmd.NewFile: NewFile(); break;
             case Cmd.Delete: _files.DeleteItems(false); break;
             case Cmd.DeleteForever: _files.DeleteItems(true); break;
             case Cmd.Edit: if (!_active.EditText()) EditFile(); break;      // (a text that is shown is edited there)
-            case Cmd.Reveal: RevealInExplorer(); break;
+            case Cmd.Reveal: RevealInExplorer(_active); break;
             case Cmd.Cut: _files.Copy(true); break;
             case Cmd.ClipCopy: _files.Copy(false); break;
             case Cmd.Paste: if (_files.PathCopied() is { } to) _active.Navigate(to.Dir, to.Focus); else _files.Paste(); break;

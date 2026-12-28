@@ -6,25 +6,58 @@ internal sealed partial class PaneView
     // ---- mouse --------------------------------------------------------------------------------------------------
     private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
-    // sortable header under the mouse ("" = none)
-    private string HeaderAt(Point pt)
+    // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
+    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, Crumb, Header, Scrollbar, Props }
+    private readonly record struct Spot(Part Part, int Crumb = -1, Col Column = 0, bool Address = false)      // Address: somewhere in the address bar
     {
-        if (pt.Y < _barH || pt.Y >= RowsTop) return "";
-        if (Tiles) return TileChips().FirstOrDefault(c => c.R.Contains(pt)).Id ?? "";
-        if (pt.X < _xNameEnd) return pt.X >= Px(26) ? "Name" : "";
-        return _layout.At(pt.X) is { } col and not (Col.Git or Col.Path or Col.Attr) ? col.ToString() : "";
+        public bool IsCrumb(int i) => Part == Part.Crumb && Crumb == i;
+        public bool IsHeader(Col column) => Part == Part.Header && Column == column;
+    }
+    private Spot _hover;
+
+    private Spot SpotAt(Point at)
+    {
+        if (_rProps.Contains(at)) return new(Part.Props);
+        if (at.Y >= RowsTop) return OnBar(at) ? new(Part.Scrollbar) : default;
+        if (at.Y >= _barH) return HeaderAt(at) is { } column ? new(Part.Header, Column: column) : default;
+        bool bar = _rAddr.Contains(at);
+        if (ButtonAt(at) is var button and not Part.None) return new(button, Address: bar);
+        if (!bar) return default;
+        if (_search && Array.FindIndex(_rOpt, r => r.Contains(at)) is var option and >= 0) return new(Part.Subfolders + option, Address: true);
+        if (!_search && _path.Length > 0 && _rCopy.Contains(at)) return new(Part.Copy, Address: true);
+        return _crumbs.FindIndex(c => c.R.Contains(at)) is var crumb and >= 0 ? new(Part.Crumb, crumb, Address: true) : new(Part.Address, Address: true);
     }
 
-    // header title -> sort key (Bytes sorts like Size, Time like Date)
-    private static string? SortKeyOf(string header) => header switch
+    private Part ButtonAt(Point p) => Covered ? Part.None : _rBack.Contains(p) ? Part.Back : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? Part.Forward
+        : (Narrow ? !_search && _rAddr.Contains(p) : _rPlaces.Contains(p)) ? Part.Places : HasViewButton && _viewT > 0.6 && _rView.Contains(p) ? Part.View : Part.None;
+
+    // The header that sorts, under the mouse (0 = the name); null = none.
+    private Col? HeaderAt(Point pt)
     {
-        "Name" => "name", "Ext" => "ext", "Size" or "Bytes" => "size", "Date" or "Time" => "date", _ => null,
-    };
+        if (Tiles) { foreach (var c in TileChips()) if (c.R.Contains(pt)) return c.Col; return null; }
+        Col? at = pt.X < _xNameEnd ? pt.X >= Px(26) ? 0 : null : _layout.At(pt.X);
+        return at is { } column && ColumnSet.SortKey(column).Length > 0 ? column : null;
+    }
+
+    private void Hover(Spot spot)
+    {
+        SayTip(TipOf(spot), spot.Part == Part.Props ? 30000 : 8000);      // (the properties take longer to read)
+        if (spot == _hover) return;
+        _hover = spot; Invalidate();
+    }
+
+    // The mouse has gone, or something else covers what it was on: nothing is lit, no tooltip is left behind.
+    private void ForgetHover()
+    {
+        _hover = default; _tileHover = -1; (_hoverView, _hoverLevel) = (ViewButton.None, -1);
+        _tip.Hide(this); SayTip("");
+        Invalidate();
+    }
 
     private Rectangle ThumbRect()
     {
         var (y, h) = Tiles ? Grid.Thumb(RowsHeight, Px(28)) : _view.Thumb(RowsHeight, Px(28));
-        int w = _hoverThumb || _dragThumb ? Px(8) : Px(4);
+        int w = _hover.Part == Part.Scrollbar || _dragThumb ? Px(8) : Px(4);
         return h == 0 ? Rectangle.Empty : new Rectangle(Width - Px(6) - w, RowsTop + y, w, h);
     }
 
@@ -38,21 +71,26 @@ internal sealed partial class PaneView
     {
         Gfx.StyleTip(_tip, () => _small, Px);
     }
-    private void UpdateTip(int btn, int icon, bool addr = false, int crumb = -1)
+    private string TipOf(Spot spot)
     {
-        string t = btn switch { 0 => "Back (Alt+Left)", 1 => "Forward (Alt+Right)", 2 => "Places (Alt+F1 / Alt+F2)", 3 => ViewTip(), _ => "" };
-        if (t.Length == 0) t = icon switch { 1 => "Copy folder path", 11 => "Include subfolders", 12 => "Search in file contents", 6 => "Close search (Esc)", _ => "" };
-        if (addr && Narrow && !_search && _path.Length > 0) t = _path + (btn == 2 ? "\n" + t : "");      // the bar shows only a part of it
-        if (t.Length == 0 && crumb >= 0) t = _crumbs[crumb].Tip;      // "...": the path left out; a shortened name: the whole of it
-        if (t.Length == 0 && _hoverProps) t = _propsTip;
-        if (t == _tipText) return;
-        _tip.AutoPopDelay = _hoverProps ? 30000 : 8000;      // (the properties take longer to read)
-        _tipText = t;
-        _tip.Hide(this);
-        _tip.SetToolTip(this, t.Length == 0 ? null : t);
+        string t = spot.Part switch
+        {
+            Part.Back => "Back (Alt+Left)", Part.Forward => "Forward (Alt+Right)", Part.Places => "Places (Alt+F1 / Alt+F2)", Part.View => ViewTip(),
+            Part.Copy => "Copy folder path", Part.Subfolders => "Include subfolders", Part.Contents => "Search in file contents",
+            Part.Props => _propsTip, _ => "",
+        };
+        if (spot.Address && Narrow && !_search && _path.Length > 0) return _path + (spot.Part == Part.Places ? "\n" + t : "");      // the bar shows only a part of it
+        return spot.Part == Part.Crumb ? _crumbs[spot.Crumb].Tip : t;      // "...": the path left out; a shortened name: the whole of it
     }
 
-    private int ButtonAt(Point p) => Covered ? -1 : _rBack.Contains(p) ? 0 : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? 1 : (Narrow ? !_search && _rAddr.Contains(p) : _rPlaces.Contains(p)) ? 2 : HasViewButton && _viewT > 0.6 && _rView.Contains(p) ? 3 : -1;
+    private void SayTip(string text, int ms = 8000)
+    {
+        if (text == _tipText) return;
+        _tip.AutoPopDelay = ms;
+        _tipText = text;
+        _tip.Hide(this);
+        _tip.SetToolTip(this, text.Length == 0 ? null : text);
+    }
 
     // Diagnostics: synthesize a left click at a client point (`--shot ... --click x,y`).
     public void DebugNewFolder(string name) { BeginNewFolder(); _edit.Text = name; CommitEdit(); }
@@ -73,8 +111,9 @@ internal sealed partial class PaneView
         if (_of != null)      // (a view is shown here: its buttons, and a click anywhere else activates it)
         {
             if (e.Button == MouseButtons.Left && ClickView(e.Location)) return;
-            if (e.Button != MouseButtons.Left) return;
+            if (e.Button is not (MouseButtons.Left or MouseButtons.Right)) return;
             _of.EnterView();
+            if (e.Button == MouseButtons.Right) return;      // (the menu comes with the button up)
             if (TextShown && e.X < _editor!.Left && e.Y >= _editor.Top && e.Y < _editor.Bottom) _editor.SelectParagraphAt(e.Y - _editor.Top);
             if (PictureActive && PictureCut && _picView.Contains(e.Location)) _push = e.Location;
             return;
@@ -85,38 +124,7 @@ internal sealed partial class PaneView
         if (_edit.Visible) CancelEdit(true);
         if (e.Button == MouseButtons.Left && _rProps.Contains(e.Location)) { _tip.Hide(this); if (_propsClick && e.Clicks == 1) ShowProps(); return; }      // (a double click opens one window)
         if (hit != null && _items.IndexOf(hit) is var now and >= 0 && RowAt(e.Y) != now) e = new(e.Button, e.Clicks, e.X, RowY(now) + _rowH / 2, e.Delta);      // the row of the new item went away: what was under the mouse has moved
-        if (e.Y < _barH)
-        {
-            if (e.Button == MouseButtons.Right && ButtonAt(e.Location) is var rb && rb is 0 or 1)
-            {
-                var r = rb == 0 ? _rBack : _rFwd;
-                HistoryRequested?.Invoke(this, PointToScreen(new Point(r.X, r.Bottom + Px(2))), rb == 0);
-                return;
-            }
-            if (e.Button == MouseButtons.Right && ButtonAt(e.Location) == 2 && _path.Length > 0) { ContextRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2))), ContextKind.Drive); return; }      // the drive's menu
-            if (e.Button != MouseButtons.Left) return;
-            switch (ButtonAt(e.Location))
-            {
-                case 0: GoBack(); return;
-                case 1: GoForward(); return;
-                case 2: PlacesRequested?.Invoke(this, PointToScreen(new Point(_rPlaces.X, _rPlaces.Bottom + Px(2)))); return;
-                case 3: PressView(); return;
-            }
-            if (!_rAddr.Contains(e.Location)) return;
-            if (_search) for (int i = 0; i < _rOpt.Length; i++) if (_rOpt[i].Contains(e.Location)) { ToggleSearchOption(i); return; }
-            if (_path.Length > 0 && _rCopy.Contains(e.Location)) { CopyPath(); return; }
-            for (int i = 0; i < _crumbs.Count; i++)
-                if (_crumbs[i].R.Contains(e.Location)) { if (_crumbs[i].Path.Length > 0 || _path.Length == 0) Navigate(_crumbs[i].Path); return; }
-            BeginPathEdit();
-            return;
-        }
-        if (e.Y < RowsTop)
-        {
-            if (e.Button == MouseButtons.Right) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); return; }
-            if (e.Button != MouseButtons.Left) return;
-            if (SortKeyOf(HeaderAt(e.Location)) is { } key) SetSort(key, true);
-            return;
-        }
+        if (e.Y < RowsTop) { HeadDown(e); return; }
         var tr = ThumbRect();
         if (e.Button == MouseButtons.Left && OnBar(e.Location))
         {
@@ -142,6 +150,33 @@ internal sealed partial class PaneView
         if (selected) Selected(clicked: true);
     }
 
+    // A press above the rows: the address row and the headers.
+    private void HeadDown(MouseEventArgs e)
+    {
+        Point Below(Rectangle r) => PointToScreen(new Point(r.X, r.Bottom + Px(2)));
+        var spot = SpotAt(e.Location);
+        if (e.Button == MouseButtons.Right)
+        {
+            if (e.Y >= _barH) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); }
+            else if (spot.Part == Part.Back) HistoryRequested?.Invoke(this, Below(_rBack), true);
+            else if (spot.Part == Part.Forward) HistoryRequested?.Invoke(this, Below(_rFwd), false);
+            else if (spot.Part == Part.Places && _path.Length > 0) ContextRequested?.Invoke(this, Below(_rPlaces), ContextKind.Drive);      // the drive's menu
+        }
+        if (e.Button != MouseButtons.Left) return;
+        switch (spot.Part)
+        {
+            case Part.Back: GoBack(); break;
+            case Part.Forward: GoForward(); break;
+            case Part.Places: PlacesRequested?.Invoke(this, Below(_rPlaces)); break;
+            case Part.View: PressView(); break;
+            case Part.Subfolders or Part.Contents: ToggleSearchOption(spot.Part - Part.Subfolders); break;
+            case Part.Copy: CopyPath(); break;
+            case Part.Crumb: if (_crumbs[spot.Crumb].Path is var to && (to.Length > 0 || _path.Length == 0)) Navigate(to); break;
+            case Part.Address: BeginPathEdit(); break;
+            case Part.Header: SetSort(ColumnSet.SortKey(spot.Column), true); break;
+        }
+    }
+
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
@@ -149,6 +184,12 @@ internal sealed partial class PaneView
         _dragItem = null; _push = null; _levelDrag = false;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
+        if (e.Button == MouseButtons.Right && _of is { } src)      // (what is seen here is the other list's item, not this panel's)
+        {
+            src.ContextOnItem = src.Current is { IsItem: true };
+            if (src.ContextOnItem) src.ContextRequested?.Invoke(src, PointToScreen(e.Location), (ModifierKeys & Keys.Shift) != 0 ? ContextKind.Full : ContextKind.Quick);
+            return;
+        }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
         {
             ContextOnItem = Tiles ? TileAt(e.Location) >= 0 : RowAt(e.Y) is var i && i >= 0 && i < _items.Count;
@@ -275,33 +316,13 @@ internal sealed partial class PaneView
             if (Tiles) Grid.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28)); else _view.Drag(_dragTop, e.Y - _dragY, RowsHeight, Px(28));
             Invalidate(); return;
         }
-        int hc = -1, hb = -1, hi = 0;
-        bool ha = false;
-        if (e.Y < _barH)
-        {
-            hb = ButtonAt(e.Location);
-            ha = _rAddr.Contains(e.Location);
-            if (ha && (_search || _path.Length > 0)) hi = _search ? (Array.FindIndex(_rOpt, r => r.Contains(e.Location)) is var oi and >= 0 ? 11 + oi : 0) : _rCopy.Contains(e.Location) ? 1 : 0;
-            if (hb < 0 && hi == 0) for (int i = 0; i < _crumbs.Count; i++) if (_crumbs[i].R.Contains(e.Location)) { hc = i; break; }
-        }
-        bool ht = e.Y >= RowsTop && e.X >= Width - Px(18) && !ThumbRect().IsEmpty;
-        bool hp = _rProps.Contains(e.Location);
-        if (hp != _hoverProps) { _hoverProps = hp; Invalidate(); }
-        UpdateTip(hb, hi, ha, hc);
-        string hh = HeaderAt(e.Location);
-        if (hh != _hoverHdr) { _hoverHdr = hh; Invalidate(); }
-        if (hc != _hoverCrumb || hb != _hoverBtn || ht != _hoverThumb || ha != _hoverAddr || hi != _hoverIcon)
-        { _hoverCrumb = hc; _hoverBtn = hb; _hoverThumb = ht; _hoverAddr = ha; _hoverIcon = hi; Invalidate(); }
+        Hover(SpotAt(e.Location));
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_of != null) HoverView(new Point(-1, -1));
-        if (_hoverProps) { _hoverProps = false; Invalidate(); }
-        if (_hoverHdr.Length > 0) { _hoverHdr = ""; Invalidate(); }
-        if (_tileHover != -1) { _tileHover = -1; Invalidate(); }
-        if (_hoverCrumb != -1 || _hoverBtn != -1 || _hoverThumb || _hoverAddr) { _hoverCrumb = -1; _hoverBtn = -1; _hoverThumb = false; _hoverAddr = false; _hoverIcon = 0; Invalidate(); }
+        ForgetHover();
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)

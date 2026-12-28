@@ -13,11 +13,9 @@ internal static class ChangedLines
     // From the top, never two beside each other.
     public static List<LineChange> Of(string[] before, string[] now)
     {
-        int head = 0, tail = 0;
-        while (head < before.Length && head < now.Length && before[head] == now[head]) head++;
-        while (tail < before.Length - head && tail < now.Length - head && before[^(tail + 1)] == now[^(tail + 1)]) tail++;
+        var (head, tail) = SameEnds.Of<string>(before, now);
         int had = before.Length - head - tail;
-        var was = Compare(before.AsSpan(head, had), now.AsSpan(head, now.Length - head - tail));
+        var was = Same(before.AsSpan(head, had), now.AsSpan(head, now.Length - head - tail));
 
         var res = new List<LineChange>();
         for (int i = 0, old = 0; i <= was.Length; i++)
@@ -63,7 +61,7 @@ internal static class ChangedLines
     }
 
     // For each line of `b` which one of `a` it is (-1: none), in their order. (Myers' shortest way from one to the other.)
-    private static int[] Compare(ReadOnlySpan<string> a, ReadOnlySpan<string> b)
+    internal static int[] Same(ReadOnlySpan<string> a, ReadOnlySpan<string> b)
     {
         var was = new int[b.Length];
         Array.Fill(was, -1);

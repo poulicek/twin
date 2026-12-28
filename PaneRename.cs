@@ -14,7 +14,7 @@ internal sealed partial class PaneView
     private EditSession.RenameContext RnContext(List<Entry> items)
     {
         var (folders, files) = Patterns?.Invoke() ?? (new List<string>(), new List<string>());
-        return new(items, RnFolder, PathOf, () => InOnline ? _list.All.Where(x => !x.IsUp).Select(x => PathOf(x)).ToHashSet(StringComparer.OrdinalIgnoreCase) : null, folders, files);
+        return new(items, RnFolder, PathOf, () => InOnline ? TakenPaths() : null, folders, files);
     }
 
     // F2 with more than one marked item
@@ -30,7 +30,7 @@ internal sealed partial class PaneView
     private void StartSession(EditSession ses)
     {
         _rnPop ??= new RenamePopup();
-        _rnPop.Picked -= RnPicked; _rnPop.Picked += RnPicked;
+        _rnPop.Picked -= _field.PickOffered; _rnPop.Picked += _field.PickOffered;
         _rnPop.Forget -= RnForget; _rnPop.Forget += RnForget;
         if (ses.Mode == EditSession.Kind.NewItem)
         {
@@ -39,21 +39,13 @@ internal sealed partial class PaneView
             _pop.Forget -= ForgetPattern; _pop.Forget += ForgetPattern;
         }
         else if (ses.Mode != EditSession.Kind.Address) _rnPop.Show(FindForm());
-        _ses = ses;
+        _field.Start(ses);
         ShowSession();
     }
 
     private void EndRnUi()
     {
-        if (_rnPop != null) { _rnPop.Picked -= RnPicked; _rnPop.Forget -= RnForget; _rnPop.Hide(); }
-    }
-
-    // A click on a variable or, when renaming and no "[" is open, on a remembered name.
-    private void RnPicked(int i)
-    {
-        if (_ses == null) return;
-        if (_ses.View.Vars.Count > 0) _ses.PickVar(i); else _ses.PickRow(i);
-        ShowSession();
+        if (_rnPop != null) { _rnPop.Picked -= _field.PickOffered; _rnPop.Forget -= RnForget; _rnPop.Hide(); }
     }
 
     private void RnForget(int i)
@@ -67,14 +59,7 @@ internal sealed partial class PaneView
     // show the new names (also when they no longer match the search), so the cursor and the marks stay where they are.
     private void Renamed(List<(Entry E, string New)> items)
     {
-        foreach (var (e, name) in items)
-        {
-            string old = System.IO.Path.Combine(e.Folder ?? "", e.Name), now = System.IO.Path.Combine(e.Folder ?? "", name);
-            e.Rename(name);      // the cursor and the marks stay on it
-            if (!InResults || !e.IsDir) continue;
-            foreach (var x in _items)      // hits inside a renamed folder
-                if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = now + f[old.Length..];
-        }
+        foreach (var (e, name) in items) _list.Rename(e, name);
         if (!InResults) { _nav.Refresh(renamed: true); return; }
         if (_again != null) StartSearch(true);      // the new hits may still have the old names
         else if (_sPump.Enabled && items.Count > 0) _focusHit = PathOf(items[0].E);      // stay on it when the finished list is sorted

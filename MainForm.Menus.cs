@@ -52,8 +52,8 @@ internal sealed partial class MainForm
         if (aim.Count == 0 && cur.Length > 0) aim.Add((cur, true));
         if (aim.Count > 0 && !pane.InFavorites)
         {
-            bool saved = aim.All(i => _saved.IsFavorite(i.Path));
-            m.Add(saved ? "Remove from favorites\tCtrl+D" : "Add to favorites\tCtrl+D", () => ToggleFavorite(pane), aim.Any(i => !i.IsDir || !IsPreset(i.Path)), icon: MenuGlyph(saved ? "\uE735" : "\uE734"));
+            var offer = _saved.Offer(aim, IsPreset, TempCopies.Default);
+            m.Add(Commands.Menu(offer.Remove ? "Remove from favorites" : "Add to favorites", Cmd.ToggleFavorite), () => ToggleFavorite(pane), offer.Any, icon: MenuGlyph(offer.Remove ? "\uE735" : "\uE734"));
         }
         if (cur.Length > 0 && !pane.InFavorites)      // last: what saves the folder that is shown
         {
@@ -138,37 +138,38 @@ internal sealed partial class MainForm
     {
         var first = targets.Count > 0 ? targets[0] : null;
         string Full() => pane.PathOf(first!);
+        var aim = new FileCommands.Aim(pane, targets);
         switch (row.Act)
         {
             case QuickAct.DriveOpen: return () => pane.Open(cur);
             case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
             case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }
-            case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(d); }
+            case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);
             case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
             case QuickAct.OpenWith: { var f = Full(); return () => Native.OpenWith(Handle, f); }
             case QuickAct.OpenInExplorer: { var f = Full(); return () => OpenInExplorer(f); }
             case QuickAct.OpenInTerminal: { var f = Full(); return () => Native.Terminal(f); }
-            case QuickAct.Reveal: return RevealInExplorer;
-            case QuickAct.Cut: return () => _files.Copy(true, targets);
-            case QuickAct.Copy: return () => _files.Copy(false, targets);
-            case QuickAct.Paste: return _files.Paste;
+            case QuickAct.Reveal: return () => RevealInExplorer(pane);
+            case QuickAct.Cut: return () => _files.Copy(true, aim);
+            case QuickAct.Copy: return () => _files.Copy(false, aim);
+            case QuickAct.Paste: return () => _files.Paste(pane);
             case QuickAct.CopyPath: return () => pane.CopyText(string.Join("\r\n", targets.Select(pane.PathOf)), "Path copied");
             case QuickAct.Share: return () => { if (!Native.ShareItems(Handle, targets.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError); };
-            case QuickAct.Compress: return () => _files.Compress(targets);
-            case QuickAct.ExtractHere: return () => _files.Extract(true, targets);
-            case QuickAct.ExtractToFolder: return () => _files.Extract(false, targets);
-            case QuickAct.ExtractToOther: case QuickAct.CopyToOther: return () => _files.CopyMove(false, targets);
-            case QuickAct.MoveToOther: return () => _files.CopyMove(true, targets);
-            case QuickAct.ExtractAll: return () => _files.Extract(false);
+            case QuickAct.Compress: return () => _files.Compress(aim);
+            case QuickAct.ExtractHere: return () => _files.Extract(true, aim);
+            case QuickAct.ExtractToFolder: return () => _files.Extract(false, aim);
+            case QuickAct.ExtractToOther: case QuickAct.CopyToOther: return () => _files.CopyMove(false, aim);
+            case QuickAct.MoveToOther: return () => _files.CopyMove(true, aim);
+            case QuickAct.ExtractAll: return () => _files.Extract(false, aim);
             case QuickAct.KeepOnDevice: { var paths = targets.Select(pane.PathOf).ToList(); return () => { Native.CloudPin(paths, true); pane.ShowMessage("Downloading…"); }; }
             case QuickAct.FreeUpSpace: { var paths = targets.Select(pane.PathOf).ToList(); return () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); }; }
             case QuickAct.Rename: return () => pane.BeginRename(targets.Count > 1);
-            case QuickAct.Delete: case QuickAct.DeleteFromArchive: return () => _files.DeleteItems(false, targets);
+            case QuickAct.Delete: case QuickAct.DeleteFromArchive: return () => _files.DeleteItems(false, aim);
             case QuickAct.Properties: { var f = Full(); return () => Native.Properties(Handle, f); }
             case QuickAct.OpenFolderInBrowser: return () => OpenInBrowser(pane.Path);
-            case QuickAct.New: return MakeDir;
+            case QuickAct.New: return () => MakeDir(pane);
             case QuickAct.Refresh: return pane.Reload;
             case QuickAct.TerminalHere: return () => Native.Terminal(pane.Path);
             case QuickAct.PropertiesHere: return () => Native.Properties(Handle, pane.Path);
@@ -180,13 +181,13 @@ internal sealed partial class MainForm
     }
 
     // Both panels leave the drive first (a panel keeps the folder open to watch it), then Windows ejects it; if something else holds it, Windows says what.
-    private async void Eject(string root)
+    private async void Eject(PaneView pane, string root)
     {
         foreach (var p in new[] { _l, _r }) if (DriveEject.On(root, p.Path)) p.Navigate("");
         if (DriveEject.On(root, Environment.CurrentDirectory)) Environment.CurrentDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         await Task.Delay(300);      // (listings that were under way let go of their folder)
         Cursor = Cursors.AppStarting;
-        try { _active.ShowMessage(DriveEject.Run(Handle, root) ? "Ejecting " + root.TrimEnd('\\') + "…" : root.TrimEnd('\\') + " cannot be ejected"); }
+        try { pane.ShowMessage(DriveEject.Run(Handle, root) ? "Ejecting " + root.TrimEnd('\\') + "…" : root.TrimEnd('\\') + " cannot be ejected"); }
         finally { Cursor = Cursors.Default; }
     }
 

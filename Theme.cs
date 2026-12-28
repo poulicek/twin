@@ -86,6 +86,13 @@ internal static class Gfx
         using var pen = new Pen(c); g.DrawLine(pen, x1, y1, x2, y2); g.SmoothingMode = old;
     }
 
+    // The ground of a button that can be switched on, everywhere the same: on, else under the mouse, else none.
+    public static void Toggle(Graphics g, Rectangle r, int radius, bool on, bool lit)
+    {
+        var p = Theme.P;
+        if (on || lit) FillRound(g, on ? Theme.Blend(p.Field, p.Accent, 0.25) : p.Hover, r, radius);
+    }
+
     public static void Glyph(Graphics g, string glyph, Font f, Rectangle r, Color c) =>
         TextRenderer.DrawText(g, glyph, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 

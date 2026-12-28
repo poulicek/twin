@@ -201,23 +201,10 @@ internal sealed class MarkdownFilter
         var old = _lines;
         _lines = lines;
         if (!On) return;
-        int head = 0, tail = 0, most = Math.Min(old.Count, lines.Count), by = lines.Count - old.Count;
-        while (head < most && old[head].Text == lines[head].Text) head++;
-        if (by > 0 && cursor >= 0) head = Math.Min(head, Math.Max(0, cursor - by + 1));
-        while (tail < most - head && old[^(tail + 1)].Text == lines[^(tail + 1)].Text) tail++;
         var now = new bool[lines.Count];
-        for (int i = 0; i < head; i++) now[i] = _hidden[i];
-        for (int i = 1; i <= tail; i++) now[^i] = _hidden[^i];
-        for (int i = head, from = head; i < old.Count - tail; i++)
-        {
-            if (!_hidden[i]) continue;
-            var words = Words(old[i].Text);
-            int to = by == 0 ? i : from;
-            while (by != 0 && to < lines.Count - tail && Words(lines[to].Text) != words) to++;
-            if (to >= lines.Count - tail || Words(lines[to].Text) != words) continue;
-            now[to] = true;
-            from = to + 1;
-        }
+        var to = MovedLines.Of(old, lines, cursor);
+        for (int i = 0; i < to.Length; i++)
+            if (_hidden[i] && to[i] >= 0 && MovedLines.Words(old[i].Text) == MovedLines.Words(lines[to[i]].Text)) now[to[i]] = true;      // (another line is seen)
         _hidden = now;
     }
 

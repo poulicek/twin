@@ -44,12 +44,4 @@ internal sealed partial class PaneView
 
     // What Ctrl+D is about: paths of the marked items or the one under the cursor; none = this folder.
     public List<(string Path, bool IsDir)> FavoriteAim() => FavoritesFolder.Aim(Current, _list.Marked).Select(e => (PathOf(e), e.IsDir)).ToList();
-
-    // Enter on a file online or in an archive: a temporary copy opens with its program (read-only: changes do not go back)
-    private async void OpenCopy(string text, Func<string> copy)
-    {
-        using var busy = Busy(text);
-        try { var tmp = await Task.Run(copy); Native.Open(tmp, System.IO.Path.GetDirectoryName(tmp)!); }
-        catch (Exception ex) { ShowMessage(ex); }
-    }
 }

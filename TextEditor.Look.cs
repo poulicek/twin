@@ -56,11 +56,7 @@ internal sealed partial class TextEditor
         var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) + Space(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
-        if (!all && !_view.Filtered)      // (unseen lines are anywhere: all is painted)
-        {
-            while (head < keys.Count && head < _looks.Count && keys[head] == _looks[head]) head++;
-            while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
-        }
+        if (!all && !_view.Filtered) (head, tail) = SameEnds.Of<string>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_looks), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(keys));      // (unseen lines are anywhere: all is painted)
         // (a line that came by a key has the look of the one it was split from, whatever its key says)
         if (!all && keys.Count != _looks.Count && _looks.Count > 0)
         {
