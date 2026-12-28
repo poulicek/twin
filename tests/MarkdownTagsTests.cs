@@ -61,6 +61,17 @@ public class MarkdownTagsTests
     }
 
     [TestMethod]
+    [DataRow("x #a\ny #b #|", "#a")]
+    [DataRow("- x #a\n  more #|\n- y #b", "#b")]
+    [DataRow("- x #|\n  more #a\n- y #b", "#b")]
+    [DataRow("| h #a |\n|---|\n| x #b #| |", "#a")]
+    public void A_tag_the_paragraph_has_is_not_offered(string text, string offered)
+    {
+        int at = text.IndexOf("#|", StringComparison.Ordinal);
+        Assert.AreEqual(offered, string.Join(" ", MarkdownTags.Offered(MarkdownStyle.Of(text.Remove(at + 1, 1)), at, "#")));
+    }
+
+    [TestMethod]
     [DataRow(0, 120, 215)] [DataRow(255, 185, 0)] [DataRow(232, 17, 35)] [DataRow(16, 124, 16)] [DataRow(255, 255, 255)] [DataRow(0, 0, 0)]
     public void Text_on_a_chip_is_well_read_whatever_the_accent(int r, int g, int b)
     {

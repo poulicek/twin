@@ -58,10 +58,32 @@ internal static class MarkdownTags
         return rest.All(w => w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, l.Text[start..column]) : null;
     }
 
-    // What is offered for it: the other tags of the text that begin so and say more.
-    public static List<string> Offered(IReadOnlyList<MdLine> lines, int start, string typed) =>
-        lines.SelectMany(l => Of(l).Where(t => l.Start + t.Start != start)).Select(t => t.Name)
-            .Where(t => t.Length > typed.Length && t.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).Distinct(Same).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+    // What is offered for it: the other tags of the text that begin so and say more, but none its paragraph (line, item or cell) has already.
+    public static List<string> Offered(IReadOnlyList<MdLine> lines, int start, string typed)
+    {
+        var used = Used(lines, start).ToHashSet(Same);
+        return All(lines).Where(t => t.Length > typed.Length && t.StartsWith(typed, StringComparison.OrdinalIgnoreCase) && !used.Contains(t)).ToList();
+    }
+
+    // The tags of the paragraph the one at `start` is in, that one aside.
+    private static IEnumerable<string> Used(IReadOnlyList<MdLine> lines, int start)
+    {
+        int n = 0;
+        while (n + 1 < lines.Count && lines[n + 1].Start <= start) n++;
+        int first = n, last = n, from = 0, to = int.MaxValue;
+        var l = lines[n];
+        if (l.InTable)
+            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
+                if (bar.Start < start - l.Start) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        if (!l.InTable && l.Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation)
+        {
+            while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
+            while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
+        }
+        for (int i = first; i <= last; i++)
+            foreach (var t in Of(lines[i]))
+                if (lines[i].Start + t.Start != start && t.Start >= from && t.Start < to) yield return t.Name;
+    }
 
     // The tags at the end of a stretch of the line, from the last one back.
     private static void At(MdLine l, int from, int to, List<MdTag> tags)
