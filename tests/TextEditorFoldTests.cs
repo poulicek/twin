@@ -148,6 +148,23 @@ public partial class TextEditorTests
         Assert.AreEqual(0, Drawn(box));
     }, "- ~~a~~\n  | t | u |\n  |---|---|\n  | v | w |\n- e\n  | x |\n  |---|\n  | z |");
 
+    [TestMethod] public void An_item_with_further_lines_alone_is_folded_and_the_keys_keep_them() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); Wait(Task.Delay(30));
+        Click(box, "a", Arrow);
+        Assert.AreEqual("a end", Rows(box));
+        int end = box.Text.IndexOf('a') + 1;
+        box.Select(end, 0); Press(editor, Keys.Delete);
+        Assert.AreEqual("a b c end", Rows(box), "Delete only unfolds");
+        Click(box, "a", Arrow);
+        box.Select(end, 0); Press(editor, Keys.Enter); Wait(Task.Delay(30));
+        Assert.AreEqual("- a\n  b\n  c\n- \nend", box.Text, "the new item comes behind the further lines");
+        Assert.AreEqual("a end", Rows(box));
+        box.Select(box.Text.IndexOf("end", StringComparison.Ordinal) - 1, 0);
+        Click(box, "a", Arrow);
+        Assert.AreEqual("a b c end", Rows(box));
+    }, "- a\n  b\n  c\nend");
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();

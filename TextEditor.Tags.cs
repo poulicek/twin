@@ -19,8 +19,9 @@ internal sealed partial class TextEditor
     // Folds and filter go with the text.
     private void FollowHidden(List<MdLine> lines)
     {
-        _folds.Follow(lines);
-        _filter.Follow(lines, _filter.On && lines.Count > 0 ? LineAt(lines, _box.SelectionStart) : -1);
+        int cursor = lines.Count > 0 ? LineAt(lines, _box.SelectionStart) : -1;
+        _folds.Follow(lines, cursor);
+        _filter.Follow(lines, _filter.On ? cursor : -1);
     }
 
     // The host is told when its button is to come, go or look another way.

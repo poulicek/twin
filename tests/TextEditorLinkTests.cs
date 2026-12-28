@@ -51,6 +51,18 @@ public partial class TextEditorTests
         Assert.AreEqual(1, editor.MissingShown.Count);
     }, $"- a\n  - {Pic}\n  - [gone](no-such-file.md)\nend");
 
+    [TestMethod] public void A_folded_item_hides_the_thumbnail_of_its_own_line() => WithMedia((editor, _) =>
+    {
+        int below = editor.Input.GetPositionFromCharIndex(editor.Input.Text.IndexOf("end", StringComparison.Ordinal)).Y;
+        editor.BeginEdit();
+        void Fold(Action<MarkdownFolds> change) { typeof(TextEditor).GetMethod("Fold", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, new object[] { change, 0 }); Wait(Task.Delay(60)); }
+        Fold(f => f.Toggle(0));
+        Assert.AreEqual(0, editor.ThumbsShown.Count);
+        Assert.IsTrue(editor.Input.GetPositionFromCharIndex(editor.Input.Text.IndexOf("end", StringComparison.Ordinal)).Y < below - 50, "its room goes, too");
+        Fold(f => f.Toggle(0));
+        Assert.AreEqual(1, editor.ThumbsShown.Count(t => !t.Seen.IsEmpty));
+    }, $"- {Pic}\nend");
+
     private static Point On(TextEditor e, string word) { var p = e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal) + 1); return new(p.X + 2, p.Y + 8); }
 
     private const string PicFile = "Attachments/twin-test.png", Pic = $"[pic]({PicFile})";
