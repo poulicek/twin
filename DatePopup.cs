@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 
 namespace Twin;
 
@@ -11,20 +10,17 @@ internal static class DatePopup
     {
         var calendar = new Days(keys.DeviceDpi);
         calendar.SetDate(day);
-        var drop = new ToolStripDropDown { Padding = Padding.Empty, AutoSize = false, BackColor = Theme.P.Dialog, DropShadowEnabled = true };
+        var drop = new ToolStripDropDown { Padding = Padding.Empty, AutoSize = false, BackColor = PopupForm.Ground, DropShadowEnabled = true };
         var host = new ToolStripControlHost(calendar) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false };
         drop.Items.Add(host);
         calendar.Picked += picked => { drop.Close(); pick(picked); };
         calendar.Cancelled += () => { drop.Close(); keys.Focus(); };
         drop.Closed += (_, _) => { if (!keys.IsDisposed) keys.BeginInvoke(drop.Dispose); };
         host.Size = drop.Size = calendar.Size;
-        int round = 2;
-        DwmSetWindowAttribute(drop.Handle, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, 4);      // rounded corners (Windows 11)
+        PopupForm.RoundCorners(drop.Handle);
         drop.Show(screen);
         calendar.Focus();
     }
-
-    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     internal sealed class Days : Control
     {
@@ -72,7 +68,7 @@ internal static class DatePopup
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics; var p = Theme.P;
-            g.Clear(p.Dialog);
+            PopupForm.DrawGround(g, Size);
             const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
             var title = _month.ToString("Y", _culture);
@@ -81,7 +77,7 @@ internal static class DatePopup
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
             foreach (var (at, sign, hit) in new[] { (BackAt, "\uE70E", Back), (OnAt, "\uE70D", On) })      // chevrons up, down
             {
-                if (_hover == hit) Gfx.FillRound(g, p.Hover, at, Px(4));
+                if (_hover == hit) Gfx.FillRound(g, PopupForm.Hot, at, Px(4));
                 TextRenderer.DrawText(g, sign, _icons, at, p.Text, Middle);
             }
 
@@ -94,7 +90,7 @@ internal static class DatePopup
                 var round = Rectangle.Inflate(CellAt(i), -Px(2), -Px(2));
                 bool picked = day == _day, today = day == DateTime.Today;
                 if (picked) Gfx.FillRound(g, p.Accent, round, round.Width / 2);
-                else if (_hover == i) Gfx.FillRound(g, p.Hover, round, round.Width / 2);
+                else if (_hover == i) Gfx.FillRound(g, PopupForm.Hot, round, round.Width / 2);
                 if (today && !picked) Gfx.StrokeRound(g, p.Accent, round, round.Width / 2, Math.Max(1f, 1.5f * _scale));
                 var ink = picked ? Color.White : day.Month == _month.Month ? p.Text : p.Dim;
                 TextRenderer.DrawText(g, day.Day.ToString(_culture), today ? _bold : _font, CellAt(i), ink, Middle);

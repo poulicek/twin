@@ -187,7 +187,7 @@ internal sealed partial class PaneView
         void H(string t, int x, int w, string key)              // titles are always left-aligned
         {
             if (w <= Px(14)) return;
-            if (key.Length > 0 && t == _hoverHdr) Gfx.FillRound(g, Color.FromArgb(p.Hover.A * 25 / 100, p.Hover), new Rectangle(x + Px(2), y + Px(4), w - Px(4), _hdrH - Px(8)), Px(4));
+            if (key.Length > 0 && t == _hoverHdr) Gfx.FillRound(g, p.Hover, new Rectangle(x + Px(2), y + Px(4), w - Px(4), _hdrH - Px(8)), Px(4));
             bool sorted = SortKey == key && key.Length > 0;
             var col = sorted ? p.Text : p.HeaderText;
             int arrow = sorted ? Px(14) : 0;

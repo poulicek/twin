@@ -78,7 +78,7 @@ internal sealed partial class TextEditor
         {
             var g = e.Graphics; var p = Twin.Theme.P;
             g.Clear(Twin.Theme.Blend(p.Dialog, p.Text, 0.05));
-            Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), new Rectangle(0, 0, Width - 1, Height - 1), Px(8));
+            Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), ClientRectangle, Px(8));
             for (int i = 0; i < _buttons.Count; i++)
             {
                 var (cmd, _, at) = _buttons[i];
