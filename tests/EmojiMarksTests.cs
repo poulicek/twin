@@ -16,6 +16,14 @@ public class EmojiMarksTests
         return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
     }
 
+    // only such an item's mark is a button by itself
+    [TestMethod] public void An_item_without_words_is_empty()
+    {
+        static bool Empty(string s) => EmojiMarks.Empty(MarkdownStyle.Of(s.Replace("|", "")), s.IndexOf('|'));
+        Assert.IsTrue(Empty("- |")); Assert.IsTrue(Empty("1. |")); Assert.IsTrue(Empty("- ✅ |")); Assert.IsTrue(Empty("- [ ] |"));
+        Assert.IsFalse(Empty("- |a")); Assert.IsFalse(Empty("1. |a")); Assert.IsFalse(Empty("- ✅ |a")); Assert.IsFalse(Empty("|plain"));
+    }
+
     [TestMethod] public void The_emoji_in_their_order() =>
         Assert.AreEqual("🔳✅⏳❌❔❗💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
 

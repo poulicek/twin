@@ -24,20 +24,23 @@ public partial class TextEditorTests
         box.Focus();
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "an item with words keeps its mark");
+        int Empty() => box.Text.IndexOf('\n', box.Text.IndexOf("one", StringComparison.Ordinal) + 4) is var end ? end : 0;
+        box.Select(Empty(), 0); Wait(Task.Delay(50));
         var shown = Button();
-        Assert.IsNotNull(shown, "at the start of an item");
+        Assert.IsNotNull(shown, "at the start of an empty item");
         var words = box.GetPositionFromCharIndex(box.SelectionStart);
-        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet, over no words: {shown.Bounds} {words}");
+        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet: {shown.Bounds} {words}");
         Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- ✅ one\nplain", box.Text);
+        Assert.AreEqual("- one\n- ✅ \nplain", box.Text);
         Assert.IsNotNull(Button(), "behind the emoji");
         Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- one\nplain", box.Text);
+        Assert.AreEqual("- one\n- \nplain", box.Text);
         box.Select(box.TextLength, 0); Wait(Task.Delay(50));
         Assert.IsNull(Button(), "not in other lines");
         Press(editor, Keys.Control | Keys.Alt | Keys.D2);
-        Assert.AreEqual("- one\n## plain", box.Text);
-    }, "- one\nplain", ".md");
+        Assert.AreEqual("- one\n- \n## plain", box.Text);
+    }, "- one\n- \nplain", ".md");
 
     // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
     [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
