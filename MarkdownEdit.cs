@@ -65,7 +65,7 @@ internal static class MarkdownEdit
     private static int LineEnd(string t, int at) { int i = t.IndexOf('\n', at); return i < 0 ? t.Length : i; }
 
     // indent, then what makes the line a heading, an item or a quote
-    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|\d{1,3}[.)]" + MarkdownStyle.NotDate + @"[ \t]+|>[ \t]?)?");
+    private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|" + MarkdownStyle.NotDate + @"\d{1,3}[.)][ \t]+|>[ \t]?)?");
 
     // ---- bold, italic, strikethrough, code ----
     private const string Marks = "*_~`";

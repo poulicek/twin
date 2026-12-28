@@ -180,9 +180,9 @@ internal static class MarkdownStyle
     private static readonly Regex Ruler = new(@"^([-*_])(\s*\1){2,}$");
     // A "-" right before a word is a bullet, too, as people write in text files (not "-5", "--", "->"): its space (group 3) is then empty.
     internal const string Dash = @"-(?=[^\s\d\-=>|)])";
-    // (a line that begins with a date written "5. 3. 2026" is no item of a numbered list)
-    internal const string NotDate = @"(?![ \t](?:1[0-2]|0?[1-9])\.[ \t\u00A0]?\d{4}(?!\d))";
-    internal static readonly Regex Item = new(@"^(\s*)(?:([-*+]|\d{1,3}[.)]" + NotDate + @")([ \t]+)|(?<2>" + Dash + ")(?<3>))");
+    // (a line that begins with a date, "28. 12." or "28. prosince", is no item of a numbered list)
+    internal static readonly string NotDate = TextDates.LineStart;
+    internal static readonly Regex Item = new(@"^(\s*)(?:([-*+]|" + NotDate + @"\d{1,3}[.)])([ \t]+)|(?<2>" + Dash + ")(?<3>))");
     private static readonly Regex Quote = new(@"^\s{0,3}>\s?(?:>\s?)*");
     private static readonly Regex CodeSpan = new(@"`[^`]+`");
     private static readonly Regex Link = new(@"!?\[([^\]]*)\]\((<[^<>]*>[^()]*|(?:[^()]|\([^()]*\))*)\)");

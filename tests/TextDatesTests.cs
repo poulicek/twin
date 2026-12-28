@@ -26,6 +26,20 @@ public class TextDatesTests
     [DataRow("2026-13-01")]
     [DataRow("5.3.26")]
     [DataRow("5.3. 2026")]
+    [DataRow("3.2.1")]
+    [DataRow("3. 2. 1.")]
+    [DataRow("see chapter 3.2.")]
+    [DataRow("verze 1.5.")]
+    [DataRow("## 3.2. Title")]
+    [DataRow("31.4.")]
+    [DataRow("5.3")]
+    [DataRow("may 5")]
+    [DataRow("Dec 32")]
+    [DataRow("Dec 2026")]
+    [DataRow("28 Decades")]
+    [DataRow("Mayday 5")]
+    [DataRow("report Dec 28.md")]
+    [DataRow("1. leden")]
     [DataRow("`5.3.2026`")]
     [DataRow("```\n5.3.2026\n```")]
     [DataRow("<!-- 5.3.2026 -->")]
@@ -51,6 +65,62 @@ public class TextDatesTests
     [DataRow("5/3/2026", "7/11/2027")]
     public void A_date_is_written_as_the_one_it_replaces(string old, string now) =>
         Assert.AreEqual(now, TextDates.Write(new DateTime(2027, 11, 7), TextDates.In(MarkdownStyle.Of(old))[0].Form));
+
+    private static readonly int Year = DateTime.Today.Year;
+
+    [TestMethod]
+    [DataRow("dne 28. prosinec 2026 a", "28. prosinec 2026", 2026)]
+    [DataRow("28. prosince 2026", "28. prosince 2026", 2026)]
+    [DataRow("28. prosince.", "28. prosince", 0)]
+    [DataRow("Dec 28", "Dec 28", 0)]
+    [DataRow("on 28 December 2026,", "28 December 2026", 2026)]
+    [DataRow("December 28, 2026", "December 28, 2026", 2026)]
+    [DataRow("Dec. 28 2026", "Dec. 28 2026", 2026)]
+    [DataRow("28. 12.", "28. 12.", 0)]
+    [DataRow("do 28.12. bude", "28.12.", 0)]
+    [DataRow("- 28. prosince", "28. prosince", 0)]
+    [DataRow("## 28. 12. meeting", "28. 12.", 0)]
+    public void Dates_with_names_and_without_a_year(string text, string written, int year)
+    {
+        var date = TextDates.In(MarkdownStyle.Of(text)).Single();
+        Assert.AreEqual(written, text.Substring(date.Start, date.Length));
+        Assert.AreEqual(new DateTime(year == 0 ? Year : year, 12, 28), date.Day);
+    }
+
+    [TestMethod]
+    [DataRow("28. prosinec 2026", "7. listopad 2027")]
+    [DataRow("28. Prosince", "7. Listopadu")]
+    [DataRow("28.prosince", "7.listopadu")]
+    [DataRow("Dec 28", "Nov 7")]
+    [DataRow("DEC 28", "NOV 7")]
+    [DataRow("28 December 2026", "7 November 2027")]
+    [DataRow("December 28, 2026", "November 7, 2027")]
+    [DataRow("Dec. 28", "Nov. 7")]
+    [DataRow("28 Dec. 2026", "7 Nov. 2027")]
+    [DataRow("28. 12.", "7. 11.")]
+    [DataRow("08.02.", "07.11.")]
+    public void A_date_with_names_or_without_a_year_is_written_as_it_was(string old, string now) =>
+        Assert.AreEqual(now, TextDates.Write(new DateTime(2027, 11, 7), TextDates.In(MarkdownStyle.Of(old))[0].Form));
+
+    [TestMethod] public void A_new_date_of_another_year_says_its_year()
+    {
+        string New(string text, int year) => TextDates.New(MarkdownStyle.Of(text), new DateTime(year, 11, 7), CultureInfo.GetCultureInfo("cs-CZ"));
+        Assert.AreEqual("Nov 7", New("Dec 28", Year));
+        Assert.AreEqual($"Nov 7, {Year + 1}", New("Dec 28", Year + 1));
+        Assert.AreEqual($"7. 11. {Year + 1}", New("28. 12.", Year + 1));
+        Assert.AreEqual("7. listopadu 2027", New("1. 1. 2. prosince 2026, 3.1. a 4.1.".Replace("1. 1. ", "dne "), 2027), "those with a year count first");
+    }
+
+    [TestMethod]
+    [DataRow("28. 12.", MdBlock.Text)]
+    [DataRow("28. 12. party", MdBlock.Text)]
+    [DataRow("28. prosince", MdBlock.Text)]
+    [DataRow("28. prosinec 2026", MdBlock.Text)]
+    [DataRow("1. leden", MdBlock.Number)]
+    [DataRow("28. 12.5 litres", MdBlock.Number)]
+    [DataRow("1. 12. 3. meeting", MdBlock.Number)]
+    [DataRow("40. 5. x", MdBlock.Number)]
+    public void A_line_with_a_date_first_is_no_list(string text, object block) => Assert.AreEqual((MdBlock)block, MarkdownStyle.Of(text)[0].Block);
 
     [TestMethod] public void A_new_date_is_written_as_the_others_of_the_text_are()
     {
