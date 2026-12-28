@@ -55,7 +55,7 @@ internal static class MarkdownTags
         if (start == column || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, column - start - 1) >= 0 || Taken(l, start, column)) return null;
         if (column < to && !char.IsWhiteSpace(l.Text[column])) return null;
         var rest = l.Text[column..to].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        return rest.All(w => w.Length > 1 && w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, l.Text[start..column]) : null;
+        return rest.All(w => w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, l.Text[start..column]) : null;
     }
 
     // What is offered for it: the other tags of the text that begin so and say more.
@@ -66,12 +66,13 @@ internal static class MarkdownTags
     // The tags at the end of a stretch of the line, from the last one back.
     private static void At(MdLine l, int from, int to, List<MdTag> tags)
     {
-        int end = to;
+        int end = to, found = tags.Count;
         while (true)
         {
             while (end > from && char.IsWhiteSpace(l.Text[end - 1])) end--;
             int start = end;
             while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
+            if (tags.Count == found && end - start == 1 && l.Text[start] == '#') { end = start; continue; }      // (a "#" nothing was typed after yet)
             if (end - start < 2 || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, end - start - 1) >= 0 || Taken(l, start, end)) return;
             tags.Add(new(start, end - start, l.Text[start..end]));
             end = start;
