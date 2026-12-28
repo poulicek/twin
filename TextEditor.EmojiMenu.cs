@@ -69,18 +69,21 @@ internal sealed partial class TextEditor
         var item = EmojiMarks.At(Lines(), _box.SelectionStart);      // (null: not where an item's words begin)
         bool lists = EmojiMarks.Lists(Lines(), _box.SelectionStart);
         using var menu = new NativeMenu();
-        using var dot = Dot(Px(16), Theme.P.Text);
-        using var one = Letters(Px(16), Theme.P.Text, "1.");
+        using var bullet = Sign(Px(16), MdCmd.Bullet);
+        using var one = Sign(Px(16), MdCmd.Number);
+        using var add = Glyph(Px(16), "\uE710");
+        using var under = Sign(Px(16), MdCmd.Indent);
+        using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
         if (item != null)
         {
-            menu.Add("New item", () => NewItem(under: false));
-            menu.Add("New sub-item", () => NewItem(under: true));
-            AddSelectBranch(menu);
+            menu.Add("New item", () => NewItem(under: false), icon: add);
+            menu.Add("New sub-item", () => NewItem(under: true), icon: under);
+            AddSelectBranch(menu, select);
             menu.AddSeparator();
         }
         AddInserting(menu);
-        if (lists) AddMarks(menu, item != null, dot, one, none);
+        if (lists) AddMarks(menu, item != null, bullet, one, none);
         _box.Focus();
         // under the button, or under the cursor's line where there is none
         var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
@@ -92,17 +95,20 @@ internal sealed partial class TextEditor
     private void AddInserting(NativeMenu menu)
     {
         bool Takes(MdCmd cmd) => MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) != null;
-        menu.Add("Date…", InsertDate);
-        menu.Add("Table", () => _ = Format(MdCmd.Table), Takes(MdCmd.Table));
-        menu.Add("Horizontal divider\tCtrl+Shift+H", () => _ = Format(MdCmd.Divider), Takes(MdCmd.Divider));
+        using var date = Glyph(Px(16), "\uE787");      // a calendar
+        using var table = Sign(Px(16), MdCmd.Table);
+        using var divider = Sign(Px(16), MdCmd.Divider);
+        menu.Add("Date…", InsertDate, icon: date);
+        menu.Add("Table", () => _ = Format(MdCmd.Table), Takes(MdCmd.Table), icon: table);
+        menu.Add("Horizontal divider\tCtrl+Shift+H", () => _ = Format(MdCmd.Divider), Takes(MdCmd.Divider), icon: divider);
     }
 
     // The bullet, the numbered list, none and the emoji. `item`: the cursor is where an item's words begin, else a line of plain words.
-    private void AddMarks(NativeMenu menu, bool isItem, Bitmap dot, Bitmap one, Bitmap none)
+    private void AddMarks(NativeMenu menu, bool isItem, Bitmap bullet, Bitmap one, Bitmap none)
     {
         void Apply(MdChange? c) { if (Writable && c is { } made) Make(made); }
         menu.AddSeparator();
-        menu.Add("Bullet\tCtrl+Shift+8", () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);
+        menu.Add("Bullet\tCtrl+Shift+8", () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: bullet);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         if (isItem)
         {
@@ -134,13 +140,22 @@ internal sealed partial class TextEditor
         return dot;
     }
 
-    // And those of the numbered list and of none.
-    private static Bitmap Letters(int size, Color color, string letters)
+    // A command's sign as the bar over a selection shows it, and one of Windows' icon font.
+    private static Bitmap Sign(int size, MdCmd cmd)
+    {
+        var (sign, _, icon) = FormatBar.Face(cmd);
+        return icon ? Glyph(size, sign) : Letters(size, Theme.P.Text, sign);
+    }
+
+    private static Bitmap Glyph(int size, string sign) => Letters(size, Theme.P.Text, sign, Ui.Icons);
+
+    // Letters as a picture: of the numbered list, the divider, of none.
+    private static Bitmap Letters(int size, Color color, string letters, string? face = null)
     {
         var one = new Bitmap(size, size);
         using var g = Graphics.FromImage(one);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var font = new Font(Ui.Text, size * 0.75f, GraphicsUnit.Pixel);
+        using var font = new Font(face ?? Ui.Text, size * (face == null ? 0.75f : 0.875f), GraphicsUnit.Pixel);
         using var fill = new SolidBrush(color);
         using var middle = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         g.DrawString(letters, font, fill, new RectangleF(0, 0, size, size), middle);
