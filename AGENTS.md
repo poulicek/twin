@@ -20,6 +20,7 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - **A branch merged into `main` is deleted** right after the merge, as part of it: `git switch --detach` in the worktree that has it checked out, then `git branch -d <branch>` from the `main` checkout (never `-D`: a refusal means it is not merged). Work that goes on in that worktree starts a new branch from `main`. Local branches only; a branch on GitHub is deleted only when asked.
 - **A worktree session that has finished its merge into `main` offers to archive itself**, once, as the last step: the merge is done, the branch deleted, nothing is left uncommitted or running (a test build it started is closed first, or named). Archive only on the user's yes.
 - **All tests run only when the user asks for them**, not before a commit, a test build, a merge or a release (GitHub's build runs them all and publishes nothing when one fails). Run just the tests of what you changed and of the functionality it directly affects (`--filter`). A new test is run with them; do not widen the run to be sure, say what was not run.
+- A test with a window runs on `UiThread` (`tests/UiThread.cs`: `Run`, `Settle` = all that was posted is done, `Until` = for a timer or the background; no fixed waits), one of the text view through `InWindow` (`tests/TextEditorWindow.cs`). Look for a test that can take the new case before adding a window.
 - Commit after each round; push and release only when asked. Nothing personal in the repo (names, employer, local paths).
 
 ## Stack and commands

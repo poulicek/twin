@@ -34,7 +34,7 @@ internal sealed partial class TextEditor
         if ((what & Anew.Strip) != 0) Invalidate(Strip);
     }
 
-    private void Restyle(bool all = false)
+    internal void Restyle(bool all = false)
     {
         if (all) _stops = "";
         if (!_markdown || _styling || !_box.IsHandleCreated) return;

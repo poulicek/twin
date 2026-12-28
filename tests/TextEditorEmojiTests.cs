@@ -1,4 +1,5 @@
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -15,18 +16,13 @@ public partial class TextEditorTests
     }, "a ✅ b 😀 c");
 
     // Ctrl+1 … 9 set an item's emoji; where its words begin the bullet is a button for them, and only there.
-    [TestMethod] public void Emoji_for_an_item_by_key_and_button() => OnItsThread((editor, _) =>
+    [TestMethod] public void Emoji_for_an_item_by_key_and_button() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(500, 307);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
-        box.Focus();
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
         Assert.IsNull(Button(), "an item with words keeps its mark");
         int Empty() => box.Text.IndexOf('\n', box.Text.IndexOf("one", StringComparison.Ordinal) + 4) is var end ? end : 0;
-        box.Select(Empty(), 0); Wait(Task.Delay(50));
+        box.Select(Empty(), 0); Settle();
         var shown = Button();
         Assert.IsNotNull(shown, "at the start of an empty item");
         var words = box.GetPositionFromCharIndex(box.SelectionStart);
@@ -36,17 +32,17 @@ public partial class TextEditorTests
         Assert.IsNotNull(Button(), "behind the emoji");
         Press(editor, Keys.Control | Keys.D2);
         Assert.AreEqual("- one\n- \nplain", box.Text);
-        box.Select(box.TextLength, 0); Wait(Task.Delay(50));
+        box.Select(box.TextLength, 0); Settle();
         Assert.IsNull(Button(), "not in other lines");
         Press(editor, Keys.Control | Keys.Alt | Keys.D2);
         Assert.AreEqual("- one\n- \n## plain", box.Text);
-    }, "- one\n- \nplain", ".md");
+    }, "- one\n- \nplain", new(500, 307));
 
     // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
     [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>
     {
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
         Assert.IsNull(Button());
         bool seen = false;
         // (the menu has its own message loop: looked at and closed from there)
@@ -57,9 +53,9 @@ public partial class TextEditorTests
         close.Stop();
         Assert.IsTrue(seen, "there with the menu");
         Assert.IsNotNull(Button(), "and after it");
-        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); Settle();
         Assert.IsNull(Button(), "the cursor moved away");
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
         Assert.IsNull(Button(), "and back: not by itself");
     }, "- one\n- two");
 
@@ -71,7 +67,7 @@ public partial class TextEditorTests
         var box = editor.Input;
         editor.Size = new Size(500, 307);
         using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
+        window.Controls.Add(editor); window.Show(); Settle();
         int Yellow(string of)
         {
             int at = box.Text.IndexOf(of, StringComparison.Ordinal);
@@ -94,12 +90,8 @@ public partial class TextEditorTests
     }, "a 🟡 words", ".md");
 
     // An item that begins with an emoji has no bullet, and its words, wrapped ones too, begin where those of the other items do.
-    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => OnItsThread((editor, _) =>
+    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => InWindow((editor, box) =>
     {
-        var box = editor.Input;
-        editor.Size = new Size(300, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); Wait(Task.Delay(50));
         int X(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal)).X;
         foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further" }), ("under", new[] { "deep" }) })
             foreach (var other in others) Assert.AreEqual(X(plain), X(other), 1.01, other);
@@ -114,5 +106,5 @@ public partial class TextEditorTests
         box.Select(mark, 2); box.SelectedText = "";
         box.Select(mark, 0); Assert.IsTrue(box.SelectionBullet);
         Assert.AreEqual(X("plain"), X("check"), 1.01);
-    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", ".md");
+    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", new(300, 407), focus: false);
 }

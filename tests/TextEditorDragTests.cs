@@ -1,3 +1,5 @@
+using static Twin.Tests.UiThread;
+
 namespace Twin.Tests;
 
 // An item dragged by its mark in the editor.
@@ -16,8 +18,8 @@ public partial class TextEditorTests
         int row = At(box, "d").Y - At(box, "c").Y;
         nint end = (q.Y + (below ? row - 2 : 1)) << 16 | (At(box, "a").X - 14 * dpi / 96 + across * 28 * dpi / 96) & 0xFFFF;
         SendMessageW(box.Handle, 0x200, 1, end);
-        Wait(Task.Delay(20));
-        if (release) { SendMessageW(box.Handle, 0x202, 0, end); Wait(Task.Delay(30)); }
+        Settle();
+        if (release) { SendMessageW(box.Handle, 0x202, 0, end); Settle(); }
     }
 
     [TestMethod] public void An_item_is_dragged_with_its_branch_in_one_step() => InWindow((editor, box) =>
@@ -50,7 +52,7 @@ public partial class TextEditorTests
         editor.BeginEdit();
         Drag(editor, box, "a", "d", below: true, release: false);
         Key(editor, box, Keys.Escape);
-        SendMessageW(box.Handle, 0x202, 0, 0); Wait(Task.Delay(30));
+        SendMessageW(box.Handle, 0x202, 0, 0); Settle();
         Assert.AreEqual(DragList, box.Text);
         Assert.IsTrue(editor.Edits, "Esc was for the drag");
     }, DragList);
@@ -59,7 +61,7 @@ public partial class TextEditorTests
     [TestMethod] public void An_item_is_dragged_by_the_button_over_its_mark() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
-        box.Select(2, 0); Wait(Task.Delay(30));
+        box.Select(2, 0); Settle();
         var button = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "EmojiButton");
         Assert.IsTrue(button.Visible);
         void Raise(string what, Point p) => typeof(Control).GetMethod(what, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
@@ -69,7 +71,7 @@ public partial class TextEditorTests
         Raise("OnMouseDown", new Point(5, 5));
         Raise("OnMouseMove", to);
         Assert.IsFalse(button.Visible);
-        SendMessageW(box.Handle, 0x202, 0, 0); Wait(Task.Delay(30));
+        SendMessageW(box.Handle, 0x202, 0, 0); Settle();
         Assert.AreEqual("- c\n- d\n- \n  - b\nend", box.Text);
     }, "- \n  - b\n- c\n- d\nend");
 }

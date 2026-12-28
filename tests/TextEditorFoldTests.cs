@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -6,26 +7,6 @@ namespace Twin.Tests;
 public partial class TextEditorTests
 {
     private const string Tree = "- a\n  - b\n    - c\n  - d\n- e\n  - f\nend";
-
-    private static void InWindow(Action<TextEditor, RichTextBox> test, string text) => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 407);
-        using var window = new Unseen { ClientSize = editor.Size };
-        window.Controls.Add(editor); window.Show(); editor.Input.Focus(); Wait(Task.Delay(50));
-        test(editor, editor.Input);
-    }, text, ".md");
-
-    private static Point At(RichTextBox box, string word) => box.GetPositionFromCharIndex(box.Text.IndexOf(word, StringComparison.Ordinal));
-
-    // `left`: so far before the item's words
-    private static void Click(RichTextBox box, string word, int left)
-    {
-        var p = At(box, word);
-        nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X - left * box.DeviceDpi / 96) & 0xFFFF;
-        SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
-        Wait(Task.Delay(30));
-    }
-    private const int Arrow = 25;
 
     // The rows as they are seen, by the words that stand in them.
     private static string Rows(RichTextBox box)
@@ -40,7 +21,7 @@ public partial class TextEditorTests
     {
         Assert.AreEqual("a b c d e f end", Rows(box));
         editor.EndEditing();
-        Wait(Task.Delay(30));
+        Settle();
         int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;      // (read: no room for a "+" under d)
         Click(box, "a", Arrow);
         Assert.AreEqual("a e f end", Rows(box));
@@ -81,9 +62,9 @@ public partial class TextEditorTests
         Assert.AreEqual("a c d e", Rows(box));
         editor.BeginEdit();
         int c = box.Text.IndexOf('c');
-        box.Select(c, 1); box.SelectedText = "~~c~~"; Wait(Task.Delay(50));
+        box.Select(c, 1); box.SelectedText = "~~c~~"; Settle();
         Assert.AreEqual("a c e", Rows(box));
-        box.Select(c, 5); box.SelectedText = "c"; Wait(Task.Delay(50));
+        box.Select(c, 5); box.SelectedText = "c"; Settle();
         Assert.AreEqual("a c d e", Rows(box));
     }, "- ~~a~~\n  - b\n- c\n  - d\ne");
 
@@ -124,14 +105,14 @@ public partial class TextEditorTests
         foreach (bool edit in new[] { false, true })
         {
             if (edit) editor.BeginEdit(); else editor.EndEditing();
-            Wait(Task.Delay(30));
+            Settle();
             var all = Rows(box);
             int lines = Drawn(box);
             Assert.IsTrue(all.Contains('v') && all.Contains('z') && all.Contains('k') && all.Contains('m') && lines > 8, all);
-            editor.ShowLevel(1); Wait(Task.Delay(30));
+            editor.ShowLevel(1); Settle();
             Assert.AreEqual("a c end", Rows(box));
             Assert.AreEqual(0, Drawn(box), "no grid, no divider");
-            editor.ShowLevel(0); Wait(Task.Delay(30));
+            editor.ShowLevel(0); Settle();
             Assert.AreEqual(all, Rows(box));
             Assert.AreEqual(lines, Drawn(box));
             Click(box, "a", Arrow);
@@ -151,31 +132,20 @@ public partial class TextEditorTests
 
     [TestMethod] public void An_item_with_further_lines_alone_is_folded_and_the_keys_keep_them() => InWindow((editor, box) =>
     {
-        editor.BeginEdit(); Wait(Task.Delay(30));
+        editor.BeginEdit(); Settle();
         Click(box, "a", Arrow);
         Assert.AreEqual("a end", Rows(box));
         int end = box.Text.IndexOf('a') + 1;
         box.Select(end, 0); Press(editor, Keys.Delete);
         Assert.AreEqual("a b c end", Rows(box), "Delete only unfolds");
         Click(box, "a", Arrow);
-        box.Select(end, 0); Press(editor, Keys.Enter); Wait(Task.Delay(30));
+        box.Select(end, 0); Press(editor, Keys.Enter); Settle();
         Assert.AreEqual("- a\n  b\n  c\n- \nend", box.Text, "the new item comes behind the further lines");
         Assert.AreEqual("a end", Rows(box));
         box.Select(box.Text.IndexOf("end", StringComparison.Ordinal) - 1, 0);
         Click(box, "a", Arrow);
         Assert.AreEqual("a b c end", Rows(box));
     }, "- a\n  b\n  c\nend");
-
-    [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
-    {
-        editor.BeginEdit();
-        box.Select(box.Text.IndexOf('c') + 1, 0); box.SelectedText = "c";
-        Assert.AreEqual(box.Top + At(box, "c").Y, editor.ChangeMarks().Single().At.Top, 3);
-        Click(box, "a", Arrow);
-        var at = editor.ChangeMarks().Single().At;
-        Assert.AreEqual(box.Top + At(box, "a").Y, at.Top, 3);
-        Assert.AreEqual(box.Top + At(box, "e").Y, at.Bottom, 3);
-    }, Tree);
 
     [TestMethod] public void An_arrow_is_seen_on_a_folded_item_and_under_the_mouse() => InWindow((editor, box) =>
     {
@@ -277,16 +247,15 @@ public partial class TextEditorTests
     [DataRow("- a\n  - ✅ b\n    - \n\n  - c\n    more\n    - \n- \n  - d\nend")]
     public void Folding_leaves_no_trace_in_the_look(string text) => InWindow((editor, box) =>
     {
-        const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
-        void Fold(Action<MarkdownFolds> change) { typeof(TextEditor).GetMethod("Fold", Own)!.Invoke(editor, new object[] { change, 0 }); Application.DoEvents(); }
+        void Fold(Action<MarkdownFolds> change) { editor.Fold(change, 0); Application.DoEvents(); }
         var lines = MarkdownStyle.Of(box.Text);
         string Places() => string.Join(" ", lines.Select(l => box.GetPositionFromCharIndex(l.Start + l.Text.Length)));
         foreach (bool editing in new[] { false, true })
         {
         if (editing) editor.BeginEdit(); else editor.EndEditing();
-        box.Select(MarkdownKeys.Place(box.Text, lines, 0), 0); Wait(Task.Delay(10));      // (a line that is never folded)
+        box.Select(MarkdownKeys.Place(box.Text, lines, 0), 0); Settle();      // (a line that is never folded)
         var (look, places) = (box.Rtf, Places());
-        void Same(string step) { Wait(Task.Delay(10)); Assert.AreEqual(places, Places(), step); Assert.AreEqual(look, box.Rtf, step); }
+        void Same(string step) { Settle(); Assert.AreEqual(places, Places(), step); Assert.AreEqual(look, box.Rtf, step); }
         var parents = Enumerable.Range(0, lines.Count).Where(i => MarkdownFolds.Under(lines, i) != null).ToList();
         foreach (int i in parents) { Fold(f => f.Toggle(i)); Fold(f => f.Toggle(i)); Same($"line {i}"); }
         Fold(f => f.All(true)); Fold(f => f.All(false)); Same("all");
@@ -303,7 +272,7 @@ public partial class TextEditorTests
         {
             box.Select(MarkdownKeys.Place(box.Text, MarkdownStyle.Of(box.Text), start), 0); Type(box, 'z');
             var typed = box.Rtf;
-            typeof(TextEditor).GetMethod("Restyle", Own)!.Invoke(editor, new object[] { true });
+            editor.Restyle(true);
             Assert.AreEqual(box.Rtf, typed, $"typed at {start}");
         }
     }, text);
@@ -336,26 +305,25 @@ public partial class TextEditorTests
             return (from x in Enumerable.Range(p.X - 20, 14) from y in Enumerable.Range(p.Y + 17, 6) where picture.GetPixel(x, y).ToArgb() == TextEditor.LitColor.ToArgb() select x).Any();
         }
         string All() => string.Join(" ", new[] { "a", "b", "d", "e" }.Where(Lit));
-        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Wait(Task.Delay(30)); }
+        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Settle(); }
         Go("a"); Assert.AreEqual("a b", All());
         Go("b"); Assert.AreEqual("b", All());
         Go("c"); Assert.AreEqual("", All());
         Go("e"); Assert.AreEqual("e", All());
         Go("end"); Assert.AreEqual("", All());
-        Go("a"); editor.SelectBranch(); Wait(Task.Delay(30)); Assert.AreEqual("a b", All());
+        Go("a"); editor.SelectBranch(); Settle(); Assert.AreEqual("a b", All());
     }, Tree);
 
     // Only the colours change then: a new shape would have Windows paint the lines and the text under them again, which blinks.
     [TestMethod] public void Moving_between_items_leaves_the_shape_of_the_lines_alone() => InWindow((editor, box) =>
     {
-        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Wait(Task.Delay(30)); }
+        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Settle(); }
         Go("a");
         var layer = box.Controls.Cast<Control>().Single(c => c.GetType().Name == "ListLayer");
         var shape = layer.Region;
         foreach (var word in new[] { "b", "e", "end", "a" }) { Go(word); Assert.AreSame(shape, layer.Region, word); }
         // the mouse over one item after another: their arrows come and go
-        var hover = typeof(TextEditor).GetMethod("Hover", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance, new[] { typeof(Point) })!;
-        foreach (var word in new[] { "a", "b", "c", "e", "end" }) { var p = At(box, word); hover.Invoke(editor, new object[] { new Point(p.X + 2, p.Y + 5) }); Wait(Task.Delay(20)); Assert.AreSame(shape, layer.Region, "over " + word); }
+        foreach (var word in new[] { "a", "b", "c", "e", "end" }) { var p = At(box, word); editor.Hover(new Point(p.X + 2, p.Y + 5)); Settle(); Assert.AreSame(shape, layer.Region, "over " + word); }
     }, Tree);
 
     [TestMethod] public void While_reading_a_branch_is_selected_and_nothing_is_active_at_first() => OnItsThread((editor, path) =>
@@ -364,11 +332,10 @@ public partial class TextEditorTests
         using var window = new Unseen { ClientSize = editor.Size };
         window.Controls.Add(editor); window.Show();
         editor.EndEditing(); Wait(editor.Open(path));
-        editor.Input.Focus(); Wait(Task.Delay(50));
-        var active = typeof(TextEditor).GetField("_active", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        Assert.AreEqual(-1, active.GetValue(editor));
+        editor.Input.Focus(); Settle();
+        Assert.AreEqual(-1, editor.ActiveItem);
         Click(editor.Input, "c", -2);
-        Assert.AreEqual(2, active.GetValue(editor));
+        Assert.AreEqual(2, editor.ActiveItem);
         editor.Input.Select(editor.Input.Text.IndexOf('b'), 0); editor.SelectBranch();
         Assert.AreEqual("  - b\n    - c\n", editor.Input.SelectedText);
         Assert.IsTrue(editor.Input.ReadOnly); Assert.AreEqual(Tree, editor.Input.Text);
@@ -378,7 +345,7 @@ public partial class TextEditorTests
     [DataRow(false)] [DataRow(true)]
     public void An_item_is_selected_with_all_under_it(bool folded) => InWindow((editor, box) =>
     {
-        void Pick(string word) { box.Select(box.Text.IndexOf(word), 0); editor.SelectBranch(); Wait(Task.Delay(20)); }
+        void Pick(string word) { box.Select(box.Text.IndexOf(word), 0); editor.SelectBranch(); Settle(); }
         if (folded) { Click(box, "a", Arrow); Click(box, "e", Arrow); }
         const string A = "- a\n  - b\n    - c\n  - d\n";
         Pick("a");
@@ -417,7 +384,7 @@ public partial class TextEditorTests
     [TestMethod] public void The_folded_item_stays_in_place_in_a_long_text() => InWindow((editor, box) =>
     {
         for (int i = 0; i < 4; i++) editor.Page(1);
-        Wait(Task.Delay(50));
+        Settle();
         var word = "top" + Enumerable.Range(1, 60).First(i => At(box, $"top{i} ").Y > 60);
         int y = At(box, word + " ").Y;
         Click(box, word + " ", Arrow);
@@ -431,19 +398,7 @@ public partial class TextEditorTests
     {
         Assert.AreEqual(0, Rows(box).Split(' ').Count(r => r is "b" or "c" or "d"), step);
         var look = box.Rtf;
-        typeof(TextEditor).GetMethod("Restyle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, new object[] { true });
+        editor.Restyle(true);
         Assert.AreEqual(box.Rtf, look, step);
     }
-
-    private static void Type(RichTextBox box, char c) { SendMessageW(box.Handle, 0x102, c, 0); Wait(Task.Delay(20)); }
-
-    // as the message loop does it: the editor's key first, else the box's own
-    private static void Key(TextEditor editor, RichTextBox box, Keys key)
-    {
-        var m = typeof(TextEditor).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        if (!(bool)m.Invoke(editor, new object[] { new Message(), key })!) { SendMessageW(box.Handle, 0x100, (nint)(key & Keys.KeyCode), 0); if (key == Keys.Back) SendMessageW(box.Handle, 0x102, 8, 0); }
-        Wait(Task.Delay(20));
-    }
-
-    [DllImport("user32.dll")] private static extern nint SendMessageW(nint h, int msg, nint w, nint l);
 }

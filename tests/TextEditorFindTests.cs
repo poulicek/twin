@@ -1,4 +1,5 @@
 using Twin;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -11,7 +12,7 @@ public partial class TextEditorTests
         Assert.AreEqual("three two\nthree\n", editor.Input.Text);
         Wait(editor.Save());
         Assert.AreEqual("three two\r\nthree\r\n", File.ReadAllText(path));
-        typeof(TextEditor).GetMethod("FindKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [Keys.Control | Keys.Z]);      // (with the keys in the bar)
+        editor.FindKey(Keys.Control | Keys.Z);      // (with the keys in the bar)
         Assert.AreEqual("one two\nOne\n", editor.Input.Text);
         Assert.AreEqual(0, editor.Input.SelectionLength, "nothing that came back is selected");
     }, "one two\r\nOne\r\n");

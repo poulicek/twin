@@ -179,6 +179,8 @@ internal sealed partial class TextEditor
         return true;
     }
 
+    internal bool TakesKey(Keys key) { var m = new Message(); return ProcessCmdKey(ref m, key); }      // (for tests)
+
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (_drag != null) { if (keyData == Keys.Escape) CancelItemDrag(); return true; }      // (nothing changes the text under a dragged item)

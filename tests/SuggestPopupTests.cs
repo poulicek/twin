@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
@@ -42,6 +42,4 @@ public class SuggestPopupTests
                 Assert.AreEqual((0, 1), (picked, forgotten), "no × on a row that is always there");
             }
     }
-
-    [DllImport("user32.dll")] private static extern nint SendMessageW(nint h, int message, nint w, nint l);
 }

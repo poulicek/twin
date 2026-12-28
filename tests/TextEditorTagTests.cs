@@ -1,3 +1,5 @@
+using static Twin.Tests.UiThread;
+
 namespace Twin.Tests;
 
 // Tags in the editor: the text filtered by them, what is done beside the unseen lines, and that the file knows nothing of it.
@@ -10,9 +12,7 @@ public partial class TextEditorTests
         void Press(string tag)
         {
             var p = At(box, tag);
-            nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 3 * box.DeviceDpi / 96) & 0xFFFF;
-            SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
-            Wait(Task.Delay(30));
+            UiThread.Click(box, new(p.X + 3 * box.DeviceDpi / 96, p.Y + 9 * box.DeviceDpi / 96));
         }
         CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.TagNames.ToList());
         editor.EndEditing();
@@ -46,7 +46,7 @@ public partial class TextEditorTests
         box.Select(box.Text.IndexOf("#x\nend", StringComparison.Ordinal) + 2, 0);
         Press(editor, Keys.Enter);
         box.SelectedText = "new";
-        Wait(Task.Delay(30));
+        Settle();
         Assert.AreEqual("ax plainx new", Rows(box));
         Assert.AreEqual(Tagged.Replace("plain #x\n", "plain #x\nnew\n"), box.Text);
         Press(editor, Keys.Escape);
@@ -67,7 +67,7 @@ public partial class TextEditorTests
     {
         editor.BeginEdit();
         box.Select(box.TextLength, 0);
-        void Type(string letters) { foreach (char c in letters) { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); } }
+        void Type(string letters) { foreach (char c in letters) { box.SelectedText = c.ToString(); Settle(); } }
         Type(" #");
         CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.Suggested.ToList());
         Press(editor, Keys.Down);
@@ -91,7 +91,7 @@ public partial class TextEditorTests
     {
         editor.BeginEdit();
         int tag = box.Text.IndexOf("#ab", StringComparison.Ordinal);
-        void To(int at) { box.Select(at, 0); Wait(Task.Delay(20)); }
+        void To(int at) { box.Select(at, 0); Settle(); }
         To(tag);
         Assert.AreEqual(0, editor.Suggested.Count, "before the #");
         To(tag + 1);
@@ -100,7 +100,7 @@ public partial class TextEditorTests
         Assert.AreEqual(1, editor.SuggestedRow);
         MouseOverOffer(editor, null);
         Assert.AreEqual(-1, editor.SuggestedRow, "no row stays lit");
-        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse((bool)typeof(TextEditor).GetMethod("SuggestKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [key])!, key.ToString());
+        foreach (var key in new[] { Keys.Down, Keys.Up, Keys.Enter, Keys.Tab }) Assert.IsFalse(editor.SuggestKey(key), key.ToString());
         Press(editor, Keys.Escape);
         Assert.AreEqual(0, editor.Suggested.Count);
         To(tag + 2);
@@ -118,7 +118,7 @@ public partial class TextEditorTests
         var p = At(box, "#ab");
         nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 12 * box.DeviceDpi / 96) & 0xFFFF;
         PostMessageW(box.Handle, 0x202, 0, at); SendMessageW(box.Handle, 0x201, 1, at);
-        Wait(Task.Delay(60));
+        Settle();
         Assert.IsFalse(editor.Filtered);
         Assert.IsTrue(box.SelectionStart > box.Text.IndexOf("#ab", StringComparison.Ordinal) && box.SelectionStart <= box.Text.IndexOf('\n'), box.SelectionStart.ToString());
         CollectionAssert.Contains(editor.Suggested.ToList(), "#abc");
@@ -132,7 +132,7 @@ public partial class TextEditorTests
         editor.Size = new Size(500, 170);
         editor.BeginEdit();
         box.Select(box.TextLength, 0);
-        foreach (char c in "\n\n #") { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); }
+        foreach (char c in "\n\n #") { box.SelectedText = c.ToString(); Settle(); }
         var list = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "TagList");
         Assert.AreEqual(8, editor.Suggested.Count);
         Assert.IsTrue(list.Visible && list.Top >= 0 && list.Bottom <= editor.Height, list.Bounds.ToString());

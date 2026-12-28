@@ -1,3 +1,5 @@
+using static Twin.Tests.UiThread;
+
 namespace Twin.Tests;
 
 // One click left of a paragraph selects it; what is copied of a list item then, and of its words selected alone.
@@ -52,7 +54,7 @@ public partial class TextEditorTests
         Assert.AreEqual("intro\n\n- one\n  more\n", box.SelectedText);
 
         // a folded item dragged over keeps what was under it, however often the mouse moves on it
-        typeof(TextEditor).GetMethod("Fold", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(editor, [(Action<MarkdownFolds>)(f => f.Toggle(2)), 2]);
+        editor.Fold(f => f.Toggle(2), 2);
         editor.SelectParagraphAt(Beside("intro"));
         editor.DragParagraphsTo(Beside("one"));
         editor.DragParagraphsTo(Beside("one"));

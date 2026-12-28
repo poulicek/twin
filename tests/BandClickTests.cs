@@ -2,21 +2,9 @@ using System.Reflection;
 
 namespace Twin.Tests;
 
-// These tests make a real window: they run on a thread of their own in a single-threaded apartment (as WinForms needs; MSTest ignores [STAThread]),
-// with a time limit, so a window that never answers fails the test instead of stopping the whole run. Not beside each other: two windows on two threads would draw
-// the same cached icon, which GDI+ refuses, and the error box WinForms then shows waits for somebody to close it (Twin itself has one such thread).
 [TestClass, DoNotParallelize]
 public class BandClickTests
 {
-    private static void OnUiThread(Action test)
-    {
-        Exception? error = null;
-        var t = new Thread(() => { try { test(); } catch (Exception ex) { error = ex; } }) { IsBackground = true };
-        t.SetApartmentState(ApartmentState.STA); t.Start();
-        if (!t.Join(TimeSpan.FromSeconds(60))) Assert.Fail("The window did not answer within 60 s");
-        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
-    }
-
     private static (Form F, PaneView P) Pane()
     {
         var dir = Path.Combine(Path.GetTempPath(), "bd" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
@@ -29,14 +17,14 @@ public class BandClickTests
         return (f, p);
     }
 
-    [TestMethod] public void A_click_on_the_empty_part_of_the_list_keeps_the_marks() => OnUiThread(() =>
+    [TestMethod] public void A_click_on_the_empty_part_of_the_list_keeps_the_marks() => UiThread.Run(() =>
     {
         var (f, p) = Pane(); using var _ = f;
         p.DebugClick(200, p.Height - 80);      // below the rows: it only activates the panel
         Assert.AreEqual(2, p.Targets().Count);
     });
 
-    [TestMethod] public void Dragging_from_the_empty_part_starts_a_new_band_and_drops_the_old_marks() => OnUiThread(() =>
+    [TestMethod] public void Dragging_from_the_empty_part_starts_a_new_band_and_drops_the_old_marks() => UiThread.Run(() =>
     {
         var (f, p) = Pane(); using var _ = f;
         void Call(string name, MouseEventArgs a) => typeof(PaneView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(p, new object[] { a });

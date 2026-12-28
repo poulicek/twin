@@ -16,7 +16,7 @@ internal sealed partial class TextEditor
 
     private void Hover() => Hover(_box.PointToClient(MousePosition));
 
-    private void Hover(Point p)
+    internal void Hover(Point p)
     {
         HoverPlus(p);
         if (Hovers(p)) PlaceRules();
@@ -113,6 +113,7 @@ internal sealed partial class TextEditor
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)
+    internal int ActiveItem => _active;
     private bool _clicked;        // the text was clicked into: from then on the cursor, unseen while reading, is somewhere the user has put it
 
     private void MarkActive()
@@ -164,7 +165,7 @@ internal sealed partial class TextEditor
     }
 
     // Folds or unfolds; the item `keep` stays where it is seen.
-    private void Fold(Action<MarkdownFolds> change, int keep)
+    internal void Fold(Action<MarkdownFolds> change, int keep)
     {
         if (_filter.On) return;
         FollowHidden(Lines());

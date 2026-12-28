@@ -192,7 +192,7 @@ internal sealed partial class TextEditor
     }
 
     // The keys while the bar has them.
-    private bool FindKey(Keys key)
+    internal bool FindKey(Keys key)
     {
         var f = _find!;
         switch (key)

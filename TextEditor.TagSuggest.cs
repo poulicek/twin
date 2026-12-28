@@ -81,7 +81,7 @@ internal sealed partial class TextEditor
         _suggestCursor = -1;
     }
 
-    private bool SuggestKey(Keys key)
+    internal bool SuggestKey(Keys key)
     {
         // (also brings back a list that Esc or a scroll has taken)
         if (key == (Keys.Control | Keys.Space) && Edits && MarkdownTags.Typing(Lines(), _box.SelectionStart) != null)
