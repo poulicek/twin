@@ -23,12 +23,22 @@ internal sealed class SplitBar : Control
 // division comes back when that is switched off or the view closes, and it is the one that is saved. Pure. Tests: tests/SplitRatioTests.cs.
 internal sealed class SplitRatio(double saved)
 {
-    private const double Least = 0.15, Most = 1 - Least;
+    private const double Share = 0.15, Widest = 0.35;
+    private double _least = Share;      // of a panel: that share of the width, in a narrow window more of it (Room)
+    private double Most => 1 - _least;
     private bool? _left;      // the enlarged panel is the left one; null = none is
 
-    public double Own { get; private set; } = Math.Clamp(saved, Least, Most);
-    public double Now => _left is { } left ? Limit(left) : Own;
-    private static double Limit(bool left) => left ? Most : Least;
+    public double Own { get; private set; } = Math.Clamp(saved, Share, 1 - Share);
+    public double Now => _left is { } left ? Limit(left) : Math.Clamp(Own, _least, Most);
+    private double Limit(bool left) => left ? Most : _least;
+
+    // The width there is to share and the least a panel may have of it, in the same pixels. True = that has changed what is shown.
+    public bool Room(int width, int least)
+    {
+        double before = Now;
+        _least = Math.Clamp((double)least / Math.Max(1, width), Share, Widest);
+        return Now != before;
+    }
 
     // Also when it was dragged that far.
     public bool Enlarged(bool left) => Now == Limit(left);
@@ -36,7 +46,7 @@ internal sealed class SplitRatio(double saved)
     public void Drag(double to)
     {
         _left = null;
-        Own = Math.Clamp(to, Least, Most);
+        Own = Math.Clamp(to, _least, Most);
         if (Math.Abs(Own - 0.5) < 0.012) Own = 0.5;      // sticky centre
     }
 

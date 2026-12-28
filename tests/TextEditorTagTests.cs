@@ -122,6 +122,9 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Filtered);
         Assert.IsTrue(box.SelectionStart > box.Text.IndexOf("#ab", StringComparison.Ordinal) && box.SelectionStart <= box.Text.IndexOf('\n'), box.SelectionStart.ToString());
         CollectionAssert.Contains(editor.Suggested.ToList(), "#abc");
+        Assert.AreEqual(0, editor.SuggestedRow, "the keys are the list's");
+        Press(editor, Keys.Enter);
+        StringAssert.StartsWith(box.Text, "one #abc\n");
     }, "one #ab\ntwo #abc #x");
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(nint window, int message, nint wParam, nint lParam);

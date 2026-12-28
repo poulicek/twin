@@ -38,7 +38,7 @@ internal sealed partial class TextEditor : Control
         _box.SelectionChanged += (_, _) => CursorMoved();
         _box.MouseMove += (_, e) => { if (e.Button == MouseButtons.Left) DragParagraphsTo(e.Y + _box.Top); };
         _box.MouseUp += (_, _) => EndParagraphDrag();
-        _box.Released += () => { EndParagraphDrag(); CursorMoved(); Light(); DropItem(); MenuByClick(); OpenByClick(); DateByClick(); };
+        _box.Released += () => { EndParagraphDrag(); CursorMoved(); SuggestClicked(); Light(); DropItem(); MenuByClick(); OpenByClick(); DateByClick(); };
         _box.MovedHeld += DragItemTo;
         _box.MouseCaptureChanged += (_, _) => { if (_drag != null) BeginInvoke(() => { if (!_box.Capture) CancelItemDrag(); }); };      // (taken away, not let go)
         _box.MovingItem = () => _drag != null;

@@ -21,7 +21,8 @@ internal static class MarkdownSpacing
         {
             if (hidden(item)) continue;
             int last = MarkdownFolds.End(lines, item);
-            while (last > item && (hidden(last) || Empty(lines[last]))) last--;
+            // (a further line of the item still without words is its own: the cursor is there, above the "+")
+            while (last > item && (hidden(last) || Empty(lines[last]) && lines[last].Block != MdBlock.Continuation)) last--;
             adds[last] = item;
         }
         return adds.Select(a => new Plus(a.Value, a.Key)).ToList();

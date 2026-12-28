@@ -79,6 +79,23 @@ public class MarkdownEditTests
         Assert.AreEqual("`[x]`", Done("[x]", MdCmd.Code));
     }
 
+    [TestMethod] public void A_look_is_never_inside_itself()
+    {
+        // inside it: the outer one holds
+        Assert.AreEqual("~~a [b] c~~", Done("~~a [b] c~~", MdCmd.Strike));
+        Assert.AreEqual("**a [b] c**", Done("**a [b] c**", MdCmd.Bold));
+        Assert.AreEqual("**a | c**", Done("**a | c**", MdCmd.Bold));
+        // all of it: taken off
+        Assert.AreEqual("[a b c]", Done("~~[a b c]~~", MdCmd.Strike));
+        Assert.AreEqual("[a b c]", Done("[~~a b c~~]", MdCmd.Strike));
+        Assert.AreEqual("[a b]", Done("**[a** **b]**", MdCmd.Bold));
+        // what overlaps, lies in it or stands beside it becomes one
+        Assert.AreEqual("**[a b c]**", Done("[a **b** c]", MdCmd.Bold));
+        Assert.AreEqual("~~a [b c]~~", Done("~~a [b~~ c]", MdCmd.Strike));
+        Assert.AreEqual("**[a b c]**", Done("[**a** b **c**]", MdCmd.Bold));
+        Assert.AreEqual("**a [b]**", Done("**a** [b]", MdCmd.Bold));
+    }
+
     [TestMethod] public void Several_lines_are_marked_one_by_one_and_keep_their_beginnings()
     {
         Assert.AreEqual("- **[one**\n\n## **two]**", Done("- [one\n\n## two]", MdCmd.Bold));

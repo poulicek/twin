@@ -38,6 +38,20 @@ public partial class TextEditorTests
         Assert.AreEqual("- one\n- \n## plain", box.Text);
     }, "- one\n- \nplain", new(500, 307));
 
+    [TestMethod] public void Ctrl_Down_on_an_empty_item_opens_the_menu() => InWindow((editor, box) =>
+    {
+        int opened = 0;
+        using var close = new System.Windows.Forms.Timer { Interval = 100 };
+        close.Tick += (_, _) => { if (EndMenu()) opened++; };
+        box.Select(box.TextLength, 0); Settle();
+        close.Start();
+        Press(editor, Keys.Control | Keys.Down);
+        close.Stop();
+        Assert.IsTrue(opened > 0);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
+        Assert.IsFalse(editor.TakesKey(Keys.Control | Keys.Down), "an item with words: the box's own key");
+    }, "- one\n- ");
+
     // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
     [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>
     {

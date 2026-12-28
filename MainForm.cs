@@ -404,6 +404,7 @@ internal sealed partial class MainForm : ThemedForm
             return;
         }
         _l.Visible = _r.Visible = _split.Visible = true; _l.Away = _r.Away = false;
+        if (WindowState != FormWindowState.Minimized && _ratio.Room(w - 2 * m - gap, Px(LeastPanel)) && !_glide.Moving) _glide.Jump(_ratio.Now);
         int lw = (int)((w - 2 * m - gap) * _glide.Shown);
         bool moved = Place(_l, m, top, lw, ph);
         moved |= Place(_split, m + lw, top, gap, ph);
@@ -412,6 +413,8 @@ internal sealed partial class MainForm : ThemedForm
         if (moved && Visible) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80 /* RDW_UPDATENOW | RDW_ALLCHILDREN */);
         TellWidths();
     }
+
+    private const int LeastPanel = 220;      // (at 96 DPI) the narrow list beside an enlarged view still shows its names
 
     // The panels have new widths that stay (not those of a glide on its way, nor of a minimized window): a list beside a view may have become narrow or wide.
     private (int Left, int Right) _widths;

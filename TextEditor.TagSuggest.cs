@@ -1,8 +1,8 @@
 namespace Twin;
 
 // TextEditor: with the cursor behind a "#" or in a tag while editing, the text's other tags are offered in a list under it; it never takes the focus. Where
-// that is and what is offered: MarkdownTags. A list that typing opened has the keys: Up / Down, Enter or Tab takes one. One that the cursor only walked
-// into leaves them to the text, so arrows pass through tags; Ctrl+Space or a click takes from it. Esc closes it until the cursor has left that tag.
+// that is and what is offered: MarkdownTags. A list that typing or a click opened has the keys: Up / Down, Enter or Tab takes one. One that the cursor only walked
+// into by the keys leaves them to the text, so arrows pass through tags; Ctrl+Space or a click takes from it. Esc closes it until the cursor has left that tag.
 internal sealed partial class TextEditor
 {
     private TagList? _suggest;
@@ -46,10 +46,12 @@ internal sealed partial class TextEditor
             _suggest.Picked += TakeSuggestion;
             Controls.Add(_suggest);
         }
-        _suggestKeys = typed;
+        // (put there by the mouse: nothing to walk on through, so the keys are the list's, as after typing)
+        bool keys = typed || !_keyed && _clicked;
+        _suggestKeys = keys;
         _suggestFrom = start;
         _suggestAt = _box.PlaceOf(start);
-        _suggest.Set(offered, lit: typed);
+        _suggest.Set(offered, lit: keys);
         var size = _suggest.Wanted();
         // under the line if all of it fits there, else over it if it does, else on the roomier side with as many rows as fit: never cut off
         int under = _box.Top + _suggestAt.Y + Zoomed(22), over = _box.Top + _suggestAt.Y - Px(2);
@@ -61,6 +63,12 @@ internal sealed partial class TextEditor
         _suggest.Show();
         _suggest.BringToFront();
         _suggest.Invalidate();
+    }
+
+    // A click where the cursor already stood moves nothing, but says the same: the list takes the keys.
+    private void SuggestClicked()
+    {
+        if (!_keyed && !_suggestKeys && _suggest is { Items.Count: > 0 }) Suggest(typed: false);
     }
 
     private void SuggestScrolled()

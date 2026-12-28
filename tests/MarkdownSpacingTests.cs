@@ -51,6 +51,9 @@ public class MarkdownSpacingTests
 
     [TestMethod] public void A_table_has_room_of_its_own() => Assert.AreEqual("0", Below("a\n| b | c |\n|---|---|\n| d | e |\nf"));
 
+    [TestMethod] public void The_plus_stands_below_a_further_line_still_without_words() =>
+        Assert.AreEqual(1, MarkdownSpacing.Adds(MarkdownStyle.Of("- a\n  \ntext"), _ => false).Single().Under);
+
     [TestMethod] public void Each_list_and_sub_list_has_a_plus_below_its_last_item()
     {
         static string Adds(string text) => string.Join(" ", MarkdownSpacing.Adds(MarkdownStyle.Of(text), _ => false).Select(p => $"{p.Item},{p.Under}"));

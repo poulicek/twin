@@ -6,6 +6,15 @@ namespace Twin.Tests;
 [TestClass]
 public class SplitRatioTests
 {
+    [TestMethod] public void A_narrow_window_leaves_a_panel_more_than_its_share()
+    {
+        var s = new SplitRatio(0.5);
+        s.Room(1000, 220);
+        s.Toggle(left: false); Assert.AreEqual(0.22, s.Now, 1e-9); Assert.IsTrue(s.Enlarged(false));
+        s.Room(3000, 220); Assert.AreEqual(0.15, s.Now, 1e-9);
+        s.Room(400, 220); Assert.AreEqual(0.35, s.Now, 1e-9, "the view stays the larger one");
+    }
+
     [TestMethod] public void Dragging_stops_at_the_least_width_and_sticks_to_the_centre()
     {
         var s = new SplitRatio(0.3);

@@ -68,6 +68,9 @@ internal static class MarkdownEdit
     private static readonly Regex Prefix = new(@"^(\s*)(#{1,6}[ \t]+|[-*+][ \t]+|" + MarkdownStyle.Dash + @"|" + MarkdownStyle.NotDate + @"\d{1,3}[.)][ \t]+|>[ \t]?)?");
 
     // ---- bold, italic, strikethrough, code ----
+    // A stretch with a look: its words From..To, with its marks Open..Close.
+    private sealed record Span(int Open, int From, int To, int Close);
+
     private const string Marks = "*_~`";
 
     private static MdChange? Mark(string text, int start, int length, string mark)
@@ -77,7 +80,8 @@ internal static class MarkdownEdit
         {
             while (start > 0 && char.IsLetterOrDigit(text[start - 1])) start--;
             while (end < text.Length && char.IsLetterOrDigit(text[end])) end++;
-            if (start == end) return new(start, 0, mark + mark, start + mark.Length, 0);
+            // (no word here: a pair of marks to type into, unless the look is on here already)
+            if (start == end) return Has(text, start, mark) ? null : new(start, 0, mark + mark, start + mark.Length, 0);
         }
         // the words of each line, without the marks and spaces around them
         var cores = new List<(int A, int B)>();
@@ -105,20 +109,59 @@ internal static class MarkdownEdit
             int n = Math.Min(Around(k.A - 1, -1).Count, Around(k.B, 1).Count);
             return mark switch { "*" => n % 2 == 1, "`" => n >= 1, _ => n >= 2 };
         }
-        bool off = cores.All(On);
+
+        // What has this look already: the stretches as they are shown, with where their marks stand.
+        var look = LookOf(mark);
+        var lines = MarkdownStyle.Of(text);
+        List<Span> Spans(int a)
+        {
+            var l = lines[MarkdownStyle.LineIndex(text, a)];
+            var found = new List<Span>();
+            foreach (var r in l.Runs.Where(r => (r.Look & look) != 0))
+            {
+                int from = l.Start + r.Start, to = from + r.Length;
+                int open = l.Runs.Where(m => m.Look == MdLook.Mark && l.Start + m.Start + m.Length == from).Select(m => m.Length).FirstOrDefault();
+                if (open > 0) found.Add(new(from - open, from, to, to + open));
+            }
+            return found;
+        }
+        // nothing but marks and spaces between two places
+        bool Blank(int from, int to) { for (int i = from; i < to; i++) if (!char.IsWhiteSpace(text[i]) && !Marks.Contains(text[i])) return false; return true; }
+
+        var parts = cores.Select(k =>
+        {
+            var spans = Spans(k.A);
+            // (inside a word the marks are no look to Markdown, but they were put by this command)
+            if (!spans.Exists(s => s.From < k.B && s.To > k.A) && On(k)) spans.Add(new(k.A - mark.Length, k.A, k.B, k.B + mark.Length));
+            var around = spans.Find(s => s.From <= k.A && s.To >= k.B);
+            var within = spans.Where(s => s.From < k.B && s.To > k.A).ToList();
+            bool whole = around != null
+                ? Blank(around.From, k.A) && Blank(k.B, around.To)
+                : within.Count > 0 && within.All(s => s.From >= k.A && s.To <= k.B) && Enumerable.Range(k.A, k.B - k.A).All(i =>
+                    char.IsWhiteSpace(text[i]) || Marks.Contains(text[i]) || within.Exists(s => i >= s.From && i < s.To));
+            return (Core: k, Spans: spans, Around: around, Within: within, Whole: whole);
+        }).ToList();
+        bool off = parts.All(p => p.Whole);
 
         var edits = new List<(int At, int Remove, string Insert)>();
         var inner = new List<(int A, int B)>();
-        foreach (var k in cores)
+        void Unmark(Span s) { for (int i = 0; i < mark.Length; i++) { edits.Add((s.From - 1 - i, 1, "")); edits.Add((s.To + i, 1, "")); } }
+        foreach (var p in parts)
         {
-            var (a, b) = k;
-            if (off) foreach (var i in Around(a - 1, -1).Take(mark.Length).Concat(Around(b, 1).Take(mark.Length))) edits.Add((i, 1, ""));
-            else if (!On(k))
+            var (a, b) = p.Core;
+            inner.Add(p.Core);
+            if (off)
             {
-                if (mark != "`") while (a > 0 && text[a - 1] == '`' && b < text.Length && text[b] == '`') { a--; b++; }      // (inside code nothing counts)
-                edits.Add((a, 0, mark)); edits.Add((b, 0, mark));
+                if (p.Around != null) Unmark(p.Around); else p.Within.ForEach(Unmark);
+                continue;
             }
-            inner.Add(k);
+            if (p.Around != null) continue;      // (the look around it holds: never one inside itself)
+            // what has the look and lies in the words, overlaps them or stands right beside them becomes one with them
+            var joined = p.Spans.Where(s => s.Open < b && s.Close > a || s.Close <= a && string.IsNullOrWhiteSpace(text[s.Close..a]) || s.Open >= b && string.IsNullOrWhiteSpace(text[b..s.Open])).ToList();
+            int left = joined.Select(s => s.Open).Append(a).Min(), right = joined.Select(s => s.Close).Append(b).Max();
+            if (mark != "`") while (left > 0 && text[left - 1] == '`' && right < text.Length && text[right] == '`') { left--; right++; }      // (inside code nothing counts)
+            joined.ForEach(Unmark);
+            edits.Add((left, 0, mark)); edits.Add((right, 0, mark));
         }
         if (edits.Count == 0) return null;
         edits.Sort((x, y) => x.At != y.At ? x.At.CompareTo(y.At) : x.Remove.CompareTo(y.Remove));
@@ -131,6 +174,15 @@ internal static class MarkdownEdit
         int selA = Moved(inner[0].A, true), selB = Moved(inner[^1].B, false);
         if (length == 0) return new(lo, hi - lo, s, Math.Clamp(Moved(caret, true), selA, selB), 0);
         return new(lo, hi - lo, s, selA, selB - selA);
+    }
+
+    private static MdLook LookOf(string mark) => mark switch { "**" => MdLook.Bold, "*" => MdLook.Italic, "~~" => MdLook.Strike, _ => MdLook.Code };
+
+    // Is the place inside a stretch with this look?
+    private static bool Has(string text, int at, string mark)
+    {
+        var l = MarkdownStyle.Of(text)[MarkdownStyle.LineIndex(text, at)];
+        return l.Runs.Any(r => (r.Look & LookOf(mark)) != 0 && at - l.Start > r.Start && at - l.Start < r.Start + r.Length);
     }
 
     private static MdChange? Link(string text, int start, int length)
