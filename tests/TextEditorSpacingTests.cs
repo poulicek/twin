@@ -11,10 +11,40 @@ public partial class TextEditorTests
         int plain = Step(box, "bb", "cc"), spaced = Step(box, "aa", "bb");
         Assert.IsTrue(spaced > plain, $"{plain} {spaced}");
         Assert.AreEqual(plain, Step(box, "xx", "yy"), 1, "items have none");
-        Assert.AreEqual(spaced, Step(box, "yy", "ee"), 2, "the end of the list has");
+        Assert.IsTrue(Step(box, "yy", "ee") > spaced + 8, "the end of an edited list has room for the plus");
         editor.EndEditing();
+        Wait(Task.Delay(30));
+        Assert.AreEqual(spaced, Step(box, "yy", "ee"), 2, "the end of the list has");
         Assert.AreEqual(spaced, Step(box, "aa", "bb"), 1, "while reading, too");
     }, "aa\nbb  \ncc\n- xx\n- yy\nee");
+
+    [TestMethod] public void A_click_on_the_plus_adds_an_item_and_puts_the_cursor_in_it() => InWindow((editor, box) =>
+    {
+        Wait(Task.Delay(100));
+        Assert.AreEqual(2, editor.Pluses.Count);
+        var (at, _) = editor.Pluses[0];
+        Assert.IsTrue(at.Top > At(box, "two").Y + 15 && at.Bottom <= At(box, "text").Y, $"between the list and what follows: {at}");
+        var last = editor.Pluses[1].At;
+        Assert.IsTrue(last.Top > At(box, "end").Y + 15 && last.Bottom <= box.ClientSize.Height, $"at the end of the text: {last}");
+        Press(box, new(at.X + at.Width / 2, at.Y + at.Height / 2));
+        Assert.AreEqual("1. one\n2. two\n3. \ntext\n- end", box.Text);
+        Assert.AreEqual(box.Text.IndexOf("3. ", StringComparison.Ordinal) + 3, box.SelectionStart);
+        Wait(Task.Delay(100));
+        last = editor.Pluses[1].At;
+        Press(box, new(last.X + last.Width / 2, last.Y + last.Height / 2));
+        Assert.AreEqual("1. one\n2. two\n3. \ntext\n- end\n- ", box.Text);
+        Assert.AreEqual(box.TextLength, box.SelectionStart);
+        editor.EndEditing();
+        Wait(Task.Delay(100));
+        Assert.AreEqual(0, editor.Pluses.Count, "not while reading");
+    }, "1. one\n2. two\ntext\n- end");
+
+    private static void Press(RichTextBox box, Point p)
+    {
+        nint at = p.Y << 16 | p.X & 0xFFFF;
+        SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
+        Wait(Task.Delay(30));
+    }
 
     [TestMethod] public void A_wrapped_item_has_room_below_and_loses_it_when_it_fits() => InWindow((editor, box) =>
     {

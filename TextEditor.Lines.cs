@@ -45,7 +45,7 @@ internal sealed partial class TextEditor
                 int margin = l.Depth == 3 ? Zoomed(TableMargin) : 0;
                 int above = top.Y + margin - Zoomed(2);
                 // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
-                int under = (more ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 : 2);
+                int under = (more ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 + Space(more ? next - 1 : _lines.Count - 1) : 2);
                 if (under < 0) continue;
                 var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
                 if (bars.Count < 2) continue;
@@ -59,11 +59,12 @@ internal sealed partial class TextEditor
         PlaceList();
         PlaceThumbs();
         PlaceMissing();
-        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count - _missing.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
+        PlacePluses();
+        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count - _missing.Count - _pluses.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
         int n0 = 0;
         foreach (Control line in _box.Controls)
         {
-            if (line == _list || line is ThumbView or MissingMark) continue;
+            if (line == _list || line is ThumbView or MissingMark or PlusMark) continue;
             int i = n0++;
             if (i >= wanted.Count) { line.Visible = false; continue; }
             if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;

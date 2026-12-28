@@ -42,7 +42,7 @@ internal sealed partial class TextEditor : Control
         _box.Pressed = Pressed;
         _box.Margin = InMargin;
         _box.Dragged = () => DraggingParagraphs;
-        _box.Hand = p => PartAt(p) != null || Follows(LinkAt(p));
+        _box.Hand = p => PartAt(p) != null || PlusItemAt(p) != null || Follows(LinkAt(p));
         _pictures.Loaded += ThumbsLoaded;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;

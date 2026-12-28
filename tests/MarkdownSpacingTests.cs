@@ -50,6 +50,17 @@ public class MarkdownSpacingTests
 
     [TestMethod] public void A_table_has_room_of_its_own() => Assert.AreEqual("0", Below("a\n| b | c |\n|---|---|\n| d | e |\nf"));
 
+    [TestMethod] public void Each_list_has_a_plus_below_its_last_item()
+    {
+        static string Adds(string text) => string.Join(" ", MarkdownSpacing.Adds(MarkdownStyle.Of(text), _ => false).Select(p => $"{p.Item},{p.Under}{(p.OnEmpty ? "e" : "")}"));
+        Assert.AreEqual("1,1", Adds("- a\n- b\ntext"));
+        Assert.AreEqual("1,2", Adds("- a\n  - b\n    more\ntext"), "the last item, whatever its level");
+        Assert.AreEqual("0,1e 2,2", Adds("- a\n\n1. b"), "on the empty line behind a list");
+        var lines = MarkdownStyle.Of("- a\n- b");
+        CollectionAssert.AreEqual(new[] { 0, MarkdownSpacing.Add }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: true), "also at the end of the text");
+        CollectionAssert.AreEqual(new[] { 0, 0 }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: false));
+    }
+
     [TestMethod] public void Folded_lines_give_their_room_to_the_item_seen()
     {
         Assert.AreEqual("0,3", Below("- a\n  - b\n  - c\n- d\ntext", foldedFrom: 1, foldedTo: 2));

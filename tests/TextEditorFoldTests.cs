@@ -94,7 +94,7 @@ public partial class TextEditorTests
         Click(box, "y", Arrow);
         Assert.AreEqual("x y", Rows(box));
         int row = At(box, "y").Y - At(box, "x").Y;
-        Assert.IsTrue(box.GetPositionFromCharIndex(box.TextLength).Y - At(box, "y").Y <= row + 2);
+        Assert.IsTrue(box.GetPositionFromCharIndex(box.TextLength).Y - At(box, "y").Y <= row + 2 + MarkdownSpacing.Add * box.DeviceDpi / 96);      // (the room of the "+" is there)
         editor.ToEnd();
         Assert.AreEqual(box.Text.IndexOf('y') + 1, box.SelectionStart);
         box.SelectedText = "!";

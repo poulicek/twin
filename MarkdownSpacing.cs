@@ -3,10 +3,38 @@ namespace Twin;
 // Which lines of the shown Markdown have a little room below: the end of a paragraph (a line that Enter ended, not a hard break of Ctrl+Enter: two spaces
 // or a backslash), and of a list only the end of an item of more than one row (further lines, sub-items: below the last line of its branch; a wrapped
 // line) and of the list itself. Never at an empty line or right before one, in code, or between quoted lines; a table has room of its own. Pure; TextEditor
-// sets the room (TextEditor.Spacing). Tests: tests/MarkdownSpacingTests.cs.
+// sets the room (TextEditor.Spacing). While editing, the room under each list is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
-    public const int Space = 5;      // at 96 DPI and 100 %
+    public const int Space = 5, Add = 20;      // at 96 DPI and 100 %
+
+    // The "+" of a list: a new item like Item (its last one seen); it stands below line Under, or on the empty line Under where one follows the list.
+    public readonly record struct Plus(int Item, int Under, bool OnEmpty);
+
+    public static List<Plus> Adds(List<MdLine> lines, Func<int, bool> hidden)
+    {
+        var adds = new List<Plus>();
+        foreach (int end in ListEnds(lines))
+        {
+            int last = end;
+            while (last > 0 && (hidden(last) || Empty(lines[last]))) last--;
+            int item = last;
+            while (item > 0 && !IsItem(lines[item])) item--;
+            int next = end + 1;
+            while (next < lines.Count && hidden(next)) next++;
+            bool empty = next < lines.Count && Empty(lines[next]);
+            adds.Add(new(item, empty ? next : last, empty));
+        }
+        return adds;
+    }
+
+    // The room below each line, at 96 DPI and 100 %.
+    public static int[] Rooms(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps, bool editing)
+    {
+        var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
+        if (editing) foreach (var plus in Adds(lines, hidden)) if (!plus.OnEmpty) rooms[plus.Under] = Add;
+        return rooms;
+    }
 
     // hidden: the line is folded away; wraps: it takes more than one row.
     public static bool[] Below(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps)
