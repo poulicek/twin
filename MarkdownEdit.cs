@@ -407,7 +407,7 @@ internal static class MarkdownEdit
         var m = Item.Match(lines[owner]);
         string indent = m.Groups[1].Value, own = "";
         if (!under) own = Task(lines[owner][m.Length..]) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? lines[owner][sign.Start..(sign.Start + sign.Length)] + " " : "";
-        else if (MarkdownFolds.Under(kinds, owner) is var (child, _)) (m, owner, indent) = (Item.Match(lines[child]), child, Item.Match(lines[child]).Groups[1].Value);
+        else if (MarkdownFolds.Child(kinds, owner) is var child and >= 0) (m, owner, indent) = (Item.Match(lines[child]), child, Item.Match(lines[child]).Groups[1].Value);
         else indent += new string(' ', m.Groups[2].Length + Math.Max(1, m.Groups[3].Length));
         int item = Owner(lines, MarkdownStyle.LineIndex(text, caret)), last = MarkdownFolds.End(kinds, item);
         int at = MarkdownStyle.Offset(lines, last) + lines[last].Length;

@@ -17,27 +17,43 @@ internal sealed class MarkdownFolds
     public bool Hidden(int line) => HiddenBy(line) >= 0;
     public int HiddenBy(int line) => line >= 0 && line < _by.Length ? _by[line] : -1;
 
-    // The lines under an item: from its first sub-item to the last line of its branch, without the empty ones behind it. Null: it has no sub-items.
+    // The lines under an item: from the first that is nested in it (a sub-item, a table, a block indented under it) to the last line of its branch,
+    // without the empty ones behind it. The words of its own further lines stay. Null: nothing is nested in it.
     public static (int First, int Last)? Under(IReadOnlyList<MdLine> lines, int item)
     {
         if (!IsItem(lines[item])) return null;
-        int first = -1, last = End(lines, item);
-        for (int i = item + 1; i <= last && first < 0; i++) if (IsItem(lines[i])) first = i;
+        int first = -1, last = End(lines, item), indent = Indent(lines[item]);
+        for (int i = item + 1; i <= last && first < 0; i++) if (IsItem(lines[i]) || lines[i].In > 0 || Block(lines[i], indent)) first = i;
         return first < 0 ? null : (first, last);
+    }
+
+    // The first item under an item (-1: none).
+    public static int Child(IReadOnlyList<MdLine> lines, int item)
+    {
+        for (int i = item + 1, last = End(lines, item); i <= last; i++) if (IsItem(lines[i])) return i;
+        return -1;
     }
 
     // The last line that belongs to an item: its own further lines and all under it.
     public static int End(IReadOnlyList<MdLine> lines, int item)
     {
-        int last = item;
+        int last = item, indent = Indent(lines[item]);
+        bool fenced = false;      // inside a block of code that is nested: all of it belongs, however it is indented
         for (int i = item + 1; i < lines.Count; i++)
         {
             var l = lines[i];
-            if (IsItem(l) ? l.Depth > lines[item].Depth : l.Block == MdBlock.Continuation || l.In > 0) last = i;
+            if (fenced) { last = i; fenced = l.Block != MdBlock.Fence; }
+            else if (IsItem(l) ? l.Depth > lines[item].Depth : l.Block == MdBlock.Continuation || l.In > 0) last = i;
+            else if (Block(l, indent)) { last = i; fenced = l.Block == MdBlock.Fence; }
             else if (l.Text.Trim().Length > 0) break;
         }
         return last;
     }
+
+    private static int Indent(MdLine l) => l.Text.Length - l.Text.TrimStart().Length;
+
+    // Code, a quote, a divider or a comment set in under an item (Markdown gives them no level of their own).
+    private static bool Block(MdLine l, int item) => l.Block is MdBlock.Fence or MdBlock.Quote or MdBlock.Rule or MdBlock.Comment && Indent(l) >= 2 && Indent(l) > item;
 
     private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
 

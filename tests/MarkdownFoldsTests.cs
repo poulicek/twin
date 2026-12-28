@@ -140,6 +140,15 @@ public class MarkdownFoldsTests
     [DataRow(-1, -1, 2)]
     public void The_wheel_steps_one_level_a_notch(int shown, int by, int? level) => Assert.AreEqual(level, OutlineBar.Step(OutlineBar.Cells(3), shown, by));
 
+    [TestMethod]
+    [DataRow("- a\n  | t |\n  |---|\n- b", "1 2")]
+    [DataRow("- a\n  more\n  | t |\n  - c\nend", "2 3")]
+    [DataRow("- a\n  ```\nx\n\n  ```\nend", "1 2 3 4")]
+    [DataRow("- a\n  > q\n  ---\n- b", "1 2")]
+    [DataRow("- a\n> q", "")]
+    [DataRow("- a\n  more", "")]
+    public void What_is_nested_in_an_item_is_folded_with_it(string text, string hidden) => Assert.AreEqual(hidden, Hidden(On(text, 0)));
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

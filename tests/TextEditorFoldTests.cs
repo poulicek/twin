@@ -113,6 +113,41 @@ public partial class TextEditorTests
         finally { TextEditor.Animates = was; }
     }, Tree);
 
+    private const string Nested = "- a\n\n  | t | u |\n  |---|---|\n  | v | w |\n  - b\n- c\n  - d\n    | x | y |\n    |---|---|\n    | z | q |\n  ```\nk\n  ```\n  > m\n  ---\nend";
+
+    // What is drawn over the box: the grid lines and dividers that are seen.
+    private static int Drawn(RichTextBox box) => box.Controls.Cast<Control>().Count(c => c.GetType() == typeof(Control) && c.Visible);
+
+    [TestMethod] public void Tables_and_other_blocks_in_an_item_are_folded_with_it() => InWindow((editor, box) =>
+    {
+        foreach (bool edit in new[] { false, true })
+        {
+            if (edit) editor.BeginEdit(); else editor.EndEditing();
+            Wait(Task.Delay(30));
+            var all = Rows(box);
+            int lines = Drawn(box);
+            Assert.IsTrue(all.Contains('v') && all.Contains('z') && all.Contains('k') && all.Contains('m') && lines > 8, all);
+            editor.ShowLevel(1); Wait(Task.Delay(30));
+            Assert.AreEqual("a c end", Rows(box));
+            Assert.AreEqual(0, Drawn(box), "no grid, no divider");
+            editor.ShowLevel(0); Wait(Task.Delay(30));
+            Assert.AreEqual(all, Rows(box));
+            Assert.AreEqual(lines, Drawn(box));
+            Click(box, "a", Arrow);
+            Assert.IsFalse(Rows(box).Contains('v'), Rows(box));
+            Click(box, "a", Arrow);
+        }
+    }, Nested);
+
+    [TestMethod] public void A_table_is_enough_to_fold_an_item_and_a_struck_one_folds_it() => InWindow((editor, box) =>
+    {
+        Assert.AreEqual("a e x z", Rows(box), "the struck one folded by itself");
+        editor.BeginEdit();
+        Click(box, "e", Arrow);
+        Assert.AreEqual("a e", Rows(box));
+        Assert.AreEqual(0, Drawn(box));
+    }, "- ~~a~~\n  | t | u |\n  |---|---|\n  | v | w |\n- e\n  | x |\n  |---|\n  | z |");
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
