@@ -107,7 +107,7 @@ internal sealed partial class TextEditor
         }
 
         private int Px(float v) => (int)Math.Round(v * DeviceDpi / 96f);
-        private int RowHeight => Px(24);
+        private int RowHeight => Px(MenuLook.Row);
 
         public void Set(IReadOnlyList<string> items)
         {
@@ -119,16 +119,16 @@ internal sealed partial class TextEditor
 
         public Size Wanted()
         {
-            using var font = Ui.Font(Px(13));
-            int wide = Items.Max(t => TextRenderer.MeasureText(t, font, Size.Empty, TextFormatFlags.NoPrefix).Width) + Px(20);
-            return new(Math.Clamp(wide, Px(140), Px(320)), Math.Min(Most, Items.Count) * RowHeight + Px(8));
+            using var font = MenuFont();
+            int wide = Items.Max(t => TextRenderer.MeasureText(t, font, Size.Empty, TextFormatFlags.NoPrefix).Width) + Px(MenuLook.TextAt + 40);
+            return new(Math.Clamp(wide, Px(140), Px(320)), Math.Min(Most, Items.Count) * RowHeight + 2 * Px(MenuLook.Pad));
         }
 
         // The height with whole rows that fits into `room` (one row at least).
         public int Fit(int room)
         {
-            _rows = Math.Clamp((room - Px(8)) / RowHeight, 1, Math.Max(1, Math.Min(Most, Items.Count)));
-            return _rows * RowHeight + Px(8);
+            _rows = Math.Clamp((room - 2 * Px(MenuLook.Pad)) / RowHeight, 1, Math.Max(1, Math.Min(Most, Items.Count)));
+            return _rows * RowHeight + 2 * Px(MenuLook.Pad);
         }
 
         public void Move(int by)
@@ -138,23 +138,22 @@ internal sealed partial class TextEditor
             Invalidate();
         }
 
+        private Font MenuFont() => new(SystemFonts.MenuFont!.FontFamily, Px(MenuLook.Font), GraphicsUnit.Pixel);
+
         protected override void OnPaint(PaintEventArgs e)
         {
-            var g = e.Graphics; var p = Twin.Theme.P;
-            g.Clear(p.Dialog);
-            using var font = Ui.Font(Px(13));
+            var g = e.Graphics;
+            MenuLook.Frame(g, ClientRectangle, Twin.Theme.P.Back, Px(8));
+            using var font = MenuFont();
             for (int i = _first; i < Math.Min(Items.Count, _first + _rows); i++)
             {
-                var row = new Rectangle(Px(4), Px(4) + (i - _first) * RowHeight, Width - Px(8), RowHeight);
-                if (i == Selected) Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Accent, 0.3), row, Px(4));
-                TextRenderer.DrawText(g, Items[i], font, Rectangle.FromLTRB(row.Left + Px(6), row.Top, row.Right, row.Bottom), p.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                var row = new Rectangle(Px(MenuLook.Side), Px(MenuLook.Pad) + (i - _first) * RowHeight, Width - 2 * Px(MenuLook.Side), RowHeight);
+                if (i == Selected) Gfx.FillRound(g, MenuLook.Lit, row, Px(4));
+                TextRenderer.DrawText(g, Items[i], font, Rectangle.FromLTRB(Px(MenuLook.TextAt), row.Top, row.Right, row.Bottom), MenuLook.Text, TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
-            using var edge = new SolidBrush(Twin.Theme.Blend(p.Stroke, p.Text, 0.14));
-            int thin = Math.Max(1, Px(1));
-            g.FillRectangles(edge, new Rectangle[] { new(0, 0, Width, thin), new(0, Height - thin, Width, thin), new(0, 0, thin, Height), new(Width - thin, 0, thin, Height) });
         }
 
-        private int RowAt(Point p) => p.Y < Px(4) ? -1 : _first + (p.Y - Px(4)) / RowHeight is var i && i < Math.Min(Items.Count, _first + _rows) ? i : -1;
+        private int RowAt(Point p) => p.Y < Px(MenuLook.Pad) ? -1 : _first + (p.Y - Px(MenuLook.Pad)) / RowHeight is var i && i < Math.Min(Items.Count, _first + _rows) ? i : -1;
 
         protected override void OnMouseMove(MouseEventArgs e)
         {

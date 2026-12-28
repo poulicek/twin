@@ -92,6 +92,25 @@ internal static class Gfx
     public const TextFormatFlags Cell = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
 }
 
+// The look of the system's popup menus (NativeMenu draws itself), for popups of our own that offer a list: colours and sizes as measured on Windows 11.
+internal static class MenuLook
+{
+    public const int Row = 22, Pad = 3, Side = 6, TextAt = 38, Font = 12;      // at 96 DPI; Side: of the lit row; TextAt: behind the check marks' gutter
+
+    public static Color Back => Theme.Dark ? Color.FromArgb(0x2C, 0x2C, 0x2C) : Color.FromArgb(0xF9, 0xF9, 0xF9);
+    public static Color Lit => Theme.Dark ? Color.FromArgb(0x35, 0x35, 0x35) : Color.FromArgb(0xF0, 0xF0, 0xF0);
+    public static Color Edge => Theme.Dark ? Color.FromArgb(0x80, 0x80, 0x80) : Color.FromArgb(0xE5, 0xE5, 0xE5);
+    public static Color Text => Theme.Dark ? Color.White : Color.Black;
+
+    // The popup's ground and frame, with rounded corners over `around`.
+    public static void Frame(Graphics g, Rectangle all, Color around, int radius)
+    {
+        using (var b = new SolidBrush(around)) g.FillRectangle(b, all);
+        Gfx.FillRound(g, Back, all, radius);
+        Gfx.StrokeRound(g, Edge, all, radius);
+    }
+}
+
 // Dark / light palettes. Mode "auto" follows the Windows apps theme; "dark" / "light" force it.
 internal static class Theme
 {
