@@ -41,6 +41,7 @@ internal sealed partial class TextEditor
         var lines = Lines();
         _marks.Follow(_linesOf);
         _folds.Follow(lines);
+        Outline();
         PlanThumbs(lines);
         int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) Reveal(_showing);
@@ -62,7 +63,7 @@ internal sealed partial class TextEditor
         }
         bool was = _looks.Count - tail > head && _looks[^(tail + 1)].StartsWith('-');      // (the last of them was folded)
         _looks = keys; _revealed = reveal; _opened = opened;
-        _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
+        _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal && !_folds.Hidden(i)).Select(l => l.Start).ToList();
         if (head >= keys.Count - tail) return;
         // a selection beside hidden text is widened over it by the box: folded lines are painted with what follows, shown first and hidden last, and the
         // first line seen behind lines that are or were folded is painted, too (its unseen beginning is shown with them)

@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Find, Edit, Pdf, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn }
+    private enum ViewButton { None, Close, Find, Edit, Pdf, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn, Level }
     private Rectangle _rClose, _rFind, _rEdit, _rPdf;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
@@ -215,10 +215,11 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) PlaceText();
-            DrawTextFoot(g, p, DrawZoom(g, p, room), _editor?.Status ?? "", _editor?.CanDiscard == true);
+            DrawTextFoot(g, p, DrawLevels(g, p, DrawZoom(g, p, room)), _editor?.Status ?? "", _editor?.CanDiscard == true);
             return true;
         }
         _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;
+        _levelCells.Clear();
         bool local = !OnlinePath.Is(path), media = it != null && Media.Is(it), sized = local && media && it!.Width > 0;      // (a document has no size in pixels)
         if (sized) TextRenderer.DrawText(g, $"{it!.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         _picFit = Size.Empty;
@@ -336,7 +337,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : LevelAt(at) >= 0 ? ViewButton.Level : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -353,6 +354,7 @@ internal sealed partial class PaneView
             case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Open: _of!.Open(_of.Current); return true;
             case ViewButton.ZoomOut or ViewButton.ZoomIn or ViewButton.ZoomReset: ClickZoom(b); break;
+            case ViewButton.Level: ClickLevel(at); break;
             default: return false;
         }
         HoverView(at);      // (at an end, or at 100%, it is no button any more)
@@ -363,8 +365,9 @@ internal sealed partial class PaneView
     private void HoverView(Point at)
     {
         var on = ViewButtonAt(at);
-        if (on == _hoverView) return;
-        _hoverView = on;
+        int level = LevelAt(at);
+        if (on == _hoverView && level == _hoverLevel) return;
+        (_hoverView, _hoverLevel) = (on, level);
         _tipText = on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
@@ -377,6 +380,7 @@ internal sealed partial class PaneView
             ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
             ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
             ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",
+            ViewButton.Level => OutlineBar.Tip(level),
             _ => "",
         };
         _tip.Hide(this); _tip.SetToolTip(this, _tipText.Length > 0 ? _tipText : null);

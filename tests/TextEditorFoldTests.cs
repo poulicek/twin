@@ -56,6 +56,98 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tree);
 
+    [TestMethod] public void A_level_is_shown_by_its_key_while_reading_and_editing() => InWindow((editor, box) =>
+    {
+        int told = 0;
+        editor.StatusChanged += () => told++;
+        Assert.AreEqual(3, editor.OutlineLevels);
+        editor.EndEditing();
+        editor.ShowLevel(1);
+        Assert.AreEqual("a e end", Rows(box));
+        Assert.AreEqual(1, editor.ShownLevel);
+        Assert.IsTrue(told > 0, "the host draws the buttons anew");
+        editor.BeginEdit();
+        editor.ShowLevel(2);
+        Assert.AreEqual("a b d e f end", Rows(box));
+        editor.ShowLevel(0);
+        Assert.AreEqual("a b c d e f end", Rows(box));
+        Assert.AreEqual(Tree, box.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
+    }, Tree);
+
+    [TestMethod] public void Struck_items_are_folded_on_opening_and_when_struck() => InWindow((editor, box) =>
+    {
+        Assert.AreEqual("a c d e", Rows(box));
+        editor.BeginEdit();
+        int c = box.Text.IndexOf('c');
+        box.Select(c, 1); box.SelectedText = "~~c~~"; Wait(Task.Delay(50));
+        Assert.AreEqual("a c e", Rows(box));
+        box.Select(c, 5); box.SelectedText = "c"; Wait(Task.Delay(50));
+        Assert.AreEqual("a c d e", Rows(box));
+    }, "- ~~a~~\n  - b\n- c\n  - d\ne");
+
+    [TestMethod] public void A_fold_is_seen_to_move_but_is_done_at_once() => InWindow((editor, box) =>
+    {
+        var was = TextEditor.Animates;
+        TextEditor.Animates = () => true;
+        try
+        {
+            bool Moving() => editor.Controls.Cast<Control>().Any(c => c.GetType().Name == "GlideLayer");
+            editor.ShowLevel(1);
+            Assert.IsTrue(Moving());
+            Assert.AreEqual("a e end", Rows(box), "folded already");
+            Wait(Task.Delay(400));
+            Assert.IsFalse(Moving(), "over");
+            editor.ShowLevel(0);
+            Click(box, "a", Arrow);      // during the movement: it acts on the text as it is
+            Assert.AreEqual("a e f end", Rows(box));
+            Wait(Task.Delay(400));
+            editor.BeginEdit();
+            editor.ShowLevel(1);
+            box.Select(box.TextLength, 0); box.SelectedText = "!";
+            Assert.IsFalse(Moving(), "typing takes it away");
+            TextEditor.Animates = () => false;
+            editor.ShowLevel(0);
+            Assert.IsFalse(Moving(), "animations off");
+        }
+        finally { TextEditor.Animates = was; }
+    }, Tree);
+
+    private const string Nested = "- a\n\n  | t | u |\n  |---|---|\n  | v | w |\n  - b\n- c\n  - d\n    | x | y |\n    |---|---|\n    | z | q |\n  ```\nk\n  ```\n  > m\n  ---\nend";
+
+    // What is drawn over the box: the grid lines and dividers that are seen.
+    private static int Drawn(RichTextBox box) => box.Controls.Cast<Control>().Count(c => c.GetType() == typeof(Control) && c.Visible);
+
+    [TestMethod] public void Tables_and_other_blocks_in_an_item_are_folded_with_it() => InWindow((editor, box) =>
+    {
+        foreach (bool edit in new[] { false, true })
+        {
+            if (edit) editor.BeginEdit(); else editor.EndEditing();
+            Wait(Task.Delay(30));
+            var all = Rows(box);
+            int lines = Drawn(box);
+            Assert.IsTrue(all.Contains('v') && all.Contains('z') && all.Contains('k') && all.Contains('m') && lines > 8, all);
+            editor.ShowLevel(1); Wait(Task.Delay(30));
+            Assert.AreEqual("a c end", Rows(box));
+            Assert.AreEqual(0, Drawn(box), "no grid, no divider");
+            editor.ShowLevel(0); Wait(Task.Delay(30));
+            Assert.AreEqual(all, Rows(box));
+            Assert.AreEqual(lines, Drawn(box));
+            Click(box, "a", Arrow);
+            Assert.IsFalse(Rows(box).Contains('v'), Rows(box));
+            Click(box, "a", Arrow);
+        }
+    }, Nested);
+
+    [TestMethod] public void A_table_is_enough_to_fold_an_item_and_a_struck_one_folds_it() => InWindow((editor, box) =>
+    {
+        Assert.AreEqual("a e x z", Rows(box), "the struck one folded by itself");
+        editor.BeginEdit();
+        Click(box, "e", Arrow);
+        Assert.AreEqual("a e", Rows(box));
+        Assert.AreEqual(0, Drawn(box));
+    }, "- ~~a~~\n  | t | u |\n  |---|---|\n  | v | w |\n- e\n  | x |\n  |---|\n  | z |");
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();

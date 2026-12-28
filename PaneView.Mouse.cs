@@ -146,7 +146,7 @@ internal sealed partial class PaneView
     {
         base.OnMouseUp(e);
         _editor?.EndParagraphDrag();
-        _dragItem = null; _push = null;
+        _dragItem = null; _push = null; _levelDrag = false;
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && e.Y >= RowsTop)
@@ -244,6 +244,11 @@ internal sealed partial class PaneView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (_levelDrag)
+        {
+            if (e.Button != MouseButtons.Left || _of == null) _levelDrag = false;
+            else { DragLevels(e.Location); return; }
+        }
         if (_push is { } from && _of != null)
         {
             if (e.Button != MouseButtons.Left) _push = null;
@@ -304,7 +309,7 @@ internal sealed partial class PaneView
         base.OnMouseWheel(e);
         if (_of != null)
         {
-            ViewWheel(e);
+            if (!LevelWheel(e.Location, e.Delta)) ViewWheel(e);
             return;
         }
         if (Tiles) { TileWheel(e); return; }

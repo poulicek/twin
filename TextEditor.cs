@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
 // and Markdown files are both formatted as Markdown (TextFile.IsMarkdown, TextEditor.Look); anything else would be shown as it is. It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
-// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the marks of changed lines: TextEditor.Changes, the size of the text: TextEditor.Zoom, links: TextEditor.Links, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the marks of changed lines: TextEditor.Changes, the size of the text: TextEditor.Zoom, links: TextEditor.Links, folding seen to move: TextEditor.Glide, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -70,7 +70,7 @@ internal sealed partial class TextEditor : Control
         Theme.Changed += Colors;
     }
 
-    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _linkedFiles?.Forget(); StopScroll(); CancelItemDrag(); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { Theme.Changed -= Colors; SpellingChanged -= Spell; _pictures.Loaded -= ThumbsLoaded; _pictures.OnScreen(this, []); _linkedFiles?.Forget(); StopScroll(); CancelItemDrag(); StopGlide(); _auto.Dispose(); _look.Dispose(); } base.Dispose(disposing); }
 
     // The cursor is kept out of the unseen beginning of a list item, and its line shows its marks. Not while the mouse button is held: that would
     // break what is being selected.
@@ -175,6 +175,7 @@ internal sealed partial class TextEditor : Control
     private void Fill(string text)
     {
         CancelItemDrag();
+        StopGlide();
         During(Own.Filling, () =>
         {
         _box.Prepare(Four());
@@ -215,6 +216,7 @@ internal sealed partial class TextEditor : Control
     {
         if (_filling || _styling || _doc == null) return;
         if (_box.Text == _seen) return;      // (a new font or colour is no typing)
+        StopGlide();
         var before = _seen;
         _seen = _box.Text;
         _doc.Edit(Source(_seen));

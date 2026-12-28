@@ -39,6 +39,18 @@ public partial class TextEditorTests
         finally { TextEditor.Pictures = was; File.Delete(Path.Combine(dir, "twin-test.png")); if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); }
     }
 
+    [TestMethod] public void Pictures_and_marks_under_a_folded_item_are_not_seen() => WithMedia((editor, _) =>
+    {
+        Assert.AreEqual(1, editor.ThumbsShown.Count(t => !t.Seen.IsEmpty));
+        editor.ShowLevel(1); Wait(Task.Delay(30));
+        Assert.AreEqual(0, editor.ThumbsShown.Count);
+        Assert.AreEqual(0, editor.MissingShown.Count);
+        Assert.IsFalse(editor.Input.Controls.Cast<Control>().Any(c => c.GetType().Name is "ThumbView" or "MissingMark" && c.Visible));
+        editor.ShowLevel(0); Wait(Task.Delay(100));
+        Assert.AreEqual(1, editor.ThumbsShown.Count(t => !t.Seen.IsEmpty));
+        Assert.AreEqual(1, editor.MissingShown.Count);
+    }, $"- a\n  - {Pic}\n  - [gone](no-such-file.md)\nend");
+
     private static Point On(TextEditor e, string word) { var p = e.Input.GetPositionFromCharIndex(e.Input.Text.IndexOf(word, StringComparison.Ordinal) + 1); return new(p.X + 2, p.Y + 8); }
 
     private const string PicFile = "Attachments/twin-test.png", Pic = $"[pic]({PicFile})";
