@@ -25,7 +25,7 @@ internal sealed partial class TextEditor
             foreach (var plus in MarkdownSpacing.Adds(_lines, _folds.Hidden))
             {
                 var item = _lines[plus.Item];
-                int size = Zoomed(14), start = _box.PlaceOf(_lines[plus.Under].Start).Y;
+                int size = Zoomed(20), start = _box.PlaceOf(_lines[plus.Under].Start).Y;
                 if (start > _box.ClientSize.Height) break;
                 int middle = start + Zoomed(9);
                 if (!plus.OnEmpty)
@@ -50,8 +50,14 @@ internal sealed partial class TextEditor
     private int? PlusItemAt(Point p)
     {
         foreach (var (at, item) in _plusAt)
-            if (Rectangle.Inflate(at, Zoomed(3), Zoomed(2)).Contains(p)) return item;
+            if (at.Contains(p)) return item;
         return null;
+    }
+
+    // (the box has the mouse: it says which one is under it)
+    private void HoverPlus(Point p)
+    {
+        foreach (var mark in _pluses) mark.Hot = mark.Visible && mark.Bounds.Contains(p);
     }
 
     // A click on a "+": the next item of that level, the cursor where its words begin.
@@ -64,19 +70,39 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    // Disabled, as the other things drawn over the box, so that the box gets the mouse.
+    // Where the lines of the "+" lie in a square: two of one length and thickness, both exactly in its middle.
+    internal static (Rectangle Across, Rectangle Down) PlusLines(int size)
+    {
+        int thick = Math.Max(1, size / 12), arm = size / 2;
+        // (what is left of the square goes half to each side only when it is even)
+        if ((size - thick) % 2 != 0) thick++;
+        if ((size - arm) % 2 != 0) arm++;
+        int near = (size - arm) / 2, middle = (size - thick) / 2;
+        return (new(near, middle, arm, thick), new(middle, near, thick, arm));
+    }
+
+    // A button as that of the cursor's item (EmojiButton). Disabled, as the other things drawn over the box, so that the box gets the mouse.
     private sealed class PlusMark : Control
     {
+        private bool _hot;
+        public bool Hot { get => _hot; set { if (_hot == value) return; _hot = value; Invalidate(); } }
+
         public PlusMark() => SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.Opaque, true);
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            var p = Twin.Theme.P;
-            e.Graphics.Clear(p.Back);
-            int thick = Math.Max(1, Width / 10), arm = Width * 3 / 4;
-            using var ink = new SolidBrush(p.Dim);
-            e.Graphics.FillRectangle(ink, (Width - arm) / 2, (Height - thick) / 2, arm, thick);
-            e.Graphics.FillRectangle(ink, (Width - thick) / 2, (Height - arm) / 2, thick, arm);
+            var g = e.Graphics; var p = Twin.Theme.P;
+            int radius = (int)Math.Round(5 * DeviceDpi / 96f);
+            g.Clear(p.Back);
+            var all = new Rectangle(0, 0, Width - 1, Height - 1);
+            Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _hot ? 0.14 : 0.05), all, radius);
+            Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, radius);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Default;
+            var (across, down) = PlusLines(Width);
+            using var ink = new SolidBrush(p.Text);
+            g.FillRectangle(ink, across);
+            g.FillRectangle(ink, down);
         }
     }
 }

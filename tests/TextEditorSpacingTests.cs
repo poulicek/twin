@@ -39,6 +39,17 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.Pluses.Count, "not while reading");
     }, "1. one\n2. two\ntext\n- end");
 
+    [TestMethod] public void The_lines_of_the_plus_are_alike_and_in_the_middle()
+    {
+        for (int size = 10; size <= 80; size++)
+        {
+            var (across, down) = TextEditor.PlusLines(size);
+            Assert.AreEqual((across.Width, across.Height), (down.Height, down.Width), $"{size}");
+            Assert.AreEqual(across.Left, size - across.Right, $"{size}"); Assert.AreEqual(down.Left, size - down.Right, $"{size}");
+            Assert.AreEqual(across.Top, size - across.Bottom, $"{size}"); Assert.AreEqual(down.Top, size - down.Bottom, $"{size}");
+        }
+    }
+
     private static void Press(RichTextBox box, Point p)
     {
         nint at = p.Y << 16 | p.X & 0xFFFF;

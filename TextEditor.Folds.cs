@@ -18,6 +18,7 @@ internal sealed partial class TextEditor
 
     private void Hover(Point p)
     {
+        HoverPlus(p);
         if (Hovers(p)) PlaceRules();
     }
 
