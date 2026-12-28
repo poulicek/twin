@@ -91,7 +91,7 @@ public partial class TextEditorTests
         To(tag + 2);
         Assert.AreEqual(0, editor.Suggested.Count, "closed while in that tag");
         To(0); To(tag + 2);
-        CollectionAssert.AreEqual(new[] { "#abc" }, editor.Suggested.ToList());
+        CollectionAssert.AreEqual(new[] { "#abc", "#x" }, editor.Suggested.ToList());
         Press(editor, Keys.Control | Keys.Space);
         Press(editor, Keys.Enter);
         Assert.AreEqual("one #abc\ntwo #abc #x", box.Text);
@@ -110,6 +110,20 @@ public partial class TextEditorTests
     }, "one #ab\ntwo #abc #x");
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool PostMessageW(nint window, int message, nint wParam, nint lParam);
+
+    [TestMethod] public void A_cursor_anywhere_in_a_tag_is_offered_all_the_others() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        int tag = box.Text.IndexOf("#home", StringComparison.Ordinal);
+        for (int at = tag + 1; at <= tag + "#home".Length; at++)
+        {
+            box.Select(at, 0); Wait(Task.Delay(20));
+            CollectionAssert.AreEqual(new[] { "#shop", "#work" }, editor.Suggested.ToList(), at.ToString());
+        }
+        // taking keys does not narrow it
+        Press(editor, Keys.Control | Keys.Space);
+        CollectionAssert.AreEqual(new[] { "#shop", "#work" }, editor.Suggested.ToList());
+    }, "milk #home #gym\nbread #shop #work\neggs #gym");
 
     // Neither side of the line has room for all the rows: fewer are shown, the list is never cut off.
     [TestMethod] public void The_offer_stays_inside_a_low_view() => InWindow((editor, box) =>
