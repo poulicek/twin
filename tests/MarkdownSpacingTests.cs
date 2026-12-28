@@ -17,7 +17,8 @@ public class MarkdownSpacingTests
         Assert.AreEqual("0", Below("# head\ntext"));
     }
 
-    [TestMethod] public void No_room_at_or_before_an_empty_line() => Assert.AreEqual("2", Below("a\n\nb\nc"));
+    // else the room would come with the first letter typed there, and the text would jump
+    [TestMethod] public void An_empty_line_is_a_paragraph_like_any_other() => Assert.AreEqual("0,1,2", Below("a\n\nb\nc"));
 
     [TestMethod] public void None_in_code_comments_and_between_quoted_lines()
     {
@@ -45,7 +46,7 @@ public class MarkdownSpacingTests
     [TestMethod] public void Lists_apart_each_have_an_end()
     {
         Assert.AreEqual("0,1,2", Below("- a\ntext\n- b\nmore"));
-        Assert.AreEqual("", Below("- a\n\n1. b"));
+        Assert.AreEqual("0,1", Below("- a\n\n1. b"));
     }
 
     [TestMethod] public void A_table_has_room_of_its_own() => Assert.AreEqual("0", Below("a\n| b | c |\n|---|---|\n| d | e |\nf"));
@@ -56,10 +57,10 @@ public class MarkdownSpacingTests
         Assert.AreEqual("1,1", Adds("- a\n- b\ntext"));
         Assert.AreEqual("1,2", Adds("- a\n  - b\n    more\ntext"), "levels that end together: one, of the item right before");
         Assert.AreEqual("2,2 3,3", Adds("- a\n  - b\n  - c\n- d\ntext"), "a sub-list in the middle of a list");
-        CollectionAssert.AreEqual(new[] { 0, 0, MarkdownSpacing.Add + MarkdownSpacing.Space, MarkdownSpacing.Add }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
+        CollectionAssert.AreEqual(new[] { 0, 0, MarkdownSpacing.Add + MarkdownSpacing.Space, MarkdownSpacing.Add + MarkdownSpacing.Space }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
         Assert.AreEqual("0,0 2,2", Adds("- a\n\n1. b"), "a row of its own before an empty line, too");
         var lines = MarkdownStyle.Of("- a\n- b");
-        CollectionAssert.AreEqual(new[] { 0, MarkdownSpacing.Add }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: true), "also at the end of the text");
+        CollectionAssert.AreEqual(new[] { 0, MarkdownSpacing.Add + MarkdownSpacing.Space }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: true), "also at the end of the text");
         CollectionAssert.AreEqual(new[] { MarkdownSpacing.Add + MarkdownSpacing.Space, 0 }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\ntext"), _ => false, _ => false, editing: true), "room behind it, as below a list");
         CollectionAssert.AreEqual(new[] { 0, 0 }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: false));
     }

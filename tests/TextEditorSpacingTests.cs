@@ -64,6 +64,24 @@ public partial class TextEditorTests
         Assert.IsTrue(Cursor() >= editor.Pluses.Single().At.Bottom, $"typed: {Cursor()} {editor.Pluses.Single().At}");
     }, "- aa\n- ");
 
+    // An empty line stands where it will stand with its first letter, and so does all below it.
+    [TestMethod] public void Typing_on_an_empty_line_moves_nothing() => InWindow((editor, box) =>
+    {
+        var moved = new List<string>();
+        foreach (var (text, at) in new[] { ("- aa\n", 5), ("- aa\n\nbb", 5), ("aa\n", 3), ("aa\n\nbb", 3), ("- aa\n  - cc\n\nbb", 12), ("# aa\n\n- b", 5) })
+        {
+            box.SelectAll(); box.SelectedText = text; Wait(Task.Delay(80));
+            string Rows() => string.Join(",", box.Text.Split('\n').Select((_, i) => box.GetPositionFromCharIndex(box.Text.Split('\n').Take(i).Sum(l => l.Length + 1)).Y));
+            box.Select(at, 0); Wait(Task.Delay(80));
+            var empty = Rows();
+            box.SelectedText = "x"; Wait(Task.Delay(80));
+            var typed = Rows();
+            box.Select(at, 1); box.SelectedText = ""; Wait(Task.Delay(80));
+            if (typed != empty || Rows() != empty) moved.Add($"{text.Replace("\n", "/")}: {empty} -> {typed} -> {Rows()}");
+        }
+        Assert.AreEqual("", string.Join("; ", moved));
+    }, "- aa\n");
+
     [TestMethod] public void The_lines_of_the_plus_are_alike_and_in_the_middle()
     {
         for (int size = 10; size <= 80; size++)
@@ -94,11 +112,11 @@ public partial class TextEditorTests
         Assert.AreEqual(one, Step(box, "aa", "bb"), 1);
     }, "- aa " + string.Join(" ", Enumerable.Repeat("word", 40)) + " z\n- bb\n- cc\n- dd");
 
-    [TestMethod] public void Enter_at_the_end_of_a_paragraph_leaves_no_room_on_the_empty_line() => InWindow((editor, box) =>
+    [TestMethod] public void Enter_at_the_end_of_a_paragraph_makes_an_empty_paragraph() => InWindow((editor, box) =>
     {
-        int spaced = Step(box, "aa", "bb"), plain = Step(box, "cc", "dd");
+        int spaced = Step(box, "aa", "bb");
         box.Select(2, 0); box.SelectedText = "\n";
-        Assert.AreEqual(2 * plain, Step(box, "aa", "bb"), 2, "two plain rows");
+        Assert.AreEqual(2 * spaced, Step(box, "aa", "bb"), 2, "two rows, each with its room");
         box.Select(2, 1); box.SelectedText = "";
         Assert.AreEqual(spaced, Step(box, "aa", "bb"), 1);
     }, "aa\nbb\ncc  \ndd");

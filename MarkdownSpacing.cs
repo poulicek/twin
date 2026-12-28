@@ -2,7 +2,8 @@ namespace Twin;
 
 // Which lines of the shown Markdown have a little room below: the end of a paragraph (a line that Enter ended, not a hard break of Ctrl+Enter: two spaces
 // or a backslash), and of a list only the end of an item of more than one row (further lines, sub-items: below the last line of its branch; a wrapped
-// line) and of the list itself. Never at an empty line or right before one, in code, or between quoted lines; a table has room of its own. Pure; TextEditor
+// line) and of the list itself. Never in code or between quoted lines. An empty line is a paragraph like any other, and whether the next line is empty
+// does not count: the room would come with the first letter typed there and move the text. a table has room of its own. Pure; TextEditor
 // sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
@@ -26,18 +27,12 @@ internal static class MarkdownSpacing
         return adds.Select(a => new Plus(a.Value, a.Key)).ToList();
     }
 
-    // The room below each line, at 96 DPI and 100 %. That of a "+" is its own row and, as below the last item of a list, room behind it (none before an
-    // empty line).
+    // The room below each line, at 96 DPI and 100 %. That of a "+" is its own row and, as below the last item of a list, room behind it.
     public static int[] Rooms(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps, bool editing)
     {
         var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
         if (editing)
-            foreach (var plus in Adds(lines, hidden))
-            {
-                int next = plus.Under + 1;
-                while (next < lines.Count && hidden(next)) next++;
-                rooms[plus.Under] = Add + (next < lines.Count && !Empty(lines[next]) ? Space : 0);
-            }
+            foreach (var plus in Adds(lines, hidden)) rooms[plus.Under] = Add + Space;
         return rooms;
     }
 
@@ -65,7 +60,7 @@ internal static class MarkdownSpacing
             if (!below[i]) continue;
             int next = i + 1;
             while (next < lines.Count && hidden(next)) next++;
-            below[i] = next < lines.Count && !Empty(lines[i]) && !Empty(lines[next]) && !lines[i].InTable
+            below[i] = next < lines.Count && !lines[i].InTable
                 && !(lines[i].Block == MdBlock.Quote && lines[next].Block == MdBlock.Quote);
         }
         return below;
@@ -81,5 +76,5 @@ internal static class MarkdownSpacing
     private static bool IsItem(MdLine l) => l.Block is MdBlock.Bullet or MdBlock.Number;
     private static bool InList(MdLine l) => IsItem(l) || l.Block == MdBlock.Continuation || l.In > 0;
     private static bool Empty(MdLine l) => l.Text.Trim().Length == 0;
-    private static bool HardBreak(string line) => line.EndsWith("  ", StringComparison.Ordinal) || line.EndsWith('\\');
+    private static bool HardBreak(string line) => line.Trim().Length > 0 && (line.EndsWith("  ", StringComparison.Ordinal) || line.EndsWith('\\'));
 }
