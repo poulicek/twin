@@ -18,6 +18,7 @@ internal sealed partial class TextEditor
 
     private void Hover(Point p)
     {
+        HoverPlus(p);
         if (Hovers(p)) PlaceRules();
     }
 
@@ -72,7 +73,7 @@ internal sealed partial class TextEditor
     private bool Pressed(Point p)
     {
         StopGlide();
-        if (PressedTag(p) || PressedLink(p)) return true;
+        if (PressedTag(p) || PressedLink(p) || PressedPlus(p)) return true;
         _pressedDate = Writable && ModifierKeys == Keys.None ? DateAt(p) : null;      // (the box hears of it: the cursor goes there)
         if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
@@ -89,7 +90,12 @@ internal sealed partial class TextEditor
         if (!_menuDue) return;
         _menuDue = false;
         if (EmojiMarks.At(Lines(), _box.SelectionStart) == null) return;
-        if (Writable) ShowEmojiMenu(); else ShowReadMenu();
+        if (!Writable) { ShowReadMenu(); return; }
+        _markClicked = _box.SelectionStart;
+        UpdateEmojiButton();
+        ShowEmojiMenu();
+        // (what was picked may have moved the words: the button goes with them)
+        if (_markClicked >= 0 && EmojiMarks.At(Lines(), _box.SelectionStart) != null) { _markClicked = _box.SelectionStart; UpdateEmojiButton(); }
     }
 
     // While reading: only what changes nothing.

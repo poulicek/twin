@@ -43,6 +43,7 @@ internal sealed partial class TextEditor
         FollowHidden(lines);
         Outline();
         PlanThumbs(lines);
+        _spaced = Spacing(lines);
         int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) Reveal(_showing);
         else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = opened = -1;
@@ -53,13 +54,20 @@ internal sealed partial class TextEditor
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
-        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
+        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) + Space(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all && !_filter.On)      // (unseen lines are anywhere: all is painted)
         {
             while (head < keys.Count && head < _looks.Count && keys[head] == _looks[head]) head++;
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
+        }
+        // (a line that came by a key has the look of the one it was split from, whatever its key says)
+        if (!all && keys.Count != _looks.Count && _looks.Count > 0)
+        {
+            int at = LineAt(lines, _box.SelectionStart);
+            head = Math.Min(head, Math.Max(0, at - 1));
+            tail = Math.Min(tail, keys.Count - 1 - at);
         }
         bool was = _looks.Count - tail > head && _looks[^(tail + 1)].StartsWith('-');      // (the last of them was folded)
         var looked = _looks;
@@ -75,7 +83,7 @@ internal sealed partial class TextEditor
         {
             var folded = Enumerable.Range(head, keys.Count - tail - head).Where(Hidden).ToList();
             foreach (int i in folded) { Whole(lines[i]); _box.ShowAll(); }
-            for (int i = head; i < keys.Count - tail; i++) if (!Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i));
+            for (int i = head; i < keys.Count - tail; i++) if (!Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i) + Space(i));
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
             foreach (int i in folded) Hide(lines[i]);
@@ -83,6 +91,11 @@ internal sealed partial class TextEditor
         _listStands = null;
         LineUpColumns(lines);
         _relight = _lit; Light();
+        // (the look itself may have made a line wrap, or end to)
+        if (_respacing || Spacing(lines).SequenceEqual(_spaced)) return;
+        _respacing = true;
+        try { Restyle(); }
+        finally { _respacing = false; }
     }
 
     private List<MdLine> Lines()
@@ -93,6 +106,8 @@ internal sealed partial class TextEditor
     }
 
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
+    // Of a row of letters so high (pixels at 96 DPI): what their own font takes, 1.2 times; in twentieths of a point.
+    private static int RowTwips(float size) => (int)(size * 1.6f) * 15;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
 
     // While the look is put on, what the box reports is neither typing nor the cursor moving.
@@ -126,7 +141,7 @@ internal sealed partial class TextEditor
             }
             int at = Px(TableIndent(rows[0]));      // (tab stops count from the margin, not from a list's indent)
             var table = widths.Select(w => at += w).ToArray();
-            foreach (var (row, n) in rows.Zip(numbers)) stops.Add((row, table, Room(n)));
+            foreach (var (row, n) in rows.Zip(numbers)) stops.Add((row, table, Room(n) + Space(n)));
         }
         if (stops.Count == 0) { _stops = ""; return; }
         if (!Measurable(stops[0].Row)) return;      // (nothing to measure by: the stops stay as they are)
@@ -188,7 +203,8 @@ internal sealed partial class TextEditor
         if (!mono) EvenDigits(_linesOf, l.Start, l.Start + l.Text.Length);      // (code within the line gets its own font below)
         bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
-        _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
+        // the height is that of the line's style, not of what is in it: digits, emoji and letters of other fonts stand higher and would move all below
+        _box.LineHeight(rule ? 1 : RowTwips(size), bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         if (room > 0 && !table) _box.Around(0, Twips(room));
         _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);

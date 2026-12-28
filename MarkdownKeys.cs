@@ -32,6 +32,11 @@ internal static class MarkdownKeys
             change = none ? MarkdownEdit.NewLine(text, start) : new(start, length, "\n", start + 1, 0);
             return true;
         }
+        if (key == (Keys.Control | Keys.Enter))
+        {
+            change = MarkdownEdit.Break(text, start, length);
+            return true;
+        }
         if (tab && OnItem(text, start, length))
         {
             change = MarkdownEdit.Apply(text, start, length, key == Keys.Tab ? MdCmd.Indent : MdCmd.Outdent);

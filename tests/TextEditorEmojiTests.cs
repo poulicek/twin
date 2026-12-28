@@ -24,20 +24,46 @@ public partial class TextEditorTests
         box.Focus();
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "an item with words keeps its mark");
+        int Empty() => box.Text.IndexOf('\n', box.Text.IndexOf("one", StringComparison.Ordinal) + 4) is var end ? end : 0;
+        box.Select(Empty(), 0); Wait(Task.Delay(50));
         var shown = Button();
-        Assert.IsNotNull(shown, "at the start of an item");
+        Assert.IsNotNull(shown, "at the start of an empty item");
         var words = box.GetPositionFromCharIndex(box.SelectionStart);
-        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet, over no words: {shown.Bounds} {words}");
+        Assert.IsTrue(shown.Right <= box.Left + words.X && shown.Top < box.Top + words.Y + 10 && shown.Bottom > box.Top + words.Y + 10, $"on the bullet: {shown.Bounds} {words}");
         Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- ✅ one\nplain", box.Text);
+        Assert.AreEqual("- one\n- ✅ \nplain", box.Text);
         Assert.IsNotNull(Button(), "behind the emoji");
         Press(editor, Keys.Control | Keys.D2);
-        Assert.AreEqual("- one\nplain", box.Text);
+        Assert.AreEqual("- one\n- \nplain", box.Text);
         box.Select(box.TextLength, 0); Wait(Task.Delay(50));
         Assert.IsNull(Button(), "not in other lines");
         Press(editor, Keys.Control | Keys.Alt | Keys.D2);
-        Assert.AreEqual("- one\n## plain", box.Text);
-    }, "- one\nplain", ".md");
+        Assert.AreEqual("- one\n- \n## plain", box.Text);
+    }, "- one\n- \nplain", ".md");
+
+    // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
+    [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>
+    {
+        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button());
+        bool seen = false;
+        // (the menu has its own message loop: looked at and closed from there)
+        using var close = new System.Windows.Forms.Timer { Interval = 100 };
+        close.Tick += (_, _) => { seen |= Button() != null; EndMenu(); };
+        close.Start();
+        Click(box, "one", 13);
+        close.Stop();
+        Assert.IsTrue(seen, "there with the menu");
+        Assert.IsNotNull(Button(), "and after it");
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "the cursor moved away");
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "and back: not by itself");
+    }, "- one\n- two");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EndMenu();
 
     // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
     [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>

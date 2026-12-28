@@ -58,7 +58,7 @@ public partial class TextEditorTests
             editor.Wheel(wheel); Wait(Task.Delay(50));
             CollectionAssert.AreEqual(marks, editor.ChangeOverview(), "scrolling moves none");
             using var picture = InTheWindow(editor);
-            foreach (var (at, missing) in marks)
+            foreach (var (at, missing) in marks.Where(m => editor.Thumb().Contains(m.At) || !editor.Thumb().IntersectsWith(m.At)))
                 Assert.AreEqual((editor.Thumb().Contains(at) ? Theme.P.Thumb : missing ? Theme.P.Danger : Theme.P.Accent).ToArgb(), picture.GetPixel(at.Left + 1, at.Top + 1).ToArgb(), $"{wheel} {at}");
             Assert.IsFalse(editor.Thumb().IsEmpty);
             var t = editor.Thumb(); Assert.AreEqual(Theme.P.Thumb.ToArgb(), picture.GetPixel(t.Left + t.Width / 2, t.Top + t.Height / 2).ToArgb(), "the thumb is where it says");

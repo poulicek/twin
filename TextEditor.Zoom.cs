@@ -16,7 +16,7 @@ internal sealed partial class TextEditor
         Zoom = percent;
         Painting(() => _box.Quietly(() => _box.ZoomFactor = percent / 100f, frozen: false));
         // (letters do not grow evenly: the rows anew)
-        Relook((_thumbs.Count > 0 ? Anew.Look : 0) | Anew.Rows | Anew.Rules | Anew.Bar | Anew.Spelling | Anew.Light);
+        Relook(Anew.Look | Anew.Rows | Anew.Rules | Anew.Bar | Anew.Spelling | Anew.Light);
         Invalidate();
         StatusChanged?.Invoke();
     }

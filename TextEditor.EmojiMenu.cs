@@ -1,11 +1,12 @@
 namespace Twin;
 
-// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where a list item's words begin, its mark (bullet,
-// emoji or number) becomes one and opens a menu: bullet, number or one of them. Ctrl+. opens it anywhere in Markdown that is edited, Down too on the
+// TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where an empty list item's words begin, its mark (bullet,
+// emoji or number) becomes one (of an item with words only a click on the mark does) and opens a menu: bullet, number or one of them. Ctrl+. opens it anywhere in Markdown that is edited, Down too on the
 // last line. It puts in a date, a table and a divider everywhere; the lists and emoji are offered at the start of an item's words or of a line (EmojiMarks.Lists). The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
+    private int _markClicked = -1;      // where the cursor stands after a click on an item's mark: the button stays there while it does (-1: none)
 
     public void PutEmoji(int which) => Mark(EmojiMarks.All[which].Emoji);
 
@@ -16,7 +17,8 @@ internal sealed partial class TextEditor
 
     private void UpdateEmojiButton()
     {
-        if (Marker() is not var (at, mark, number)) { _marker?.Hide(); return; }
+        // (an item with words keeps its mark as it is until it is clicked: by the cursor alone no button comes)
+        if (Marker() is not var (at, mark, number) || _box.SelectionStart != _markClicked && !EmojiMarks.Empty(_lines, _box.SelectionStart)) { _marker?.Hide(); return; }
         if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); DragByButton(_marker); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
@@ -30,18 +32,25 @@ internal sealed partial class TextEditor
     {
         if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held || _drag != null) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
-        var words = _box.PlaceOf(item.Words);
+        var at = OverMark(item.Words, item.Number);
+        if (at.Top < _box.Top || at.Bottom > _box.Top + _box.ClientSize.Height) return null;
+        return (at, item.Mark, item.Number >= 0);
+    }
+
+    // Where the button of an item stands, over its mark.
+    private Rectangle OverMark(int itemWords, int itemNumber)
+    {
+        var words = _box.PlaceOf(itemWords);
         int size = Zoomed(20), y = words.Y + (Zoomed(19) - size) / 2;
-        if (y < 0 || y + size > _box.ClientSize.Height) return null;
         // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
         int left = words.X - Zoomed(13) - size / 2, width = size;
-        if (item.Number >= 0)
+        if (itemNumber >= 0)
         {
             int right = words.X - Zoomed(3);
-            left = Math.Min(_box.PlaceOf(item.Number).X - Zoomed(3), right - size);
+            left = Math.Min(_box.PlaceOf(itemNumber).X - Zoomed(3), right - size);
             width = right - left;
         }
-        return (new Rectangle(Math.Max(0, _box.Left + left), _box.Top + y, width, size), item.Mark, item.Number >= 0);
+        return new Rectangle(Math.Max(0, _box.Left + left), _box.Top + y, width, size);
     }
 
     private void Number()
@@ -49,10 +58,10 @@ internal sealed partial class TextEditor
         if (Writable && EmojiMarks.Number(_box.Text, _box.SelectionStart, _box.SelectionLength) is { } c) Make(c);
     }
 
-    // Down has nowhere to go from the last line: with the button there it opens the menu.
+    // Down has nowhere to go from the last line: at the start of an item's words there it opens the menu.
     private bool MenuByDown()
     {
-        if (_marker is not { Visible: true } || _box.GetLineFromCharIndex(_box.SelectionStart) != _box.GetLineFromCharIndex(_box.TextLength)) return false;
+        if (Marker() == null || _box.GetLineFromCharIndex(_box.SelectionStart) != _box.GetLineFromCharIndex(_box.TextLength)) return false;
         ShowEmojiMenu(byKeys: true);
         return true;
     }
@@ -75,19 +84,22 @@ internal sealed partial class TextEditor
         using var under = Sign(Px(16), MdCmd.Indent);
         using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
+        using var remove = Glyph(Px(16), "\uE74D");
         if (item != null)
         {
             menu.Add("New item", () => NewItem(under: false), icon: add);
             menu.Add("New sub-item", () => NewItem(under: true), icon: under);
             AddSelectBranch(menu, select);
+            if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone), icon: remove);
             menu.AddSeparator();
         }
         AddInserting(menu);
         if (lists) AddMarks(menu, item != null, bullet, one, none);
         _box.Focus();
-        // under the button, or under the cursor's line where there is none
+        // under the item's mark (where the button is, or would be), else under the cursor's line
         var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
-        var at = item != null && _marker is { Visible: true } ? _marker.PointToScreen(new Point(0, _marker.Height + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
+        var over = item is { } on ? OverMark(on.Words, on.Number) : default;
+        var at = item != null ? PointToScreen(new Point(over.Left, over.Bottom + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
         menu.Show(FindForm()?.Handle ?? Handle, at, byKeys);
     }
 

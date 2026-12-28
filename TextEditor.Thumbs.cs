@@ -115,7 +115,7 @@ internal sealed partial class TextEditor
                 bool last = table && EndsTable(_lines, next);
                 while (next < _lines.Count && Hidden(next)) next++;
                 int end = next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y;
-                int top = end - Zoomed(Room(n) - Above + (table ? Pad + (last ? TableMargin : 0) : 0));
+                int top = end - Zoomed(Room(n) + Space(n) - Above + (table ? Pad + (last ? TableMargin : 0) : 0));
                 foreach (var t in line)
                 {
                     int left = Zoomed(Indent(l)) + Px(1);

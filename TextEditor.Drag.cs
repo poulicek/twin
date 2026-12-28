@@ -81,6 +81,8 @@ internal sealed partial class TextEditor
             if (best == null || Math.Abs(y - drag.Mouse.Y) < Math.Abs(best.Value.Y - drag.Mouse.Y)) best = (gap, y, max);
         }
         int Top(int n) => _box.PlaceOf(_lines[n].Start).Y;
+        // (under the words of a row, not under the room behind it, where a "+" may stand)
+        int Under(int n) => _box.Below(EndOf(n)) - Zoomed(Space(n));
         foreach (var gap in drag.Gaps)
         {
             int max = gap.Max;
@@ -95,9 +97,9 @@ internal sealed partial class TextEditor
             if (gap.After < drag.Item && gap.Next > last)
             {
                 Offer(gap, Top(drag.Item), max);
-                Offer(gap, _box.Below(EndOf(last)), max);
+                Offer(gap, Under(last), max);
             }
-            else Offer(gap, gap.After >= 0 && !_folds.Hidden(gap.After) ? _box.Below(EndOf(gap.After)) : Top(Math.Min(gap.Next, _lines.Count - 1)), max);
+            else Offer(gap, gap.After >= 0 && !_folds.Hidden(gap.After) ? Under(gap.After) : Top(Math.Min(gap.Next, _lines.Count - 1)), max);
         }
         if (best is not var (to, at, most)) return;
         int level = Math.Clamp((int)Math.Round((drag.Mouse.X - zero) / (double)step), to.Min, most);

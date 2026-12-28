@@ -38,9 +38,10 @@ public partial class TextEditorTests
 
     [TestMethod] public void A_click_on_the_arrow_folds_and_unfolds_an_item() => InWindow((editor, box) =>
     {
-        int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;
         Assert.AreEqual("a b c d e f end", Rows(box));
         editor.EndEditing();
+        Wait(Task.Delay(30));
+        int row = At(box, "e").Y - At(box, "d").Y, below = At(box, "a").Y + row;      // (read: no room for a "+" under d)
         Click(box, "a", Arrow);
         Assert.AreEqual("a e f end", Rows(box));
         Assert.AreEqual(below, At(box, "e").Y, 1, "no room is left");
@@ -186,7 +187,7 @@ public partial class TextEditorTests
         Click(box, "y", Arrow);
         Assert.AreEqual("x y", Rows(box));
         int row = At(box, "y").Y - At(box, "x").Y;
-        Assert.IsTrue(box.GetPositionFromCharIndex(box.TextLength).Y - At(box, "y").Y <= row + 2);
+        Assert.IsTrue(box.GetPositionFromCharIndex(box.TextLength).Y - At(box, "y").Y <= row + 2 + (MarkdownSpacing.Add + MarkdownSpacing.Space) * box.DeviceDpi / 96);      // (the room of the "+" is there)
         editor.ToEnd();
         Assert.AreEqual(box.Text.IndexOf('y') + 1, box.SelectionStart);
         box.SelectedText = "!";

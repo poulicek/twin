@@ -28,6 +28,14 @@ public class EmojiMarksTests
     public void Lists_are_offered_only_where_an_item_or_a_line_begins(string text, bool offered) =>
         Assert.AreEqual(offered, EmojiMarks.Lists(MarkdownStyle.Of(text.Replace("|", "")), text.IndexOf('|')));
 
+    // only such an item's mark is a button by itself
+    [TestMethod] public void An_item_without_words_is_empty()
+    {
+        static bool Empty(string s) => EmojiMarks.Empty(MarkdownStyle.Of(s.Replace("|", "")), s.IndexOf('|'));
+        Assert.IsTrue(Empty("- |")); Assert.IsTrue(Empty("1. |")); Assert.IsTrue(Empty("- ✅ |")); Assert.IsTrue(Empty("- [ ] |"));
+        Assert.IsFalse(Empty("- |a")); Assert.IsFalse(Empty("1. |a")); Assert.IsFalse(Empty("- ✅ |a")); Assert.IsFalse(Empty("|plain"));
+    }
+
     [TestMethod] public void The_emoji_in_their_order() =>
         Assert.AreEqual("🔳✅⏳❌❔❗💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
 

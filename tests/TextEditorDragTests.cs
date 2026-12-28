@@ -55,21 +55,21 @@ public partial class TextEditorTests
         Assert.IsTrue(editor.Edits, "Esc was for the drag");
     }, DragList);
 
-    // The button the cursor's item has for its mark lies over it: the drag begins on the button and the box takes it over.
+    // The button the cursor's empty item has for its mark lies over it: the drag begins on the button and the box takes it over.
     [TestMethod] public void An_item_is_dragged_by_the_button_over_its_mark() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
-        box.Select(box.Text.IndexOf('a'), 0); Wait(Task.Delay(30));
+        box.Select(2, 0); Wait(Task.Delay(30));
         var button = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "EmojiButton");
         Assert.IsTrue(button.Visible);
         void Raise(string what, Point p) => typeof(Control).GetMethod(what, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .Invoke(button, new object[] { new MouseEventArgs(MouseButtons.Left, 1, p.X, p.Y, 0) });
         var d = At(box, "d");
-        var to = button.PointToClient(box.PointToScreen(new Point(At(box, "a").X - 14 * box.DeviceDpi / 96, d.Y + (d.Y - At(box, "c").Y) - 2)));
+        var to = button.PointToClient(box.PointToScreen(new Point(At(box, "c").X - 14 * box.DeviceDpi / 96, d.Y + (d.Y - At(box, "c").Y) - 2)));
         Raise("OnMouseDown", new Point(5, 5));
         Raise("OnMouseMove", to);
         Assert.IsFalse(button.Visible);
         SendMessageW(box.Handle, 0x202, 0, 0); Wait(Task.Delay(30));
-        Assert.AreEqual("- c\n- d\n- a\n  - b\nend", box.Text);
-    }, DragList);
+        Assert.AreEqual("- c\n- d\n- \n  - b\nend", box.Text);
+    }, "- \n  - b\n- c\n- d\nend");
 }
