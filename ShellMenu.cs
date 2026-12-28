@@ -44,7 +44,7 @@ internal static class ShellMenu
             _cm2 = cmObj as IContextMenu2;
 
             SetForegroundWindow(hwnd);
-            int id = TrackPopupMenuEx(menu, 0x0100 | 0x0002, screen.X, screen.Y, hwnd, IntPtr.Zero);
+            int id = MenuKeys.Track(() => TrackPopupMenuEx(menu, 0x0100 | 0x0002, screen.X, screen.Y, hwnd, IntPtr.Zero));
             PostMessage(hwnd, 0, IntPtr.Zero, IntPtr.Zero);
             _cm2 = null; _cm3 = null;
             if (id <= 0) return false;

@@ -110,6 +110,15 @@ internal sealed partial class TextEditor
             Scrolled?.Invoke();
         }
 
+        // As GoTo, past the end too.
+        public void StayAt(int y)
+        {
+            var at = ScrollAt;
+            if (Math.Max(0, y) == at.Y) return;
+            ScrollAt = new(at.X, Math.Max(0, y));
+            Scrolled?.Invoke();
+        }
+
         public void Page(int by) => GoTo(ScrollAt.Y + by * Math.Max(Row, ClientSize.Height - Row));
         public void ToEnd(bool end = true) => GoTo(end ? Most() : 0);
 

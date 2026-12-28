@@ -10,7 +10,7 @@ internal sealed partial class TextEditor
     private List<int> _parents = new();       // and the items there that can be folded
     private HashSet<int> _branches = new();   // and those with something nested in them
     private List<MdLine>? _linksOf;
-    private (List<MdLine> Lines, int Zoom, Color Back, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
+    private (List<MdLine> Lines, int Zoom, Color Back, bool Plused, Point First, Point Last)? _listStands;      // what the layer was made for (null: to be made anew)
     private (int First, int Last) _listEnds;      // the lines of its first and last item
 
     // The lines that are no text: over the hidden marks of each divider, the grid of each table and the lines of a list. They are children of the box, so
@@ -86,11 +86,11 @@ internal sealed partial class TextEditor
         var size = new Size(Up(view.Width), Up(view.Height) + 2 * margin);
         if (_list == null || _list.Size != size || top > 0 || top + size.Height < view.Height) top = -margin;
         // only scrolled: its first and last item still stand where they did in it, and so does all between them (what restyles the text says so)
-        (List<MdLine>, int, Color, Point, Point)? Stands()
+        (List<MdLine>, int, Color, bool, Point, Point)? Stands()
         {
             if (!InStep || _listEnds.Last >= _lines.Count) return null;
             Point In(int n) { var p = _box.PlaceOf(_lines[n].Start); return new(p.X, p.Y - top); }
-            return (_lines, Zoom, Theme.P.Back, In(_listEnds.First), In(_listEnds.Last));
+            return (_lines, Zoom, Theme.P.Back, Plused, In(_listEnds.First), In(_listEnds.Last));
         }
         if (_list?.Top == top && _listStands != null && _listStands == Stands()) return;
         var area = new Rectangle(new Point(0, top), size);
@@ -109,7 +109,8 @@ internal sealed partial class TextEditor
         var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (!InStep) return parts;
         if (_linksOf != _lines) (_linksOf, _links, _parents, _branches) = (_lines, SeenLinks(), Enumerable.Range(0, _lines.Count).Where(_view.CanFold).ToList(), Enumerable.Range(0, _lines.Count).Where(i => MarkdownFolds.Nested(_lines, i)).ToHashSet());
-        if (_links.Count == 0 && _parents.Count == 0) return parts;      // (an item by itself can have an arrow)
+        var pluses = Plused ? MarkdownSpacing.Adds(_lines, Hidden) : [];
+        if (_links.Count == 0 && _parents.Count == 0 && pluses.Count == 0) return parts;      // (an item by itself can have an arrow or a "+")
         // the first line that begins at or below a height (lines stand one under another)
         int LineFrom(int y)
         {
@@ -148,6 +149,16 @@ internal sealed partial class TextEditor
             if (reach > x + round) Add(new(x + round, end.Y, reach - x - round, thin), Piece.Bar, lit);
             if (parent && stop > Math.Max(reach, x + round)) Add(new(Math.Max(reach, x + round), end.Y, stop - Math.Max(reach, x + round), thin), HasArrow(link.To) ? Piece.None : Piece.Bar, lit);
         }
+        // to each "+" the line goes as to a further item of its level
+        foreach (var plus in pluses)
+        {
+            if (plus.Under < first || plus.Item > last) continue;
+            _listEnds = (Math.Min(_listEnds.First, plus.Item), Math.Max(_listEnds.Last, plus.Item));
+            var from = Mark(plus.Item);
+            int y = from.Y + from.Room, to = PlusPlace(plus).Top;
+            bool lit = plus.Item >= _active && plus.Item != _active && plus.Under <= activeEnd;
+            if (to > y) Add(new(from.X, y, thin, to - y), _branches.Contains(plus.Item) ? Piece.Dots : Piece.Bar, lit);
+        }
         foreach (int n in _parents)
         {
             if (n < first || n > last || Hidden(n)) continue;
@@ -166,12 +177,14 @@ internal sealed partial class TextEditor
         return MarkdownLinks.Of(seen.ConvertAll(i => _lines[i])).ConvertAll(l => new MdLink(seen[l.From], seen[l.To], l.Child));
     }
 
+    private const int MarkMiddle = 13;      // of a row's mark and words, below its top, at 96 DPI and 100 %
+
     // Where an item's bullet, number or emoji stands: the middle of its mark, and how far from there the lines end.
     private (int X, int Y, int Room) Marked(MdLine l)
     {
         var at = _box.PlaceOf(l.Start + MarkdownLayout.MarkAt(l));
         int x = l.Block == MdBlock.Number ? at.X + Zoomed(3.5f) : at.X - (int)Math.Round(Box.BulletMiddle * DeviceDpi / 96 * Zoom / 100);
-        return (x, at.Y + Zoomed(9), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
+        return (x, at.Y + Zoomed(MarkMiddle), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
     }
 
     // Bar: a straight line. Dots: a dotted one, down. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it; None: its empty place.

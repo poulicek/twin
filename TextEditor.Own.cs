@@ -35,7 +35,8 @@ internal sealed partial class TextEditor
         Relook(then & Measured);
         bool kept = keep != Keep.Line || line < _lines.Count && !Hidden(line);
         if (keep == Keep.Scroll) _box.ScrollAt = scroll;
-        else if (keep == Keep.Line && kept && _box.PlaceOf(_lines[line].Start).Y - y is var moved && moved != 0) _box.GoTo(_box.ScrollAt.Y + moved);
+        // (past the end too, where folding there has left less text than the view: else what is above would come down to meet what folds up)
+        else if (keep == Keep.Line && kept && _box.PlaceOf(_lines[line].Start).Y - y is var moved && moved != 0) _box.StayAt(_box.ScrollAt.Y + moved);
         Relook(then & ~Measured);
         return kept;
     }

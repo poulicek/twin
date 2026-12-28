@@ -65,25 +65,11 @@ internal sealed class NativeMenu : IDisposable
     public void Show(IntPtr owner, Point screen, bool byKeys = false)
     {
         SetForegroundWindow(owner);
-        if (byKeys) SynchronizationContext.Current?.Post(_ => PickFirst(), null);      // (run by the menu's own loop, when its window is there)
-        var id = TrackPopupMenuEx(_menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, screen.X, screen.Y, owner, IntPtr.Zero);
+        if (byKeys) SynchronizationContext.Current?.Post(_ => MenuKeys.PickFirst(), null);      // (run by the menu's own loop, when its window is there)
+        var id = MenuKeys.Track(() => TrackPopupMenuEx(_menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, screen.X, screen.Y, owner, IntPtr.Zero));
         PostMessage(owner, 0, IntPtr.Zero, IntPtr.Zero);
         if (id > 0 && _actions.TryGetValue(id, out var action) && StillValid?.Invoke() != false) action();
     }
-
-    private void PickFirst() => EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
-    {
-        var name = new System.Text.StringBuilder(8);
-        if (GetClassNameW(window, name, name.Capacity) == 0 || name.ToString() != "#32768" || SendMessageW(window, 0x1E1 /* MN_GETHMENU */, 0, 0) != _menu) return true;
-        SendMessageW(window, 0x1E5 /* MN_SELECTITEM */, 0, 0);
-        return false;
-    }, 0);
-
-    private delegate bool EnumWindow(IntPtr window, IntPtr data);
-    [DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint thread, EnumWindow each, IntPtr data);
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr window, System.Text.StringBuilder name, int max);
-    [DllImport("user32.dll")] private static extern IntPtr SendMessageW(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 
     public void Dispose()
     {

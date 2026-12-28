@@ -21,18 +21,11 @@ internal sealed partial class TextEditor
     private void PlacePluses()
     {
         _plusAt.Clear();
-        if (Edits && !_view.Filtered && InStep)
+        if (Plused)
             foreach (var plus in MarkdownSpacing.Adds(_lines, Hidden))
             {
-                var item = _lines[plus.Item];
-                int size = Zoomed(20), start = _box.PlaceOf(_lines[plus.Under].Start).Y;
-                if (start > _box.ClientSize.Height) break;
-                int next = plus.Under + 1;
-                while (next < _lines.Count && Hidden(next)) next++;
-                // (its row is above the room that follows it)
-                int behind = Math.Max(0, Space(plus.Under) - MarkdownSpacing.Add);
-                int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(behind + MarkdownSpacing.Add / 2);
-                var at = new Rectangle(Marked(item).X - size / 2, middle - size / 2, size, size);
+                if (_box.PlaceOf(_lines[plus.Under].Start).Y > _box.ClientSize.Height) break;
+                var at = PlusPlace(plus);
                 if (at.Bottom > 0 && at.Top < _box.ClientSize.Height) _plusAt.Add((at, plus.Item));
             }
         for (int i = 0; i < _plusAt.Count; i++)
@@ -43,6 +36,18 @@ internal sealed partial class TextEditor
             mark.Visible = true;
         }
         for (int i = _plusAt.Count; i < _pluses.Count; i++) if (_pluses[i].Visible) _pluses[i].Visible = false;
+    }
+
+    private bool Plused => Edits && !_view.Filtered && InStep;
+
+    private Rectangle PlusPlace(MarkdownSpacing.Plus plus)
+    {
+        int size = Zoomed(20), next = plus.Under + 1;
+        while (next < _lines.Count && Hidden(next)) next++;
+        // (its row is above the room that follows it)
+        int behind = Math.Max(0, Space(plus.Under) - MarkdownSpacing.Add);
+        int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(behind + MarkdownSpacing.Add / 2);
+        return new(Marked(_lines[plus.Item]).X - size / 2, middle - size / 2, size, size);
     }
 
     private int? PlusItemAt(Point p)

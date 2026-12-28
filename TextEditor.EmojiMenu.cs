@@ -41,7 +41,7 @@ internal sealed partial class TextEditor
     private Rectangle OverMark(int itemWords, int itemNumber)
     {
         var words = _box.PlaceOf(itemWords);
-        int size = Zoomed(20), y = words.Y + (Zoomed(19) - size) / 2;
+        int size = Zoomed(20), y = words.Y + Zoomed(MarkMiddle) - size / 2;
         // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
         int left = words.X - Zoomed(13) - size / 2, width = size;
         if (itemNumber >= 0)
@@ -203,7 +203,7 @@ internal sealed partial class TextEditor
             if (Number)
             {
                 using var font = new Font(Ui.Text, Height * 0.65f, GraphicsUnit.Pixel);      // (as large as the text's)
-                TextRenderer.DrawText(g, Mark, font, ClientRectangle, p.Text, Middle);
+                TextRenderer.DrawText(g, Mark, font, ClientRectangle with { Y = -Px(1) }, p.Text, Middle);      // (on the line of the text's own number)
             }
             else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(4), Height - Px(4), p.Text) is { } glyph)
                 g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);

@@ -38,6 +38,17 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tree);
 
+    // else what is above the folded item would come down to meet what folds up under it
+    [TestMethod] public void Folding_at_the_end_of_a_long_text_leaves_the_view_where_it_is() => InWindow((editor, box) =>
+    {
+        editor.EndEditing();
+        editor.ScrollToEnd(true);
+        Settle();
+        int before = At(box, "parent").Y;
+        Click(box, "parent", Arrow);
+        Assert.AreEqual(before, At(box, "parent").Y, 1);
+    }, string.Concat(Enumerable.Repeat("line\n", 40)) + "- parent\n" + string.Join("\n", Enumerable.Repeat("  - child", 8)));
+
     [TestMethod] public void A_level_is_shown_by_its_key_while_reading_and_editing() => InWindow((editor, box) =>
     {
         int told = 0;
@@ -306,12 +317,12 @@ public partial class TextEditorTests
         }
         string All() => string.Join(" ", new[] { "a", "b", "d", "e" }.Where(Lit));
         void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Settle(); }
-        Go("a"); Assert.AreEqual("a b", All());
+        Go("a"); Assert.AreEqual("a b d", All());      // (under d: the line to the "+" of its level)
         Go("b"); Assert.AreEqual("b", All());
         Go("c"); Assert.AreEqual("", All());
         Go("e"); Assert.AreEqual("e", All());
         Go("end"); Assert.AreEqual("", All());
-        Go("a"); editor.SelectBranch(); Settle(); Assert.AreEqual("a b", All());
+        Go("a"); editor.SelectBranch(); Settle(); Assert.AreEqual("a b d", All());
     }, Tree);
 
     // Only the colours change then: a new shape would have Windows paint the lines and the text under them again, which blinks.

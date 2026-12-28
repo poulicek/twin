@@ -98,6 +98,12 @@ internal sealed partial class TextEditor
     private void Make(MdChange c)
     {
         if (!Allowed(c.Start, c.Length, c.Text)) return;
+        // rows come or go: a "+" at or under them is off until it has its new place, not left standing on the new row
+        if (c.Text.Contains('\n') || _box.Text.AsSpan(c.Start, c.Length).Contains('\n'))
+        {
+            int y = _box.PlaceOf(c.Start).Y;
+            foreach (var plus in _pluses) if (plus.Bottom > y) plus.Visible = false;
+        }
         _box.Unseen(() =>
         {
             During(Own.Making, () =>

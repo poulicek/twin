@@ -53,8 +53,11 @@ internal static class MarkdownTags
         int start = column, end = column;
         while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
         while (end < to && !char.IsWhiteSpace(l.Text[end])) end++;
+        while (start < column && Mark(l, start)) start++;
+        while (end > start && Mark(l, end - 1)) end--;
+        if (column > end) return null;
         if (start == column || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, end - start - 1) >= 0 || Taken(l, start, end)) return null;
-        var rest = l.Text[end..to].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var rest = string.Concat(Enumerable.Range(end, to - end).Select(i => Mark(l, i) ? ' ' : l.Text[i])).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return rest.All(w => w.Length > 1 && w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, end - start, l.Text[start..column]) : null;
     }
 
@@ -83,7 +86,10 @@ internal static class MarkdownTags
         // (read without the word under the cursor: a lone "#" or one half typed keeps the tags before it from counting)
         int a = start - l.Start, b = a;
         while (b < l.Text.Length && !char.IsWhiteSpace(l.Text[b])) b++;
-        yield return l.Text[a..b];      // (the word itself is nothing to offer)
+        int name = a, stop = b;
+        while (name < stop && Mark(l, name)) name++;
+        while (stop > name && Mark(l, stop - 1)) stop--;
+        yield return l.Text[name..stop];      // (the word itself is nothing to offer)
         for (int i = first; i <= last; i++)
             foreach (var t in Of(i == n ? l with { Text = l.Text[..a] + new string(' ', b - a) + l.Text[b..] } : lines[i]))
                 if (t.Start >= from && t.Start < to) yield return t.Name;
@@ -95,14 +101,18 @@ internal static class MarkdownTags
         int end = to;
         while (true)
         {
-            while (end > from && char.IsWhiteSpace(l.Text[end - 1])) end--;
+            while (end > from && (char.IsWhiteSpace(l.Text[end - 1]) || Mark(l, end - 1))) end--;
             int start = end;
             while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
+            while (start < end && Mark(l, start)) start++;      // (the marks of a look around the tag are no part of its name)
             if (end - start < 2 || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, end - start - 1) >= 0 || Taken(l, start, end)) return;
             tags.Add(new(start, end - start, l.Text[start..end]));
             end = start;
         }
     }
+
+    // Punctuation of Markdown.
+    private static bool Mark(MdLine l, int at) => l.Runs.Any(r => (r.Look & MdLook.Mark) != 0 && at >= r.Start && at < r.Start + r.Length);
 
     // Part of a link or of code.
     private static bool Taken(MdLine l, int start, int end) =>

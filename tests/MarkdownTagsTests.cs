@@ -3,6 +3,14 @@ namespace Twin.Tests;
 [TestClass]
 public class MarkdownTagsTests
 {
+    [TestMethod] public void The_marks_of_a_look_are_no_part_of_a_name()
+    {
+        foreach (var text in new[] { "**text #tag**", "~~text **#tag**~~", "- *a* **b #tag**", "**#tag**" })
+            Assert.AreEqual("#tag", MarkdownTags.Of(MarkdownStyle.Of(text)[0]).Single().Name, text);
+        CollectionAssert.AreEqual(new[] { "#a", "#b" }, MarkdownTags.Of(MarkdownStyle.Of("**x #a** *#b*")[0]).Select(t => t.Name).ToList());
+        Assert.AreEqual("#ta", MarkdownTags.Typing(MarkdownStyle.Of("**x #tag**"), 7)?.Typed);
+    }
+
     private static string Tags(string text) => string.Join(" ", MarkdownStyle.Of(text).SelectMany(MarkdownTags.Of).Select(t => t.Name));
 
     [TestMethod]

@@ -44,7 +44,7 @@ internal sealed partial class TextEditor
         var at = _box.PlaceOf(l.Start + (number ? item.Groups[2].Index : l.Sign?.End ?? item.Length));
         // (the marks of the cursor's line, seen before an emoji, stand between the two)
         int size = Zoomed(9), middle = at.X - (number ? Zoomed(7) : Zoomed(26));
-        return new(Math.Max(0, middle - size / 2), at.Y + Zoomed(9) - size / 2, size, size);
+        return new(Math.Max(0, middle - size / 2), at.Y + Zoomed(MarkMiddle) - size / 2, size, size);
     }
 
     // The item whose arrow or (while editing) whose mark is at a point of the box.
