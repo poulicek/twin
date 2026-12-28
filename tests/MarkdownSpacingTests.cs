@@ -38,9 +38,14 @@ public class MarkdownSpacingTests
         Assert.AreEqual("1,2", Below("- a\n  more\n- b\ntext"));
         Assert.AreEqual("1,2", Below("- a\n- b\n- c\ntext", wrapped: 1));
         // a sub-item is a further row of its parent: the room is under the branch, not under each
-        Assert.AreEqual("2,3", Below("- a\n  - b\n  - c\n- d\ntext"));
-        Assert.AreEqual("2,3", Below("- a\n  - b\n    - c\n- d\ntext"));
-        Assert.AreEqual("2,3,4", Below("- a\n  - b\n    more\n  - c\n- d\ntext"));
+        Assert.AreEqual("0,2,3", Below("- a\n  - b\n  - c\n- d\ntext"));
+        Assert.AreEqual("0,2,3,4", Below("- a\n  - b\n    more\n  - c\n- d\ntext"));
+    }
+
+    [TestMethod] public void A_sub_list_stands_a_little_apart_from_its_item()
+    {
+        Assert.AreEqual("0,1,2,3", Below("- a\n  - b\n    - c\n- d\ntext"));
+        Assert.AreEqual("1,2,3", Below("- a\n  more\n  - b\n- c\ntext"), "below the item's last own row");
     }
 
     [TestMethod] public void Lists_apart_each_have_an_end()
@@ -60,7 +65,7 @@ public class MarkdownSpacingTests
         Assert.AreEqual("1,1", Adds("- a\n- b\ntext"));
         Assert.AreEqual("1,2", Adds("- a\n  - b\n    more\ntext"), "levels that end together: one, of the item right before");
         Assert.AreEqual("2,2 3,3", Adds("- a\n  - b\n  - c\n- d\ntext"), "a sub-list in the middle of a list");
-        CollectionAssert.AreEqual(new[] { 0, 0, MarkdownSpacing.Add + MarkdownSpacing.Space, MarkdownSpacing.Add + MarkdownSpacing.Space }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
+        CollectionAssert.AreEqual(new[] { MarkdownSpacing.Space, 0, MarkdownSpacing.Add + MarkdownSpacing.Space, MarkdownSpacing.Add + MarkdownSpacing.Space }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
         Assert.AreEqual("0,0 2,2", Adds("- a\n\n1. b"), "a row of its own before an empty line, too");
         var lines = MarkdownStyle.Of("- a\n- b");
         CollectionAssert.AreEqual(new[] { 0, MarkdownSpacing.Add + MarkdownSpacing.Space }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: true), "also at the end of the text");
@@ -70,6 +75,8 @@ public class MarkdownSpacingTests
 
     [TestMethod] public void Folded_lines_give_their_room_to_the_item_seen()
     {
-        Assert.AreEqual("0,3", Below("- a\n  - b\n  - c\n- d\ntext", foldedFrom: 1, foldedTo: 2));
+        Assert.AreEqual("3", Below("- a\n  - b\n  - c\n- d\ntext", foldedFrom: 1, foldedTo: 2), "a folded item is one with nothing under it");
+        Assert.AreEqual("0", Below("- a\n  - b\ntext", foldedFrom: 1, foldedTo: 1), "the list still ends there");
+        Assert.AreEqual("0,1", Below("- a\n  - b\n    - c\ntext", foldedFrom: 2, foldedTo: 2), "an item with a folded sub-item is not folded");
     }
 }

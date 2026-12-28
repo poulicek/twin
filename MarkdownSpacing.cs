@@ -2,7 +2,7 @@ namespace Twin;
 
 // Which lines of the shown Markdown have a little room below: the end of a paragraph (a line that Enter ended, not a hard break of Ctrl+Enter: two spaces
 // or a backslash), and of a list only the end of an item of more than one row (further lines, sub-items: below the last line of its branch; a wrapped
-// line) and of the list itself. Never in code or between quoted lines. An empty line is a paragraph like any other, and whether the next line is empty
+// line), an item's own rows before its sub-items, and the list itself. A folded item counts as one with nothing under it. Never in code or between quoted lines. An empty line is a paragraph like any other, and whether the next line is empty
 // does not count: the room would come with the first letter typed there and move the text. a table has room of its own. Pure; TextEditor
 // sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
@@ -46,9 +46,15 @@ internal static class MarkdownSpacing
             var l = lines[i];
             if (l.IsItem)
             {
-                int end = MarkdownFolds.End(lines, i);
-                bool more = end > i || wraps(i);
-                if (more) below[end] = true;
+                if (hidden(i)) continue;
+                int end = MarkdownFolds.End(lines, i), first = i + 1, child = i + 1;
+                while (first <= end && Empty(lines[first])) first++;
+                // a folded item is one without anything under it
+                if (first <= end && hidden(first)) end = i;
+                if (end > i || wraps(i)) below[end] = true;
+                // and its sub-list stands a little apart from it
+                while (child <= end && !lines[child].IsItem) child++;
+                if (child <= end) below[child - 1] = true;
             }
             else if (!l.InList) below[i] = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3 or MdBlock.Rule or MdBlock.Quote || l.Block == MdBlock.Text && !HardBreak(l.Text);
         }
