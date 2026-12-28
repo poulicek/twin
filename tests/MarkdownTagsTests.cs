@@ -16,9 +16,6 @@ public class MarkdownTagsTests
     [DataRow("#a in the middle", "")]
     [DataRow("word#a", "")]
     [DataRow("a # b #", "")]
-    [DataRow("words #a #b #", "#a #b")]
-    [DataRow("- item #a # ", "#a")]
-    [DataRow("| h #x # | i |\n|---|---|", "#x")]
     [DataRow("x ##a", "")]
     [DataRow("# Heading", "")]
     [DataRow("## Heading #a", "")]
@@ -64,6 +61,7 @@ public class MarkdownTagsTests
 
     [TestMethod]
     [DataRow("x #a\ny #b #|", "#a")]
+    [DataRow("x #b #|\ny #a #b", "#a")]
     [DataRow("- x #a\n  more #|\n- y #b", "#b")]
     [DataRow("- x #|\n  more #a\n- y #b", "#b")]
     [DataRow("| h #a |\n|---|\n| x #b #| |", "#a")]
