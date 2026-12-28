@@ -86,6 +86,33 @@ public partial class TextEditorTests
         Assert.AreEqual("a c d e", Rows(box));
     }, "- ~~a~~\n  - b\n- c\n  - d\ne");
 
+    [TestMethod] public void A_fold_is_seen_to_move_but_is_done_at_once() => InWindow((editor, box) =>
+    {
+        var was = TextEditor.Animates;
+        TextEditor.Animates = () => true;
+        try
+        {
+            bool Moving() => editor.Controls.Cast<Control>().Any(c => c.GetType().Name == "GlideLayer");
+            editor.ShowLevel(1);
+            Assert.IsTrue(Moving());
+            Assert.AreEqual("a e end", Rows(box), "folded already");
+            Wait(Task.Delay(400));
+            Assert.IsFalse(Moving(), "over");
+            editor.ShowLevel(0);
+            Click(box, "a", Arrow);      // during the movement: it acts on the text as it is
+            Assert.AreEqual("a e f end", Rows(box));
+            Wait(Task.Delay(400));
+            editor.BeginEdit();
+            editor.ShowLevel(1);
+            box.Select(box.TextLength, 0); box.SelectedText = "!";
+            Assert.IsFalse(Moving(), "typing takes it away");
+            TextEditor.Animates = () => false;
+            editor.ShowLevel(0);
+            Assert.IsFalse(Moving(), "animations off");
+        }
+        finally { TextEditor.Animates = was; }
+    }, Tree);
+
     [TestMethod] public void A_changed_line_under_a_folded_item_is_marked_at_the_item() => InWindow((editor, box) =>
     {
         editor.BeginEdit();

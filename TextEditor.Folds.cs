@@ -71,10 +71,11 @@ internal sealed partial class TextEditor
     // The left button went down: true = it was for an arrow or a mark, the box does not hear of it.
     private bool Pressed(Point p)
     {
+        StopGlide();
         if (PressedLink(p)) return true;
         if (PartAt(p) is not var (n, arrow)) return PressedMargin(p);
         _box.Focus();
-        if (arrow) { Fold(f => f.Toggle(n), n); return true; }
+        if (arrow) { Glide(f => f.Toggle(n), n); return true; }
         _keyed = _wentLeft = false; _clicked = true;
         _box.Select(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n]), 0);
         _box.Capture = _menuDue = true;
@@ -144,7 +145,7 @@ internal sealed partial class TextEditor
         if (y < 0 || y >= _box.ClientSize.Height) at = _box.InSight().From;
         int keep = LineAt(_lines, at);
         _folds.Follow(_lines);
-        Fold(f => f.Level(level >= MarkdownFolds.Levels(_lines) ? 0 : level), keep);
+        Glide(f => f.Level(level >= MarkdownFolds.Levels(_lines) ? 0 : level), keep);
     }
 
     private bool LevelKey(Keys key)
@@ -215,10 +216,10 @@ internal sealed partial class TextEditor
         if (at == EndOf(n) && _folds.Hidden(n + 1))
         {
             if (key == Keys.Enter && MarkdownEdit.NewItem(_box.Text, at, under: false) is { } c) { Make(c); return true; }
-            if (code == Keys.Delete && (key & Keys.Shift) == 0) { Fold(f => f.Show(n + 1), n); return true; }
+            if (code == Keys.Delete && (key & Keys.Shift) == 0) { Glide(f => f.Show(n + 1), n); return true; }
         }
         int begin = (key & Keys.Control) != 0 ? MarkdownKeys.Place(_box.Text, _lines, l.Start) : l.Start;
-        if (code == Keys.Back && (key & Keys.Alt) == 0 && at <= begin && _folds.Hidden(n - 1)) { Fold(f => f.Show(n - 1), n); return true; }
+        if (code == Keys.Back && (key & Keys.Alt) == 0 && at <= begin && _folds.Hidden(n - 1)) { Glide(f => f.Show(n - 1), n); return true; }
         return false;
     }
 
@@ -240,9 +241,9 @@ internal sealed partial class TextEditor
         for (int i = 0; i < _lines.Count && !some; i++) some = CanFold(i);
         if (!some) return;
         m.AddSeparator();
-        if (CanFold(n)) m.Add(_folds.Folded(n) ? "Expand item" : "Collapse item", () => Fold(f => f.Toggle(n), n));
-        m.Add("Collapse all items", () => Fold(f => f.All(true), n));
-        m.Add("Expand all items", () => Fold(f => f.All(false), n), _folds.Any);
+        if (CanFold(n)) m.Add(_folds.Folded(n) ? "Expand item" : "Collapse item", () => Glide(f => f.Toggle(n), n));
+        m.Add("Collapse all items", () => Glide(f => f.All(true), n));
+        m.Add("Expand all items", () => Glide(f => f.All(false), n), _folds.Any);
         m.AddSeparator();
     }
 

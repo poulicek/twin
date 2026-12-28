@@ -179,6 +179,7 @@ internal sealed partial class TextEditor
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        StopGlide();
         if (SwitchKey(keyData)) return true;
         if (ZoomKey(keyData)) return true;
         if (LevelKey(keyData)) return true;
