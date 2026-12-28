@@ -151,7 +151,7 @@ internal sealed partial class TextEditor
         public Size Wanted()
         {
             using var font = MenuFont();
-            int wide = Items.Max(t => TextRenderer.MeasureText(t[1..], font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width) + Px(MenuLook.TextAt + MenuLook.After);
+            int wide = Items.Max(t => TextRenderer.MeasureText(t[1..], font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width) + Px(2 * MenuLook.TextAt);
             return new(Math.Clamp(wide, Px(96), Px(320)), Math.Min(Most, Items.Count) * RowHeight + 2 * Px(MenuLook.Pad));
         }
 
@@ -180,7 +180,7 @@ internal sealed partial class TextEditor
             {
                 var row = new Rectangle(Px(MenuLook.Side), Px(MenuLook.Pad) + (i - _first) * RowHeight, Width - 2 * Px(MenuLook.Side), RowHeight);
                 if (i == Selected) Gfx.FillRound(g, MenuLook.Lit, row, Px(4));
-                TextRenderer.DrawText(g, Items[i][1..], font, Rectangle.FromLTRB(Px(MenuLook.TextAt), row.Top, row.Right, row.Bottom), MenuLook.Text, TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, Items[i][1..], font, Rectangle.FromLTRB(Px(MenuLook.TextAt), row.Top, Width - Px(MenuLook.TextAt), row.Bottom), MenuLook.Text, TextFormatFlags.NoPadding | TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
         }
 
