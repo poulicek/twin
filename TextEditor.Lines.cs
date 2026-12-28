@@ -177,14 +177,26 @@ internal sealed partial class TextEditor
         return MarkdownLinks.Of(seen.ConvertAll(i => _lines[i])).ConvertAll(l => new MdLink(seen[l.From], seen[l.To], l.Child));
     }
 
-    private const int MarkMiddle = 13;      // of a row's mark and words, below its top, at 96 DPI and 100 %
+    private int _markMiddle;
+    private (int Dpi, int Zoom) _markFor;      // what it was measured at
+
+    // How far below its row's top the box draws a bullet: a little over the line the letters stand on. Asked of the box, as it is no share of the row's
+    // height that holds at every size. `at`: a character of an item's row.
+    private int MarkMiddle(int at)
+    {
+        if (_markFor == (DeviceDpi, Zoom)) return _markMiddle;
+        int baseline = _box.Baseline(at);
+        if (baseline <= 0) return Zoomed(13);
+        _markFor = (DeviceDpi, Zoom);
+        return _markMiddle = baseline - (int)(0.36 * 13 * DeviceDpi / 96 * Zoom / 100);
+    }
 
     // Where an item's bullet, number or emoji stands: the middle of its mark, and how far from there the lines end.
     private (int X, int Y, int Room) Marked(MdLine l)
     {
         var at = _box.PlaceOf(l.Start + MarkdownLayout.MarkAt(l));
         int x = l.Block == MdBlock.Number ? at.X + Zoomed(3.5f) : at.X - (int)Math.Round(Box.BulletMiddle * DeviceDpi / 96 * Zoom / 100);
-        return (x, at.Y + Zoomed(MarkMiddle), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
+        return (x, at.Y + MarkMiddle(l.Start + MarkdownLayout.MarkAt(l)), Zoomed(l.Sign != null ? 9 : l.Block == MdBlock.Number ? 8 : 6));
     }
 
     // Bar: a straight line. Dots: a dotted one, down. Turn: a rounded corner from the line above to the one on the right. Open, Folded: the arrow of an item with others under it; None: its empty place.

@@ -32,8 +32,17 @@ public class FoldMotionTests
     {
         FoldMotion.Row[] open = [new(0, 20), new(20, 48)], folded = [new(0, 28), new(28, 28)];
         Assert.AreEqual("n0>0+20 o20>20+28", Frame(open, folded, 0));
-        Assert.AreEqual("n0>0+27 o45>27+3", Frame(open, folded, 0.5));
+        Assert.AreEqual("n0>0+27 o44>20+4", Frame(open, folded, 0.5), "up under the words, never down to meet the room");
         Assert.AreEqual("n0>0+20 o20>20+8", Frame(folded, open, 0), "the room that goes is still the old picture's");
+    }
+
+    // The folded item gets room below it (its "+"): the rows under it must not move down to where that room ends.
+    [TestMethod]
+    public void Rows_folded_away_move_one_way_only()
+    {
+        FoldMotion.Row[] open = [new(0, 20), new(20, 40), new(40, 60), new(60, 80)], folded = [new(0, 52), new(52, 52), new(52, 52), new(52, 72)];
+        for (double t = 0; t <= 1; t += 0.25)
+            foreach (var p in FoldMotion.Frame(open, folded, t, 200).Where(p => !p.FromAfter && p.Source < 60)) Assert.IsTrue(p.Y <= p.Source, $"{t}: {p}");
     }
 
     [TestMethod]

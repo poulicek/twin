@@ -202,6 +202,7 @@ internal sealed partial class TextEditor
         _keyed = true;
         if (keyData == Keys.Down && MenuByDown() || keyData == (Keys.Control | Keys.OemPeriod) && MenuByKey() || keyData == (Keys.Control | Keys.Down) && MenuByCtrlDown()) return true;
         if (FoldKey(keyData) || FilterKey(keyData)) return true;
+        if (keyData == (Keys.Control | Keys.Down) && ToNextItem()) return true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {
@@ -234,6 +235,19 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Shift | Keys.L: case Keys.Control | Keys.Shift | Keys.A: case Keys.Control | Keys.Shift | Keys.V: return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    // Ctrl+Down onto a list item: to where its words begin, behind the bullet or the emoji that stands for one (the box would stop before them).
+    private bool ToNextItem()
+    {
+        if (!_markdown || _box.SelectionLength > 0) return false;
+        var lines = Lines();
+        int n = LineAt(lines, _box.SelectionStart) + 1;
+        while (n < lines.Count && Hidden(n)) n++;
+        if (n >= lines.Count || !lines[n].IsItem) return false;
+        _box.Select(lines[n].Start + MarkdownLayout.WordsAt(lines[n]), 0);
+        _box.BringInSight(far: false);
+        return true;
     }
 
     private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { InTable: true };

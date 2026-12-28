@@ -196,6 +196,44 @@ internal sealed partial class TextEditor : Control
         });
     }
 
+    // The display's scale has changed (another monitor, other settings). The box keeps what it first measured by, so it is made anew with the same text:
+    // the cursor, the folds and the marks of changes stay; its undo history does not.
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        if (IsHandleCreated) BeginInvoke(Rescale);      // (once all has its new size)
+    }
+
+    internal void Rescale()
+    {
+        if (_loading || IsDisposed || !_box.IsHandleCreated) return;
+        CancelItemDrag();
+        StopGlide();
+        CloseSuggestions();
+        var text = _box.Text;
+        int at = _box.SelectionStart, length = _box.SelectionLength;
+        bool keys = _box.Focused;
+        AtOnce(() =>
+        {
+            During(Own.Filling, () =>
+            {
+                _box.Anew();
+                _box.Prepare(Four());
+                _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) { EvenDigits(_seen, 0, _seen.Length); WidenEmoji(_seen, 0, _seen.Length); }
+                _box.Select(at, length); _box.ClearUndo();
+                KeepZoom();
+                _bar?.Hide();
+                _marker?.Hide();
+                _looks = new(); _revealed = -1; _markFor = default; _listStands = null;
+                if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);
+            });
+            Lock();
+            Restyle(true);
+        }, Anew.Rows);
+        OnSizeChanged(EventArgs.Empty);
+        if (keys) _box.Focus();
+    }
+
     // Takes the keys (Tab), with `toEnd` the cursor behind the last character (the Edit key; not over a selection, which stays); else cursor and text stay where they are. A click puts the
     // cursor where it was clicked by itself.
     public void Activate(bool toEnd = true)
@@ -362,6 +400,8 @@ internal sealed partial class TextEditor : Control
         public Box() { BorderStyle = BorderStyle.None; AcceptsTab = true; DetectUrls = false; HideSelection = false; ScrollBars = RichTextBoxScrollBars.ForcedVertical; MaxLength = int.MaxValue; }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme(); }
+
+        public void Anew() => RecreateHandle();
 
         // Empties the box for a text: tab stops and many steps of undo, set while there is nothing in it. Always rich: the box ignores line spacing in
         // its plain mode (text still goes in and out as text only).

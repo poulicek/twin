@@ -49,8 +49,30 @@ public partial class TextEditorTests
         close.Stop();
         Assert.IsTrue(opened > 0);
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
-        Assert.IsFalse(editor.TakesKey(Keys.Control | Keys.Down), "an item with words: the box's own key");
+        Press(editor, Keys.Control | Keys.Down);
+        Assert.AreEqual(box.TextLength, box.SelectionStart, "an item with words: on to the next one");
     }, "- one\n- ");
+
+    [TestMethod] public void Ctrl_Down_goes_behind_the_next_items_bullet() => InWindow((editor, box) =>
+    {
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
+        Press(editor, Keys.Control | Keys.Down);
+        Assert.AreEqual(box.Text.IndexOf("x", StringComparison.Ordinal), box.SelectionStart, "behind the emoji");
+    }, "- one\n- ✅ x");
+
+    [TestMethod] public void The_text_stays_when_the_box_is_made_anew_for_another_scale() => InWindow((editor, box) =>
+    {
+        int at = box.Text.IndexOf("two", StringComparison.Ordinal);
+        box.Select(at, 0); Settle();
+        var handle = box.Handle;
+        editor.Rescale(); Settle();
+        Assert.AreNotEqual(handle, box.Handle);
+        Assert.AreEqual("- **one**\n- two", box.Text);
+        Assert.AreEqual(at, box.SelectionStart);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 1);
+        Assert.IsTrue(box.SelectionFont!.Bold, "styled again");
+        Assert.IsFalse(editor.Changed);
+    }, "- **one**\n- two");
 
     // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
     [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>

@@ -165,6 +165,20 @@ internal sealed partial class TextEditor
         private static Color Under(nint dc, Rectangle at) =>
             ColorTranslator.FromWin32(Enumerable.Range(0, 7).Select(i => GetPixel(dc, at.Left + i * (at.Width - 1) / 6, Math.Max(0, at.Top))).Where(c => c != -1).GroupBy(c => c).MaxBy(c => c.Count())?.Key ?? ColorTranslator.ToWin32(Twin.Theme.P.Back));
 
+        // How far below its top a row has the line its letters stand on (-1: the box does not say).
+        public int Baseline(int at)
+        {
+            if (Document() is not { } doc) return -1;
+            try
+            {
+                if (doc.Range(at, at + 1, out var range) != 0) return -1;
+                int told = range.GetPoint(32 | 24 | 512 /* the start, on the baseline, also out of sight */, out _, out int y);
+                Marshal.ReleaseComObject(range);
+                return told == 0 ? y - PointToScreen(Point.Empty).Y - GetPositionFromCharIndex(at).Y : -1;
+            }
+            finally { Marshal.ReleaseComObject(doc); }
+        }
+
         private List<Emoji> Emojis()
         {
             var places = new List<Emoji>();

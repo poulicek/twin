@@ -22,9 +22,27 @@ internal static class FoldMotion
         var pieces = new List<Piece>();
         double e = Ease(t);
         int Between(int a, int b) => (int)Math.Round(a + (b - a) * e);
-        for (int i = 0; i < Math.Min(before.Count, after.Count); i++)
+        int count = Math.Min(before.Count, after.Count);
+        // Where a row that goes away or comes is a line of no height: under the words of the line above it, not under the room that line has then, which
+        // may reach further down than the row stood; its rows would move to the middle from both sides.
+        Row[] Closed(IReadOnlyList<Row> open, IReadOnlyList<Row> closed)
         {
-            Row was = before[i], now = after[i];
+            var rows = new Row[count];
+            for (int i = 0, edge = 0; i < count; i++)
+            {
+                rows[i] = closed[i];
+                bool goes = Gone(closed[i]) && !Gone(open[i]);
+                if (!goes) continue;
+                if (i == 0 || !(Gone(closed[i - 1]) && !Gone(open[i - 1]))) edge = Math.Min(closed[i].Top, open[i].Top + (i > 0 ? closed[i - 1].Top - open[i - 1].Top : 0));
+                rows[i] = new(edge, edge);
+            }
+            return rows;
+        }
+        static bool Gone(Row r) => r.Bottom <= r.Top;
+        var (from, to) = (Closed(after, before), Closed(before, after));
+        for (int i = 0; i < count; i++)
+        {
+            Row was = from[i], now = to[i];
             int top = Between(was.Top, now.Top), height = Between(was.Bottom, now.Bottom) - top;
             if (height <= 0 || top >= view || top + height <= 0) continue;
             // (the new picture has it where it is seen there, else only the old one does)

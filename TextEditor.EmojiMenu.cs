@@ -41,7 +41,7 @@ internal sealed partial class TextEditor
     private Rectangle OverMark(int itemWords, int itemNumber)
     {
         var words = _box.PlaceOf(itemWords);
-        int size = Zoomed(20), y = words.Y + Zoomed(MarkMiddle) - size / 2;
+        int size = Zoomed(20), y = words.Y + MarkMiddle(itemWords) - size / 2;
         // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
         int left = words.X - Zoomed(13) - size / 2, width = size;
         if (itemNumber >= 0)
