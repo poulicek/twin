@@ -120,8 +120,8 @@ internal sealed partial class TextEditor
         public Size Wanted()
         {
             using var font = MenuFont();
-            int wide = Items.Max(t => TextRenderer.MeasureText(t[1..], font, Size.Empty, TextFormatFlags.NoPrefix).Width) + Px(MenuLook.TextAt + 40);
-            return new(Math.Clamp(wide, Px(140), Px(320)), Math.Min(Most, Items.Count) * RowHeight + 2 * Px(MenuLook.Pad));
+            int wide = Items.Max(t => TextRenderer.MeasureText(t[1..], font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width) + Px(MenuLook.TextAt + MenuLook.After);
+            return new(Math.Clamp(wide, Px(96), Px(320)), Math.Min(Most, Items.Count) * RowHeight + 2 * Px(MenuLook.Pad));
         }
 
         // The height with whole rows that fits into `room` (one row at least).
