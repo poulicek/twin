@@ -1,0 +1,56 @@
+namespace Twin.Tests;
+
+// Tags in the editor: the text filtered by them, what is done beside the unseen lines, and that the file knows nothing of it.
+public partial class TextEditorTests
+{
+    private const string Tagged = "- a #x\n  - b\n  - c #y\n- d\nplain #x\nend";
+
+    [TestMethod] public void A_click_on_a_tag_shows_only_the_lines_with_it() => InWindow((editor, box) =>
+    {
+        void Press(string tag)
+        {
+            var p = At(box, tag);
+            nint at = (p.Y + 9 * box.DeviceDpi / 96) << 16 | (p.X + 3 * box.DeviceDpi / 96) & 0xFFFF;
+            SendMessageW(box.Handle, 0x201, 1, at); SendMessageW(box.Handle, 0x202, 0, at);
+            Wait(Task.Delay(30));
+        }
+        Assert.IsNotNull(editor.Tags);
+        editor.EndEditing();
+        Press("#x");
+        CollectionAssert.AreEqual(new[] { "#x" }, editor.FilterTags.ToList());
+        Assert.AreEqual("ax plainx", Rows(box));
+        editor.BeginEdit();
+        editor.ToggleTag("#y");
+        Assert.AreEqual("ax cy plainx", Rows(box));
+        Press("#y");
+        Assert.AreEqual("ax plainx", Rows(box));
+        Assert.IsTrue(editor.ClearFilter());
+        Assert.AreEqual("ax b cy d plainx end", Rows(box));
+        Assert.IsFalse(editor.ClearFilter());
+        Assert.AreEqual(Tagged, box.Text);
+        Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
+    }, Tagged);
+
+    [TestMethod] public void Editing_a_filtered_text_leaves_the_unseen_lines() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        editor.ToggleTag("#x");
+        // what would take or join an unseen line does nothing
+        box.Select(box.Text.IndexOf("#x", StringComparison.Ordinal) + 2, 0);
+        Press(editor, Keys.Delete);
+        box.Select(0, box.Text.IndexOf("end", StringComparison.Ordinal));
+        Press(editor, Keys.Delete);
+        Assert.AreEqual(Tagged, box.Text);
+        // a line that is typed stays seen
+        box.Select(box.Text.IndexOf("#x\nend", StringComparison.Ordinal) + 2, 0);
+        Press(editor, Keys.Enter);
+        box.SelectedText = "new";
+        Wait(Task.Delay(30));
+        Assert.AreEqual("ax plainx new", Rows(box));
+        Assert.AreEqual(Tagged.Replace("plain #x\n", "plain #x\nnew\n"), box.Text);
+        Press(editor, Keys.Escape);
+        Assert.IsFalse(editor.Filtered);
+        Assert.IsTrue(editor.Edits, "Esc first clears the filter");
+        Assert.AreEqual("ax b cy d plainx new end", Rows(box));
+    }, Tagged);
+}

@@ -31,7 +31,7 @@ internal sealed partial class TextEditor
         if (_hitMarksOf == now) return _hitMarks;      // (scrolling moves none of them)
         var marked = new ScrollMarks<int>();
         int scrolled = _box.ScrollAt.Y, high = Px(4);
-        var lines = _markdown && _folds.Any ? Lines() : null;
+        var lines = _markdown && AnyHidden ? Lines() : null;
         foreach (int i in ScrollMarks<int>.Apart(hits.Count, i => hits[i], _seen.Length, track))
         {
             int shown = lines == null ? hits[i] : Shows(hits[i], lines);
@@ -45,13 +45,13 @@ internal sealed partial class TextEditor
     private int Shows(int at, List<MdLine> lines)
     {
         int n = LineAt(lines, at);
-        return _folds.Hidden(n) ? lines[SeenLine(n)].Start : at;
+        return Hidden(n) ? lines[SeenLine(n)].Start : at;
     }
 
     // The line, or the folded item it is under.
     private int SeenLine(int n)
     {
-        while (n > 0 && _markdown && _folds.Hidden(n)) n--;
+        while (n > 0 && _markdown && Hidden(n)) n--;
         return n;
     }
 
@@ -131,6 +131,9 @@ internal sealed partial class TextEditor
         }
         foreach (var (a, b) in code)
             if (Math.Max(a, from) < Math.Min(b, to)) yield return (Math.Max(a, from), Math.Min(b, to), CodeBack);
+        foreach (var l in Lines().Where(l => l.Start < to && l.Start + l.Text.Length + 1 > from))
+            foreach (var t in MarkdownTags.Of(l))
+                if (Math.Max(l.Start + t.Start, from) < Math.Min(l.Start + t.Start + t.Length, to)) yield return (Math.Max(l.Start + t.Start, from), Math.Min(l.Start + t.Start + t.Length, to), TagBack);
     }
 
     private static Color CodeBack => Theme.Blend(Theme.P.Back, Theme.P.Text, 0.08);

@@ -187,7 +187,7 @@ internal sealed partial class PaneView
         {
             case ViewKey.NewText: return NewText();
             case ViewKey.EditLarge: return EditLarge();
-            case ViewKey.Close: CloseByUser(); return true;
+            case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) CloseByUser(); return true;
             case ViewKey.Previous: StepFull(-1); return true;
             case ViewKey.Next: StepFull(1); return true;
             case ViewKey.PageUp: v._editor!.Page(-1); return true;

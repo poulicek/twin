@@ -97,6 +97,7 @@ internal sealed partial class TextEditor
     // out of a list item's unseen beginning).
     private void Make(MdChange c)
     {
+        if (!Allowed(c.Start, c.Length, c.Text)) return;
         _box.Unseen(() =>
         {
             During(Own.Making, () =>
@@ -122,6 +123,7 @@ internal sealed partial class TextEditor
     // The selection replaced, as one step of undo. All lines are styled again: what comes in takes the look of its surroundings.
     private void Insert(string text)
     {
+        if (!_filling && !Allowed(_box.SelectionStart, _box.SelectionLength, text)) return;
         Unhide();
         _box.Replace(text);
         Restyle(true);
@@ -182,11 +184,12 @@ internal sealed partial class TextEditor
         if (SwitchKey(keyData)) return true;
         if (ZoomKey(keyData)) return true;
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+        if (keyData == Keys.Escape && ClearFilter()) return true;
         if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;
         _keyed = true;
         if (keyData == Keys.Down && MenuByDown() || keyData == (Keys.Control | Keys.Down) && MenuByCtrlDown()) return true;
-        if (FoldKey(keyData)) return true;
+        if (FoldKey(keyData) || FilterKey(keyData)) return true;
         // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
         if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {

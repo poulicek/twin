@@ -176,7 +176,7 @@ internal sealed partial class TextEditor
     private (int First, int End) Seen(LineChange change)
     {
         int first = change.First < _starts.Length ? SeenLine(change.First) : change.First, end = change.First + change.Count;
-        while (_markdown && end < _starts.Length && _folds.Hidden(end)) end++;
+        while (_markdown && end < _starts.Length && Hidden(end)) end++;
         return (first, end);
     }
 

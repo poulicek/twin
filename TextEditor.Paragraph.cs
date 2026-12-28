@@ -64,9 +64,9 @@ internal sealed partial class TextEditor
         if (LineOver(p) is not (var n and >= 0) || p.Y < _box.PlaceOf(_lines[n].Start).Y || p.Y >= _box.Below(EndOf(n))) return null;
         var paragraph = MarkdownLayout.Paragraph(_lines, n);
         var (first, last) = paragraph ?? (n, n);
-        _folds.Follow(Lines());
+        FollowHidden(Lines());
         _clicked = true;
-        if (_folds.Folded(first))
+        if (!_filter.On && _folds.Folded(first))
         {
             _dragOpened[first] = last = MarkdownFolds.End(_lines, first);
             Fold(f => f.Show(_dragOpened[first]), first);

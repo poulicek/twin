@@ -40,7 +40,7 @@ internal sealed partial class TextEditor
         if (!_markdown || _styling || !_box.IsHandleCreated) return;
         var lines = Lines();
         _marks.Follow(_linesOf);
-        _folds.Follow(lines);
+        FollowHidden(lines);
         PlanThumbs(lines);
         int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) Reveal(_showing);
@@ -52,28 +52,29 @@ internal sealed partial class TextEditor
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
-        var keys = lines.Select((l, i) => _folds.Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
+        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) is > 0 and var room ? $"+{room}" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
-        if (!all)
+        if (!all && !_filter.On)      // (unseen lines are anywhere: all is painted)
         {
             while (head < keys.Count && head < _looks.Count && keys[head] == _looks[head]) head++;
             while (tail < keys.Count - head && tail < _looks.Count - head && keys[^(tail + 1)] == _looks[^(tail + 1)]) tail++;
         }
         bool was = _looks.Count - tail > head && _looks[^(tail + 1)].StartsWith('-');      // (the last of them was folded)
+        var looked = _looks;
         _looks = keys; _revealed = reveal; _opened = opened;
-        _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal).Select(l => l.Start).ToList();
-        if (head >= keys.Count - tail) return;
+        _rules = lines.Where((l, i) => l.Block == MdBlock.Rule && i != reveal && !Hidden(i)).Select(l => l.Start).ToList();
+        if (head >= keys.Count - tail || _filter.On && !all && keys.SequenceEqual(looked)) return;
         // a selection beside hidden text is widened over it by the box: folded lines are painted with what follows, shown first and hidden last, and the
         // first line seen behind lines that are or were folded is painted, too (its unseen beginning is shown with them)
-        while (head > 0 && _folds.Hidden(head - 1)) head--;
-        while (tail > 0 && (was || _folds.Hidden(keys.Count - tail - 1))) { tail--; was = false; }
+        while (head > 0 && Hidden(head - 1)) head--;
+        while (tail > 0 && (was || Hidden(keys.Count - tail - 1))) { tail--; was = false; }
         int from = lines[head].Start, to = lines[keys.Count - tail - 1].Start + lines[keys.Count - tail - 1].Text.Length;
         Painting(() => _box.Quietly(() =>
         {
-            var folded = Enumerable.Range(head, keys.Count - tail - head).Where(_folds.Hidden).ToList();
+            var folded = Enumerable.Range(head, keys.Count - tail - head).Where(Hidden).ToList();
             foreach (int i in folded) { Whole(lines[i]); _box.ShowAll(); }
-            for (int i = head; i < keys.Count - tail; i++) if (!_folds.Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i));
+            for (int i = head; i < keys.Count - tail; i++) if (!Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i));
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
             foreach (int i in folded) Hide(lines[i]);
@@ -101,12 +102,12 @@ internal sealed partial class TextEditor
     {
         var stops = new List<(MdLine Row, int[] At, int Room)>();
         // right after a repaint the box has not laid the text out and puts every character in one place: then it is made to paint first
-        if (lines.Where((l, i) => l.Block == MdBlock.Table && l.Depth == 3 && !_folds.Hidden(i)).FirstOrDefault() is { } head && !Measurable(head)) _box.Refresh();
+        if (lines.Where((l, i) => l.Block == MdBlock.Table && l.Depth == 3 && !Hidden(i)).FirstOrDefault() is { } head && !Measurable(head)) _box.Refresh();
         for (int i = 0; i < lines.Count; i++)
         {
-            if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3 || _folds.Hidden(i)) continue;
-            var numbers = Enumerable.Range(i, lines.Count - i).TakeWhile(k => lines[k].InTable && (k == i || lines[k].Depth != 3)).Where(k => lines[k].Depth != 2).ToList();
-            var rows = lines.Skip(i).TakeWhile((l, k) => l.InTable && (k == 0 || l.Depth != 3)).Where(l => l.Depth != 2).ToList();
+            if (lines[i].Block != MdBlock.Table || lines[i].Depth != 3 || Hidden(i)) continue;
+            var numbers = Enumerable.Range(i, lines.Count - i).TakeWhile(k => lines[k].InTable && (k == i || lines[k].Depth != 3)).Where(k => lines[k].Depth != 2 && !Hidden(k)).ToList();
+            var rows = numbers.ConvertAll(k => lines[k]);
             var widths = new List<int>();
             foreach (var (row, n) in rows.Zip(numbers))
             {
@@ -226,6 +227,7 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
             else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
+        PaintTags(l);
     }
 
     private int Wide(string text, string face)

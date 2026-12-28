@@ -42,7 +42,7 @@ internal sealed partial class TextEditor : Control
         _box.Pressed = Pressed;
         _box.Margin = InMargin;
         _box.Dragged = () => DraggingParagraphs;
-        _box.Hand = p => PartAt(p) != null || Follows(LinkAt(p));
+        _box.Hand = p => TagAt(p) != null || PartAt(p) != null || Follows(LinkAt(p));
         _pictures.Loaded += ThumbsLoaded;
         _box.MenuAsked += ShowMenu;
         _box.Zooming += ZoomWheel;
@@ -58,7 +58,8 @@ internal sealed partial class TextEditor : Control
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
         {
-            if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
+            if (!char.IsControl(e.KeyChar) && _box.SelectionLength > 0 && !_box.ReadOnly && SeenSelection() is var (from, length) && !Allowed(from, length, e.KeyChar.ToString())) e.Handled = true;
+            else if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
             if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
         };
         _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
@@ -78,7 +79,7 @@ internal sealed partial class TextEditor : Control
         if (_markdown && _box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
-            if (_folds.Any) { if (_undoing) Unfold(to); else to = OutOfFolds(to, _keyed && to > _at); }
+            if (AnyHidden) { if (_undoing) Unfold(to); else to = OutOfFolds(to, _keyed && to > _at); }
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
@@ -99,10 +100,13 @@ internal sealed partial class TextEditor : Control
         }      // (read again, the same file keeps it)
         Tell(Finish());
         var folds = other ? new() : _folds;
+        var chosen = other ? [] : _filter.Tags.ToList();
+        _filter.Clear();
         int load = ++_load;
         bool book = EpubText.Is(path);
         _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;
         ForgetThumbs();
+        UpdateTags();
         Fill(""); _box.ReadOnly = true; _folds = new(); Say("Opening…");
         var before = Saves.After(path);
         var (doc, why, shown) = await Task.Run(async () =>
@@ -128,14 +132,16 @@ internal sealed partial class TextEditor : Control
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
             _folds = folds;
+            if (_markdown && chosen.Count > 0) _filter.Choose(Lines(), chosen.Where(MarkdownTags.All(Lines()).Contains));
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
-            if (_markdown) _box.Select(_at = MarkdownKeys.Place(_box.Text, Lines(), 0), 0);
+            if (_markdown) _box.Select(_at = OutOfFolds(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
         }
         finally { _box.Hold(false); }
         Relook(Anew.Rows);      // (measured only once the box draws again)
         if (_wantEnd) ToEnd();      // (after the columns: they change the height)
         _wantEnd = false;
+        UpdateTags();
         if (_finds) _find!.CanReplace = Writable;
         _worked = _box.Focused && Edits;
         Relook(Anew.Spelling | Anew.Hits);
@@ -151,9 +157,11 @@ internal sealed partial class TextEditor : Control
         Tell(Finish());
         _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
         ForgetThumbs();
+        _filter.Clear();
         _box.Hold(true);
         try { Fill(""); _folds = new(); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }
         finally { _box.Hold(false); }
+        UpdateTags();
         ModeChanged();
         Say("Not created yet");
     }
@@ -197,7 +205,7 @@ internal sealed partial class TextEditor : Control
 
     public void ToEnd()
     {
-        _box.Select(_markdown && _folds.Any ? OutOfFolds(_box.TextLength, false) : _box.TextLength, 0);
+        _box.Select(_markdown && AnyHidden ? OutOfFolds(_box.TextLength, false) : _box.TextLength, 0);
         _box.ToEnd();
     }
 
@@ -212,11 +220,14 @@ internal sealed partial class TextEditor : Control
         if (_filling || _styling || _doc == null) return;
         if (_box.Text == _seen) return;      // (a new font or colour is no typing)
         var before = _seen;
+        var was = _lines;
         _seen = _box.Text;
+        GuardHidden(was, before, _seen);
         _doc.Edit(Source(_seen));
         _typedAt = _box.SelectionStart;
         FontTyped(before, _seen);
         Restyle();
+        UpdateTags();
         CountHits();
         Spell();
         Invalidate(Strip);
@@ -244,6 +255,7 @@ internal sealed partial class TextEditor : Control
     public void Discard()
     {
         if (_doc == null || !CanDiscard) return;
+        ClearFilter();
         int at = _box.SelectionStart, top = _box.ScrollAt.Y;
         _box.Hold(true);      // (all of it is selected on the way: not to be seen)
         try
@@ -320,9 +332,10 @@ internal sealed partial class TextEditor : Control
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
-        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = BarHeight, height = Math.Max(0, Height - top - Px(8));
+        int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), width = Math.Max(0, Width - Px(8) - Px(12)), top = TextTop, height = Math.Max(0, Height - top - Px(8));
         if (_find != null) { _find.Corner = _corner.Width; _find.SetBounds(0, 0, Width, _find.Height); }
         CutHead();
+        if (_tagBar != null) _tagBar.SetBounds(0, BarHeight, Width, Px(32));
         // the clip is narrowed before the box is resized and widened after it, never the other way: its own scroll bar would be seen for a frame or so
         var seen = new Rectangle(0, 0, width, height);
         Clip(Rectangle.Intersect(_clip, seen));

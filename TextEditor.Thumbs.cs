@@ -65,7 +65,7 @@ internal sealed partial class TextEditor
         for (int n = 0; n < lines.Count; n++)
         {
             var l = lines[n];
-            if (l.Hrefs.Length == 0 || _folds.Hidden(n)) continue;
+            if (l.Hrefs.Length == 0 || Hidden(n)) continue;
             bool table = l.InTable;
             var here = new List<MediaThumb>();
             foreach (var h in l.Hrefs)
@@ -113,7 +113,7 @@ internal sealed partial class TextEditor
                 // the line ends where the next one that is seen begins; its room is the last of it
                 int next = table ? RowUnder(_lines, n) : n + 1;
                 bool last = table && EndsTable(_lines, next);
-                while (next < _lines.Count && _folds.Hidden(next)) next++;
+                while (next < _lines.Count && Hidden(next)) next++;
                 int end = next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y;
                 int top = end - Zoomed(Room(n) - Above + (table ? Pad + (last ? TableMargin : 0) : 0));
                 foreach (var t in line)

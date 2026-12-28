@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
     {
         if (!_markdown || _linesOf.Length != _box.TextLength || !_box.ClientRectangle.Contains(p)) return null;
         if (_thumbs.Find(t => t.Seen.Contains(p)) is { } thumb) return (thumb.Line, thumb.Href, true);
-        if (LineOver(p) is not (var n and >= 0) || _lines[n].Hrefs.Length == 0 || _folds.Hidden(n)) return null;
+        if (LineOver(p) is not (var n and >= 0) || _lines[n].Hrefs.Length == 0 || Hidden(n)) return null;
         var l = _lines[n];
         int near = _box.CharAt(p);
         foreach (var h in l.Hrefs)
