@@ -82,6 +82,7 @@ internal sealed partial class TextEditor : Control
             if (to != at) { _box.Select(to, 0); return; }
             _at = at;
         }
+        if (!_making && (_box.SelectionStart != _markClicked || _box.SelectionLength > 0)) _markClicked = -1;
         Restyle();
         SpellMoved();
         UpdateBar();

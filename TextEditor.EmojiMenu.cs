@@ -6,6 +6,7 @@ namespace Twin;
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
+    private int _markClicked = -1;      // where the cursor stands after a click on an item's mark: the button stays there while it does (-1: none)
 
     public void PutEmoji(int which) => Mark(EmojiMarks.All[which].Emoji);
 
@@ -16,8 +17,8 @@ internal sealed partial class TextEditor
 
     private void UpdateEmojiButton()
     {
-        // (an item with words keeps its mark as it is: a click on it opens the menu all the same)
-        if (Marker() is not var (at, mark, number) || !EmojiMarks.Empty(_lines, _box.SelectionStart)) { _marker?.Hide(); return; }
+        // (an item with words keeps its mark as it is until it is clicked: by the cursor alone no button comes)
+        if (Marker() is not var (at, mark, number) || _box.SelectionStart != _markClicked && !EmojiMarks.Empty(_lines, _box.SelectionStart)) { _marker?.Hide(); return; }
         if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }

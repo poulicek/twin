@@ -87,7 +87,12 @@ internal sealed partial class TextEditor
         if (!_menuDue) return;
         _menuDue = false;
         if (EmojiMarks.At(Lines(), _box.SelectionStart) == null) return;
-        if (Writable) ShowEmojiMenu(); else ShowReadMenu();
+        if (!Writable) { ShowReadMenu(); return; }
+        _markClicked = _box.SelectionStart;
+        UpdateEmojiButton();
+        ShowEmojiMenu();
+        // (what was picked may have moved the words: the button goes with them)
+        if (_markClicked >= 0 && EmojiMarks.At(Lines(), _box.SelectionStart) != null) { _markClicked = _box.SelectionStart; UpdateEmojiButton(); }
     }
 
     // While reading: only what changes nothing.

@@ -42,6 +42,29 @@ public partial class TextEditorTests
         Assert.AreEqual("- one\n- \n## plain", box.Text);
     }, "- one\n- \nplain", ".md");
 
+    // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
+    [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>
+    {
+        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button());
+        bool seen = false;
+        // (the menu has its own message loop: looked at and closed from there)
+        using var close = new System.Windows.Forms.Timer { Interval = 100 };
+        close.Tick += (_, _) => { seen |= Button() != null; EndMenu(); };
+        close.Start();
+        Click(box, "one", 13);
+        close.Stop();
+        Assert.IsTrue(seen, "there with the menu");
+        Assert.IsNotNull(Button(), "and after it");
+        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "the cursor moved away");
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Wait(Task.Delay(50));
+        Assert.IsNull(Button(), "and back: not by itself");
+    }, "- one\n- two");
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EndMenu();
+
     // Emoji are in colour, on the colour they stand on, and the text and its undo history know nothing of it.
     [TestMethod] public void Emoji_are_shown_in_colour() => OnItsThread((editor, path) =>
     {
