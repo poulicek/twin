@@ -80,6 +80,7 @@ internal sealed partial class TextEditor
             menu.Add("New item", () => NewItem(under: false));
             menu.Add("New sub-item", () => NewItem(under: true));
             AddSelectBranch(menu);
+            if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone));
             menu.AddSeparator();
         }
         menu.Add("Bullet\tCtrl+Shift+8", () => { if (item == null) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: dot);

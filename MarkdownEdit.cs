@@ -415,6 +415,34 @@ internal static class MarkdownEdit
         return Change(text, Renumbered(text[..at] + "\n" + begin + text[at..], at + 1), at + 1 + begin.Length, 0);
     }
 
+    // The item at the cursor taken out, if it is still empty (but for an emoji or a task box) and nothing is under it: what a new item made, taken back.
+    // The cursor goes to the end of the line before. Null: not such an item.
+    public static MdChange? Remove(string text, int caret)
+    {
+        var lines = text.Split('\n').ToList();
+        int i = MarkdownStyle.LineIndex(text, caret);
+        var m = Item.Match(lines[i]);
+        if (!m.Success || InCode(text, caret)) return null;
+        var kinds = MarkdownStyle.Of(text);
+        var words = lines[i][m.Length..];
+        words = words[Task(words)..];
+        if (kinds[i].Sign is { } sign) words = lines[i][sign.End..];
+        if (words.Trim().Length > 0 || MarkdownFolds.End(kinds, i) > i) return null;
+        var mark = m.Groups[2].Value;
+        // (the first of its level: the next one takes its number)
+        bool first = true;
+        for (int k = i - 1; k >= 0 && kinds[k].Block is MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation; k--)
+            if (Item.Match(lines[k]) is { Success: true } o && o.Groups[1].Length <= m.Groups[1].Length) { first = o.Groups[1].Length < m.Groups[1].Length; break; }
+        if (first && Ordered(mark) && i + 1 < lines.Count && Item.Match(lines[i + 1]) is { Success: true } next && next.Groups[1].Value == m.Groups[1].Value && Ordered(next.Groups[2].Value))
+            lines[i + 1] = next.Groups[1].Value + mark[..^1] + lines[i + 1][(next.Groups[1].Length + next.Groups[2].Length - 1)..];
+        lines.RemoveAt(i);
+        var all = string.Join("\n", lines);
+        int at = i == 0 ? 0 : MarkdownStyle.Offset(lines.ToArray(), i) - 1;
+        if (all.Length > 0) all = Renumbered(all, Math.Min(all.Length, i < lines.Count && Item.IsMatch(lines[i]) ? at + (i == 0 ? 0 : 1) : at));
+        if (i == 0) at = lines.Count > 0 && Item.Match(all.Split('\n')[0]) is { Success: true } top ? top.Length : 0;
+        return Change(text, all, at, 0);
+    }
+
     // Shift+Enter: a new line without a new item; in a list it stays under the item's text.
     public static MdChange NewLine(string text, int caret)
     {

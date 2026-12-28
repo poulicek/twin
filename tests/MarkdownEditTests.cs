@@ -43,6 +43,19 @@ public class MarkdownEditTests
         Assert.AreEqual("o|ne", Done("-o|ne", MdCmd.Bullet));
     }
 
+    // the reverse of the "+" button
+    [TestMethod] public void An_empty_item_is_removed()
+    {
+        static string? After(string text, int caret) => MarkdownEdit.Remove(text, caret) is { } c ? text.Remove(c.Start, c.Length).Insert(c.Start, c.Text).Insert(c.SelStart, "|") : null;
+        Assert.AreEqual("- a|", After("- a\n- ", 6));
+        Assert.AreEqual("1. a|\n2. b", After("1. a\n2. \n3. b", 8));
+        Assert.AreEqual("x|\n1. b", After("x\n1. \n2. b", 5));
+        Assert.AreEqual("- |b", After("- \n- b", 2));
+        Assert.AreEqual("- a\n  - b|", After("- a\n  - b\n  - [ ] ", 18));
+        Assert.IsNull(After("- a", 3), "it has words");
+        Assert.IsNull(After("- \n  - b", 2), "something is under it");
+    }
+
     [TestMethod] public void Bold_on_and_off()
     {
         Assert.AreEqual("a **[word]** b", Done("a [word] b", MdCmd.Bold));
