@@ -284,7 +284,10 @@ internal static class MarkdownTable
         bool empty = !item.Success && line.Trim().Length == 0;
         int from = empty ? start : end;
         var table = ViewLines(new Grid(0, 0, new() { Empty(2), Empty(2) }, new() { "---", "---" }, 0, 0, 0, lead));
-        var s = (empty ? "" : item.Success || lead.Length > 0 ? "\n" : "\n\n") + string.Join("\n", table);
+        // no empty lines around it, but where the rows of a table right above or below would be taken for its own
+        bool under = empty && start > 0 && text[..(start - 1)].Split('\n')[^1].TrimStart().StartsWith('|');
+        bool over = end < text.Length && text[(end + 1)..].Split('\n')[0].TrimStart().StartsWith('|');
+        var s = (empty && !under ? "" : "\n") + string.Join("\n", table) + (over ? "\n" : "");
         return new(from, end - from, s, from + s.IndexOf('|') + 2, 0);
     }
 
