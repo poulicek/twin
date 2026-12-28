@@ -33,12 +33,14 @@ internal sealed partial class TextEditor
     {
         _look.Stop();
         if (_filling || _styling || _making || !_box.IsHandleCreated || IsDisposed) return;
-        // putting lines in selects words: that would break what the user is selecting
-        if (Box.Held) { if (_worked) _look.Start(); return; }      // (once the button is up)
-        if (_box.SelectionLength > 0) return;
+        bool wanted = _worked && CheckSpelling && _doc != null;
+        // putting lines in selects words: that would break what the user is selecting. Taking them all away does not wait for that: only for a drag
+        // in the text (a button held elsewhere, as the host's one that ends the editing, is none)
+        if (Box.Held && (wanted || _box.Capture)) { if (wanted || _marks.Marked.Count > 0) _look.Start(); return; }      // (once the button is up)
+        if (wanted && _box.SelectionLength > 0) return;
         var text = _box.Text;
         _marks.Follow(text);
-        if (!_worked || !CheckSpelling || _doc == null) { Underline(0, text.Length, new()); return; }
+        if (!wanted) { Underline(0, text.Length, new()); return; }
 
         var (from, to) = _box.InSight();
         (_from, _to) = (Math.Max(0, from - Around), Math.Min(text.Length, to + Around));

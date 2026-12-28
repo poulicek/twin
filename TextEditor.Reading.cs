@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
 
     private void Lock() => _box.ReadOnly = _doc == null || !_edits || _storing;
 
-    // Edits the text and takes the keys. The cursor stays where it was (out of sight: it goes to what is seen), or goes `toEnd`. A text that cannot be edited only takes the keys.
+    // Edits the text and takes the keys. A selection stays, with the bar over it. The cursor stays where it was (out of sight: it goes to what is seen), or goes `toEnd`. A text that cannot be edited only takes the keys.
     public void BeginEdit(bool toEnd = false)
     {
         if (!CanEdit) { Activate(false); return; }

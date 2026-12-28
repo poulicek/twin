@@ -9,7 +9,9 @@ internal sealed partial class TextEditor
     {
         UpdateEmojiButton();
         MarkActive();
-        bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !Box.Held;
+        // not while the text is selected with the mouse (a button held elsewhere, as the host's one that begins the editing, is none)
+        bool selecting = Box.Held && (_box.Capture || Box.Dragging > 0 || DraggingParagraphs);
+        bool wanted = Writable && !_styling && _box.Focused && _box.SelectionLength > 0 && !selecting;
         if (!wanted) { _bar?.Hide(); return; }
         if (_bar == null) { _bar = new FormatBar(c => _ = Format(c)) { Visible = false }; Controls.Add(_bar); }
         _bar.Fill(MarkdownKeys.OnItem(_box.Text, _box.SelectionStart, _box.SelectionLength), Width - Px(16));

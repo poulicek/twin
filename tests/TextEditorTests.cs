@@ -676,4 +676,70 @@ public partial class TextEditorTests
         TextEditor.CheckSpelling = false;
         Assert.AreEqual(1, LineUnder(editor, box.Text.IndexOf("lnk", StringComparison.Ordinal)));
     }, "good\n\n- one **wrod** word\n\n[good link and lnk](http://x)", ".md");
+
+    // Ending the edit takes the lines away, whatever ends it: with a selection, and with the button held (the host's header button).
+    [TestMethod] [DataRow(false, false, "F2")] [DataRow(true, false, "F2")] [DataRow(true, false, "Escape")] [DataRow(false, true, "button")] [DataRow(true, true, "button")] [DataRow(true, false, "switch")]
+    public void Lines_go_the_moment_the_editing_ends(bool selected, bool held, string by) => Spelled((editor, _) =>
+    {
+        Expect(editor, "wrod slvo");
+        int wrod = editor.Input.Text.IndexOf("wrod", StringComparison.Ordinal);
+        if (selected) editor.Input.Select(0, 3);
+        var keys = new byte[256];
+        if (held) keys[1] = 0x80;
+        SetKeyboardState(keys);
+        try
+        {
+            if (by == "switch") TextEditor.CheckSpelling = false;
+            else if (by == "button") editor.EndEditing();
+            else Press(editor, by == "F2" ? Keys.F2 : Keys.Escape);
+            Assert.AreEqual("", Wrong(editor));
+            if (selected) Assert.AreEqual("one", editor.Input.SelectedText);
+            Assert.AreEqual(0, LineUnder(editor, wrod));
+        }
+        finally { SetKeyboardState(new byte[256]); }
+    }, "one wrod dobré slvo", ".md");
+
+    // What is selected while the text is read stays selected when it is edited, with the bar over it, however the editing begins.
+    [TestMethod] [DataRow("F2")] [DataRow("button")] [DataRow("Edit key")] [DataRow("Ctrl+H")] [DataRow("Ctrl+F2")]
+    public void A_selection_stays_and_gets_its_bar_when_the_editing_begins(string by) => OnItsThread((editor, _) =>
+    {
+        editor.Size = new Size(500, 300);
+        using var window = new Unseen { ClientSize = new Size(900, 300) };
+        using var elsewhere = new TextBox { Left = 600 };
+        window.Controls.Add(editor); window.Controls.Add(elsewhere); window.Show();
+        editor.EndEditing(); Wait(Task.Delay(50));
+        var box = editor.Input;
+        box.Focus(); box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 3);
+        bool Bar() => editor.Controls.Cast<Control>().Any(c => c.GetType().Name == "FormatBar" && c.Visible);
+        Assert.IsFalse(Bar(), "none while read");
+        var keys = new byte[256];
+        try
+        {
+            switch (by)
+            {
+                case "F2": Press(editor, Keys.F2); break;
+                case "button": elsewhere.Focus(); keys[1] = 0x80; SetKeyboardState(keys); editor.BeginEdit(); break;      // (the host has the focus and the button is held)
+                case "Edit key": elsewhere.Focus(); editor.BeginEdit(toEnd: true); break;
+                case "Ctrl+H": Press(editor, Keys.Control | Keys.H); Assert.AreEqual("two", box.SelectedText); Press(editor, Keys.Escape); break;
+                case "Ctrl+F2": editor.BeginEdit(); break;
+            }
+            Wait(Task.Delay(50));
+            Assert.IsTrue(editor.Edits);
+            Assert.AreEqual("two", box.SelectedText);
+            Assert.IsTrue(Bar(), "the bar over it");
+            if (by != "Ctrl+F2") return;
+            // the host enlarges the view: the bar stays with the selection
+            var bar = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "FormatBar");
+            editor.Width = 130; Wait(Task.Delay(50));
+            Assert.IsLessThanOrEqualTo(editor.Width, bar.Left + Math.Min(bar.Width, editor.Width - 4));
+        }
+        finally { SetKeyboardState(new byte[256]); }
+    }, "one two three\n", ".md");
+
+    [TestMethod] public void The_Edit_key_without_a_selection_goes_to_the_end() => OnItsThread((editor, _) =>
+    {
+        editor.EndEditing();
+        editor.BeginEdit(toEnd: true);
+        Assert.AreEqual(editor.Input.TextLength, editor.Input.SelectionStart);
+    }, "one two three\n", ".md");
 }

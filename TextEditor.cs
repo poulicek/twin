@@ -56,7 +56,7 @@ internal sealed partial class TextEditor : Control
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
-        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); MarkActive(); LookAgain(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
+        _box.GotFocus += (_, _) => { Restyle(); _worked = Edits; Spell(); UpdateBar(); LookAgain(); StatusChanged?.Invoke(); };      // (the panel's frame shows who has the keys)
         _box.MouseDown += (_, _) => { _keyed = _wentLeft = false; _clicked = true; };
         // typing over a selection in a table: its words go, then the letter comes
         _box.KeyPress += (_, e) =>
@@ -190,12 +190,12 @@ internal sealed partial class TextEditor : Control
         });
     }
 
-    // Takes the keys (Tab), with `toEnd` the cursor behind the last character (the Edit key); else cursor and text stay where they are. A click puts the
+    // Takes the keys (Tab), with `toEnd` the cursor behind the last character (the Edit key; not over a selection, which stays); else cursor and text stay where they are. A click puts the
     // cursor where it was clicked by itself.
     public void Activate(bool toEnd = true)
     {
         _box.Focus();
-        if (!toEnd) return;
+        if (!toEnd || _box.SelectionLength > 0) return;
         if (_loading) _wantEnd = true; else ToEnd();
     }
 
@@ -333,6 +333,7 @@ internal sealed partial class TextEditor : Control
         _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
         Clip(seen);
         if (_thumbs.Count > 0) Restyle();      // (they stand in rows as wide as the text)
+        if (_bar is { Visible: true }) UpdateBar();      // (the words moved under it)
     }
 
     private Rectangle _clip;      // the part of the box that is seen
