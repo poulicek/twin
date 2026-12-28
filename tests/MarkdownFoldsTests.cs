@@ -149,6 +149,14 @@ public class MarkdownFoldsTests
     [DataRow("- a\n  more", "")]
     public void What_is_nested_in_an_item_is_folded_with_it(string text, string hidden) => Assert.AreEqual(hidden, Hidden(On(text, 0)));
 
+    [TestMethod]
+    public void The_wheel_up_shows_fewer_levels_and_sideways_goes_as_turned()
+    {
+        Assert.AreEqual(-1, OutlineBar.ByWheel(1, sideways: false));
+        Assert.AreEqual(2, OutlineBar.ByWheel(-2, sideways: false));
+        Assert.AreEqual(1, OutlineBar.ByWheel(1, sideways: true));
+    }
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

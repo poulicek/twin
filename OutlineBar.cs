@@ -2,7 +2,7 @@ namespace Twin;
 
 // The outline level buttons of a text with nested lists ("1 2 … All", as Excel's and OneNote's "show level"): which there are and which keys press them.
 // A level is how many levels of items are seen; 0 is all of them. The buttons are also dragged across and turned by the wheel, like drawing a curtain:
-// right and up more is seen, left and down less. Pure. Tests: tests/MarkdownFoldsTests.cs.
+// dragged or turned sideways, right is more seen; the wheel turned down (towards the user) is more, up less. Pure. Tests: tests/MarkdownFoldsTests.cs.
 internal static class OutlineBar
 {
     public const int Most = 5;      // number buttons at most
@@ -14,6 +14,9 @@ internal static class OutlineBar
 
     // The button at x, of buttons given left to right by their right edges; past either end the one there.
     public static int Under(IReadOnlyList<int> rights, int x) => Math.Max(0, rights.TakeWhile((r, i) => x >= r && i < rights.Count - 1).Count());
+
+    // Buttons to the right for so many notches: upwards goes left (to fewer levels), sideways as it is turned.
+    public static int ByWheel(int notches, bool sideways) => sideways ? notches : -notches;
 
     // The level so many buttons further right (negative: left) of what is shown, stopping at the ends; null: nothing to change. shown: 0 = all; what has
     // no button (-1: folded by hand) is taken to stand at "All", from which a turn to the right shows all.

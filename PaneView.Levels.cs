@@ -60,11 +60,11 @@ internal sealed partial class PaneView
 
     private bool OverLevels(Point at) => _levelCells.Count > 0 && Rectangle.Union(_levelCells[0].At, _levelCells[^1].At).Contains(at);
 
-    // The wheel turned over the buttons (right / up positive): true, the text neither scrolls nor zooms.
-    private bool LevelWheel(Point at, int delta)
+    // The wheel turned over the buttons (the delta as Windows gives it: up, or right when turned sideways, positive): true, the text neither scrolls nor zooms.
+    private bool LevelWheel(Point at, int delta, bool sideways = false)
     {
         if (!OverLevels(at)) return false;
-        if (ViewZoom.Turned(ref _levelTurned, delta) is var steps and not 0 && OutlineBar.Step(_levelCells.Select(c => c.Level).ToArray(), _editor?.ShownLevel ?? 0, steps) is { } level) Show(level);
+        if (ViewZoom.Turned(ref _levelTurned, delta) is var steps and not 0 && OutlineBar.Step(_levelCells.Select(c => c.Level).ToArray(), _editor?.ShownLevel ?? 0, OutlineBar.ByWheel(steps, sideways)) is { } level) Show(level);
         return true;
     }
 
@@ -74,7 +74,7 @@ internal sealed partial class PaneView
         if (m.Msg == 0x20E /* WM_MOUSEHWHEEL */)
         {
             long l = m.LParam.ToInt64();
-            if (LevelWheel(PointToClient(new Point((short)l, (short)(l >> 16))), (short)((long)m.WParam >> 16))) { m.Result = 1; return; }
+            if (LevelWheel(PointToClient(new Point((short)l, (short)(l >> 16))), (short)((long)m.WParam >> 16), sideways: true)) { m.Result = 1; return; }
         }
         base.WndProc(ref m);
     }
