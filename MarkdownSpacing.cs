@@ -36,7 +36,7 @@ internal static class MarkdownSpacing
             {
                 int next = plus.Under + 1;
                 while (next < lines.Count && hidden(next)) next++;
-                rooms[plus.Under] = Add;
+                rooms[plus.Under] = Add + (next < lines.Count && !Empty(lines[next]) ? Space : 0);
             }
         return rooms;
     }

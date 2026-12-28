@@ -44,7 +44,7 @@ public partial class TextEditorTests
         Wait(Task.Delay(100));
         Assert.AreEqual(2, editor.Pluses.Count);
         var (inner, last) = (editor.Pluses[0].At, editor.Pluses[1].At);
-        Assert.IsTrue(inner.Bottom <= At(box, "dd").Y, "in the middle of the list the room is there");
+        Assert.IsTrue(inner.Bottom < At(box, "dd").Y, "in the middle of the list the room is there, and some behind it");
         Assert.AreEqual(inner.Left, last.Left, "each at the level of the item before it");
         Press(box, new(inner.X + inner.Width / 2, inner.Y + inner.Height / 2));
         Assert.AreEqual("- aa\n  - bb\n  - cc\n  - \n- dd\n  - ee\ntext", box.Text);
