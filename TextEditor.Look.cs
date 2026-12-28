@@ -104,6 +104,8 @@ internal sealed partial class TextEditor
     }
 
     private int Twips(int px) => Px(px) * 1440 / DeviceDpi;
+    // Of a row of letters so high (pixels at 96 DPI): what their own font takes, 1.2 times; in twentieths of a point.
+    private static int RowTwips(float size) => (int)(size * 1.6f) * 15;
     private bool Measurable(MdLine row) => _box.GetPositionFromCharIndex(row.Start) != _box.GetPositionFromCharIndex(row.Start + row.Text.Length - 1);
 
     // While the look is put on, what the box reports is neither typing nor the cursor moving.
@@ -199,7 +201,8 @@ internal sealed partial class TextEditor
         if (!mono) EvenDigits(_linesOf, l.Start, l.Start + l.Text.Length);      // (code within the line gets its own font below)
         bool dot = l.Block == MdBlock.Bullet && l.Sign == null;
         _box.SelectionBullet = dot;
-        _box.LineHeight(rule ? 1 : 0, bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
+        // the height is that of the line's style, not of what is in it: digits, emoji and letters of other fonts stand higher and would move all below
+        _box.LineHeight(rule ? 1 : RowTwips(size), bare: !table || rule);      // (Markdown's line under the first row takes no room; a row's is set with its columns)
         if (room > 0 && !table) _box.Around(0, Twips(room));
         _box.SelectionIndent = Px(table ? TableIndent(l) : l.Block is MdBlock.Bullet or MdBlock.Number ? Words(l.Depth) - 16 : l.Block == MdBlock.Continuation ? Words(l.Depth) : l.Block == MdBlock.Quote ? 14 : 0);
         if (dot) _box.BulletIndent = Px(16);
