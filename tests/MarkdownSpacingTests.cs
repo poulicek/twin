@@ -1,0 +1,57 @@
+using Twin;
+
+namespace Twin.Tests;
+
+[TestClass]
+public class MarkdownSpacingTests
+{
+    // The numbers of the lines with room below, from 0.
+    private static string Below(string text, int wrapped = -1, int foldedFrom = int.MaxValue, int foldedTo = -1) =>
+        string.Join(",", MarkdownSpacing.Below(MarkdownStyle.Of(text), n => n >= foldedFrom && n <= foldedTo, n => n == wrapped)
+            .Select((below, i) => below ? i : -1).Where(i => i >= 0));
+
+    [TestMethod] public void A_paragraph_has_room_below_a_hard_break_has_none()
+    {
+        Assert.AreEqual("0,1", Below("a\nb\nc"));
+        Assert.AreEqual("2", Below("a  \nb\\\nc\nd"));
+        Assert.AreEqual("0", Below("# head\ntext"));
+    }
+
+    [TestMethod] public void No_room_at_or_before_an_empty_line() => Assert.AreEqual("2", Below("a\n\nb\nc"));
+
+    [TestMethod] public void None_in_code_comments_and_between_quoted_lines()
+    {
+        Assert.AreEqual("0", Below("a\n```\nb\nc\n```\nd"));
+        Assert.AreEqual("", Below("<!--\nb\n-->\nd"));
+        Assert.AreEqual("1", Below("> a\n> b\nc"));
+    }
+
+    [TestMethod] public void Items_of_one_row_have_room_only_at_the_end_of_the_list()
+    {
+        Assert.AreEqual("2", Below("- a\n- b\n- c\ntext"));
+        Assert.AreEqual("1", Below("1. a\n2. b\ntext"));
+    }
+
+    [TestMethod] public void An_item_of_more_rows_has_room_below_its_last_one()
+    {
+        Assert.AreEqual("1,2", Below("- a\n  more\n- b\ntext"));
+        Assert.AreEqual("1,2", Below("- a\n- b\n- c\ntext", wrapped: 1));
+        // a sub-item is a further row of its parent: the room is under the branch, not under each
+        Assert.AreEqual("2,3", Below("- a\n  - b\n  - c\n- d\ntext"));
+        Assert.AreEqual("2,3", Below("- a\n  - b\n    - c\n- d\ntext"));
+        Assert.AreEqual("2,3,4", Below("- a\n  - b\n    more\n  - c\n- d\ntext"));
+    }
+
+    [TestMethod] public void Lists_apart_each_have_an_end()
+    {
+        Assert.AreEqual("0,1,2", Below("- a\ntext\n- b\nmore"));
+        Assert.AreEqual("", Below("- a\n\n1. b"));
+    }
+
+    [TestMethod] public void A_table_has_room_of_its_own() => Assert.AreEqual("0", Below("a\n| b | c |\n|---|---|\n| d | e |\nf"));
+
+    [TestMethod] public void Folded_lines_give_their_room_to_the_item_seen()
+    {
+        Assert.AreEqual("0,3", Below("- a\n  - b\n  - c\n- d\ntext", foldedFrom: 1, foldedTo: 2));
+    }
+}

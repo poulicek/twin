@@ -424,6 +424,25 @@ internal static class MarkdownEdit
         return new(caret, 0, s, caret + s.Length, 0);
     }
 
+    // Ctrl+Enter: a new line without room below it (a hard break of Markdown: two spaces at the end). In a list it is a further line of the item, as
+    // Shift+Enter makes it; in code, a heading or a quote and where nothing is before the cursor a plain line end.
+    public static MdChange Break(string text, int start, int length)
+    {
+        var lines = text.Split('\n');
+        int i = MarkdownStyle.LineIndex(text, start);
+        if (length == 0 && Owner(lines, i) >= 0) return NewLine(text, start);
+        int from = start, to = start + length;
+        var block = MarkdownStyle.Of(text)[i].Block;
+        var s = "\n";
+        if (block == MdBlock.Text && text[LineStart(text, start)..start].Trim().Length > 0)
+        {
+            while (text[from - 1] is ' ' or '\t') from--;
+            while (to < text.Length && text[to] == ' ') to++;
+            s = text[from - 1] == '\\' ? "\n" : "  \n";
+        }
+        return new(from, to - from, s, from + s.Length, 0);
+    }
+
     // A cursor inside the unseen beginning of a list line goes to its text, or, coming from there (going left), to the end of the line before.
     public static int Snap(List<MdLine> lines, int caret, int from)
     {

@@ -328,9 +328,12 @@ internal sealed partial class TextEditor : Control
         Clip(Rectangle.Intersect(_clip, seen));
         _box.Bounds = new Rectangle(Px(8), top + Px(4), width + bar, height);
         Clip(seen);
-        if (_thumbs.Count > 0) Restyle();      // (they stand in rows as wide as the text)
+        if (_thumbs.Count > 0) Restyle();
+        else if (IsHandleCreated && _box.IsHandleCreated && _box.Width != _wide) BeginInvoke(() => Restyle());      // (lines wrap elsewhere; after the layout: a look put on during it keeps the box from laying the text out anew)
+        _wide = _box.Width;      // (thumbnails stand in rows as wide as the text, and lines wrap elsewhere)
     }
 
+    private int _wide;      // the box as the lines were last looked at
     private Rectangle _clip;      // the part of the box that is seen
 
     private void Clip(Rectangle part)
