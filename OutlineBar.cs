@@ -1,7 +1,8 @@
 namespace Twin;
 
 // The outline level buttons of a text with nested lists ("1 2 … All", as Excel's and OneNote's "show level"): which there are and which keys press them.
-// A level is how many levels of items are seen; 0 is all of them. Pure. Tests: tests/MarkdownFoldsTests.cs.
+// A level is how many levels of items are seen; 0 is all of them. The buttons are also dragged across and turned by the wheel, like drawing a curtain:
+// right and up more is seen, left and down less. Pure. Tests: tests/MarkdownFoldsTests.cs.
 internal static class OutlineBar
 {
     public const int Most = 5;      // number buttons at most
@@ -10,6 +11,19 @@ internal static class OutlineBar
     public static int[] Cells(int levels) => levels < 2 ? [] : [.. Enumerable.Range(1, Math.Min(levels - 1, Most)), 0];
 
     public static string Label(int level) => level == 0 ? "All" : level.ToString();
+
+    // The button at x, of buttons given left to right by their right edges; past either end the one there.
+    public static int Under(IReadOnlyList<int> rights, int x) => Math.Max(0, rights.TakeWhile((r, i) => x >= r && i < rights.Count - 1).Count());
+
+    // The level so many buttons further right (negative: left) of what is shown, stopping at the ends; null: nothing to change. shown: 0 = all; what has
+    // no button (-1: folded by hand) is taken to stand at "All", from which a turn to the right shows all.
+    public static int? Step(int[] cells, int shown, int by)
+    {
+        if (cells.Length == 0 || by == 0) return null;
+        int at = Array.IndexOf(cells, shown);
+        int to = cells[Math.Clamp((at < 0 ? cells.Length - 1 : at) + by, 0, cells.Length - 1)];
+        return to == shown ? null : to;
+    }
 
     // Alt+Shift+1…9: that many levels, Alt+Shift+0: all. Null: another key.
     public static int? LevelOf(Keys key)

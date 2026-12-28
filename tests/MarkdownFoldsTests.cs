@@ -121,6 +121,25 @@ public class MarkdownFoldsTests
         Now("new\n- ~~a~~\n  - b!\n- c\n  - d\n- ~~e~~\n  - f", "4", "folded by hand: stays");
     }
 
+    [TestMethod]
+    [DataRow(-20, 0)]
+    [DataRow(9, 0)]
+    [DataRow(10, 1)]
+    [DataRow(25, 2)]
+    [DataRow(99, 2)]
+    public void A_drag_across_the_level_buttons_stays_at_the_ends(int x, int button) => Assert.AreEqual(button, OutlineBar.Under([10, 20, 40], x));
+
+    [TestMethod]
+    [DataRow(0, -1, 2)]        // from All to the last number
+    [DataRow(2, -1, 1)]
+    [DataRow(1, -1, null)]     // the end
+    [DataRow(1, 1, 2)]
+    [DataRow(2, 5, 0)]
+    [DataRow(0, 1, null)]
+    [DataRow(-1, 1, 0)]        // folded by hand: all
+    [DataRow(-1, -1, 2)]
+    public void The_wheel_steps_one_level_a_notch(int shown, int by, int? level) => Assert.AreEqual(level, OutlineBar.Step(OutlineBar.Cells(3), shown, by));
+
     // "|" is the cursor
     [TestMethod]
     [DataRow("- a|\n- b", false, "- a\n- |\n- b")]

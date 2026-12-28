@@ -1,10 +1,13 @@
 namespace Twin;
 
 // PaneView: the outline level buttons at the foot of a text with nested lists, left of the zoom (which there are: OutlineBar; what they do: TextEditor.ShowLevel).
+// Pressed and held they are dragged across, the lists following the pointer; the wheel over them steps a level a notch.
 internal sealed partial class PaneView
 {
     private readonly List<(Rectangle At, int Level)> _levelCells = new();
     private int _hoverLevel = -1;
+    private bool _levelDrag;      // the button went down on them and is held
+    private int _levelTurned;     // what of the wheel's turning is no step yet
 
     private int LevelAt(Point at) => _levelCells.FindIndex(c => c.At.Contains(at)) is var i and >= 0 ? _levelCells[i].Level : -1;
 
@@ -36,7 +39,43 @@ internal sealed partial class PaneView
     {
         int level = LevelAt(at);
         if (!ViewActive) _of!.EnterView();
+        _levelDrag = Capture = true;
+        Show(level);
+    }
+
+    private void DragLevels(Point at)
+    {
+        if (_levelCells.Count == 0) return;
+        int level = _levelCells[OutlineBar.Under(_levelCells.ConvertAll(c => c.At.Right), at.X)].Level;
+        (_hoverView, _hoverLevel) = (ViewButton.Level, level);
+        if (level != _editor?.ShownLevel) Show(level);
+        Invalidate();
+    }
+
+    private void Show(int level)
+    {
         _editor?.ShowLevel(level);
         Invalidate();
+    }
+
+    private bool OverLevels(Point at) => _levelCells.Count > 0 && Rectangle.Union(_levelCells[0].At, _levelCells[^1].At).Contains(at);
+
+    // The wheel turned over the buttons (right / up positive): true, the text neither scrolls nor zooms.
+    private bool LevelWheel(Point at, int delta)
+    {
+        if (!OverLevels(at)) return false;
+        if (ViewZoom.Turned(ref _levelTurned, delta) is var steps and not 0 && OutlineBar.Step(_levelCells.Select(c => c.Level).ToArray(), _editor?.ShownLevel ?? 0, steps) is { } level) Show(level);
+        return true;
+    }
+
+    // (WinForms tells nothing of a wheel turned sideways)
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x20E /* WM_MOUSEHWHEEL */)
+        {
+            long l = m.LParam.ToInt64();
+            if (LevelWheel(PointToClient(new Point((short)l, (short)(l >> 16))), (short)((long)m.WParam >> 16))) { m.Result = 1; return; }
+        }
+        base.WndProc(ref m);
     }
 }
