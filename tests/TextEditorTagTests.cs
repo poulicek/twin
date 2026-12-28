@@ -53,4 +53,25 @@ public partial class TextEditorTests
         Assert.IsTrue(editor.Edits, "Esc first clears the filter");
         Assert.AreEqual("ax b cy d plainx new end", Rows(box));
     }, Tagged);
+
+    [TestMethod] public void A_typed_tag_is_offered_the_texts_tags() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit();
+        box.Select(box.TextLength, 0);
+        void Type(string letters) { foreach (char c in letters) { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); } }
+        Type(" #");
+        CollectionAssert.AreEqual(new[] { "#x", "#y" }, editor.Suggested.ToList());
+        Press(editor, Keys.Down);
+        Press(editor, Keys.Enter);
+        Assert.AreEqual(Tagged + " #y", box.Text);
+        Assert.AreEqual(0, editor.Suggested.Count);
+        Type(" #");
+        Press(editor, Keys.Escape);
+        Assert.AreEqual(0, editor.Suggested.Count);
+        Type("x");
+        Assert.AreEqual(0, editor.Suggested.Count, "closed until another #");
+        Assert.AreEqual(Tagged + " #y #x", box.Text);
+        Type(" #z");
+        Assert.AreEqual(0, editor.Suggested.Count, "typing on is free");
+    }, Tagged);
 }

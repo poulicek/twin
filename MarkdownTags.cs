@@ -27,6 +27,31 @@ internal static class MarkdownTags
         return tags;
     }
 
+    // The tag being typed with the cursor at `at`: where its "#" stands and what there is of it. Null: the cursor is at no place for a tag (not behind "#"
+    // and letters, or something other than tags follows on the line or in the cell).
+    public static (int Start, string Typed)? Typing(IReadOnlyList<MdLine> lines, int at)
+    {
+        int n = 0;
+        while (n + 1 < lines.Count && lines[n + 1].Start <= at) n++;
+        var l = lines[n];
+        if (l.Block is not (MdBlock.Text or MdBlock.Quote or MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation or MdBlock.Table) || l.InTable && l.Depth == 2) return null;
+        int column = at - l.Start, from = 0, to = l.Text.Length;
+        if (l.InTable)
+            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
+                if (bar.Start < column) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        int start = column;
+        while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
+        if (start == column || l.Text[start] != '#' || l.Text.IndexOf('#', start + 1, column - start - 1) >= 0 || Taken(l, start, column)) return null;
+        if (column < to && !char.IsWhiteSpace(l.Text[column])) return null;
+        var rest = l.Text[column..to].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return rest.All(w => w.Length > 1 && w[0] == '#' && w.IndexOf('#', 1) < 0) ? (l.Start + start, l.Text[start..column]) : null;
+    }
+
+    // What is offered for it: the other tags of the text that begin so and say more.
+    public static List<string> Offered(IReadOnlyList<MdLine> lines, int start, string typed) =>
+        lines.SelectMany(l => Of(l).Where(t => l.Start + t.Start != start)).Select(t => t.Name)
+            .Where(t => t.Length > typed.Length && t.StartsWith(typed, StringComparison.OrdinalIgnoreCase)).Distinct(Same).Order(StringComparer.CurrentCultureIgnoreCase).ToList();
+
     // The tags at the end of a stretch of the line, from the last one back.
     private static void At(MdLine l, int from, int to, List<MdTag> tags)
     {

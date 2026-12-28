@@ -49,7 +49,7 @@ internal sealed partial class TextEditor : Control
         _box.EmojiSeen = EmojiSeen;
         _box.MouseMove += (_, e) => Hover(e.Location);
         _box.MouseLeave += (_, _) => Hover();      // (onto the button over an item's mark it stays the same line)
-        _box.Scrolled += () => { MoveThumb(); MoveChanges(); if (_hover >= 0) Hovers(_box.PointToClient(MousePosition)); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
+        _box.Scrolled += () => { SuggestScrolled(); MoveThumb(); MoveChanges(); if (_hover >= 0) Hovers(_box.PointToClient(MousePosition)); PlaceRules(); if (_bar is { Visible: true }) UpdateBar(); else UpdateEmojiButton(); SpellSeen(); LightSeen(); };
         _look.Tick += (_, _) => Spell();
         SpellingChanged += Spell;
         DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true);
@@ -62,7 +62,7 @@ internal sealed partial class TextEditor : Control
             else if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
             if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
         };
-        _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); _ = Save(); StatusChanged?.Invoke(); };
+        _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); CloseSuggestions(); _ = Save(); StatusChanged?.Invoke(); };
         _auto.Tick += (_, _) => _ = Save();
         Controls.Add(_box);
         Theme.Changed += Colors;
@@ -75,6 +75,7 @@ internal sealed partial class TextEditor : Control
     private void CursorMoved()
     {
         if (_styling || _filling || _making) return;
+        SuggestMoved();
         if (Box.Held) { _bar?.Hide(); return; }
         if (_markdown && _box.SelectionLength == 0)
         {
@@ -179,6 +180,7 @@ internal sealed partial class TextEditor : Control
 
     private void Fill(string text)
     {
+        CloseSuggestions();
         During(Own.Filling, () =>
         {
         _box.Prepare(Four());
@@ -228,6 +230,7 @@ internal sealed partial class TextEditor : Control
         FontTyped(before, _seen);
         Restyle();
         UpdateTags();
+        SuggestTyped(_seen.Length > before.Length);
         CountHits();
         Spell();
         Invalidate(Strip);

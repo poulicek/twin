@@ -32,6 +32,31 @@ public class MarkdownTagsTests
     [TestMethod] public void Every_tag_once_whatever_its_case() =>
         CollectionAssert.AreEqual(new[] { "#a", "#B", "#z" }, MarkdownTags.All(MarkdownStyle.Of("x #B\ny #a #b"), ["#z", "#A"]));
 
+    [TestMethod]
+    [DataRow("a #x|", "#x")]
+    [DataRow("- a #|", "#")]
+    [DataRow("a #x| #y", "#x")]
+    [DataRow("| h |\n|---|\n| a #x| |", "#x")]
+    [DataRow("a #x| words", "")]
+    [DataRow("a #x|y", "")]
+    [DataRow("a x#|", "")]
+    [DataRow("##|", "")]
+    [DataRow("# head #|", "")]
+    [DataRow("```\n#x|\n```", "")]
+    [DataRow("`a #x|`", "")]
+    public void A_tag_is_typed_where_one_can_be(string text, string typed)
+    {
+        int at = text.IndexOf('|', text.Contains("\n| a") ? text.IndexOf("#x") : text.StartsWith('|') ? 1 : 0);
+        Assert.AreEqual(typed, MarkdownTags.Typing(MarkdownStyle.Of(text.Remove(at, 1)), at)?.Typed ?? "");
+    }
+
+    [TestMethod] public void The_other_tags_that_begin_so_are_offered()
+    {
+        var lines = MarkdownStyle.Of("#home\n#Hobby\n#work\n#ho");
+        CollectionAssert.AreEqual(new[] { "#Hobby", "#home" }, MarkdownTags.Offered(lines, 19, "#ho"));
+        CollectionAssert.AreEqual(new string[0], MarkdownTags.Offered(lines, 0, "#home"));
+    }
+
     // The lines that are seen.
     private static string Seen(string text, MarkdownFilter filter) => string.Join("|", text.Split('\n').Where((_, i) => !filter.Hidden(i)));
 

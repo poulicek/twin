@@ -184,6 +184,7 @@ internal sealed partial class TextEditor
         if (SwitchKey(keyData)) return true;
         if (ZoomKey(keyData)) return true;
         if (Finding) return FindKey(keyData) || base.ProcessCmdKey(ref msg, keyData);
+        if (SuggestKey(keyData)) return true;
         if (keyData == Keys.Escape && ClearFilter()) return true;
         if (!Edits) return Read(keyData) is { } done ? done || base.ProcessCmdKey(ref msg, keyData) : false;
         _wentLeft = keyData == Keys.Left;
