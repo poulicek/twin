@@ -122,6 +122,27 @@ public class TextDatesTests
     [DataRow("40. 5. x", MdBlock.Number)]
     public void A_line_with_a_date_first_is_no_list(string text, object block) => Assert.AreEqual((MdBlock)block, MarkdownStyle.Of(text)[0].Block);
 
+    [TestMethod]
+    [DataRow("word|", " D")]
+    [DataRow("word.|", " D")]
+    [DataRow("word |", "D")]
+    [DataRow("|", "D")]
+    [DataRow("a\n|", "D")]
+    [DataRow("- |", "D")]
+    [DataRow("1. |x", "D ")]
+    [DataRow("-|milk", "D ")]
+    [DataRow("(|)", "D")]
+    [DataRow("\u201E|", "D")]
+    [DataRow("| a |\n|---|\n||b |", "D ")]
+    [DataRow("**a**|", " D")]
+    [DataRow("a **|b**", "D ")]
+    [DataRow("a**|b**", " D ")]
+    public void A_date_put_in_does_not_touch_the_words(string text, string put)
+    {
+        int at = text.LastIndexOf('|', text.Length - (text.EndsWith(" |", StringComparison.Ordinal) && text.StartsWith('|') ? 2 : 1));
+        Assert.AreEqual(put, TextDates.Spaced(text.Remove(at, 1), at, 0, "D"));
+    }
+
     [TestMethod] public void A_new_date_is_written_as_the_others_of_the_text_are()
     {
         var day = new DateTime(2027, 1, 2);

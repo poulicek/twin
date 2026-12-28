@@ -49,7 +49,7 @@ internal sealed partial class TextEditor
         if (!Writable) return;
         int at = _box.SelectionStart;
         var was = _box.Text.Substring(at, _box.SelectionLength);
-        Calendar(at, DateTime.Today, day => PutDate(at, was, TextDates.New(Lines(), day, System.Globalization.CultureInfo.CurrentCulture)));
+        Calendar(at, DateTime.Today, day => PutDate(at, was, TextDates.Spaced(_box.Text, at, was.Length, TextDates.New(Lines(), day, System.Globalization.CultureInfo.CurrentCulture))));
     }
 
     // The calendar under the place `at`.
@@ -62,7 +62,7 @@ internal sealed partial class TextEditor
     // `was` at `at` becomes `date`, unless the text has changed meanwhile.
     private void PutDate(int at, string was, string date)
     {
-        if (!Writable || at + was.Length > _box.TextLength || _box.Text.Substring(at, was.Length) != was) return;
+        if (!Writable || at + was.Length > _box.TextLength || _box.Text.Substring(at, was.Length) != was) return;      // (Spaced has looked at the same text)
         _box.Focus();
         if (was != date) Make(new(at, was.Length, date, at + date.Length, 0));
         LineUp();      // (in a table the column may have another width now)

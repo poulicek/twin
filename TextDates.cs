@@ -145,6 +145,20 @@ internal static class TextDates
         return form.Year ? written + words.YearGap + year : written;
     }
 
+    // A date as it is put in between `at` and `at + length`: with a space where it would touch the word before it (not at the start of a line, of an item's
+    // words or of a cell, nor after a space, an opening bracket or a quote), and before a word that follows, which would keep it from being a date.
+    public static string Spaced(string text, int at, int length, string date)
+    {
+        var line = MarkdownStyle.Of(text).Last(l => l.Start <= at);
+        int p = at - line.Start, end = at + length;
+        // (behind the mark that opens bold and the like: what stands before the mark counts)
+        while (p > 0 && line.Runs.Any(r => r.Look != MdLook.Mark && r.Look != MdLook.None && r.Start == p)
+            && line.Runs.FirstOrDefault(r => r.Look == MdLook.Mark && r.Length > 0 && r.Start + r.Length == p) is { Length: > 0 } mark) p = mark.Start;
+        var item = MarkdownStyle.Item.Match(line.Text);
+        bool starts = p == 0 || item.Success && p <= item.Length || char.IsWhiteSpace(line.Text[p - 1]) || "([{<|\"'\u201E\u201C\u201A\u2018\u00AB\u00BB".Contains(line.Text[p - 1]);
+        return (starts ? "" : " ") + date + (end < text.Length && char.IsLetterOrDigit(text[end]) ? " " : "");
+    }
+
     // A form with its year written: where the day picked is of another year than the form can say.
     private static DateForm WithYear(DateForm form) => form.Year ? form : form with
     {
