@@ -676,4 +676,26 @@ public partial class TextEditorTests
         TextEditor.CheckSpelling = false;
         Assert.AreEqual(1, LineUnder(editor, box.Text.IndexOf("lnk", StringComparison.Ordinal)));
     }, "good\n\n- one **wrod** word\n\n[good link and lnk](http://x)", ".md");
+
+    // Ending the edit takes the lines away, whatever ends it: with a selection, and with the button held (the host's header button).
+    [TestMethod] [DataRow(false, false, "F2")] [DataRow(true, false, "F2")] [DataRow(true, false, "Escape")] [DataRow(false, true, "button")] [DataRow(true, true, "button")] [DataRow(true, false, "switch")]
+    public void Lines_go_the_moment_the_editing_ends(bool selected, bool held, string by) => Spelled((editor, _) =>
+    {
+        Expect(editor, "wrod slvo");
+        int wrod = editor.Input.Text.IndexOf("wrod", StringComparison.Ordinal);
+        if (selected) editor.Input.Select(0, 3);
+        var keys = new byte[256];
+        if (held) keys[1] = 0x80;
+        SetKeyboardState(keys);
+        try
+        {
+            if (by == "switch") TextEditor.CheckSpelling = false;
+            else if (by == "button") editor.EndEditing();
+            else Press(editor, by == "F2" ? Keys.F2 : Keys.Escape);
+            Assert.AreEqual("", Wrong(editor));
+            if (selected) Assert.AreEqual("one", editor.Input.SelectedText);
+            Assert.AreEqual(0, LineUnder(editor, wrod));
+        }
+        finally { SetKeyboardState(new byte[256]); }
+    }, "one wrod dobré slvo", ".md");
 }
