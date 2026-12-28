@@ -38,11 +38,16 @@ internal sealed partial class TextEditor
         _suggestAt = _box.PlaceOf(start);
         _suggest.Set(offered);
         var size = _suggest.Wanted();
-        int x = Math.Clamp(_box.Left + _suggestAt.X, 0, Math.Max(0, Width - size.Width)), y = _box.Top + _suggestAt.Y + Zoomed(22);
-        if (y + size.Height > Height) y = Math.Max(0, _box.Top + _suggestAt.Y - size.Height - Px(2));
-        _suggest.Bounds = new(new Point(x, y), size);
+        // under the line if all of it fits there, else over it if it does, else on the roomier side with as many rows as fit: never cut off
+        int under = _box.Top + _suggestAt.Y + Zoomed(22), over = _box.Top + _suggestAt.Y - Px(2);
+        int below = Height - Px(4) - under, above = over - BarHeight;
+        bool down = size.Height <= below || size.Height > above && below >= above;
+        size.Height = _suggest.Fit(down ? below : above);
+        int x = Math.Clamp(_box.Left + _suggestAt.X, 0, Math.Max(0, Width - size.Width));
+        _suggest.Bounds = new(new Point(x, down ? under : over - size.Height), size);
         _suggest.Show();
         _suggest.BringToFront();
+        _suggest.Invalidate();
     }
 
     private void SuggestMoved()
@@ -91,12 +96,13 @@ internal sealed partial class TextEditor
         public IReadOnlyList<string> Items { get; private set; } = [];
         public int Selected { get; private set; }
         private int _first;
-        private const int Rows = 8;
+        private const int Most = 8;
+        private int _rows = Most;      // as many as are shown
 
         public TagList()
         {
             SetStyle(ControlStyles.Selectable, false);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Cursor = Cursors.Hand;
         }
 
@@ -107,6 +113,7 @@ internal sealed partial class TextEditor
         {
             Items = items;
             Selected = _first = 0;
+            _rows = Most;
             Invalidate();
         }
 
@@ -114,13 +121,20 @@ internal sealed partial class TextEditor
         {
             using var font = Ui.Font(Px(13));
             int wide = Items.Max(t => TextRenderer.MeasureText(t, font, Size.Empty, TextFormatFlags.NoPrefix).Width) + Px(20);
-            return new(Math.Clamp(wide, Px(140), Px(320)), Math.Min(Rows, Items.Count) * RowHeight + Px(8));
+            return new(Math.Clamp(wide, Px(140), Px(320)), Math.Min(Most, Items.Count) * RowHeight + Px(8));
+        }
+
+        // The height with whole rows that fits into `room` (one row at least).
+        public int Fit(int room)
+        {
+            _rows = Math.Clamp((room - Px(8)) / RowHeight, 1, Math.Max(1, Math.Min(Most, Items.Count)));
+            return _rows * RowHeight + Px(8);
         }
 
         public void Move(int by)
         {
             Selected = (Selected + by + Items.Count) % Items.Count;
-            _first = Math.Clamp(_first, Selected - Rows + 1, Selected);
+            _first = Math.Clamp(_first, Math.Max(0, Selected - _rows + 1), Selected);
             Invalidate();
         }
 
@@ -129,17 +143,18 @@ internal sealed partial class TextEditor
             var g = e.Graphics; var p = Twin.Theme.P;
             g.Clear(p.Dialog);
             using var font = Ui.Font(Px(13));
-            for (int i = _first; i < Math.Min(Items.Count, _first + Rows); i++)
+            for (int i = _first; i < Math.Min(Items.Count, _first + _rows); i++)
             {
                 var row = new Rectangle(Px(4), Px(4) + (i - _first) * RowHeight, Width - Px(8), RowHeight);
                 if (i == Selected) Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Accent, 0.3), row, Px(4));
                 TextRenderer.DrawText(g, Items[i], font, Rectangle.FromLTRB(row.Left + Px(6), row.Top, row.Right, row.Bottom), p.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
             }
-            using var edge = new Pen(Twin.Theme.Blend(p.Stroke, p.Text, 0.14));
-            g.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
+            using var edge = new SolidBrush(Twin.Theme.Blend(p.Stroke, p.Text, 0.14));
+            int thin = Math.Max(1, Px(1));
+            g.FillRectangles(edge, new Rectangle[] { new(0, 0, Width, thin), new(0, Height - thin, Width, thin), new(0, 0, thin, Height), new(Width - thin, 0, thin, Height) });
         }
 
-        private int RowAt(Point p) => p.Y < Px(4) ? -1 : _first + (p.Y - Px(4)) / RowHeight is var i && i < Items.Count ? i : -1;
+        private int RowAt(Point p) => p.Y < Px(4) ? -1 : _first + (p.Y - Px(4)) / RowHeight is var i && i < Math.Min(Items.Count, _first + _rows) ? i : -1;
 
         protected override void OnMouseMove(MouseEventArgs e)
         {

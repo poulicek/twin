@@ -74,4 +74,16 @@ public partial class TextEditorTests
         Type(" #z");
         Assert.AreEqual(0, editor.Suggested.Count, "typing on is free");
     }, Tagged);
+
+    // Neither side of the line has room for all the rows: fewer are shown, the list is never cut off.
+    [TestMethod] public void The_offer_stays_inside_a_low_view() => InWindow((editor, box) =>
+    {
+        editor.Size = new Size(500, 170);
+        editor.BeginEdit();
+        box.Select(box.TextLength, 0);
+        foreach (char c in "\n\n #") { box.SelectedText = c.ToString(); Wait(Task.Delay(10)); }
+        var list = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "TagList");
+        Assert.AreEqual(8, editor.Suggested.Count);
+        Assert.IsTrue(list.Visible && list.Top >= 0 && list.Bottom <= editor.Height, list.Bounds.ToString());
+    }, "#a #b #c #d #e #f #g #h");
 }
