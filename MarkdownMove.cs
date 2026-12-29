@@ -33,6 +33,21 @@ internal static class MarkdownMove
         return gaps;
     }
 
+    // The item the moved one would hang on if dropped there, for the line drawn to it: the one before it at its level, else (Parent) the one it would be
+    // under. Null: it would begin a list.
+    public static (int Line, bool Parent)? Before(IReadOnlyList<MdLine> lines, int item, Gap gap, int level)
+    {
+        int last = MarkdownFolds.End(lines, item);
+        for (int n = gap.After; n >= 0; n--)
+        {
+            if (n >= item && n <= last || Blank(lines[n].Text)) continue;
+            if (!lines[n].InList) break;
+            if (!lines[n].IsItem || lines[n].Depth > level) continue;
+            return lines[n].Depth == level ? (n, false) : lines[n].Depth == level - 1 ? (n, true) : null;
+        }
+        return null;
+    }
+
     // Null: nothing changes. The cursor goes to the words of the moved item.
     public static MdChange? Move(string text, int item, Gap gap, int level)
     {

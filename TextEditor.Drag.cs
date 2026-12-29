@@ -1,7 +1,7 @@
 namespace Twin;
 
-// TextEditor: a list item dragged by its bullet or number, while editing. A line shows where it will land, the mouse left or right which level it gets
-// there; Esc leaves everything as it was. Where it may go and what comes of the text says MarkdownMove.
+// TextEditor: a list item dragged by its bullet or number, while editing. A line shows where it will land, joined to the item it would hang on, the mouse left or right
+// which level it gets there; Esc leaves everything as it was. Where it may go and what comes of the text says MarkdownMove.
 internal sealed partial class TextEditor
 {
     private sealed class ItemDrag
@@ -17,6 +17,7 @@ internal sealed partial class TextEditor
     private ItemDrag? _drag;
     private Point _pressedAt;                     // where the button went down on a mark
     private Control? _drop;                       // the line that shows where the item will land
+    private Control? _stem, _arm;                 // and the one from the item it would hang on down to there (to a parent: round the corner)
 
     // The button held on a mark and moved: far enough, it is a drag and no click any more.
     private void DragItemTo(Point p)
@@ -109,6 +110,31 @@ internal sealed partial class TextEditor
         _drop.Bounds = new(_box.Left + x, _box.Top + Math.Clamp(at - thick / 2, 0, Math.Max(0, _box.ClientSize.Height - thick)), Math.Max(0, _clip.Width - x - Px(4)), thick);
         _drop.Visible = true;
         _drop.BringToFront();
+        JoinDrop(drag.Item, to, level, at, x);
+    }
+
+    // As the lines of a list join its items: straight down from the mark of the one before, from a parent's also across to where the landing line begins.
+    private void JoinDrop(int item, MarkdownMove.Gap gap, int level, int at, int x)
+    {
+        Rectangle stem = default, arm = default;
+        if (MarkdownMove.Before(_lines, item, gap, level) is var (line, parent) && !Hidden(line))
+        {
+            var mark = Marked(_lines[line]);
+            int thin = Math.Max(1, Px(1)), top = Math.Clamp(mark.Y + mark.Room, 0, _box.ClientSize.Height), end = Math.Clamp(at, 0, _box.ClientSize.Height);
+            if (end > top) stem = new(_box.Left + mark.X, _box.Top + top, thin, end - top);
+            if (parent && x > mark.X) arm = new(_box.Left + mark.X, _box.Top + Math.Clamp(at, 0, Math.Max(0, _box.ClientSize.Height - thin)), x - mark.X, thin);
+        }
+        Show(ref _stem, stem);
+        Show(ref _arm, arm);
+        void Show(ref Control? part, Rectangle where)
+        {
+            if (where.IsEmpty) { if (part != null) part.Visible = false; return; }
+            if (part == null) Controls.Add(part = new Control { Enabled = false, Visible = false });
+            part.BackColor = Theme.P.Accent;
+            part.Bounds = where;
+            part.Visible = true;
+            part.BringToFront();
+        }
     }
 
     private void DropItem()
@@ -125,6 +151,7 @@ internal sealed partial class TextEditor
         if (_drag == null) return;
         _drag.Scroll.Dispose();
         _drag = null;
-        if (_drop != null) _drop.Visible = false;
+        foreach (var part in new[] { _drop, _stem, _arm })
+            if (part != null) part.Visible = false;
     }
 }
