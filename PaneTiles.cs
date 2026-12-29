@@ -213,7 +213,7 @@ internal sealed partial class PaneView
     // where the editor of a name goes: over the foot of the tile
     private Rectangle EditRect()
     {
-        int left = Px(30);
+        int left = Current is { } c && NoteRow(c) ? Px(NoteIndent - 6) : Px(30);      // (a text of Notes has no icon)
         if (!Tiles) return new Rectangle(left, RowY(_cursor), Math.Max(Px(120), _xNameEnd - left - Px(4)), _rowH);
         var r = TileRect(_cursor);
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
