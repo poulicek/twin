@@ -66,34 +66,23 @@ public class EpubTextTests
 
 public partial class TextEditorTests
 {
-    [TestMethod] public void A_book_is_shown_formatted_and_never_edited()
+    [TestMethod] public void A_book_is_shown_formatted_and_never_edited() => UiThread.Run(() =>
     {
-        Exception? failed = null;
-        var thread = new Thread(() =>
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".epub");
+        try
         {
-            System.Windows.Forms.WindowsFormsSynchronizationContext.AutoInstall = false;
-            SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
-            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".epub");
-            try
-            {
-                var bytes = EpubTextTests.Book([EpubTextTests.Page("<h1>Title</h1><p>Some <b>words</b>.</p>")]).ToArray();
-                File.WriteAllBytes(path, bytes);
-                using var editor = new TextEditor();
-                Wait(editor.Open(path));
-                Assert.AreEqual("# Title\n\nSome **words**.", editor.Input.Text);
-                Assert.AreEqual("Book, read-only", editor.Status);
-                editor.BeginEdit();
-                Assert.IsTrue(editor.Input.ReadOnly);
-                Assert.IsFalse(editor.CanEdit);
-                Wait(editor.Finish());
-                CollectionAssert.AreEqual(bytes, File.ReadAllBytes(path));
-            }
-            catch (Exception ex) { failed = ex; }
-            finally { File.Delete(path); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        if (failed != null) Assert.Fail(failed.ToString());
-    }
+            var bytes = EpubTextTests.Book([EpubTextTests.Page("<h1>Title</h1><p>Some <b>words</b>.</p>")]).ToArray();
+            File.WriteAllBytes(path, bytes);
+            using var editor = new TextEditor();
+            Wait(editor.Open(path));
+            Assert.AreEqual("# Title\n\nSome **words**.", editor.Input.Text);
+            Assert.AreEqual("Book, read-only", editor.Status);
+            editor.BeginEdit();
+            Assert.IsTrue(editor.Input.ReadOnly);
+            Assert.IsFalse(editor.CanEdit);
+            Wait(editor.Finish());
+            CollectionAssert.AreEqual(bytes, File.ReadAllBytes(path));
+        }
+        finally { File.Delete(path); }
+    });
 }

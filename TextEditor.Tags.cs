@@ -14,7 +14,7 @@ internal sealed partial class TextEditor
     // The host is told when its button is to come, go or look another way.
     private void UpdateTags()
     {
-        var tags = _markdown && !_loading ? MarkdownTags.All(Lines(), _view.Tags) : new();
+        var tags = !_loading ? MarkdownTags.All(Lines(), _view.Tags) : new();
         if (tags.SequenceEqual(_tagNames)) return;
         _tagNames = tags;
         StatusChanged?.Invoke();
@@ -36,7 +36,7 @@ internal sealed partial class TextEditor
 
     internal void ToggleTag(string tag)
     {
-        if (!_markdown || _loading) return;
+        if (_loading) return;
         Filter(() => _view.Toggle(tag));
     }
 
@@ -116,7 +116,7 @@ internal sealed partial class TextEditor
         var lines = Lines();
         int n = LineAt(lines, at);
         var l = lines[n];
-        int begin = _markdown ? MarkdownKeys.Place(_box.Text, lines, l.Start) : l.Start;
+        int begin = MarkdownKeys.Place(_box.Text, lines, l.Start);
         if (code == Keys.Back && at <= begin && Hidden(n - 1)) return true;
         if (at != EndOf(n) || !Hidden(n + 1)) return false;
         if (code == Keys.Delete) return true;

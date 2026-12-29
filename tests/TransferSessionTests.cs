@@ -183,9 +183,4 @@ public class TransferSessionTests
         s.SetZip(false); Assert.IsTrue(s.AsZip); Assert.AreEqual("a.zip", s.Text);      // (there is no other choice)
         Assert.AreEqual("a.zip", s.Commit().Result!.Zip);
     }
-
-    [TestMethod] public void Without_a_reason_the_ZIP_is_a_choice()
-    {
-        var s = Start(); Assert.IsFalse(s.AsZip); s.SetZip(true); s.SetZip(false); Assert.IsFalse(s.AsZip);
-    }
 }

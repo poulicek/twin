@@ -225,11 +225,17 @@ internal sealed class OAuthAccounts(OAuthProvider p)
                 (Main.Access, Main.Refresh, Main.Expires, Main.Id, Main.Name, Main.User) = (s.Access, s.Refresh, s.Expires, s.Id, s.Name, s.User);
                 Main.Save(); return null;
             }
-        var name = OnlineTransport.CleanName(s.Name.Length > 0 ? s.Name : who ?? fallback); var free = name; var taken = More();
-        for (int i = 2; taken.Contains(free, StringComparer.OrdinalIgnoreCase); i++) free = $"{name} ({i})";
+        var name = OnlineTransport.CleanName(s.Name.Length > 0 ? s.Name : who ?? fallback); var taken = More();
+        var free = Transfer.FreeName(name, true, n => taken.Contains(n, StringComparer.OrdinalIgnoreCase), first: true);      // (as of a folder: nothing goes before ".com")
         lock (s.Gate) { s.Name = free; s.Trial = false; s.Save(); }
         return free;
     }
+
+    // The accounts Twin is signed in to (null = the first one).
+    public List<string?> All() => (SignedIn(null) ? new string?[] { null } : []).Concat(More()).ToList();
+
+    // What an account's drive is called: just the service while there is only one.
+    public string RootName(string? who) => who ?? (More().Count > 0 && Name(null) is { Length: > 0 } n ? n : p.Service);
 
     // ---- waiting for the browser ------------------------------------------------------------------------------------
     // Escape while Twin waits for the browser: gives up the sign-in.

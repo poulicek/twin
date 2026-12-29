@@ -22,6 +22,7 @@ public class OnlineServicesTests
         foreach (var scheme in new[] { @"onedrive:\", @"gdrive:\" })
         {
             Assert.AreEqual(OnlineServices.AccountOf(scheme + @"*B@example.com\x"), OnlineServices.AccountOf(scheme + @"*b@example.com\y\z"));
+            Assert.AreEqual(OnlineServices.AccountOf(scheme + "*B@example.com")!.Value.GetHashCode(), OnlineServices.AccountOf(scheme + "*b@example.com")!.Value.GetHashCode());
             Assert.AreNotEqual(OnlineServices.AccountOf(scheme + @"*b@example.com"), OnlineServices.AccountOf(scheme + @"*c@example.com"));
             Assert.AreNotEqual(OnlineServices.AccountOf(scheme + @"*b@example.com"), OnlineServices.AccountOf(scheme + @"x"));
             Assert.AreEqual(scheme + "*b@example.com", OnlineServices.AccountOf(scheme + @"*b@example.com\x")!.Value.Root);
@@ -54,10 +55,5 @@ public class OnlineServicesTests
     {
         Assert.IsNull(OnlineServices.Of(@"gdrive:\").OfficeAddress(@"gdrive:\a.docx", "docx"));
         Assert.IsNull(OnlineServices.Of(@"onedrive:\").OfficeAddress(@"onedrive:\a.txt", "txt"));
-    }
-
-    [TestMethod] public void Equal_accounts_have_equal_hashes()
-    {
-        Assert.AreEqual(OnlineServices.AccountOf(@"gdrive:\*B@example.com")!.Value.GetHashCode(), OnlineServices.AccountOf(@"gdrive:\*b@example.com")!.Value.GetHashCode());
     }
 }

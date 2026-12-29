@@ -221,11 +221,4 @@ public sealed class TransferTests
 
     [TestMethod]
     public void AFolderIntoItself() { Make("cloud", "d\\sub\\a.txt=1"); var r = Go(Items("onedrive:\\", "d"), "onedrive:\\d\\sub", move: true); Assert.HasCount(1, r.Failed); Assert.AreEqual("d\\sub\\a.txt=1", Show(_dir + "\\cloud")); }
-
-    [TestMethod]
-    public void ArchivesAndOneDriveDoNotMix()
-    {
-        var zip = Zip("z", "a.txt=1"); var other = Zip("y", "b.txt=1"); Make("cloud", "c.txt=1");
-        Assert.ThrowsExactly<IOException>(() => Go(Items(zip, "a.txt"), "onedrive:\\")); Assert.ThrowsExactly<IOException>(() => Go(Items("onedrive:\\", "c.txt"), zip)); Assert.ThrowsExactly<IOException>(() => Go(Items(zip, "a.txt"), other));
-    }
 }

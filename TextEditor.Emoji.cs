@@ -14,8 +14,8 @@ internal sealed partial class TextEditor
         var text = _seen.Length == _box.TextLength ? _seen : _box.Text;      // (while typing the box paints before it tells)
         var (from, to) = _box.InSight();
         var found = EmojiText.In(text, from, to);
-        if (found.Count > 0 && _markdown && text == _linesOf) found.RemoveAll(e => PaintedOut(_lines, e.Start, e.Length));
-        bool known = _markdown && text == _linesOf;
+        if (found.Count > 0 && text == _linesOf) found.RemoveAll(e => PaintedOut(_lines, e.Start, e.Length));
+        bool known = text == _linesOf;
         return found.ConvertAll(e => (e.Start, e.Length, text.Substring(e.Start, e.Length), known ? WordsBehind(e.Start) : -1));
     }
 
@@ -29,11 +29,10 @@ internal sealed partial class TextEditor
     private const string EmojiFont = "Segoe UI Emoji";
 
     // Short emoji (✅ ⏳: one character, without U+FE0F) the box takes from its symbol font, where they are narrower: they get the emoji font, so that their
-    // pictures are as large as the others. In Markdown those of two (🟡) get it, too: the box
-    // does the same to them in bold. Never longer ones: a joined emoji (👨‍👩‍👧) would fall apart. Moves the selection: only inside Quietly or while filling.
+    // pictures are as large as the others. Those of two (🟡) get it, too: the box does the same to them in bold. Never longer ones: a joined emoji (👨‍👩‍👧) would fall apart. Moves the selection: only inside Quietly or while filling.
     private void WidenEmoji(string text, int from, int to)
     {
-        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length <= (_markdown ? 2 : 1))) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
+        foreach (var (start, length) in EmojiText.In(text, from, to).Where(e => e.Length <= 2)) { _box.Select(start, length); _box.Format(EmojiFont, 0, null, null, MdLook.None); }
     }
 
     // Digits of one width, as in the names of the file list (NameText): those of the text's own font are not. Code keeps its font. Moves the selection, as above.
@@ -44,22 +43,6 @@ internal sealed partial class TextEditor
             if (digits) { _box.Select(from, run.Length); _box.Format(NameText.Tabular, 0, null, null, MdLook.None); }
             from += run.Length;
         }
-    }
-
-    // Both in the changed lines of a plain text (Markdown is styled anew by Restyle); what is typed behind such a character does not keep its font.
-    private void FontTyped(string before, string now)
-    {
-        if (_markdown) return;
-        var c = MarkdownEdit.Change(before, now, 0, 0);
-        int from = c.Start > 0 ? now.LastIndexOf('\n', c.Start - 1) + 1 : 0, to = now.IndexOf('\n', c.Start + c.Text.Length);
-        if (to < 0) to = now.Length;
-        if (_box.SelectionFont?.Name == Ui.Text && !now[from..to].Any(char.IsAsciiDigit) && !EmojiText.In(now, from, to).Any(e => e.Length == 1)) return;
-        Painting(() => _box.Quietly(() =>
-        {
-            _box.Select(from, to - from); _box.Format(Ui.Text, 0, null, null, MdLook.None);
-            EvenDigits(now, from, to);
-            WidenEmoji(now, from, to);
-        }));
     }
 
     private sealed partial class Box

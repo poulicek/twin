@@ -63,7 +63,6 @@ internal static class MarkdownMove
             all.InsertRange(to, branch);
         }
         Renumber(lines, all, item);
-
         var now = string.Join("\n", all.Select(l => l.Text));
         if (now == text) return null;
         var made = MarkdownStyle.Of(now);
@@ -98,21 +97,22 @@ internal static class MarkdownMove
         else if (!l.InList) open.Clear();
     }
 
-    // The numbered lists beside where the item was, and the one it is in now.
+    // The numbered lists beside where the item was, and the one it is in now. (What is code stays code, wherever it goes.)
     private static void Renumber(IReadOnlyList<MdLine> lines, List<(string Text, int Was)> all, int item)
     {
+        bool Code((string Text, int Was) l) => l.Was >= 0 && MarkdownStyle.IsCode(lines[l.Was].Block);
         var old = lines.Select((l, i) => (l.Text, Was: i)).ToList();
-        var source = Numbered(lines[item].Text) ? Group(old, item) : [];
+        var source = Numbered(lines[item].Text) ? Group(old, item, Code) : [];
         int start = source.Count > 0 ? Number(old[source[0]].Text) : 1;
 
         var touched = new HashSet<int>(source) { item };
-        foreach (int step in new[] { -1, 1 }) if (Sibling(old, item, step) is var s and >= 0) touched.Add(s);
+        foreach (int step in new[] { -1, 1 }) if (Sibling(old, item, step, Code) is var s and >= 0) touched.Add(s);
         var done = new HashSet<int>();
         foreach (int was in touched.OrderBy(w => w == item))
         {
             int at = all.FindIndex(l => l.Was == was);
             if (at < 0 || done.Contains(at) || !Numbered(all[at].Text)) continue;
-            var group = Group(all, at);
+            var group = Group(all, at, Code);
             done.UnionWith(group);
             var others = group.Where(i => all[i].Was != item).ToList();
             int number;
@@ -130,7 +130,7 @@ internal static class MarkdownMove
     }
 
     // The next item of the same indent, up or down (-1: the list, or the one above it, ends first).
-    private static int Sibling(List<(string Text, int Was)> all, int i, int step)
+    private static int Sibling(List<(string Text, int Was)> all, int i, int step, Predicate<(string Text, int Was)> code)
     {
         int indent = Indent(all[i].Text);
         for (int k = i + step; k >= 0 && k < all.Count; k += step)
@@ -138,7 +138,7 @@ internal static class MarkdownMove
             var text = all[k].Text;
             var m = MarkdownStyle.Item.Match(text);
             if (Blank(text)) continue;
-            if (!m.Success) { if (Indent(text) >= 2) continue; break; }
+            if (!m.Success || code(all[k])) { if (Indent(text) >= 2) continue; break; }
             if (m.Groups[1].Length == indent) return k;
             if (m.Groups[1].Length < indent) break;
         }
@@ -146,11 +146,11 @@ internal static class MarkdownMove
     }
 
     // The numbered items that are one list with the one in line `i`, in order. A bullet of the same level ends it.
-    private static List<int> Group(List<(string Text, int Was)> all, int i)
+    private static List<int> Group(List<(string Text, int Was)> all, int i, Predicate<(string Text, int Was)> code)
     {
         var group = new List<int> { i };
-        for (int k = Sibling(all, i, -1); k >= 0 && Numbered(all[k].Text); k = Sibling(all, k, -1)) group.Insert(0, k);
-        for (int k = Sibling(all, i, 1); k >= 0 && Numbered(all[k].Text); k = Sibling(all, k, 1)) group.Add(k);
+        for (int k = Sibling(all, i, -1, code); k >= 0 && Numbered(all[k].Text); k = Sibling(all, k, -1, code)) group.Insert(0, k);
+        for (int k = Sibling(all, i, 1, code); k >= 0 && Numbered(all[k].Text); k = Sibling(all, k, 1, code)) group.Add(k);
         return group;
     }
 
@@ -164,6 +164,6 @@ internal static class MarkdownMove
     }
 
     private static string Shift(string line, int by) => Blank(line) ? line : by >= 0 ? new string(' ', by) + line : line[Math.Min(-by, Indent(line))..];
-    private static int Indent(string line) => line.Length - line.TrimStart(' ', '\t').Length;
+    private static int Indent(string line) => MarkdownEdit.Indent(line);
     private static bool Blank(string line) => line.Trim().Length == 0;
 }

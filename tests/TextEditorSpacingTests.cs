@@ -14,6 +14,10 @@ public partial class TextEditorTests
         Assert.IsTrue(spaced > plain, $"{plain} {spaced}");
         Assert.AreEqual(plain, Step(box, "xx", "yy"), 1, "items have none");
         Assert.AreEqual(spaced + MarkdownSpacing.Tail * box.DeviceDpi / 96, Step(box, "yy", "ee"), 2, "the plus has no row of its own");
+        box.Select(2, 0); box.SelectedText = "\n";
+        Assert.AreEqual(2 * spaced, Step(box, "aa", "bb"), 2, "Enter at the end: two rows, each with its room");
+        box.Select(2, 1); box.SelectedText = "";
+        Assert.AreEqual(spaced, Step(box, "aa", "bb"), 1);
         editor.EndEditing();
         Settle();
         Assert.AreEqual(spaced + MarkdownSpacing.Tail * box.DeviceDpi / 96, Step(box, "yy", "ee"), 2, "the end of the list has more");
@@ -127,13 +131,4 @@ public partial class TextEditorTests
         Settle();
         Assert.AreEqual(one, Step(box, "aa", "bb"), 1);
     }, "- aa " + string.Join(" ", Enumerable.Repeat("word", 40)) + " z\n- bb\n- cc\n- dd");
-
-    [TestMethod] public void Enter_at_the_end_of_a_paragraph_makes_an_empty_paragraph() => InWindow((editor, box) =>
-    {
-        int spaced = Step(box, "aa", "bb");
-        box.Select(2, 0); box.SelectedText = "\n";
-        Assert.AreEqual(2 * spaced, Step(box, "aa", "bb"), 2, "two rows, each with its room");
-        box.Select(2, 1); box.SelectedText = "";
-        Assert.AreEqual(spaced, Step(box, "aa", "bb"), 1);
-    }, "aa\nbb\ncc  \ndd");
 }

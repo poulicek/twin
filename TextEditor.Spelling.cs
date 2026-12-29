@@ -44,7 +44,7 @@ internal sealed partial class TextEditor
 
         var (from, to) = _box.InSight();
         (_from, _to) = (Math.Max(0, from - Around), Math.Min(text.Length, to + Around));
-        var words = SpellWords.In(text, _from, _to, _markdown ? Lines() : null).Where(w => _typedAt < w.Start || _typedAt > w.End).ToList();
+        var words = SpellWords.In(text, _from, _to, Lines()).Where(w => _typedAt < w.Start || _typedAt > w.End).ToList();
         Underline(_from, _to, words.Where(w => Spelling.Known(w) == false).Select(w => (w.Start, w.End)).ToList());
         var unknown = words.Where(w => Spelling.Known(w) == null).ToList();
         if (unknown.Count > 0 && !_asking) Ask(unknown);
@@ -75,7 +75,6 @@ internal sealed partial class TextEditor
             foreach (var (a, b) in clean)
             {
                 _box.Select(a, b - a); _box.Underline(0);
-                if (!_markdown) continue;
                 foreach (var l in Lines().Where(l => l.Start < b && l.Start + l.Text.Length > a))      // (a link and a date have a line of their own)
                 {
                     UnderlineDates(l, a, b);
@@ -110,7 +109,7 @@ internal sealed partial class TextEditor
     {
         if (!CheckSpelling || !Writable || _box.SelectionLength > 0) return false;
         var text = _box.Text; int at = _box.SelectionStart;
-        var words = SpellWords.In(text, at - 300, at + 300, _markdown ? Lines() : null);
+        var words = SpellWords.In(text, at - 300, at + 300, Lines());
         var word = words.Find(w => w.Start <= at && at <= w.End);
         if (word.Text == null || Spelling.Known(word) == true || click is { } p && !On(word, p)) return false;
         words = SpellWords.Near(words, word);
@@ -139,8 +138,8 @@ internal sealed partial class TextEditor
     {
         var text = _box.Text;
         if (!Writable || word.End > text.Length || text.Substring(word.Start, word.Length) != word.Text) return;      // (the text changed under the menu)
-        if (_markdown) { Make(new(word.Start, word.Length, by, word.Start + by.Length, 0)); LineUp(); }
-        else { _box.Select(word.Start, word.Length); Insert(by); }
+        Make(new(word.Start, word.Length, by, word.Start + by.Length, 0));
+        LineUp();
         _typedAt = -1;
         Spell();
     }

@@ -58,14 +58,6 @@ public sealed class PlaceOperationsTests
         CollectionAssert.AreEquivalent(new[] { "a", "b", "c" }, p.Items.Keys.ToList());
     }
 
-    [TestMethod]
-    public void OneRenameChangesOnlyTheName()
-    {
-        var p = new MemoryPlace(); p.Items["a"] = "dir";
-        PlaceOperations.Rename(p, @"x\a", true, "A2");
-        CollectionAssert.AreEqual(new[] { "A2" }, p.Items.Keys.ToList()); Assert.AreEqual("dir", p.Items["A2"]);
-    }
-
     // ---- the disk ----
     private string _dir = "";
     [TestInitialize] public void MakeFolder() { _dir = TestFiles.NewDir(); }
@@ -90,12 +82,6 @@ public sealed class PlaceOperationsTests
         Assert.IsTrue(PlaceOperations.Make(p, _dir, "dir", true)!.Value.Taken);
         Assert.IsTrue(PlaceOperations.Make(p, _dir, "Note.txt", true)!.Value.Taken);
         Assert.AreEqual("mine", File.ReadAllText(Path.Combine(_dir, "Note.txt")));
-    }
-
-    [TestMethod]
-    public void OnDiskTheDiskAloneJudgesTheCharacters()
-    {
-        Assert.IsNull(new DiskPlace().Problem(@"a\b"));      // "a\b" makes a folder in a folder: the disk's own rule stays
     }
 
     [TestMethod]

@@ -77,7 +77,7 @@ internal sealed class MarkdownFolds
         for (int i = item; i < lines.Count && (i == item || lines[i].Block == MdBlock.Continuation); i++)
         {
             var l = lines[i];
-            for (int at = i != item ? 0 : l.Sign?.End ?? MarkdownStyle.Item.Match(l.Text).Length; at < l.Text.Length; at++)
+            for (int at = i != item ? 0 : MarkdownLayout.WordsAt(l); at < l.Text.Length; at++)
             {
                 if (char.IsWhiteSpace(l.Text[at])) continue;
                 bool Has(MdLook look) => l.Runs.Any(r => at >= r.Start && at < r.Start + r.Length && (r.Look & look) != 0);

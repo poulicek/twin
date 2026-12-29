@@ -21,7 +21,7 @@ internal sealed partial class PaneView
     private ViewButton _hoverView;
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
-    private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc, PathOf(e));
+    private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc);
     // F3: opens on every item (one with nothing to show gets the button that opens it), again closes. False = the list is empty.
     public bool ToggleFull()
     {

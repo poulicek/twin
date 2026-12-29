@@ -39,9 +39,8 @@ internal sealed partial class TextEditor
     private Rectangle Arrow(int n)
     {
         var l = _lines[n];
-        var item = MarkdownStyle.Item.Match(l.Text);
         bool number = l.Block == MdBlock.Number;
-        var at = _box.PlaceOf(l.Start + (number ? item.Groups[2].Index : l.Sign?.End ?? item.Length));
+        var at = _box.PlaceOf(l.Start + MarkdownLayout.MarkAt(l));
         // (the marks of the cursor's line, seen before an emoji, stand between the two)
         int size = Zoomed(9), middle = at.X - (number ? Zoomed(7) : Zoomed(26));
         return new(Math.Max(0, middle - size / 2), at.Y + MarkMiddle(l.Start) - size / 2, size, size);
@@ -123,7 +122,7 @@ internal sealed partial class TextEditor
     // The host draws the level buttons: it is told when they change.
     private void Outline()
     {
-        var levels = _markdown && !_loading ? MarkdownFolds.Levels(Lines()) : 0;
+        var levels = !_loading ? MarkdownFolds.Levels(Lines()) : 0;
         var now = levels < 2 ? (levels, 0) : (levels, _view.Level);
         if (now == _outline) return;
         _outline = now;
@@ -133,7 +132,7 @@ internal sealed partial class TextEditor
     // So many levels of every list are seen (0 = all of them). The cursor's line stays where it is, or with it out of sight the top one.
     public void ShowLevel(int level)
     {
-        if (!_markdown || _loading || _lines.Count == 0 || MarkdownFolds.Levels(Lines()) < 2) return;
+        if (_loading || _lines.Count == 0 || MarkdownFolds.Levels(Lines()) < 2) return;
         int at = _box.SelectionStart, y = _box.PlaceOf(at).Y;
         if (y < 0 || y >= _box.ClientSize.Height) at = _box.InSight().From;
         int keep = LineAt(_lines, at);
@@ -142,7 +141,7 @@ internal sealed partial class TextEditor
 
     private bool LevelKey(Keys key)
     {
-        if (!_markdown || OutlineBar.LevelOf(key) is not { } level) return false;
+        if (OutlineBar.LevelOf(key) is not { } level) return false;
         ShowLevel(level);
         return true;
     }
@@ -174,12 +173,12 @@ internal sealed partial class TextEditor
     }
 
     // What a change, an undo or the search went to is seen.
-    private bool ShowPlace(int at) => _markdown && Lines() is var lines && _view.AnyHidden && _view.Show(LineAt(lines, at));
+    private bool ShowPlace(int at) => Lines() is var lines && _view.AnyHidden && _view.Show(LineAt(lines, at));
 
     // Keys beside folded lines: Enter behind a folded item makes the next one of its level, and what would delete into the folded lines unfolds them first.
     private bool FoldKey(Keys key)
     {
-        if (!_markdown || !Writable || !_view.AnyFolded) return false;
+        if (!Writable || !_view.AnyFolded) return false;
         int at = _box.SelectionStart, length = _box.SelectionLength;
         var code = key & Keys.KeyCode;
         if (length > 0)
@@ -206,14 +205,14 @@ internal sealed partial class TextEditor
     {
         int at = _box.SelectionStart, length = _box.SelectionLength;
         if (_view.Filtered && Writable && length > 0) (at, length) = SeenSelection();
-        if (!_markdown || !Writable || !_view.AnyHidden || length == 0) return;
+        if (!Writable || !_view.AnyHidden || length == 0) return;
         if (length > 1 && _box.Text[at + length - 1] == '\n') length--;
         Make(new(at, length, "", at, 0));
     }
 
     private void AddFolding(NativeMenu m)
     {
-        if (!_markdown || _loading || _view.Filtered) return;
+        if (_loading || _view.Filtered) return;
         int n = LineAt(Lines(), _box.SelectionStart);
         bool some = false;
         for (int i = 0; i < _lines.Count && !some; i++) some = _view.CanFold(i);

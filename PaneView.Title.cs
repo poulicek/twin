@@ -223,9 +223,8 @@ internal sealed partial class PaneView
         else
         {
             var made = src._made.Add(draft.Dir, name, false); src._made.Finished(made);      // (the server may not list it yet)
-            src._list.Renew(src._list.All.Append(made.E).ToList());
-            if (held) { src._list.Focus(PaneList.Key(made.E)); src.EnsureVisible(); }
-            src.Invalidate(); src._nav.Refresh();
+            src.ShowMade(made.E, focus: held);
+            src._nav.Refresh();
         }
         Invalidate();
     }

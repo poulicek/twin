@@ -9,7 +9,6 @@ namespace Twin;
 internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false, string Note = "")
 {
     public const int PreviewBytes = 256 * 1024;
-    private const FileAttributes Recall = (FileAttributes)0x440000;      // a file of a cloud service that is not on this disk: reading it fetches it
 
     // Shown and edited as Markdown: a text file, too.
     public static bool IsMarkdown(string path) => Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".txt";
@@ -17,9 +16,7 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
     // Of these the ones that become a .md file once Markdown is added (TextConvert).
     public static bool IsPlain(string path) => Path.GetExtension(path).Equals(".txt", StringComparison.OrdinalIgnoreCase);
 
-    public static bool Offers(Entry e, string path) => (IsMarkdown(path) || EpubText.Is(path)) && !SlowStorage(e.Attr);      // (a book is only read)
-
-    private static bool SlowStorage(FileAttributes a) => (a & FileAttributes.Offline) != 0 && (a & Recall) == 0;
+    public static bool Offers(Entry e, string path) => (IsMarkdown(path) || EpubText.Is(path)) && !CloudRule.SlowStorage(e.Attr);      // (a book is only read)
 
     private static TextFile Instead(string note) => new("", new UTF8Encoding(false), Note: note);
 
@@ -34,7 +31,7 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
                 return Read(from, limit);
             }
             if (ZipPath.Inside(path) is { } packed) return ZipOps.Reading(packed.Zip, packed.Inner, from => Read(from, limit));
-            if (SlowStorage(File.GetAttributes(path))) return Instead("Not on this PC");      // (the listing may be older than the file)
+            if (CloudRule.SlowStorage(File.GetAttributes(path))) return Instead("Not on this PC");      // (the listing may be older than the file)
             using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             return Read(s, limit);
         }

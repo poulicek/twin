@@ -5,7 +5,10 @@ namespace Twin;
 internal enum MdCmd { Bold, Italic, Strike, Code, Link, Heading1, Heading2, Heading3, Bullet, Number, Quote, Divider, Table, Indent, Outdent }
 
 // One replacement in the text and the selection after it.
-internal readonly record struct MdChange(int Start, int Length, string Text, int SelStart, int SelLength);
+internal readonly record struct MdChange(int Start, int Length, string Text, int SelStart, int SelLength)
+{
+    public string On(string text) => text.Remove(Start, Length).Insert(Start, Text);
+}
 
 // What the formatting commands do to Markdown source; each is one replacement (one step of undo). Also the rules of list items: Enter, levels and numbers,
 // and, as bullets are not seen, where the cursor may stand and what Backspace does there. Text has "\n" line ends. Pure. Tests: tests/MarkdownEditTests.cs.
@@ -215,10 +218,11 @@ internal static class MarkdownEdit
         int i = MarkdownStyle.LineIndex(text, caret);
         var mine = Item.Match(lines[i]);
         if (!mine.Success) return null;
-        for (int k = i - 1; k >= 0 && (lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2); k--)
+        var kinds = MarkdownStyle.Of(text);
+        for (int k = i - 1; k >= 0 && OfList(kinds[k]); k--)
         {
             var m = Item.Match(lines[k]);
-            if (!m.Success || m.Groups[1].Length > mine.Groups[1].Length) continue;
+            if (!kinds[k].IsItem || m.Groups[1].Length > mine.Groups[1].Length) continue;
             return m.Groups[1].Length == mine.Groups[1].Length && Ordered(m.Groups[2].Value) != Ordered(mine.Groups[2].Value) ? Level(text, caret, 0, deeper: true) : null;
         }
         return null;
@@ -240,7 +244,7 @@ internal static class MarkdownEdit
             all = text[..line] + m.Groups[1].Value + m.Groups[3].Value + " " + text[caret..];
         }
         int at = caret - (text.Length - all.Length);
-        if (Under(all, at) is { } c) return Change(text, all.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, 0);
+        if (Under(all, at) is { } c) return Change(text, c.On(all), c.SelStart, 0);
         return all == text ? null : Change(text, all, at, 0);
     }
 
@@ -328,7 +332,7 @@ internal static class MarkdownEdit
 
     private static readonly Regex Numbered = new(@"^(\s*)\d{1,3}(?=[.)][ \t])");
 
-    private static int Indent(string line) => line.Length - line.TrimStart(' ', '\t').Length;
+    internal static int Indent(string line) => line.Length - line.TrimStart(' ', '\t').Length;
 
     // the item a line belongs to: itself, or the one it continues (-1: none)
     private static int Owner(string[] lines, int i)
@@ -341,6 +345,8 @@ internal static class MarkdownEdit
         return -1;
     }
 
+    // Can the line stand in a list: empty, an item, or indented as what belongs to one (code, too)?
+    private static bool OfList(MdLine l) => l.Text.Trim().Length == 0 || l.IsItem || Indent(l.Text) >= 2;
 
     // Tab / Shift+Tab: an item (with what belongs under it) goes under the item before it, or back beside its parent. Markdown nests at the column where
     // the parent's text starts, which is why the step depends on the parent: 2 under a bullet, 3 under "1. ". Lists of both kinds nest in each other.
@@ -351,10 +357,11 @@ internal static class MarkdownEdit
         int first = Owner(lines, a);
         if (first < 0) return null;
         int indent = Indent(lines[first]), now = -1;
-        for (int k = first - 1; k >= 0 && (lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2); k--)
+        var kinds = MarkdownStyle.Of(text);
+        for (int k = first - 1; k >= 0 && OfList(kinds[k]); k--)
         {
+            if (!kinds[k].IsItem) continue;
             var m = Item.Match(lines[k]);
-            if (!m.Success) continue;
             int other = m.Groups[1].Length;
             if (deeper && other <= indent) { if (other == indent || other > indent - 1) now = other + m.Groups[2].Length + Math.Max(1, m.Groups[3].Length); break; }
             if (!deeper && other < indent) { now = other; break; }
@@ -389,15 +396,15 @@ internal static class MarkdownEdit
     private static string Renumbered(string text, int at)
     {
         var lines = text.Split('\n');
-        bool Part(int k) => lines[k].Trim().Length == 0 || Item.IsMatch(lines[k]) || Indent(lines[k]) >= 2;
         var kinds = MarkdownStyle.Of(text);
+        bool Part(int k) => OfList(kinds[k]);
         int i = MarkdownStyle.LineIndex(text, at), from = i;
         while (from > 0 && Part(from - 1)) from--;
         var open = new List<(int Indent, int Was, int Now)>();      // Was < 0: a bullet
         for (int k = from; k < lines.Length && (k <= i || Part(k)); k++)
         {
             var m = Item.Match(lines[k]);
-            if (!m.Success || MarkdownStyle.IsCode(kinds[k].Block)) continue;
+            if (!kinds[k].IsItem) continue;
             int indent = m.Groups[1].Length;
             while (open.Count > 0 && open[^1].Indent > indent) open.RemoveAt(open.Count - 1);
             (int Indent, int Was, int Now)? before = open.Count > 0 && open[^1].Indent == indent ? open[^1] : null;
@@ -419,7 +426,7 @@ internal static class MarkdownEdit
         int i = MarkdownStyle.LineIndex(text, caret), owner = Owner(lines, i);
         if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
-        int line = MarkdownStyle.Offset(lines, i), task = Task(lines[owner][m.Length..]);
+        int line = MarkdownStyle.Offset(lines, i), task = MarkdownStyle.Box(lines[owner], m.Length);
         if (owner == i && caret < line + m.Length) return null;
         // (of the spaces behind the emoji only those before the cursor: the others come along)
         int column = owner == i ? caret - line : int.MaxValue;
@@ -433,8 +440,6 @@ internal static class MarkdownEdit
         int at = caret + 1 + begin.Length;
         return Change(text, done, at, 0);
     }
-
-    private static int Task(string words) => words.StartsWith("[ ]") || words.StartsWith("[x]") || words.StartsWith("[X]") ? Math.Min(4, words.Length) : 0;
 
     // The mark of an item that comes after or under the one in line `owner`, written as `like` is; a number is still to be put in order (0), but in a list of ones.
     private static string Next(string[] lines, int owner, Match like)
@@ -458,7 +463,7 @@ internal static class MarkdownEdit
         var kinds = MarkdownStyle.Of(text);
         var m = Item.Match(lines[owner]);
         string indent = m.Groups[1].Value, own = "";
-        if (!under) own = Task(lines[owner][m.Length..]) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? lines[owner][sign.Start..(sign.Start + sign.Length)] + " " : "";
+        if (!under) own = MarkdownStyle.Box(lines[owner], m.Length) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? lines[owner][sign.Start..(sign.Start + sign.Length)] + " " : "";
         else if (MarkdownFolds.Child(kinds, owner) is var child and >= 0) (m, owner, indent) = (Item.Match(lines[child]), child, Item.Match(lines[child]).Groups[1].Value);
         else indent += new string(' ', m.Groups[2].Length + Math.Max(1, m.Groups[3].Length));
         int item = Owner(lines, MarkdownStyle.LineIndex(text, caret)), last = MarkdownFolds.End(kinds, item);
@@ -476,9 +481,7 @@ internal static class MarkdownEdit
         var m = Item.Match(lines[i]);
         if (!m.Success || InCode(text, caret)) return null;
         var kinds = MarkdownStyle.Of(text);
-        var words = lines[i][m.Length..];
-        words = words[Task(words)..];
-        if (kinds[i].Sign is { } sign) words = lines[i][sign.End..];
+        var words = lines[i][(kinds[i].Sign?.End ?? m.Length + MarkdownStyle.Box(lines[i], m.Length))..];
         if (words.Trim().Length > 0 || MarkdownFolds.End(kinds, i) > i) return null;
         var mark = m.Groups[2].Value;
         // (the first of its level: the next one takes its number)

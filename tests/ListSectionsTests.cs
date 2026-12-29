@@ -47,6 +47,8 @@ public class ListSectionsTests
     {
         var l = new PaneList { Sections = true };
         l.Show(new() { E("a.png"), E("a.txt") }, null);
+        l.Remove(l.All.Single(e => e.Name == "a.png"));
+        Assert.AreEqual(1, l.All.Count(), "taken away while it was aside");
         l.Renew(new() { E("a.txt") });
         Assert.AreEqual(1, l.All.Count());
         l.Show(new() { E("b.png") }, null);

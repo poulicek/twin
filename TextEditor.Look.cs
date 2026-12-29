@@ -25,7 +25,7 @@ internal sealed partial class TextEditor
     {
         if ((what & Anew.Look) != 0) Restyle();
         if ((what & Anew.Rows) != 0) _stops = "";
-        if ((what & (Anew.Rows | Anew.Columns)) != 0 && _markdown) LineUpColumns(Lines());      // (nothing can be measured while the box is kept from drawing)
+        if ((what & (Anew.Rows | Anew.Columns)) != 0) LineUpColumns(Lines());      // (nothing can be measured while the box is kept from drawing)
         if ((what & Anew.Rules) != 0) PlaceRules();
         if ((what & Anew.Bar) != 0) UpdateBar();
         if ((what & Anew.Spelling) != 0) Spell();
@@ -37,7 +37,7 @@ internal sealed partial class TextEditor
     internal void Restyle(bool all = false)
     {
         if (all) _stops = "";
-        if (!_markdown || _styling || !_box.IsHandleCreated) return;
+        if (_styling || !_box.IsHandleCreated) return;
         var lines = Lines();
         _marks.Follow(_linesOf);
         Outline();

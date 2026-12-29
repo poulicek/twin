@@ -144,18 +144,23 @@ internal static class GoogleDrive
 
     private static void Forget() => _known.Clear();
 
+    // What Drive finds for a query, page by page: the next one is asked for when it is needed.
+    private static IEnumerable<JsonElement> Found(string q, string fields, int size, string? who)
+    {
+        string? page = null;
+        do
+        {
+            var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({fields})") + $"&pageSize={size}&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
+            if (j.TryGetProperty("files", out var files)) foreach (var v in files.EnumerateArray()) yield return v;
+            page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
+        } while (page != null);
+    }
+
     private static List<Node> Children(Node folder, string? who)
     {
         if (!folder.IsDir) throw NotFound(folder.Name);
         if (folder.Id == LinksNode.Id) return LinkNodes(who);
-        var list = new List<Node>(); string? page = null;
-        do
-        {
-            var j = Get(Api + "files?q=" + Esc(folder.Id == SharedNode.Id ? "sharedWithMe=true and trashed=false" : $"'{Q(folder.Target)}' in parents and trashed=false") + "&fields=" + Esc($"nextPageToken,files({Fields})")
-                + "&pageSize=1000&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
-            if (j.TryGetProperty("files", out var files)) foreach (var v in files.EnumerateArray()) list.Add(ToNode(v));
-            page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
-        } while (page != null);
+        var list = Found(folder.Id == SharedNode.Id ? "sharedWithMe=true and trashed=false" : $"'{Q(folder.Target)}' in parents and trashed=false", Fields, 1000, who).Select(ToNode).ToList();
         if (folder.Id == RootNode.Id) { list.Insert(0, SharedNode); if (OnlineTransport.Config?.GoogleLinks.Any(l => Of(l, who)) == true) list.Insert(1, LinksNode); }
         return Numbered(list);
     }
@@ -257,10 +262,10 @@ internal static class GoogleDrive
     }
 
     // The accounts Twin is signed in to (null = the first one).
-    public static List<string?> SignedIn() => (GoogleAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(GoogleAuth.More()).ToList();
+    public static List<string?> SignedIn() => GoogleAuth.All();
 
     // What an account's drive is called: just "Google Drive" while there is only one.
-    public static string RootName(string? who) => who ?? (GoogleAuth.More().Count > 0 && GoogleAuth.Name() is { Length: > 0 } n ? n : OnlinePath.GoogleTitle);
+    public static string RootName(string? who) => GoogleAuth.RootName(who);
 
     // The folder a link points to: it is remembered (settings) as an entry of "Opened by link" of the account that opened it; returns its path. A second link to it reuses the entry.
     // The folder may be shared with one of the accounts only: `first` is asked first, then the others.
@@ -278,8 +283,7 @@ internal static class GoogleDrive
         if (!cfg.GoogleLinks.Any(l => l.Id == id && Of(l, who)))
         {
             cfg.Refresh();      // another window may have opened a link meanwhile: its name is taken
-            var wanted = OnlineTransport.CleanName(Str(j, "name")); var name = wanted; int i = 2;
-            while (cfg.GoogleLinks.Any(l => Of(l, who) && l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"{wanted} ({i++})";
+            var name = Transfer.FreeName(OnlineTransport.CleanName(Str(j, "name")), true, n => cfg.GoogleLinks.Any(l => Of(l, who) && l.Name.Equals(n, StringComparison.OrdinalIgnoreCase)), first: true);
             cfg.Change(s => { if (!s.GoogleLinks.Any(l => l.Id == id && Of(l, who))) s.GoogleLinks.Add(new GoogleLink { Name = name, Id = id, Account = who }); });
             Forget();
         }
@@ -373,40 +377,30 @@ internal static class GoogleDrive
             }
             return names.GetValueOrDefault(id, plain);
         }
-        string? page = null;
-        var q = $"(name contains '{Q(text)}' or fullText contains '{Q(text)}') and trashed=false";
-        do
+        foreach (var v in Found($"(name contains '{Q(text)}' or fullText contains '{Q(text)}') and trashed=false", Fields + ",parents", 200, who))
         {
-            var j = Get(Api + "files?q=" + Esc(q) + "&fields=" + Esc($"nextPageToken,files({Fields},parents)") + "&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true" + (page != null ? "&pageToken=" + Esc(page) : ""), who);
-            if (j.TryGetProperty("files", out var files))
+            var n = ToNode(v);
+            string? parent = v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null;
+            var folder = parent; var chain = new List<(string Id, string Name)>();      // the folders between `root` and the hit
+            var names = new List<string>(); bool below = false;
+            for (int guard = 0; parent != null && guard < 64; guard++)
             {
-                foreach (var v in files.EnumerateArray())
+                if (parent == topId) { below = true; break; }
+                if (!up.TryGetValue(parent, out var f))
                 {
-                    var n = ToNode(v);
-                    string? parent = v.TryGetProperty("parents", out var ps) && ps.GetArrayLength() > 0 ? ps[0].GetString() : null;
-                    var folder = parent; var chain = new List<(string Id, string Name)>();      // the folders between `root` and the hit
-                    var names = new List<string>(); bool below = false;
-                    for (int guard = 0; parent != null && guard < 64; guard++)
-                    {
-                        if (parent == topId) { below = true; break; }
-                        if (!up.TryGetValue(parent, out var f))
-                        {
-                            try { var g = Get(Api + $"files/{Esc(parent)}?fields=id,name,parents&supportsAllDrives=true", who); f = (g.TryGetProperty("parents", out var gp) && gp.GetArrayLength() > 0 ? gp[0].GetString() : null, ToNode(g).Name); }
-                            catch (OnlineException ex) when (ex.Data["status"] is 403 or 404) { f = (null, ""); }      // not ours to see
-                            up[parent] = f;
-                        }
-                        chain.Insert(0, (parent, f.Name)); parent = f.Parent;
-                    }
-                    if (!below) continue;
-                    var above = topId!;
-                    foreach (var (id, plain) in chain) { names.Add(Shown(above, id, plain)); above = id; }
-                    var e = Make(n with { Name = Shown(folder!, n.Id, n.Name) });
-                    e.Folder = string.Join("\\", names);
-                    yield return e;
+                    try { var g = Get(Api + $"files/{Esc(parent)}?fields=id,name,parents&supportsAllDrives=true", who); f = (g.TryGetProperty("parents", out var gp) && gp.GetArrayLength() > 0 ? gp[0].GetString() : null, ToNode(g).Name); }
+                    catch (OnlineException ex) when (ex.Data["status"] is 403 or 404) { f = (null, ""); }      // not ours to see
+                    up[parent] = f;
                 }
+                chain.Insert(0, (parent, f.Name)); parent = f.Parent;
             }
-            page = j.TryGetProperty("nextPageToken", out var t) ? t.GetString() : null;
-        } while (page != null);
+            if (!below) continue;
+            var above = topId!;
+            foreach (var (id, plain) in chain) { names.Add(Shown(above, id, plain)); above = id; }
+            var e = Make(n with { Name = Shown(folder!, n.Id, n.Name) });
+            e.Folder = string.Join("\\", names);
+            yield return e;
+        }
     }
 
     // ---- copy / move ------------------------------------------------------------------------------------------------

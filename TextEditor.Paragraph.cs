@@ -54,13 +54,6 @@ internal sealed partial class TextEditor
     {
         var p = new Point(0, y - _box.Top);
         if (_loading || p.Y < 0 || p.Y >= _box.ClientSize.Height || _box.TextLength == 0) return null;
-        if (!_markdown)
-        {
-            var text = _box.Text;
-            int at = _box.CharAt(p), start = at == 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1, stop = text.IndexOf('\n', start);
-            if (p.Y >= _box.Below(stop < 0 ? text.Length : stop)) return null;
-            return (start, stop < 0 ? text.Length : stop + 1, stop == start || start == text.Length);
-        }
         if (LineOver(p) is not (var n and >= 0) || p.Y < _box.PlaceOf(_lines[n].Start).Y || p.Y >= _box.Below(EndOf(n))) return null;
         var paragraph = MarkdownLayout.Paragraph(_lines, n);
         var (first, last) = paragraph ?? (n, n);

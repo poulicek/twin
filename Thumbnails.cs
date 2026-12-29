@@ -42,7 +42,6 @@ internal sealed class Thumbnails
 {
     public const int CardSize = 192;
     private const long DefaultBudget = 96L << 20;
-    private const FileAttributes Recall = (FileAttributes)0x440000;      // RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS: a file of a cloud service, not on the disk
 
     public static readonly Thumbnails Shared = new(new ShellThumbnail(), () => Environment.TickCount64, ms => Task.Delay(ms));
 
@@ -86,7 +85,7 @@ internal sealed class Thumbnails
         (use != Use.Card || Enabled) && !ArchivePreview.TooLarge(e, path) && (OnlinePath.Is(path) ? OnlineKinds.Contains(Path.GetExtension(path).TrimStart('.')) : Readable(path, e.Attr));
 
     private static bool Readable(string path, FileAttributes a) =>
-        path.Length > 3 && (a & FileAttributes.Directory) == 0 && ((a & FileAttributes.Offline) == 0 || (a & Recall) != 0);
+        path.Length > 3 && (a & FileAttributes.Directory) == 0 && !CloudRule.SlowStorage(a);
 
     // Is there a thumbnail to show large (F3)? Pictures and videos, else a kind Windows has a handler for; online the kinds the service has pictures of.
     // Not a shortcut: its handler shows what it points to.

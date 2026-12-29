@@ -53,6 +53,7 @@ public class MarkdownEditTests
         Assert.AreEqual("- |b", After("- \n- b", 2));
         Assert.AreEqual("- a\n  - b|", After("- a\n  - b\n  - [ ] ", 18));
         Assert.IsNull(After("- a", 3), "it has words");
+        Assert.IsNull(After("- [ ]x", 6), "so has this: no box without a space behind it");
         Assert.IsNull(After("- \n  - b", 2), "something is under it");
     }
 
@@ -120,6 +121,8 @@ public class MarkdownEditTests
         Assert.AreEqual("1. a\n   - b|", Done("1. a\n- b|", MdCmd.Indent));      // the step is the parent's: lists of both kinds nest
         Assert.AreEqual("- a\n  1. b|", Done("- a\n  - b|", MdCmd.Number));
         Assert.AreEqual("- a\n  - b|\n    - c", Done("- a\n- b|\n  - c", MdCmd.Indent));      // sub-items come along
+        const string Code = "- a\n  ~~~\n  - x\n  ~~~\n";
+        Assert.AreEqual(Code + "  - b|", Done(Code + "  - b|", MdCmd.Indent));      // a line of code is no item to go under
     }
 
     [TestMethod] public void Numbers_stay_in_order()

@@ -39,7 +39,8 @@ public class ViewSessionTests
     [TestMethod] public void The_arrows_go_from_item_to_item_and_Esc_closes()
     {
         Assert.AreEqual(ViewKey.Previous, Key(Keys.Up));
-        Assert.AreEqual(ViewKey.Next, Key(Keys.Right));
+        Assert.AreEqual(ViewKey.Previous, Key(Keys.Left));
+        Assert.AreEqual(ViewKey.Next, Key(Keys.Right)); Assert.AreEqual(ViewKey.Next, Key(Keys.Down));
         Assert.AreEqual(ViewKey.Close, Key(Keys.Escape));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.Shift | Keys.Escape));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.Shift | Keys.Down));      // (marking in the list beside)

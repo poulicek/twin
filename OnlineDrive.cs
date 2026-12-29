@@ -56,13 +56,13 @@ internal static class OnlineDrive
         return OnlineAuth.SignedIn(who) ? who : SignedIn().FirstOrDefault();
     }
 
-    public static List<string?> SignedIn() => (OnlineAuth.SignedIn() ? new string?[] { null } : Array.Empty<string?>()).Concat(OnlineAuth.More()).ToList();
+    public static List<string?> SignedIn() => OnlineAuth.All();
 
     // Can it be opened without asking the user to sign in?
     public static bool Ready(string path) => KnownMount(path) && OnlineAuth.SignedIn(AccountOf(path));
 
     // What an account's drive is called: just "OneDrive" while there is only one.
-    public static string RootName(string? who) => who ?? (OnlineAuth.More().Count > 0 && OnlineAuth.Name() is { Length: > 0 } n ? n : OnlinePath.Title);
+    public static string RootName(string? who) => OnlineAuth.RootName(who);
 
     // Name shown for a path in menus (favourites, the Ctrl card): the friendly name when one was given
     public static string DisplayName(string path)
@@ -80,7 +80,7 @@ internal static class OnlineDrive
         var m = MountFromLink(link, first);
         Config?.Refresh();      // a link another window has kept holds its name
         var known = Config?.OnlineMounts.FirstOrDefault(x => x.DriveId == m.DriveId && x.ItemId == m.ItemId);
-        if (known == null) { m.Name = UniqueMountName(OnlineTransport.CleanName(m.Name)); AddMount(m); known = m; }
+        if (known == null) { m.Name = Transfer.FreeName(OnlineTransport.CleanName(m.Name), true, n => Link(n) != null, first: true); AddMount(m); known = m; }
         return OnlinePath.RootOf(known.Name);
     }
 
@@ -93,13 +93,6 @@ internal static class OnlineDrive
         if (!j.TryGetProperty("folder", out _)) throw new OnlineException("That link points to a file; open a link to a folder");
         var drive = j.GetProperty("parentReference").GetProperty("driveId").GetString() ?? "";
         return new OnlineMount { Name = CleanName(j.GetProperty("name").GetString() ?? "Shared"), DriveId = drive, ItemId = j.GetProperty("id").GetString() ?? "", Link = link.Trim().Trim('"'), Account = who };
-    }
-
-    public static string UniqueMountName(string wanted)
-    {
-        var n = wanted; int i = 2;
-        while (Link(n) != null) n = $"{wanted} ({i++})";
-        return n;
     }
 
     public static void AddMount(OnlineMount m) { if (Config == null) return; Config.OnlineMounts.Add(m); }      // for this session; saved only while a saved place is in it (Settings.Change)
@@ -192,17 +185,12 @@ internal static class OnlineDrive
     public static List<Entry> Read(string path, Regex? filter)
     {
         var list = new List<Entry>();
-        Address? url = Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,createdDateTime,folder,file,package,remoteItem,image,video";
-        while (url != null)
-        {
-            var j = Get(url.Value);
+        foreach (var j in Pages(Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,createdDateTime,folder,file,package,remoteItem,image,video"))
             foreach (var v in j.GetProperty("value").EnumerateArray())
             {
                 var e = Parse(v);
                 if (filter == null || e.IsDir || filter.IsMatch(e.Name)) list.Add(e);
             }
-            url = j.TryGetProperty("@odata.nextLink", out var nl) && nl.GetString() is { } next ? url.Value with { Url = next } : null;
-        }
         return list;
     }
 
@@ -225,6 +213,7 @@ internal static class OnlineDrive
     public static IEnumerable<Entry> Search(string root, string text) =>
         Hits(Pages(Url(root, "/search(q='" + Uri.EscapeDataString(text.Replace("'", "''")) + "')") + "?$top=200"), DrivePath(root));
 
+    // An answer page by page, each asked for when it is needed.
     private static IEnumerable<JsonElement> Pages(Address? url)
     {
         while (url != null)

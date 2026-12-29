@@ -14,7 +14,7 @@ internal sealed partial class TextEditor
 
     private void Mark(string emoji)
     {
-        if (Writable) Make(EmojiMarks.Put(_box.Text, _box.SelectionStart, _box.SelectionLength, emoji, _markdown));
+        if (Writable) Make(EmojiMarks.Put(_box.Text, _box.SelectionStart, _box.SelectionLength, emoji));
     }
 
     private void UpdateEmojiButton()
@@ -32,7 +32,7 @@ internal sealed partial class TextEditor
     // Over the item's mark, showing it. Null: no button.
     private (Rectangle At, string? Mark, bool Number)? Marker()
     {
-        if (!_markdown || !Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held || _drag != null) return null;
+        if (!Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held || _drag != null) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
         var at = OverMark(item.Words, item.Number);
         if (at.Top < _box.Top || at.Bottom > _box.Top + _box.ClientSize.Height) return null;
@@ -71,7 +71,7 @@ internal sealed partial class TextEditor
     // At the start of an empty item's words.
     private bool MenuByCtrlDown()
     {
-        if (!_markdown || !Writable || _box.SelectionLength > 0 || !EmojiMarks.Empty(Lines(), _box.SelectionStart)) return false;
+        if (!Writable || _box.SelectionLength > 0 || !EmojiMarks.Empty(Lines(), _box.SelectionStart)) return false;
         ShowEmojiMenu(byKeys: true);
         return true;
     }
@@ -79,7 +79,7 @@ internal sealed partial class TextEditor
     // Of what can be put in, under the cursor.
     private bool MenuByKey()
     {
-        if (!_markdown || !Writable || _box.SelectionLength > 0) return false;
+        if (!Writable || _box.SelectionLength > 0) return false;
         using var menu = new NativeMenu();
         AddInserting(menu);
         _box.Focus();

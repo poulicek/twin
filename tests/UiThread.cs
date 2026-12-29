@@ -26,9 +26,9 @@ internal static class UiThread
     }
 
     // The messages go on while something is waited for.
-    public static void Wait(Task task)
+    public static void Wait(Task task, int seconds = 10)
     {
-        var until = Environment.TickCount64 + 10_000;
+        var until = Environment.TickCount64 + seconds * 1000;
         while (!task.IsCompleted && Environment.TickCount64 < until) { Application.DoEvents(); Thread.Sleep(5); }
         Assert.IsTrue(task.IsCompleted, "timed out");
         task.GetAwaiter().GetResult();

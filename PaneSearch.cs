@@ -32,7 +32,7 @@ internal sealed partial class PaneView
         _sbox.KeyDown += (s, e) => { if (!SuggestKey(e)) SearchKey(s, e); };
         _sbox.GotFocus += (_, _) => { Activated?.Invoke(this); Invalidate(); _sugOff = false; UpdateSuggest(); };
         _sbox.LostFocus += (_, _) => { HideSuggest(); Invalidate(); if (_search && !InResults && !_rAddr.Contains(PointToClient(Cursor.Position))) WhenLeft(_sbox, () => { if (!InResults) EndSearch(false); }); WhenLeft(_sbox, CloseBox); };      // nothing to show: close, like an address editor
-        _sDebounce.Tick += (_, _) => { _sDebounce.Stop(); RunSearch(_sbox.Text); };
+        _sDebounce.Tick += (_, _) => RunSearch(_sbox.Text);
         _sPump.Tick += (_, _) => PumpSearch();
     }
 
@@ -64,7 +64,7 @@ internal sealed partial class PaneView
         if (!_loc.CanSearch) { ShowMessage(NoSearch); return; }
         BeginSearch();
         _sbox.Text = query; _sbox.SelectionStart = query.Length;
-        _sDebounce.Stop(); RunSearch(query);
+        RunSearch(query);
     }
 
     private const string NoSearch = "Search does not work in Favorites";
@@ -97,7 +97,7 @@ internal sealed partial class PaneView
         _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content };
         UpdateCue();
         FocusBox(); UpdateSuggest();
-        if (_sbox.Text.Trim().Length > 0) { _sDebounce.Stop(); RunSearch(_sbox.Text); }
+        if (_sbox.Text.Trim().Length > 0) RunSearch(_sbox.Text);
     }
 
     private void PlaceSearchBox()
@@ -116,8 +116,9 @@ internal sealed partial class PaneView
     {
         if (!_search) return;
         bool had = InResults;
-        _sDebounce.Stop(); LeaveResults(); HideSuggest();
+        LeaveResults(); HideSuggest();
         _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = ""; CloseBox();
+        _sDebounce.Stop();      // (an emptied box asks for a search, too)
         if (restore && had) BackToFolder();
         if (restore) Focus();
         Invalidate();
@@ -133,7 +134,7 @@ internal sealed partial class PaneView
                 if (_sbox.Text.Trim().Length == 0) break;      // nothing to look for: the item under the cursor is not what Enter is about here
                 if (!e.Control && GoFromBox()) break;
                 RememberSearch(_sbox.Text);
-                if (_sDebounce.Enabled || !InResults) { _sDebounce.Stop(); RunSearch(_sbox.Text); Focus(); break; }      // just typed: look first
+                if (_sDebounce.Enabled || !InResults) { RunSearch(_sbox.Text); Focus(); break; }      // just typed: look first
                 Focus(); if (e.Control) RevealCurrent(); break;      // Enter only hands the keys to the list
             case Keys.Down: case Keys.Up: case Keys.PageDown: case Keys.PageUp:
                 e.SuppressKeyPress = true; RememberSearch(_sbox.Text); Focus();
@@ -143,10 +144,15 @@ internal sealed partial class PaneView
         }
     }
 
-    private void LeaveResults() { _sPump.Stop(); _results?.Stop(); _results = null; _list.Best = null; _again = null; _focusHit = null; }
+    private void LeaveResults() { _sPump.Stop(); _results?.Stop(); _results = null; OrderList(); _again = null; _focusHit = null; }
 
+    // The list's own order ("by name"), as what it shows wants it: the best hits first, the favorites by their keys. Asked whenever that changes.
+    private void OrderList() => _list.Best = _results is { } r ? r.Compare : InFavorites ? (a, b) => a.Number - b.Number : null;
+
+    // At once, whatever was typed a moment ago.
     private void RunSearch(string text)
     {
+        _sDebounce.Stop();
         _query = _query with { Text = text.Trim() };
         if (_query.CanRun && !IsPathText(_query.Text))
         {
@@ -163,9 +169,9 @@ internal sealed partial class PaneView
     private void StartSearch(bool again = false)
     {
         LeaveResults();
-        if (!again && _results == null && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
+        if (!again && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
         _nav.Cancel();                            // a folder still being read must not overwrite the results
-        _results = Search.Start(_query, ShowHidden); _list.Best = _results.Compare;
+        _results = Search.Start(_query, ShowHidden); OrderList();
         if (again) _again = new(); else { _list.Clear(); _view.Center(); }
         _sPump.Start();
         Invalidate();
@@ -247,8 +253,8 @@ internal sealed partial class PaneView
     {
         BeginPathEdit();
         bool enter = q.EndsWith("\n"); q = q.TrimEnd('\n');
-        if (q.Length > 0) { _sbox.Text = q; _sDebounce.Stop(); RunSearch(q); }
+        if (q.Length > 0) { _sbox.Text = q; RunSearch(q); }
         if (enter && !GoFromBox()) { Focus(); }
     }
-    public void DebugSearch(string q) { BeginSearch(); _sbox.Text = q; _sDebounce.Stop(); RunSearch(q); }
+    public void DebugSearch(string q) { BeginSearch(); _sbox.Text = q; RunSearch(q); }
 }

@@ -117,7 +117,7 @@ internal sealed partial class TextEditor
         if (now != _hitsOf)
         {
             _hitsOf = now;
-            var lines = _markdown ? Lines() : null;
+            var lines = Lines();
             if (now.Pattern is { } p)
             {
                 var found = TextFind.Matches(now.Text, now.What, p, lines);
@@ -184,7 +184,7 @@ internal sealed partial class TextEditor
         if (_find is not { } f || !Writable || _pattern != null) return;      // (a pattern's hits are only found)
         var hits = Hits(); int at = HitAt(), count = hits.Count;
         if (!all && at < 0) { FindNext(false); return; }
-        if (TextFind.Replace(_box.Text, all ? hits : new() { hits[at] }, f.What.Text.Length, f.With.Text, _markdown ? Lines() : null) is not { } c) return;
+        if (TextFind.Replace(_box.Text, all ? hits : new() { hits[at] }, f.What.Text.Length, f.With.Text, Lines()) is not { } c) return;
         Make(c);
         _replaced = true;
         if (all) { _box.BringInSight(); CountHits($"{count} replaced"); }

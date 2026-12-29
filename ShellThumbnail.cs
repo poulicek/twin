@@ -53,7 +53,7 @@ internal sealed class ShellThumbnail : IThumbnailSource
     public bool OnDisk(string path)
     {
         if (OnlinePath.Is(path)) return false;
-        try { return (File.GetAttributes(path) & (FileAttributes.Offline | (FileAttributes)0x440000)) == 0; } catch { return false; }
+        try { return File.GetAttributes(path) is var a && (a & FileAttributes.Offline) == 0 && !CloudRule.OnlineOnly(a); } catch { return false; }
     }
 
     // The thumbnail made by the handler Windows has for the kind of file, from the file itself. In a synced OneDrive folder the shell hands every request

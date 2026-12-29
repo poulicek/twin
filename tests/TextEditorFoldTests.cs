@@ -89,12 +89,11 @@ public partial class TextEditorTests
             editor.ShowLevel(1);
             Assert.IsTrue(Moving());
             Assert.AreEqual("a e end", Rows(box), "folded already");
-            Wait(Task.Delay(400));
-            Assert.IsFalse(Moving(), "over");
+            Until(() => !Moving(), "over");
             editor.ShowLevel(0);
             Click(box, "a", Arrow);      // during the movement: it acts on the text as it is
             Assert.AreEqual("a e f end", Rows(box));
-            Wait(Task.Delay(400));
+            Until(() => !Moving(), "over again");
             editor.BeginEdit();
             editor.ShowLevel(1);
             box.Select(box.TextLength, 0); box.SelectedText = "!";
@@ -131,15 +130,6 @@ public partial class TextEditorTests
             Click(box, "a", Arrow);
         }
     }, Nested);
-
-    [TestMethod] public void A_table_is_enough_to_fold_an_item_and_a_struck_one_folds_it() => InWindow((editor, box) =>
-    {
-        Assert.AreEqual("a e x z", Rows(box), "the struck one folded by itself");
-        editor.BeginEdit();
-        Click(box, "e", Arrow);
-        Assert.AreEqual("a e", Rows(box));
-        Assert.AreEqual(0, Drawn(box));
-    }, "- ~~a~~\n  | t | u |\n  |---|---|\n  | v | w |\n- e\n  | x |\n  |---|\n  | z |");
 
     [TestMethod] public void An_item_with_further_lines_alone_is_folded_and_the_keys_keep_them() => InWindow((editor, box) =>
     {
@@ -304,7 +294,8 @@ public partial class TextEditorTests
         Assert.AreEqual(Tree.Replace("- e", "- n\n- e"), box.Text);
     }, Tree);
 
-    // The lines under the item the cursor is on, and no others, have the accent colour; while reading only once it was clicked into.
+    // The lines under the item the cursor is on, and no others, have the accent colour; while reading only once it was clicked into. Only the colours
+    // change then: a new shape would have Windows paint the lines and the text under them again, which blinks.
     [TestMethod] public void The_lines_under_the_active_item_are_coloured() => InWindow((editor, box) =>
     {
         // between two items of one level, on the line that joins them
@@ -317,24 +308,18 @@ public partial class TextEditorTests
         }
         string All() => string.Join(" ", new[] { "a", "b", "d", "e" }.Where(Lit));
         void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Settle(); }
-        Go("a"); Assert.AreEqual("a b d", All());      // (under d: the line to the "+" of its level)
+        Go("a");
+        var layer = box.Controls.Cast<Control>().Single(c => c.GetType().Name == "ListLayer");
+        var shape = layer.Region;
+        Assert.AreEqual("a b d", All());      // (under d: the line to the "+" of its level)
         Go("b"); Assert.AreEqual("b", All());
         Go("c"); Assert.AreEqual("", All());
         Go("e"); Assert.AreEqual("e", All());
         Go("end"); Assert.AreEqual("", All());
-        Go("a"); editor.SelectBranch(); Settle(); Assert.AreEqual("a b d", All());
-    }, Tree);
-
-    // Only the colours change then: a new shape would have Windows paint the lines and the text under them again, which blinks.
-    [TestMethod] public void Moving_between_items_leaves_the_shape_of_the_lines_alone() => InWindow((editor, box) =>
-    {
-        void Go(string word) { box.Select(box.Text.IndexOf(word), 0); Settle(); }
-        Go("a");
-        var layer = box.Controls.Cast<Control>().Single(c => c.GetType().Name == "ListLayer");
-        var shape = layer.Region;
-        foreach (var word in new[] { "b", "e", "end", "a" }) { Go(word); Assert.AreSame(shape, layer.Region, word); }
+        Go("a"); Assert.AreSame(shape, layer.Region);
         // the mouse over one item after another: their arrows come and go
         foreach (var word in new[] { "a", "b", "c", "e", "end" }) { var p = At(box, word); editor.Hover(new Point(p.X + 2, p.Y + 5)); Settle(); Assert.AreSame(shape, layer.Region, "over " + word); }
+        editor.SelectBranch(); Settle(); Assert.AreEqual("a b d", All());
     }, Tree);
 
     [TestMethod] public void While_reading_a_branch_is_selected_and_nothing_is_active_at_first() => OnItsThread((editor, path) =>

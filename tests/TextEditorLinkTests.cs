@@ -208,19 +208,15 @@ public partial class TextEditorTests
         finally { TextEditor.ToClipboard = was; }
     }, string.Format(around, link) + "\n\nend");
 
-    [TestMethod] public void A_copied_link_is_a_link_again_in_a_cell() => WithMedia((editor, _) =>
+    [TestMethod] public void A_link_pasted_in_a_cell_stays_one_and_an_address_pasted_over_words_links_them() => OnItsThread((editor, _) =>
     {
         editor.Input.Select(2, 1);
         editor.PasteText("[a \\| b](http://x)", source: true);
         StringAssert.StartsWith(editor.Input.Text, "| [a \\| b](http://x)");
-    }, "| a | b |\n|---|---|\n| c | d |");
-
-    [TestMethod] public void An_address_pasted_over_words_links_them() => WithMedia((editor, _) =>
-    {
-        editor.Input.Select(4, 5);
+        editor.Input.Select(editor.Input.Text.IndexOf("words", StringComparison.Ordinal), 5);
         editor.PasteText("https://x.org/a\r\n");
-        Assert.AreEqual("see [words](https://x.org/a) here", editor.Input.Text);
+        StringAssert.EndsWith(editor.Input.Text, "\n\nsee [words](https://x.org/a) here");
         editor.PasteText("plain");
-        Assert.AreEqual("see [words](https://x.org/a)plain here", editor.Input.Text);
-    }, "see words here");
+        StringAssert.EndsWith(editor.Input.Text, "\n\nsee [words](https://x.org/a)plain here");
+    }, "| a | b |\n|---|---|\n| c | d |\n\nsee words here", ".md");
 }

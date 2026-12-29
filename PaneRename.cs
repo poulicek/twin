@@ -31,7 +31,7 @@ internal sealed partial class PaneView
     {
         _rnPop ??= new RenamePopup();
         _rnPop.Picked -= _field.PickOffered; _rnPop.Picked += _field.PickOffered;
-        _rnPop.Forget -= RnForget; _rnPop.Forget += RnForget;
+        _rnPop.Forget -= ForgetPattern; _rnPop.Forget += ForgetPattern;
         if (ses.Mode == EditSession.Kind.NewItem)
         {
             _pop ??= new NewPopup();
@@ -41,18 +41,6 @@ internal sealed partial class PaneView
         else if (ses.Mode != EditSession.Kind.Address) _rnPop.Show(FindForm());
         _field.Start(ses);
         ShowSession();
-    }
-
-    private void EndRnUi()
-    {
-        if (_rnPop != null) { _rnPop.Picked -= _field.PickOffered; _rnPop.Forget -= RnForget; _rnPop.Hide(); }
-    }
-
-    private void RnForget(int i)
-    {
-        if (_ses == null || _ses.Mode == EditSession.Kind.NewItem) return;
-        _ses.Forget(i); ShowSession();
-        BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
     }
 
     // The items have their new names on disk: a folder is read again; search results stay open and only

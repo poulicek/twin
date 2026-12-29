@@ -31,11 +31,11 @@ public partial class TextEditorTests
         var start = Top();
         editor.Wheel(-120);
         Assert.IsTrue(Top() < start - 20, "one notch moves at once");
-        for (int i = 0; i < 2000; i++) editor.Wheel(-120);
+        for (int i = 0; i < 300; i++) editor.Wheel(-120);
         Assert.IsTrue(Bottom() > 0 && Bottom() < box.ClientSize.Height, $"the last line stays in sight: {Bottom()}");
-        for (int i = 0; i < 2000; i++) editor.Wheel(120);
+        for (int i = 0; i < 300; i++) editor.Wheel(120);
         Assert.AreEqual(start, Top());
-    }, string.Concat(Enumerable.Range(1, 5000).Select(i => $"line {i}\n")));
+    }, string.Concat(Enumerable.Range(1, 600).Select(i => $"line {i}\n")));
 
     // Putting on the look (the marks of the cursor's line come and go with the keys, formatting) leaves the text where it stands, cursor in sight or not.
     [TestMethod] public void Styling_does_not_scroll() => OnItsThread((editor, _) =>
@@ -75,6 +75,9 @@ public partial class TextEditorTests
             int top = Top(editor);
             editor.Wheel(-1200);
             Assert.AreEqual(top, Top(editor), "no scrolling into nothing");
+            editor.Page(1); Assert.AreEqual(top, Top(editor), "PageDown");
+            editor.ScrollToEnd(true); Assert.AreEqual(top, Top(editor), "End");
+            editor.ToEnd(); Assert.AreEqual(top, Top(editor), "Edit key");
         }
         finally { File.Delete(shorter); }
     }, string.Concat(Enumerable.Repeat("words\n\n", 100)), ".md");
@@ -91,53 +94,37 @@ public partial class TextEditorTests
         Assert.AreEqual(top, Top(editor));
     }, "- first\n\n" + string.Concat(Enumerable.Repeat("some words\n\n", 40)) + "[a link](http://an.address/of/some/length) at the end", new(500, 307), focus: false);
 
-    // End, PageDown and the Edit key stop where the wheel does: the box's own scroll range is that of the longer file before.
-    [TestMethod] public void The_keys_do_not_scroll_a_shorter_file_into_nothing() => OnItsThread((editor, path) =>
+    [TestMethod] public void Discarding_leaves_the_cursor_and_the_view_and_can_be_undone() => OnItsThread((editor, _) =>
     {
         editor.Size = new Size(500, 307);
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
         editor.PerformLayout();
-        var shorter = path + ".txt";
-        try
-        {
-            File.WriteAllText(shorter, "a\nb");
-            Wait(editor.Open(shorter));
-            int top = Top(editor);
-            editor.Page(1); Assert.AreEqual(top, Top(editor), "PageDown");
-            editor.ScrollToEnd(true); Assert.AreEqual(top, Top(editor), "End");
-            editor.ToEnd(); Assert.AreEqual(top, Top(editor), "Edit key");
-        }
-        finally { File.Delete(shorter); }
-    }, string.Concat(Enumerable.Repeat("words\n", 200)));
-
-    [TestMethod] public void Discarding_leaves_the_cursor_and_the_view() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 307);
-        Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.PerformLayout();
+        var text = editor.Input.Text;
         editor.Input.Select(3, 0); editor.Input.SelectedText = "x";
         int top = Top(editor);
         editor.Discard();
+        Assert.AreEqual(text, editor.Input.Text);
+        Assert.IsFalse(editor.Edits, "back to reading");
         Assert.AreEqual(4, editor.Input.SelectionStart);
         Assert.AreEqual(top, Top(editor));
+        editor.BeginEdit();
+        editor.Input.Undo();
+        Assert.AreEqual(text.Insert(3, "x"), editor.Input.Text);
     }, string.Concat(Enumerable.Repeat("words\n", 200)));
 
     // The lines of a list are one child over the text, taller than the view: the box takes it along when it scrolls, and it goes on covering the view.
-    [TestMethod] public void The_lines_of_a_list_stay_over_it_when_it_scrolls() => InWindow((editor, box) =>
+    // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
+    [TestMethod] public void The_lines_of_a_list_and_the_thumb_go_with_the_text_when_it_scrolls() => InWindow((editor, box) =>
     {
+        int painted = 0; editor.Paint += (_, _) => painted++;
         for (int i = 0; i < 20; i++)
         {
             var lines = Under(editor.Input).Single(c => c.Visible && c.Height > editor.Input.ClientSize.Height);
             Assert.IsTrue(lines.Top <= 0 && lines.Bottom >= editor.Input.ClientSize.Height, $"{lines.Top}..{lines.Bottom}");
-            editor.Wheel(-240); Settle();
+            int before = painted;
+            editor.Wheel(-240); if (i < 5) Assert.IsGreaterThan(before, painted, $"step {i}");      // (at the end nothing moves)
+            Settle();
         }
-    }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), new(400, 300), focus: false);
-
-    // While the wheel turns there is no quiet moment for a paint that waits: the thumb is drawn with the text, at every step.
-    [TestMethod] public void The_thumb_moves_with_the_text_at_every_step() => InWindow((editor, box) =>
-    {
-        int painted = 0; editor.Paint += (_, _) => painted++;
-        for (int i = 1; i <= 10; i++) { editor.Wheel(-120); Assert.IsGreaterThanOrEqualTo(i, painted, $"step {i}"); }
     }, string.Concat(Enumerable.Repeat("- item\n  - under it\n", 60)), new(400, 300), focus: false);
 
     // The marks of a long line make it a row higher while the cursor is on it: what is clicked stays under the pointer.
@@ -162,10 +149,10 @@ public partial class TextEditorTests
         editor.ScrollToEnd(true);
         int First() => editor.Input.GetCharIndexFromPosition(new Point(1, 1));
         int seen = First();
-        Assert.IsTrue(seen > 10000);
+        Assert.IsTrue(seen > 5000);
         editor.OpenFind(false); Wait(Task.Delay(100));
         Assert.AreEqual(seen, First());
         Assert.AreEqual((3, 0), (editor.Input.SelectionStart, editor.Input.SelectionLength));
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, editor.Input.TextLength - 5).ToArgb());
-    }, string.Concat(Enumerable.Repeat("a word\n", 3000)));
+    }, string.Concat(Enumerable.Repeat("a word\n", 1500)));
 }

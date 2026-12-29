@@ -55,7 +55,6 @@ internal sealed partial class TextEditor
 
     private void AddLink(NativeMenu m, Point? click)
     {
-        if (!_markdown) return;
         (int Line, MdHref Href)? link = null;
         if (click is { } p && HrefAt(p) is var (line, href, _)) link = (line, href);
         else if (click == null)

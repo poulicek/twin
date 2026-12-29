@@ -29,6 +29,9 @@ public class WindowErrorsTests
         Assert.AreEqual("in the window", caught?.Message);
     }
 
-    [TestMethod] public void An_error_in_a_posted_message_reaches_the_test() => Reaches(f => PostMessage(f.Handle, 0x8000, 0, 0));
-    [TestMethod] public void An_error_in_a_queued_call_reaches_the_test() => Reaches(f => f.BeginInvoke(() => throw new InvalidOperationException("in the window")));
+    [TestMethod] public void An_error_in_a_posted_message_or_a_queued_call_reaches_the_test()
+    {
+        Reaches(f => PostMessage(f.Handle, 0x8000, 0, 0));
+        Reaches(f => f.BeginInvoke(() => throw new InvalidOperationException("in the window")));
+    }
 }

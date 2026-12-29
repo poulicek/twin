@@ -19,44 +19,41 @@ internal sealed partial class TextEditor
     private void PlaceRules()
     {
         var wanted = new List<(Rectangle At, Color Color)>();
-        if (_markdown)
+        var faint = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
+        var grid = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22);
+        int thin = Math.Max(1, Px(1)), length = _box.TextLength;
+        int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
+        foreach (var at in _rules.Where(a => a < length))
         {
-            var faint = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.12);
-            var grid = Theme.Blend(Theme.P.Back, Theme.P.Text, 0.22);
-            int thin = Math.Max(1, Px(1)), length = _box.TextLength;
-            int width = _box.Width - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi) - Px(4);
-            foreach (var at in _rules.Where(a => a < length))
-            {
-                var p = _box.PlaceOf(at);
-                if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint));
-            }
-            for (int n = 0; n < _lines.Count; n++)
-            {
-                var l = _lines[n];
-                if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || Hidden(n)) continue;
-                var top = _box.PlaceOf(l.Start);
-                if (top.Y > _box.ClientSize.Height) break;
-                // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
-                int next = RowUnder(_lines, n);
-                while (next < _lines.Count && Hidden(next) && _lines[next].InTable) next++;
-                bool more = next < _lines.Count && _lines[next].Start <= length;
-                // under the table's last row
-                bool last = EndsTable(_lines, next);
-                // A position is the top of a row with its padding. The box puts the room of the line spacing under the words: the grid sits a little higher, so
-                // that they stand in the middle of their cells.
-                int margin = l.Depth == 3 ? Zoomed(TableMargin) : 0;
-                int above = top.Y + margin - Zoomed(2);
-                // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
-                int under = (more ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 + Space(more ? next - 1 : _lines.Count - 1) : 2);
-                if (under < 0) continue;
-                var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
-                if (bars.Count < 2) continue;
-                int half = (_box.PlaceOf(bars[0] + 1).X - _box.PlaceOf(bars[0]).X) / 2;
-                var across = bars.Select(b => _box.PlaceOf(b).X + half - Zoomed(CellLeft)).ToList();
-                foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
-                wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
-                if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
-            }
+            var p = _box.PlaceOf(at);
+            if (p.Y > -Zoomed(30) && p.Y < _box.ClientSize.Height) wanted.Add((new(p.X, p.Y + Zoomed(9), Math.Max(0, width - p.X), thin), faint));
+        }
+        for (int n = 0; n < _lines.Count; n++)
+        {
+            var l = _lines[n];
+            if (l.Block != MdBlock.Table || l.Depth == 0 || l.Depth == 2 || l.Start + l.Text.Length > length || Hidden(n)) continue;
+            var top = _box.PlaceOf(l.Start);
+            if (top.Y > _box.ClientSize.Height) break;
+            // the first row reaches down over the hidden rule line to the second: one line between them, as between any two rows
+            int next = RowUnder(_lines, n);
+            while (next < _lines.Count && Hidden(next) && _lines[next].InTable) next++;
+            bool more = next < _lines.Count && _lines[next].Start <= length;
+            // under the table's last row
+            bool last = EndsTable(_lines, next);
+            // A position is the top of a row with its padding. The box puts the room of the line spacing under the words: the grid sits a little higher, so
+            // that they stand in the middle of their cells.
+            int margin = l.Depth == 3 ? Zoomed(TableMargin) : 0;
+            int above = top.Y + margin - Zoomed(2);
+            // (the next line's top; a table that ends the text ends where the text does, however many rows its last one has)
+            int under = (more ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(last ? TableMargin + 2 + Space(more ? next - 1 : _lines.Count - 1) : 2);
+            if (under < 0) continue;
+            var bars = l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => l.Start + r.Start).ToList();
+            if (bars.Count < 2) continue;
+            int half = (_box.PlaceOf(bars[0] + 1).X - _box.PlaceOf(bars[0]).X) / 2;
+            var across = bars.Select(b => _box.PlaceOf(b).X + half - Zoomed(CellLeft)).ToList();
+            foreach (var x in across) wanted.Add((new(x, above, thin, under - above), grid));
+            wanted.Add((new(across[0], above, across[^1] - across[0] + thin, thin), grid));
+            if (last) wanted.Add((new(across[0], under, across[^1] - across[0] + thin, thin), grid));
         }
         PlaceList();
         PlaceThumbs();
@@ -94,10 +91,10 @@ internal sealed partial class TextEditor
         }
         if (_list?.Top == top && _listStands != null && _listStands == Stands()) return;
         var area = new Rectangle(new Point(0, top), size);
-        var parts = _markdown ? ListLines(area) : new();
+        var parts = ListLines(area);
         if (_list == null && parts.Count > 0) _box.Controls.Add(_list = new ListLayer { Enabled = false });
         _list?.Set(parts, Theme.Blend(Theme.P.Back, Theme.P.Text, 0.11), area);
-        _listStands = _markdown && parts.Count > 0 ? Stands() : null;
+        _listStands = parts.Count > 0 ? Stands() : null;
     }
 
     private const int SizeStep = 400;

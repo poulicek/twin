@@ -19,8 +19,8 @@ internal static class FavoritesFolder
         var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase); var list = new List<Entry>();
         foreach (var f in favorites)
         {
-            var name = f.Name;
-            for (int i = 2; !used.Add(name); i++) name = $"{f.Name} ({i})";
+            var name = Transfer.FreeName(f.Name, true, used.Contains, first: true);
+            used.Add(name);
             var e = new Entry { IsDir = !f.IsFile, Name = name, Stem = name, Target = f.Path, Number = f.Number, Hidden = !f.There };      // (dim: cannot be reached now)
             if (f.IsFile)      // the type is the target's, whatever the favorite is called
             {

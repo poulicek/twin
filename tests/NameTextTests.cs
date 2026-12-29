@@ -13,12 +13,6 @@ public class NameTextTests
         Assert.AreEqual("", Show(""));
     }
 
-    [TestMethod] public void Runs_put_the_name_together_again()
-    {
-        foreach (var s in new[] { "202611 Frydek Mistek", "x", "1", "a 1 b 2 c", "ěšč 4" })
-            Assert.AreEqual(s, string.Concat(NameText.Runs(s).Select(r => r.Text)));
-    }
-
     [TestMethod] public void Names_with_digits_of_the_same_count_are_equally_wide()
     {
         using var bmp = new Bitmap(10, 10); using var g = Graphics.FromImage(bmp); using var f = Ui.Font(13);

@@ -13,11 +13,11 @@ internal sealed partial class TextEditor
         if (!Writable) return;
         try
         {
-            if (_markdown && Twin.Clip.Get() is { } files) { _ = Attach(files.Paths.ConvertAll(Attachment.File)); return; }
+            if (Twin.Clip.Get() is { } files) { _ = Attach(files.Paths.ConvertAll(Attachment.File)); return; }
             // (Twin's own: as the text had it, its links and looks with it)
-            if (_markdown && Clipboard.GetDataObject()?.GetData(OwnFormat) is string own) { PasteText(own, source: true); return; }
+            if (Clipboard.GetDataObject()?.GetData(OwnFormat) is string own) { PasteText(own, source: true); return; }
             if (Clipboard.ContainsText()) { PasteText(Clipboard.GetText()); return; }
-            if (_markdown && PastedPicture() is { } picture) _ = Attach([new($"Image {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png", Bytes: picture)]);
+            if (PastedPicture() is { } picture) _ = Attach([new($"Image {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png", Bytes: picture)]);
         }
         catch (System.Runtime.InteropServices.ExternalException) { }      // (another program holds the clipboard)
     }
@@ -26,7 +26,7 @@ internal sealed partial class TextEditor
     internal void PasteText(string text, bool source = false)
     {
         text = text.Replace("\r\n", "\n");
-        if (_markdown && !TextFile.IsPlain(_path) && _box.SelectionLength > 0 && IsAddress(text.Trim()) && !_box.SelectedText.Contains("](")
+        if (!TextFile.IsPlain(_path) && _box.SelectionLength > 0 && IsAddress(text.Trim()) && !_box.SelectedText.Contains("](")
             && MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, MdCmd.Link) is { SelLength: 3 } link)
         {
             var address = text.Trim();
@@ -35,9 +35,9 @@ internal sealed partial class TextEditor
             return;
         }
         ClearCells();
-        if (_markdown && _box.SelectionLength == 0 && MarkdownEdit.PasteItems(_box.Text, _box.SelectionStart, text) is { } items) { Make(items); return; }
-        if (_markdown && InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ") is var line && source ? MarkdownStyle.Bar.Replace(line, "\\|") : line.Replace("|", "\\|")); return; }      // (into one cell)
-        Insert(_markdown ? MarkdownTable.ToView(text) : text);
+        if (_box.SelectionLength == 0 && MarkdownEdit.PasteItems(_box.Text, _box.SelectionStart, text) is { } items) { Make(items); return; }
+        if (InTable()) { Insert(text.TrimEnd('\n').Replace("\n", " ").Replace("\t", " ") is var line && source ? MarkdownStyle.Bar.Replace(line, "\\|") : line.Replace("|", "\\|")); return; }      // (into one cell)
+        Insert(MarkdownTable.ToView(text));
     }
 
     private static bool IsAddress(string text) => MarkdownStyle.Of(text) is [{ Hrefs: [{ Start: 0 } h] } l] && h.Length == l.Text.Length && h.WordsLength == h.Length;
@@ -55,7 +55,7 @@ internal sealed partial class TextEditor
     // Stores the files and links them at the cursor.
     internal async Task Attach(IReadOnlyList<Attachment> files)
     {
-        if (!Writable || !_markdown || _storing || _converting || _moving || files.Count == 0) return;
+        if (!Writable || _storing || _converting || _moving || files.Count == 0) return;
         // a text file has no links: it becomes Markdown first, or nothing happens
         if (TextFile.IsPlain(_path)) await Convert(new(_box.SelectionStart, 0, "", _box.SelectionStart, _box.SelectionLength));
         if (!Writable || TextFile.IsPlain(_path)) return;

@@ -176,7 +176,7 @@ internal static class MarkdownTable
         {
             g.Rows.RemoveAt(g.Row);
             var c = Write(text, g, 0, 0, 0);
-            var all = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
+            var all = c.On(text);
             var lines = all.Split('\n');
             int first = MarkdownStyle.LineIndex(all, g.Start), end = MarkdownStyle.Offset(lines, first + g.Rows.Count + 1) - 1;
             var now = all[..end] + "\n" + all[end..];

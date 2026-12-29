@@ -66,7 +66,7 @@ internal sealed partial class PaneView
         var q = _sugRows[i].Query;
         _sugOff = true; HideSuggest();
         _sbox.Text = q; _sbox.SelectionStart = q.Length;
-        _sDebounce.Stop(); RunSearch(q); RememberSearch(q);
+        RunSearch(q); RememberSearch(q);
         Focus(); HideSuggest();
         BeginInvoke(HideSuggest);      // (whatever the focus change brings, the list stays away)
     }

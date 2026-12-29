@@ -211,10 +211,4 @@ public partial class TextEditorTests
         Assert.IsTrue(marks[0].At.Height < 10); Assert.IsTrue(marks[0].At.Top < 10);
         Assert.IsTrue(marks.Skip(1).All(m => m.At.Top > editor.Height * 0.65)); Assert.IsTrue(marks.Skip(1).Sum(m => m.At.Height) > editor.Height * 0.3);
     }, string.Join("\n", Enumerable.Range(0, 3000).Select(i => $"line {i}")));
-
-    [TestMethod] public void A_text_that_is_seen_whole_has_no_marks_beside_the_thumb() => InWindow((editor, box) =>
-    {
-        editor.BeginEdit(); Put(box, "two", "x");
-        Assert.AreEqual(1, editor.ChangeMarks().Count); Assert.AreEqual(0, editor.ChangeOverview().Count);
-    }, "one\ntwo\n");
 }

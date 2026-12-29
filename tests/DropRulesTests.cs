@@ -71,12 +71,6 @@ public class DropRulesTests
         Assert.AreEqual(new DropPlace(@"C:\d\a.zip", Kind.ArchiveFolder, false), PlaceAt(ZipTop, Up));      // (the folder of the disk above is no target: the panel itself is)
     }
 
-    [TestMethod] public void An_archive_file_inside_an_archive_or_online_is_no_place()
-    {
-        // the panel decides the row kind (PaneView never says ArchiveFile there), so here: a plain file row inside an archive is the panel
-        Assert.AreEqual(Kind.ArchiveFolder, PlaceAt(Zip, FileRow).Kind); Assert.AreEqual(Kind.Online, PlaceAt(Cloud, FileRow).Kind);
-    }
-
     [TestMethod] public void Finding_the_place_never_asks_the_disk_about_archives()
     {
         var was = ZipPath.Exists; int asked = 0; ZipPath.Exists = p => { asked++; return was(p); };
@@ -186,6 +180,7 @@ public class DropRulesTests
         Assert.AreEqual(Doer.Nobody, Over(Online(true, @"onedrive:\x\1.jpg"), Cloud, null).Who);      // already there
         Assert.AreEqual(Copy, Over(Online(true, @"onedrive:\x\1.jpg"), Cloud, null, new DragKeys(true, false, false, false)).Effect);      // (a copy next to itself)
         Assert.AreEqual(Doer.Nobody, Decide(new(Array.Empty<string>(), new[] { (@"onedrive:\x\f", true) }, true), PlaceAt(Cloud, Folder(@"onedrive:\x\f")), DragKeys.None, Both, false).Who);      // a folder into itself
+        Assert.AreEqual(Doer.Nobody, Decide(new(Array.Empty<string>(), new[] { (@"onedrive:\x", true) }, true), PlaceAt(Cloud, Folder(@"onedrive:\x\sub")), new DragKeys(true, false, false, false), Both, false).Who);      // (nor a copy below itself)
     }
 
     [TestMethod] public void Items_dropped_on_another_account_or_drive_are_copied()

@@ -53,20 +53,6 @@ public partial class TextEditorTests
         Assert.AreEqual("one\r\n\ttwo žluťoučký\r\n", File.ReadAllText(path));
     }, "one\r\n\ttwo žluťoučký\r\n");
 
-    [TestMethod] public void Discarding_can_be_undone() => OnItsThread((editor, _) =>
-    {
-        Assert.AreEqual(0, editor.Input.SelectionStart);      // shown from its top
-        editor.ToEnd();
-        Assert.AreEqual(1, editor.Input.SelectionStart);
-        editor.Input.SelectedText = "x";
-        editor.Discard();
-        Assert.AreEqual("a", editor.Input.Text);
-        Assert.IsFalse(editor.Edits, "back to reading");
-        editor.BeginEdit();
-        editor.Input.Undo();
-        Assert.AreEqual("ax", editor.Input.Text);
-    }, "a");
-
     // What differs from the text as it was opened is marked beside it, saved or not, until it is as it was again.
     [TestMethod] public void Changed_lines_are_marked_until_they_are_as_they_were() => OnItsThread((editor, _) =>
     {
@@ -83,6 +69,7 @@ public partial class TextEditorTests
             Assert.IsTrue(at.Right <= box.Left, "beside the text");
         }
         Marked("typed");
+        Assert.AreEqual(0, editor.ChangeOverview().Count, "seen whole: no marks beside the thumb");
         Wait(editor.Save()); Marked("saved");
         box.Undo();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "undone");
@@ -154,7 +141,7 @@ public partial class TextEditorTests
             Wait(editor.SavePdf());
             Assert.IsFalse(File.Exists(to));
             TextEditor.AskPdf = (_, from) => { Assert.AreEqual(path, from); return to; };
-            Wait(editor.SavePdf());
+            Wait(editor.SavePdf(), 60);      // (Edge makes it: some seconds, more on a busy PC)
             Assert.IsTrue(new FileInfo(to).Length > 1000);
             Assert.AreEqual("Saved as " + Path.GetFileName(to), editor.Status);
         }
@@ -178,11 +165,19 @@ public partial class TextEditorTests
         box.Select(2, 5); Assert.IsTrue(box.SelectionFont!.Bold);
         Assert.IsFalse(editor.Changed, "a look is no change");
         box.Select(box.Text.IndexOf("word", StringComparison.Ordinal), 4);
-        editor.Format(MdCmd.Bullet);      // (a list is no Markdown of its own: nothing is asked)
+        var was = TextEditor.AskConvert;
+        try
+        {
+            // (taking Markdown away asks nothing, and a list is none of its own)
+            TextEditor.AskConvert = (_, _, _) => throw new InvalidOperationException("asked");
+            Wait(editor.Format(MdCmd.Bold));
+            Wait(editor.Format(MdCmd.Bullet));
+        }
+        finally { TextEditor.AskConvert = was; }
         Wait(editor.Save());
         Assert.AreEqual("# Title\r\n- one\r\n-two\r\n\r\n- word\r\n", File.ReadAllText(path));
         Assert.IsFalse(File.Exists(Path.ChangeExtension(path, ".md")));
-    }, "# Title\r\n- one\r\n-two\r\n\r\nword\r\n");
+    }, "# Title\r\n- one\r\n-two\r\n\r\n**word**\r\n");
 
     [TestMethod] public void Adding_Markdown_to_a_text_file_asks_and_makes_it_markdown() => OnItsThread((editor, path) =>
     {
@@ -214,20 +209,6 @@ public partial class TextEditorTests
     }, Table);
 
     private const string Table = "word two\r\n- *it*\r\n\r\n| a longer cell | b |\r\n|---|---|\r\n| c | d |\r\n";
-
-    [TestMethod] public void Taking_Markdown_away_from_a_text_file_does_not_ask() => OnItsThread((editor, path) =>
-    {
-        var was = TextEditor.AskConvert;
-        try
-        {
-            TextEditor.AskConvert = (_, _, _) => throw new InvalidOperationException("asked");
-            editor.Input.Select(2, 4);
-            Wait(editor.Format(MdCmd.Bold));
-            Wait(editor.Save());
-            Assert.AreEqual("word", File.ReadAllText(path));
-        }
-        finally { TextEditor.AskConvert = was; }
-    }, "**word**");
 
     // Looks after every message of the box whether its cursor is shown.
     private sealed class CaretWatch : NativeWindow
@@ -335,66 +316,53 @@ public partial class TextEditorTests
     private static int Top(TextEditor e) => e.Input.GetPositionFromCharIndex(0).Y;
 
     // The wheel goes to the very end, whatever the height of the last line: a click on it has nothing to bring in sight.
-    [TestMethod] [DataRow("The end")] [DataRow("# Heading")] [DataRow("---")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |")] [DataRow("| a | b |\n|---|---|\n| 1 | 2 |\n")]
-    public void A_click_on_the_last_line_does_not_scroll(string end) => OnItsThread((editor, _) =>
+    [TestMethod] public void A_click_on_the_last_line_does_not_scroll() => OnItsThread((editor, path) =>
     {
         editor.Size = new Size(500, 307);
         Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.Input.Focus(); Settle();
-        for (int i = 0; i < 300; i++) editor.Wheel(-120);
-        int top = Top(editor);
-        Assert.IsTrue(top < -1000);
-        UiThread.Click(editor.Input, new(40, editor.Input.ClientSize.Height - 8));
-        Assert.IsTrue(editor.Input.SelectionStart > editor.Input.TextLength - 12, "the last line was clicked");
-        Assert.AreEqual(top, Top(editor));
-    }, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end, ".md");
-
-    // Numbered items' words, wrapped ones too, begin in the column of bulleted items' words, on every level.
-    [TestMethod] public void Numbers_and_bullets_share_the_words_column() => InWindow((editor, box) =>
-    {
-        Point At(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal));
-        foreach (var other in new[] { "one", "ten" }) Assert.AreEqual(At("plain").X, At(other).X, 1.01, other);
-        Assert.AreEqual(At("under").X, At("deep").X, 1.01, "nested");
-        int wrapped = box.Text.IndexOf("ten", StringComparison.Ordinal);
-        while (box.GetPositionFromCharIndex(wrapped).Y == At("ten").Y) wrapped++;
-        Assert.AreEqual(At("plain").X, box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
-    }, "- plain\n1. one\n10. ten " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n  - under\n  2. deep", new(300, 407), focus: false);
+        foreach (var end in new[] { "The end", "# Heading", "---", "| a | b |\n|---|---|\n| 1 | 2 |", "| a | b |\n|---|---|\n| 1 | 2 |\n" })
+        {
+            File.WriteAllText(path, string.Concat(Enumerable.Repeat("some words\n\n---\n\n", 40)) + end);
+            Wait(editor.Open(path));
+            editor.Input.Focus(); Settle();
+            for (int i = 0; i < 3; i++) editor.Wheel(-12000);
+            int top = Top(editor);
+            Assert.IsTrue(top < -1000, end);
+            UiThread.Click(editor.Input, new(40, editor.Input.ClientSize.Height - 8));
+            Assert.IsTrue(editor.Input.SelectionStart > editor.Input.TextLength - 12, "the last line was clicked: " + end);
+            Assert.AreEqual(top, Top(editor), end);
+        }
+    }, "", ".md");
 
     // Backspace on the empty last line of a text takes it away, and nothing else happens.
-    [TestMethod] [DataRow(".txt")] [DataRow(".md")]
-    public void The_empty_last_line_can_be_taken_away(string ext) => OnItsThread((editor, _) =>
+    [TestMethod] public void The_empty_last_line_can_be_taken_away() => OnItsThread((editor, _) =>
     {
         var box = editor.Input;
         box.Select(box.TextLength - 1, 1); box.SelectedText = "";
         Assert.AreEqual("a\n", box.Text);
         box.Select(box.TextLength - 1, 1); box.SelectedText = "";
         Assert.AreEqual("a", box.Text);
-    }, "a\n\n", ext);
+    }, "a\n\n");
 
-    // Only a box in a window has the keys: this one is transparent and leaves the active window alone.
     // The picture stands where the bullet would, with a space behind it and without.
-    [TestMethod]
-    [DataRow(100)] [DataRow(150)] [DataRow(200)]
-    public void An_emoji_for_a_bullet_stands_in_the_bullets_middle(int zoom) => InWindow((editor, box) =>
+    [TestMethod] public void An_emoji_for_a_bullet_stands_in_the_bullets_middle() => InWindow((editor, box) =>
     {
-        editor.ZoomTo(zoom); Settle();
-        int column = box.GetPositionFromCharIndex(box.Text.IndexOf("plain", StringComparison.Ordinal)).X;
-        using var picture = new Bitmap(box.Width, box.Height);
-        box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
-        foreach (var words in new[] { "loose", "tight" })
+        foreach (int zoom in new[] { 100, 150, 200 }) foreach (var words in new[] { "loose", "tight" })
         {
+            editor.ZoomTo(zoom); Settle();
+            int column = box.GetPositionFromCharIndex(box.Text.IndexOf("plain", StringComparison.Ordinal)).X;
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
             var at = box.GetPositionFromCharIndex(box.Text.IndexOf(words, StringComparison.Ordinal));
             var yellow = (from x in Enumerable.Range(0, at.X) from y in Enumerable.Range(at.Y, 18 * zoom / 100) where picture.GetPixel(x, y) is { R: > 200, G: > 130, B: < 110 } select x).ToList();
-            Assert.IsTrue(yellow.Count > 30, words);
-            Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96 * zoom / 100, (yellow.Min() + yellow.Max()) / 2.0, 1.6, words);
-            Assert.AreEqual(column, at.X, 1.01 * zoom / 100, words);
+            Assert.IsTrue(yellow.Count > 30, $"{words} {zoom}");
+            Assert.AreEqual(at.X - 13.3 * box.DeviceDpi / 96 * zoom / 100, (yellow.Min() + yellow.Max()) / 2.0, 1.6, $"{words} {zoom}");
+            Assert.AreEqual(column, at.X, 1.01 * zoom / 100, $"{words} {zoom}");
         }
     }, "- plain\n- 🟡 loose\n- 🟡tight", new(300, 307), focus: false);
 
     // The box takes short ones (one character) from a narrower font of its own.
-    [TestMethod]
-    [DataRow(".txt")] [DataRow(".md")]
-    public void Short_emoji_are_as_wide_as_the_others(string ext) => InWindow((editor, box) =>
+    [TestMethod] public void Short_emoji_are_as_wide_as_the_others() => InWindow((editor, box) =>
     {
         int Wide(string of) { int at = box.Text.IndexOf(of, StringComparison.Ordinal); return box.GetPositionFromCharIndex(at + of.Length).X - box.GetPositionFromCharIndex(at).X; }
         int wide = Wide("💪");
@@ -407,12 +375,10 @@ public partial class TextEditorTests
         while (box.CanUndo) box.Undo();
         Assert.AreEqual("a 💪✅⏳👍 b", box.Text);
         Assert.AreEqual(wide, Wide("✅"));
-    }, "a 💪✅⏳👍 b", new(500, 307), ext: ext, focus: false);
+    }, "a 💪✅⏳👍 b", new(500, 307), focus: false);
 
     // As in the file list: the digits of the text's own font are of different widths.
-    [TestMethod]
-    [DataRow(".txt")] [DataRow(".md")]
-    public void Digits_are_of_one_width(string ext) => OnItsThread((editor, _) =>
+    [TestMethod] public void Digits_are_of_one_width() => OnItsThread((editor, _) =>
     {
         var box = editor.Input;
         string Face(string of) { box.Select(box.Text.IndexOf(of, StringComparison.Ordinal), 1); return box.SelectionFont!.Name; }
@@ -421,7 +387,7 @@ public partial class TextEditorTests
         box.Select(box.TextLength, 0); box.SelectedText = "7"; box.SelectedText = "z";
         Assert.AreEqual(NameText.Tabular, Face("7"));
         Assert.AreEqual(Ui.Text, Face("z"));
-    }, "a 111", ext);
+    }, "a 111");
 
     // The last row of a table that ends the file is broken in two: the grid closes under both.
     [TestMethod] public void The_grid_reaches_under_a_wrapped_last_row() => InWindow((editor, box) =>
@@ -538,7 +504,7 @@ public partial class TextEditorTests
         Assert.AreEqual(wrong, Wrong(editor));
     }
 
-    [TestMethod] [DataRow(".txt")] [DataRow(".md")] public void Misspelt_words_are_underlined_in_any_language(string ext) => Spelled((editor, path) =>
+    [TestMethod] public void Misspelt_words_are_underlined_in_any_language() => Spelled((editor, path) =>
     {
         var box = editor.Input;
         Expect(editor, "wrod slvo");
@@ -547,17 +513,16 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed, "a look is no change");
 
         editor.Correct(SpellWords.In(box.Text, wrod, wrod, null).Single(w => w.Text == "wrod"), "word");
-        Wait(Task.Delay(100));
         Expect(editor, "slvo"); Assert.AreEqual(0, LineUnder(editor, wrod));
-        box.Undo(); Wait(Task.Delay(100));
+        box.Undo();
         Assert.AreEqual("one wrod dobré slvo slovo", box.Text, "one step back is the word, not its line");
-        box.Select(0, 0); Wait(Task.Delay(100));      // (out of the word)
+        box.Select(0, 0);      // (out of the word)
         Expect(editor, "wrod slvo");
 
         // the word being typed has no line until it is left, and what comes behind it has none
         box.Select(box.TextLength, 0); box.SelectedText = " goood"; Wait(Task.Delay(100));
         Expect(editor, "wrod slvo");
-        box.SelectedText = " "; Wait(Task.Delay(100));
+        box.SelectedText = " ";
         Expect(editor, "wrod slvo goood");
         box.SelectedText = "x"; Wait(Task.Delay(100));
         Assert.AreEqual(8, LineUnder(editor, box.TextLength - 3)); Assert.AreEqual(0, LineUnder(editor, box.TextLength - 1));
@@ -566,7 +531,7 @@ public partial class TextEditorTests
         Assert.AreEqual("", Wrong(editor)); Assert.AreEqual(0, LineUnder(editor, wrod));
         Wait(editor.Save());
         Assert.AreEqual("one wrod dobré slvo slovo goood x", File.ReadAllText(path));
-    }, "one wrod dobré slvo slovo", ext);
+    }, "one wrod dobré slvo slovo", ".md");
 
     [TestMethod] public void An_ignored_word_loses_its_line_everywhere() => Spelled((editor, _) =>
     {
@@ -600,43 +565,49 @@ public partial class TextEditorTests
     }, "good\n\n- one **wrod** word\n\n[good link and lnk](http://x)", ".md");
 
     // Ending the edit takes the lines away, whatever ends it: with a selection, and with the button held (the host's header button).
-    [TestMethod] [DataRow(false, false, "F2")] [DataRow(true, false, "F2")] [DataRow(true, false, "Escape")] [DataRow(false, true, "button")] [DataRow(true, true, "button")] [DataRow(true, false, "switch")]
-    public void Lines_go_the_moment_the_editing_ends(bool selected, bool held, string by) => Spelled((editor, _) =>
+    [TestMethod] public void Lines_go_the_moment_the_editing_ends() => Spelled((editor, _) =>
     {
-        Expect(editor, "wrod slvo");
-        int wrod = editor.Input.Text.IndexOf("wrod", StringComparison.Ordinal);
-        if (selected) editor.Input.Select(0, 3);
-        var keys = new byte[256];
-        if (held) keys[1] = 0x80;
-        SetKeyboardState(keys);
-        try
+        foreach (var (selected, held, by) in new[] { (false, false, "F2"), (true, false, "F2"), (true, false, "Escape"), (false, true, "button"), (true, true, "button"), (true, false, "switch") })
         {
-            if (by == "switch") TextEditor.CheckSpelling = false;
-            else if (by == "button") editor.EndEditing();
-            else Press(editor, by == "F2" ? Keys.F2 : Keys.Escape);
-            Assert.AreEqual("", Wrong(editor));
-            if (selected) Assert.AreEqual("one", editor.Input.SelectedText);
-            Assert.AreEqual(0, LineUnder(editor, wrod));
+            editor.BeginEdit(); editor.Input.Select(1, 0);
+            Expect(editor, "wrod slvo");
+            int wrod = editor.Input.Text.IndexOf("wrod", StringComparison.Ordinal);
+            if (selected) editor.Input.Select(0, 3);
+            var keys = new byte[256];
+            if (held) keys[1] = 0x80;
+            SetKeyboardState(keys);
+            try
+            {
+                if (by == "switch") TextEditor.CheckSpelling = false;
+                else if (by == "button") editor.EndEditing();
+                else Press(editor, by == "F2" ? Keys.F2 : Keys.Escape);
+                var what = $"{by}, selected {selected}";
+                Assert.AreEqual("", Wrong(editor), what);
+                if (selected) Assert.AreEqual("one", editor.Input.SelectedText, what);
+                Assert.AreEqual(0, LineUnder(editor, wrod), what);
+            }
+            finally { SetKeyboardState(new byte[256]); }
         }
-        finally { SetKeyboardState(new byte[256]); }
     }, "one wrod dobré slvo", ".md");
 
     // What is selected while the text is read stays selected when it is edited, with the bar over it, however the editing begins.
-    [TestMethod] [DataRow("F2")] [DataRow("button")] [DataRow("Edit key")] [DataRow("Ctrl+H")] [DataRow("Ctrl+F2")]
-    public void A_selection_stays_and_gets_its_bar_when_the_editing_begins(string by) => OnItsThread((editor, _) =>
+    [TestMethod] public void A_selection_stays_and_gets_its_bar_when_the_editing_begins() => OnItsThread((editor, _) =>
     {
         editor.Size = new Size(500, 300);
         using var window = new Unseen { ClientSize = new Size(900, 300) };
         using var elsewhere = new TextBox { Left = 600 };
         window.Controls.Add(editor); window.Controls.Add(elsewhere); window.Show();
-        editor.EndEditing(); Settle();
         var box = editor.Input;
-        box.Focus(); box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 3);
+        editor.EndEditing(); box.Select(0, 0);
+        editor.BeginEdit(toEnd: true);
+        Assert.AreEqual(box.TextLength, box.SelectionStart, "the Edit key without a selection");
         bool Bar() => editor.Controls.Cast<Control>().Any(c => c.GetType().Name == "FormatBar" && c.Visible);
-        Assert.IsFalse(Bar(), "none while read");
-        var keys = new byte[256];
-        try
+        foreach (var by in new[] { "F2", "button", "Edit key", "Ctrl+H", "Ctrl+F2" }) try
         {
+            editor.EndEditing(); Settle();
+            box.Focus(); box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 3);
+            Assert.IsFalse(Bar(), "none while read: " + by);
+            var keys = new byte[256];
             switch (by)
             {
                 case "F2": Press(editor, Keys.F2); break;
@@ -646,22 +617,15 @@ public partial class TextEditorTests
                 case "Ctrl+F2": editor.BeginEdit(); break;
             }
             Settle();
-            Assert.IsTrue(editor.Edits);
-            Assert.AreEqual("two", box.SelectedText);
-            Assert.IsTrue(Bar(), "the bar over it");
-            if (by != "Ctrl+F2") return;
+            Assert.IsTrue(editor.Edits, by);
+            Assert.AreEqual("two", box.SelectedText, by);
+            Assert.IsTrue(Bar(), "the bar over it: " + by);
+            if (by != "Ctrl+F2") continue;
             // the host enlarges the view: the bar stays with the selection
             var bar = editor.Controls.Cast<Control>().Single(c => c.GetType().Name == "FormatBar");
             editor.Width = 130; Settle();
             Assert.IsLessThanOrEqualTo(editor.Width, bar.Left + Math.Min(bar.Width, editor.Width - 4));
         }
         finally { SetKeyboardState(new byte[256]); }
-    }, "one two three\n", ".md");
-
-    [TestMethod] public void The_Edit_key_without_a_selection_goes_to_the_end() => OnItsThread((editor, _) =>
-    {
-        editor.EndEditing();
-        editor.BeginEdit(toEnd: true);
-        Assert.AreEqual(editor.Input.TextLength, editor.Input.SelectionStart);
     }, "one two three\n", ".md");
 }

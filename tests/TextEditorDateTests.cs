@@ -62,7 +62,7 @@ public partial class TextEditorTests
         finally { (TextEditor.ShowCalendar, TextEditor.InputCulture) = (was, culture); }
     }, "2026-03-05 and x here\n", ".md");
 
-    [TestMethod] public void The_calendar_picks_with_Enter_and_closes_with_Escape() => OnItsThread((_, _) =>
+    [TestMethod] public void The_calendar_picks_with_Enter_and_closes_with_Escape() => Run(() =>
     {
         using var days = new DatePopup.Days();
         DateTime? picked = null; bool closed = false;
@@ -77,5 +77,5 @@ public partial class TextEditorTests
         Assert.AreEqual(new DateTime(2026, 3, 6), picked);
         Assert.IsTrue(days.Key(Keys.Escape));
         Assert.IsTrue(closed);
-    }, "x\n");
+    });
 }

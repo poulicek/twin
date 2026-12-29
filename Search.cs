@@ -13,7 +13,6 @@ internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bo
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
     public string[] Alternatives => (Content ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
-    public string PathOf(Entry hit) => Path.Combine(Root, hit.Folder ?? "", hit.Name) is var p && (OnlinePath.Is(Root) || ZipPath.Split(Root) != null) ? p : Native.Exact(p);
     public string Title => $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
 
@@ -42,6 +41,8 @@ internal sealed class Search
     private int _found;
 
     public SearchQuery Query { get; }
+    private readonly Lazy<PaneLocation> _root;             // (looks at the disk: asked on the search's threads)
+    public string PathOf(Entry hit) => _root.Value.PathOf(hit);
     public bool Running { get; private set; } = true;      // false once Take has handed over everything
     public string? Error => _error;                        // it ended early: folder not readable, signed out, offline
     public bool BadPattern { get; }                        // reads as a regular expression but is none: only its letters are searched for
@@ -50,6 +51,7 @@ internal sealed class Search
     private Search(SearchQuery q)
     {
         Query = q;
+        _root = new(() => PaneLocation.Of(q.Root));
         _old = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(PageFor(q.Text))));
         var t = q.Text.Trim();
         var regex = Expression(t, out bool bad); BadPattern = bad;
@@ -121,7 +123,7 @@ internal sealed class Search
             return hits.Where(x => !left.Contains((inner[x], x.IsDir))).ToHashSet();
         }
         if (Query.Root.Length > 0 && !Directory.Exists(Query.Root)) return new();
-        return hits.Where(x => !(x.IsDir ? Directory.Exists(Query.PathOf(x)) : File.Exists(Query.PathOf(x)))).ToHashSet();
+        return hits.Where(x => !(x.IsDir ? Directory.Exists(PathOf(x)) : File.Exists(PathOf(x)))).ToHashSet();
     }
 
     // After file operations: hits on a local disk are looked up there; OneDrive is not asked again, so `removed` says what Twin deleted or moved away.
@@ -129,7 +131,7 @@ internal sealed class Search
     {
         if (!OnlinePath.Is(Query.Root)) { var gone = Gone(hits); hits.RemoveAll(gone.Contains); return; }
         if (removed == null || removed.Count == 0) return;
-        hits.RemoveAll(x => Query.PathOf(x) is var p && removed.Any(r => p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
+        hits.RemoveAll(x => PathOf(x) is var p && removed.Any(r => p.Equals(r, StringComparison.OrdinalIgnoreCase) || p.StartsWith(r.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
     }
 
     // ---- finding -----------------------------------------------------------------------------------------------------
@@ -153,7 +155,7 @@ internal sealed class Search
                 _stop.Token.ThrowIfCancellationRequested();
                 if (Query.Content ? e.IsDir : !_match(e.Name)) continue;      // it also finds names by their content
                 if (!Query.Sub && e.Folder is { Length: > 0 }) continue;
-                if (seen.Add(Query.PathOf(e)) && !Found(e)) return;
+                if (seen.Add(PathOf(e)) && !Found(e)) return;
             }
         }
     }
@@ -205,7 +207,7 @@ internal sealed class Search
                 _stop.Token.ThrowIfCancellationRequested();      // here, not only on a hit: a stopped search must not go on through the whole drive
                 if (!Query.Content) return _match(fe.FileName.ToString());
                 if (fe.IsDirectory) return false;
-                if ((fe.Attributes & (FileAttributes)(0x400000 | 0x40000)) != 0) { _skipped++; return false; }      // recall on data access / on open = online-only
+                if (CloudRule.OnlineOnly(fe.Attributes)) { _skipped++; return false; }
                 return Contains(fe.ToFullPath());
             },
             // symlinks / junctions are not followed (AppData loops); cloud placeholders are not links

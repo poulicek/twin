@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace Twin;
 
 // What is known of the file a link leads to. File: null for a folder, or where nobody could tell. Missing: it is certain that nothing is there.
@@ -128,13 +126,12 @@ internal static class Attachments
         var next = MarkdownEdit.NewLine(text, start).Text;
         // (a bullet, an emoji or a box to tick is no word yet: the first link goes behind it)
         var before = l.Text[..(start - l.Start)];
-        before = Box.Replace(before[Math.Min(before.Length, MarkdownStyle.Item.Match(l.Text).Length)..], "");
+        int words = Math.Min(before.Length, MarkdownStyle.Item.Match(l.Text).Length);
+        before = before[(words + MarkdownStyle.Box(before, words))..];
         int end = text.IndexOf('\n', start + length);
         var after = text[(start + length)..(end < 0 ? text.Length : end)];
         return Put((before.Any(char.IsLetterOrDigit) ? next : "") + string.Join(next, links), after.Trim().Length > 0 ? next.Length : 0, next);
 
         MdChange Put(string s, int behind, string line = "") => new(start, length, s + (behind > 0 ? line : ""), start + s.Length, 0);
     }
-
-    private static readonly Regex Box = new(@"^\[[ xX]\]");
 }

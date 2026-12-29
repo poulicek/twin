@@ -111,6 +111,9 @@ public class TextDatesTests
     [DataRow("28. 12.5 litres", MdBlock.Number)]
     [DataRow("1. 12. 3. meeting", MdBlock.Number)]
     [DataRow("40. 5. x", MdBlock.Number)]
+    [DataRow("5. 3. 2026", MdBlock.Text)]
+    [DataRow("5. 3 apples", MdBlock.Number)]
+    [DataRow("1. 5. 3. 2026", MdBlock.Number)]
     public void A_line_with_a_date_first_is_no_list(string text, object block) => Assert.AreEqual((MdBlock)block, MarkdownStyle.Of(text)[0].Block);
 
     [TestMethod]
@@ -149,11 +152,4 @@ public class TextDatesTests
 
     [TestMethod] [DataRow("th-TH")] [DataRow("en-PH")] public void A_short_date_that_would_be_read_otherwise_is_not_used(string culture) =>
         Assert.AreEqual("2026-03-05", TextDates.New(new DateTime(2026, 3, 5), CultureInfo.GetCultureInfo(culture)));
-
-    [TestMethod] public void A_date_at_the_start_of_a_line_is_no_numbered_item()
-    {
-        Assert.AreEqual(MdBlock.Text, MarkdownStyle.Of("5. 3. 2026")[0].Block);
-        Assert.AreEqual(MdBlock.Number, MarkdownStyle.Of("5. 3 apples")[0].Block);
-        Assert.AreEqual(MdBlock.Number, MarkdownStyle.Of("1. 5. 3. 2026")[0].Block);
-    }
 }

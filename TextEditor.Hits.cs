@@ -31,7 +31,7 @@ internal sealed partial class TextEditor
         if (_hitMarksOf == now) return _hitMarks;      // (scrolling moves none of them)
         var marked = new ScrollMarks<int>();
         int scrolled = _box.ScrollAt.Y, high = Px(4);
-        var lines = _markdown && _view.AnyHidden ? Lines() : null;
+        var lines = _view.AnyHidden ? Lines() : null;
         foreach (int i in ScrollMarks<int>.Apart(hits.Count, i => hits[i], _seen.Length, track))
         {
             int shown = lines == null ? hits[i] : Shows(hits[i], lines);
@@ -81,13 +81,13 @@ internal sealed partial class TextEditor
         (from, to) = (Math.Min(from, length), Math.Min(to, length));
         _litOf = now; _relight = false;
         (_litFrom, _litTo) = (Math.Max(0, seen - Beside), Math.Min(length, end + Beside));
-        var lines = _markdown ? Lines() : null;
+        var lines = Lines();
         var hits = new List<(int From, int To, Color? Color)>();
         var color = HitColor;
         for (int i = 0; i < (now.Hits?.Count ?? 0); i++)
         {
             int at = now.Hits![i];
-            if (at >= _litFrom && at < _litTo && (lines == null || !PaintedOut(lines, at, _lengths[i]))) hits.Add((at, at + _lengths[i], color));
+            if (at >= _litFrom && at < _litTo && (!PaintedOut(lines, at, _lengths[i]))) hits.Add((at, at + _lengths[i], color));
         }
         if (hits.Count == 0 && !_lit) return;
         _lit = true;
@@ -115,7 +115,6 @@ internal sealed partial class TextEditor
     private IEnumerable<(int From, int To, Color? Color)> Clean(int from, int to)
     {
         if (to > from) yield return (from, to, null);
-        if (!_markdown) yield break;
         var code = new List<(int From, int To)>();
         foreach (var l in Lines().Where(l => l.Start < to && l.Start + l.Text.Length + 1 > from))
         {

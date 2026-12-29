@@ -34,6 +34,8 @@ internal static class GoogleAuth
 
     // The accounts beside the first one, by name.
     public static List<string> More() => Store.More();
+    public static List<string?> All() => Store.All();
+    public static string RootName(string? who) => Store.RootName(who);
     // Changes with the account: what was learned about the old one (its folders) does not count any more.
     public static string Id(string? who = null) => Store.Id(who);
     public static bool SignedIn(string? who = null) => Store.SignedIn(who);

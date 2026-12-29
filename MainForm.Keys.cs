@@ -6,7 +6,6 @@ namespace Twin;
 internal sealed partial class MainForm
 {
     // ---- keys ---------------------------------------------------------------------------------------------------
-    [DllImport("user32.dll")] private static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] private static extern uint MapVirtualKeyEx(uint code, uint mapType, IntPtr hkl);
     [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vk);

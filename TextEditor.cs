@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace Twin;
 
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
-// and Markdown files are both formatted as Markdown (TextFile.IsMarkdown, TextEditor.Look); anything else would be shown as it is. It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
+// files, Markdown files and books are all formatted as Markdown (TextFile.Offers, TextEditor.Look). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
 // (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the marks of changed lines: TextEditor.Changes, the size of the text: TextEditor.Zoom, links: TextEditor.Links, dates: TextEditor.Dates, folding seen to move: TextEditor.Glide, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
     private TextDraft? _draft;                              // the text shown has no file yet
-    private bool _markdown, _loading, _wantEnd, _wentLeft, _keyed, _converting, _moving, _undoing;
+    private bool _loading, _wantEnd, _wentLeft, _keyed, _converting, _moving, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 
@@ -63,7 +63,7 @@ internal sealed partial class TextEditor : Control
         {
             if (!char.IsControl(e.KeyChar) && _box.SelectionLength > 0 && !_box.ReadOnly && SeenSelection() is var (from, length) && !Allowed(from, length, e.KeyChar.ToString())) e.Handled = true;
             else if (!char.IsControl(e.KeyChar) && !ClearCells()) TypeOver();
-            if (e.KeyChar == ' ' && _markdown) BeginInvoke(NestList);      // (once the space is in)
+            if (e.KeyChar == ' ') BeginInvoke(NestList);      // (once the space is in)
         };
         _box.LostFocus += (_, _) => { if (_finds) BeginInvoke(() => Restyle()); else Restyle(); UpdateBar(); CloseSuggestions(); _ = Save(); StatusChanged?.Invoke(); };
         _auto.Tick += (_, _) => _ = Save();
@@ -80,7 +80,7 @@ internal sealed partial class TextEditor : Control
         if (_styling || _filling || _making) return;
         SuggestMoved();
         if (Box.Held) { _bar?.Hide(); return; }
-        if (_markdown && _box.SelectionLength == 0)
+        if (_box.SelectionLength == 0)
         {
             int at = _box.SelectionStart, to = MarkdownKeys.Place(_box.Text, Lines(), at, _keyed ? _at : -1, _wentLeft);
             if (_undoing) ShowPlace(to); else to = OutOfHidden(to, _keyed && to > _at);
@@ -108,7 +108,7 @@ internal sealed partial class TextEditor : Control
         _view = new();
         int load = ++_load;
         bool book = EpubText.Is(path);
-        _path = path; _markdown = book || TextFile.IsMarkdown(path); _loading = true;
+        _path = path; _loading = true;
         ForgetThumbs();
         UpdateTags();
         Fill(""); _box.ReadOnly = true; Say("Opening…");
@@ -134,11 +134,11 @@ internal sealed partial class TextEditor : Control
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
-            if (_markdown) view.Reopened(Lines());
+            view.Reopened(Lines());
             _view = view;
             Restyle(true);
             // the cursor begins where it may stand: not in the unseen beginning of a list item or a table
-            if (_markdown) _box.Select(_at = OutOfHidden(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
+            _box.Select(_at = OutOfHidden(MarkdownKeys.Place(_box.Text, Lines(), 0), true), 0);
         }, Anew.Rows);
         if (_wantEnd) ToEnd();      // (after the columns: they change the height)
         _wantEnd = false;
@@ -156,7 +156,7 @@ internal sealed partial class TextEditor : Control
     {
         CloseFind();
         Tell(Finish());
-        _load++; _path = draft.Key; _draft = draft; _markdown = TextFile.IsMarkdown(draft.Key); _loading = false;
+        _load++; _path = draft.Key; _draft = draft; _loading = false;
         ForgetThumbs();
         _view = new();
         AtOnce(() => { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }, 0);
@@ -176,23 +176,37 @@ internal sealed partial class TextEditor : Control
         if (doc == null || await Task.Run(doc.Stale)) if (_path == path && doc is not { Unsaved: true }) await Open(path);
     }
 
+    // Another text.
     private void Fill(string text)
+    {
+        text = MarkdownTable.ToView(text, _tables = new());
+        PutIn(text, 0, 0, then: () =>
+        {
+            ChangesFromHere();
+            _marks = new(_seen); _typedAt = -1; _worked = _clicked = false; _active = -1;
+        });
+    }
+
+    // The one way a whole text comes into the box, not styled yet: what was going on in it ends, and nothing noted about its look holds any more.
+    // anew: the box itself is made again first.
+    private void PutIn(string text, int at, int length, bool anew = false, Action? then = null)
     {
         CancelItemDrag();
         StopGlide();
         CloseSuggestions();
         During(Own.Filling, () =>
         {
-        _box.Prepare(Four());
-        if (_markdown) text = MarkdownTable.ToView(text, _tables = new());
-        _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) { EvenDigits(_seen, 0, _seen.Length); WidenEmoji(_seen, 0, _seen.Length); } _box.Select(0, 0); _box.ClearUndo();
-        ChangesFromHere();
-        KeepZoom();
-        _bar?.Hide();
-        _marker?.Hide();
-        _looks = new(); _revealed = -1;
-        if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
-        _marks = new(_seen); _typedAt = -1; _worked = _clicked = false; _active = -1;
+            if (anew) _box.Anew();
+            _box.Prepare(Four());
+            _box.Text = text; _seen = _box.Text;
+            _box.SpaceLines();
+            _box.Select(at, length); _box.ClearUndo();
+            KeepZoom();
+            _bar?.Hide();
+            _marker?.Hide();
+            _looks = new(); _revealed = -1; _markFor = default; _listStands = null;
+            if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);      // (new text may take the colour of a hit that was there)
+            then?.Invoke();
         });
     }
 
@@ -209,24 +223,12 @@ internal sealed partial class TextEditor : Control
         if (_loading || IsDisposed || !_box.IsHandleCreated) return;
         CancelItemDrag();
         StopGlide();
-        CloseSuggestions();
         var text = _box.Text;
         int at = _box.SelectionStart, length = _box.SelectionLength;
         bool keys = _box.Focused;
         AtOnce(() =>
         {
-            During(Own.Filling, () =>
-            {
-                _box.Anew();
-                _box.Prepare(Four());
-                _box.Text = text; _seen = _box.Text; _box.SpaceLines(); if (!_markdown) { EvenDigits(_seen, 0, _seen.Length); WidenEmoji(_seen, 0, _seen.Length); }
-                _box.Select(at, length); _box.ClearUndo();
-                KeepZoom();
-                _bar?.Hide();
-                _marker?.Hide();
-                _looks = new(); _revealed = -1; _markFor = default; _listStands = null;
-                if (_lit) (_relight, _litFrom, _litTo) = (true, 0, _seen.Length);
-            });
+            PutIn(text, at, length, anew: true);
             Lock();
             Restyle(true);
         }, Anew.Rows);
@@ -245,7 +247,7 @@ internal sealed partial class TextEditor : Control
 
     public void ToEnd()
     {
-        _box.Select(_markdown ? OutOfHidden(_box.TextLength, false) : _box.TextLength, 0);
+        _box.Select(OutOfHidden(_box.TextLength, false), 0);
         _box.ToEnd();
     }
 
@@ -266,14 +268,13 @@ internal sealed partial class TextEditor : Control
         GuardHidden(was, before, _seen);
         _doc.Edit(Source(_seen));
         _typedAt = _box.SelectionStart;
-        FontTyped(before, _seen);
         Restyle();
         UpdateTags();
         SuggestTyped();
         CountHits();
         Spell();
         Invalidate(Strip);
-        if (_markdown && !_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
+        if (!_making && !_undoing && IsHandleCreated) BeginInvoke(LineUp);
         _auto.Stop(); _auto.Interval = OnlinePath.Is(_path) ? 2000 : 700; _auto.Start();      // (every save online is an upload)
         Say("Not saved yet");
     }
@@ -291,7 +292,7 @@ internal sealed partial class TextEditor : Control
     }
 
     // What the box shows as the file has it: tables are lined up with tabs there, with spaces here (untouched ones as they were).
-    private string Source(string view) => _markdown ? MarkdownTable.ToSource(view, _tables) : view;
+    private string Source(string view) => MarkdownTable.ToSource(view, _tables);
 
     // The text as it was when opened, and back to reading; one step, which Ctrl+Z takes back once it is edited again.
     public void Discard()
@@ -302,7 +303,7 @@ internal sealed partial class TextEditor : Control
         AtOnce(() =>
         {
             _box.SelectAll();
-            AsItWas(() => Insert(_markdown ? MarkdownTable.ToView(_doc.OriginalText) : _doc.OriginalText));
+            AsItWas(() => Insert(MarkdownTable.ToView(_doc.OriginalText)));
             _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
         }, Anew.Rows, Keep.Scroll);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
@@ -363,7 +364,7 @@ internal sealed partial class TextEditor : Control
         var p = Theme.P;
         BackColor = _box.BackColor = p.Back;
         if (_box.IsHandleCreated) _box.Theme();
-        if (_markdown) Restyle(true); else { _box.ForeColor = p.Text; _relight = _lit; Light(); }
+        Restyle(true);
     }
 
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Colors(); }

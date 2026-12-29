@@ -6,12 +6,12 @@ namespace Twin.Tests;
 [TestClass]
 public class EmojiMarksTests
 {
-    private static string Put(string s, string emoji, bool markdown = true)
+    private static string Put(string s, string emoji)
     {
         int a = s.IndexOf('«'), b = s.IndexOf('»'), at, length = 0;
         if (a >= 0) { s = s.Remove(b, 1).Remove(a, 1); at = a; length = b - a - 1; }
         else { at = s.IndexOf('|'); s = s.Remove(at, 1); }
-        var c = EmojiMarks.Put(s, at, length, emoji, markdown);
+        var c = EmojiMarks.Put(s, at, length, emoji);
         var now = s.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
         return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
     }
@@ -23,9 +23,6 @@ public class EmojiMarksTests
         Assert.IsTrue(Empty("- |")); Assert.IsTrue(Empty("1. |")); Assert.IsTrue(Empty("- ✅ |")); Assert.IsTrue(Empty("- [ ] |"));
         Assert.IsFalse(Empty("- |a")); Assert.IsFalse(Empty("1. |a")); Assert.IsFalse(Empty("- ✅ |a")); Assert.IsFalse(Empty("|plain"));
     }
-
-    [TestMethod] public void The_emoji_in_their_order() =>
-        Assert.AreEqual("🔳✅⏳❌❔❗💡🐞👉➕➖", string.Concat(EmojiMarks.All.Select(e => e.Emoji)));
 
     [TestMethod] public void An_item_gets_the_emoji_in_place_of_its_bullet()
     {
@@ -97,8 +94,6 @@ public class EmojiMarksTests
         Assert.AreEqual("ab💡|c", Put("ab|c", "💡"));
         Assert.AreEqual("1. a💡|b", Put("1. a|b", "💡"));
         Assert.AreEqual("```\n- 💡|a\n```", Put("```\n- |a\n```", "💡"));
-        Assert.AreEqual("- 💡|a", Put("- |a", "💡", markdown: false));      // a plain text: nothing means anything
-        Assert.AreEqual("💡|", Put("«word»", "💡", markdown: false));      // typed over the selection
     }
 
     [TestMethod]

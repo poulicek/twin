@@ -31,7 +31,7 @@ internal sealed partial class TextEditor
     {
         int at = _box.SelectionStart;
         _suggestCursor = at;
-        if (!_markdown || !Edits || !Writable || _box.SelectionLength > 0 || MarkdownTags.Typing(Lines(), at) is not var (start, _, part))
+        if (!Edits || !Writable || _box.SelectionLength > 0 || MarkdownTags.Typing(Lines(), at) is not var (start, _, part))
         {
             CloseSuggestions();
             _suggestOff = -1;

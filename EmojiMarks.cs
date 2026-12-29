@@ -32,30 +32,26 @@ internal static class EmojiMarks
 
     // Is the item of the cursor's line still without words (an emoji in place of its bullet and a task's box are none)? Its mark is then a button by itself.
     public static bool Empty(IReadOnlyList<MdLine> lines, int caret) =>
-        At(lines, caret) is { } item && lines.Last(l => l.Start <= caret) is var line && Task.Replace(line.Text[(item.Words - line.Start)..], "", 1).Trim().Length == 0;
-
-    private static readonly System.Text.RegularExpressions.Regex Task = new(@"^\s*\[[ xX]\]");
+        At(lines, caret) is { } item && lines.Last(l => l.Start <= caret) is var line && item.Words - line.Start is var at && line.Text[(at + MarkdownStyle.Box(line.Text, at))..].Trim().Length == 0;
 
     // Where the words begin (behind the box of a task) and the emoji there.
     private static (int From, MdSign? Sign) Parts(MdLine l)
     {
         int from = MarkdownStyle.Item.Match(l.Text).Length;
-        var rest = l.Text.AsSpan(from);
-        if (rest.StartsWith("[ ] ") || rest.StartsWith("[x] ") || rest.StartsWith("[X] ")) from += 4;
+        from += MarkdownStyle.Box(l.Text, from);
         return (from, MarkdownStyle.Sign(l.Text, from, l.Runs));
     }
 
     // A numbered item with the cursor where its words begin becomes a bulleted one for the mark. Every bulleted item the cursor or the selection reaches is marked; where there is none the emoji is typed. Text of a Markdown file is never lost.
-    public static MdChange Put(string text, int start, int length, string emoji, bool markdown)
+    public static MdChange Put(string text, int start, int length, string emoji)
     {
-        if (!markdown) return new(start, length, emoji, start + emoji.Length, 0);
         if (length == 0 && At(MarkdownStyle.Of(text), start) is { Number: >= 0 } && MarkdownEdit.Apply(text, start, 0, MdCmd.Bullet) is { } bullet)
         {
-            var bulleted = text.Remove(bullet.Start, bullet.Length).Insert(bullet.Start, bullet.Text);
+            var bulleted = bullet.On(text);
             // (an emoji its words begin with already stays: nothing is taken away here)
             if (At(MarkdownStyle.Of(bulleted), bullet.SelStart) is { Mark: { } has } && has == emoji) return bullet;
-            var marked = Put(bulleted, bullet.SelStart, 0, emoji, markdown);
-            return MarkdownEdit.Change(text, bulleted.Remove(marked.Start, marked.Length).Insert(marked.Start, marked.Text), marked.SelStart, marked.SelLength);
+            var marked = Put(bulleted, bullet.SelStart, 0, emoji);
+            return MarkdownEdit.Change(text, marked.On(bulleted), marked.SelStart, marked.SelLength);
         }
         int last = start + Math.Max(0, length - 1);
         var items = MarkdownStyle.Of(text).Where(l => l.Block == MdBlock.Bullet && l.Start <= last && l.Start + l.Text.Length >= start)
@@ -83,10 +79,10 @@ internal static class EmojiMarks
     public static MdChange? Number(string text, int start, int length)
     {
         if (length == 0 && At(MarkdownStyle.Of(text), start) is { Number: >= 0 }) return null;      // (it is one)
-        var plain = Put(text, start, length, Bullet, markdown: true);
-        var bare = text.Remove(plain.Start, plain.Length).Insert(plain.Start, plain.Text);
+        var plain = Put(text, start, length, Bullet);
+        var bare = plain.On(text);
         if (MarkdownEdit.Apply(bare, plain.SelStart, plain.SelLength, MdCmd.Number) is not { } c) return null;
-        return MarkdownEdit.Change(text, bare.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
+        return MarkdownEdit.Change(text, c.On(bare), c.SelStart, c.SelLength);
     }
 
     // The command for bulleted or numbered lists where items with an emoji are reached: the emoji goes, as with the menu. Null: there is none, the
@@ -96,7 +92,7 @@ internal static class EmojiMarks
         if (cmd is not (MdCmd.Bullet or MdCmd.Number)) return null;
         int last = start + Math.Max(0, length - 1);
         if (!MarkdownStyle.Of(text).Any(l => l.Block == MdBlock.Bullet && l.Start <= last && l.Start + l.Text.Length >= start && Parts(l).Sign != null)) return null;
-        return cmd == MdCmd.Bullet ? Put(text, start, length, Bullet, markdown: true) : Number(text, start, length);
+        return cmd == MdCmd.Bullet ? Put(text, start, length, Bullet) : Number(text, start, length);
     }
 
     private static int Moved(int p, int at, int remove, int insert) => p < at ? p : p >= at + remove ? p - remove + insert : at + insert;

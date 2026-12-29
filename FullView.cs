@@ -8,13 +8,12 @@ internal static class FullView
 {
     // The text of a file that is read for it (TextFile.Offers), else a thumbnail that may be asked for (Thumbnails.Offers), else Empty (also a file that
     // reading would fetch). A file in an archive is shown from a copy, up to ArchivePreview.MaxCopy. A further kind of view is added here.
-    public static FullKind KindOf(Entry e, PaneLocation at, string? path = null, Thumbnails? thumbnails = null)
+    public static FullKind KindOf(Entry e, PaneLocation at, Thumbnails? thumbnails = null)
     {
         if (e.IsAdd) return at.TakesNewText ? FullKind.New : FullKind.Empty;
         if (!Asked(e, at)) return FullKind.Empty;
         if (IsText(e, at)) return FullKind.Text;
-        var p = path ?? System.IO.Path.Combine(at.Path, e.Name);
-        return (thumbnails ?? Thumbnails.Shared).Offers(e, p) ? FullKind.Picture : FullKind.Empty;
+        return (thumbnails ?? Thumbnails.Shared).Offers(e, at.PathOf(e)) ? FullKind.Picture : FullKind.Empty;
     }
 
     // KindOf(...) == Text, without asking Windows for a thumbnail handler (the registry, for every kind of file): cheap enough for every item of a large folder.

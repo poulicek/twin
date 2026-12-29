@@ -52,7 +52,6 @@ public class GoogleDriveTests
         Assert.AreEqual("?a*", OnlinePath.Leaf(@"gdrive:\x\?a*"));      // names that mean something on OneDrive are plain names here
         Assert.AreEqual((null, "a/b"), OnlinePath.Split(@"gdrive:\a\b"));
         Assert.AreEqual(@"gdrive:\", OnlinePath.RootFor(@"gdrive:\a")); Assert.AreEqual(@"onedrive:\", OnlinePath.RootFor(@"onedrive:\a"));
-        Assert.AreEqual(@"gdrive:\OneDrive\x", OnlineServices.MigrateOld(@"gdrive:\OneDrive\x"));      // (the first folder of the old OneDrive layout is no business of Drive)
     }
 
     [TestMethod] public void The_size_of_a_picture_or_video_comes_with_the_listing()
@@ -94,12 +93,13 @@ public class GoogleDriveTests
     // ---- the client --------------------------------------------------------------------------------------------------
     [TestMethod] public void A_path_is_followed_name_by_name_and_remembered()
     {
-        Answers((u, _) => Tree(u));
+        // (a list comes in pages)
+        Answers((u, _) => !u.Contains("'d1' in parents") ? Tree(u) : u.Contains("pageToken=p2") ? Ok(Page(F("f2", "b.txt"))) : Ok("{\"nextPageToken\":\"p2\"," + Page(F("f1", "a.txt", "text/plain", 5))[1..]));
         var l = GoogleDrive.Read(@"gdrive:\Docs", null);
-        Assert.AreEqual("a.txt", string.Join(",", l.Select(e => e.Name))); Assert.AreEqual(5, l[0].Size);
+        Assert.AreEqual("a.txt,b.txt", string.Join(",", l.Select(e => e.Name))); Assert.AreEqual(5, l[0].Size);
         GoogleDrive.Read(@"gdrive:\Docs", null);
         Assert.AreEqual(1, _log.Count(x => x.Contains("'root' in parents")));      // the root was listed once
-        Assert.IsTrue(_log.All(x => x.Contains("[old]")));
+        Assert.IsTrue(_log.All(x => x.Contains("[old]") && x.Contains("https://www.googleapis.com/")), "the token goes only to Google");
         Assert.IsTrue(GoogleDrive.Read(@"gdrive:\", null) is { Count: 3 });      // (and the list of what was shared with the user)
     }
 
@@ -358,14 +358,6 @@ public class GoogleDriveTests
             OnlineServices.Of(one).Delete(one); a.Refresh(); Assert.AreEqual("LINKLINKLINK2", a.GoogleLinks.Single().Id); Assert.AreEqual("LINKLINKLINK2", Settings.Load(file).GoogleLinks.Single().Id);
         }
         finally { Directory.Delete(dir, true); }
-    }
-
-    [TestMethod] public void The_token_goes_only_to_Google()
-    {
-        Answers((_, _) => null);
-        Assert.IsFalse(_log.Any());
-        GoogleDrive.Read(@"gdrive:\", null);
-        Assert.IsTrue(_log.All(x => x.Contains("https://www.googleapis.com/")));
     }
 
     // Two windows: this one renews the token of the first account while the other one signs in to a second account. The late answer must not bring the

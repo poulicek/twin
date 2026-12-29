@@ -21,16 +21,12 @@ public class BandClickTests
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     });
 
-    [TestMethod] public void A_click_on_the_empty_part_of_the_list_keeps_the_marks() => WithMarks(p =>
-    {
-        p.DebugClick(200, p.Height - 80);      // below the rows: it only activates the panel
-        Assert.AreEqual(2, p.Targets().Count);
-    });
-
-    [TestMethod] public void Dragging_from_the_empty_part_starts_a_new_band_and_drops_the_old_marks() => WithMarks(p =>
+    [TestMethod] public void A_click_on_the_empty_part_keeps_the_marks_and_dragging_from_it_starts_a_new_band() => WithMarks(p =>
     {
         void Call(string name, MouseEventArgs a) => typeof(PaneView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(p, new object[] { a });
         int y = p.Height - 80;
+        p.DebugClick(200, y);      // below the rows: it only activates the panel
+        Assert.AreEqual(2, p.Targets().Count, "a click keeps the marks");
         Call("OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 200, y, 0));
         Call("OnMouseMove", new MouseEventArgs(MouseButtons.Left, 0, 200, y - 2, 0));
         Assert.AreEqual(2, p.Targets().Count, "a tiny move is still a click");

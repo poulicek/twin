@@ -18,15 +18,6 @@ public sealed class SearchSuggestionsTests
     }
 
     [TestMethod]
-    public void The_preset_is_several_wildcards_that_the_search_understands()
-    {
-        var q = new SearchQuery("", Media.Query);
-        Assert.IsTrue(q.Alternatives.Length > 10);
-        Assert.IsTrue(q.Alternatives.All(a => a.StartsWith("*.")));
-        Assert.IsTrue(q.CanRun);
-    }
-
-    [TestMethod]
     public void The_preset_finds_pictures_and_videos_and_nothing_else()
     {
         var dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N"));

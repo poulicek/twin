@@ -45,11 +45,8 @@ public sealed class SearchTests
     public void AllWordsMustBeInTheName()
     {
         Files("report 2024.txt", "2024 final report.txt", "report.txt");
-        Finds("report 2024", "report 2024.txt|2024 final report.txt");
+        Finds("Report 2024", "report 2024.txt|2024 final report.txt");
     }
-
-    [TestMethod]
-    public void CaseDoesNotMatter() { Files("ReadMe.md"); Finds("readme", "ReadMe.md"); }
 
     [TestMethod]
     public void WildcardsCoverTheWholeName() { Files("a.cs", "a.csproj", "b.txt"); Finds("*.cs", "a.cs"); Finds("?.txt", "b.txt"); }
@@ -200,7 +197,7 @@ public sealed class SearchTests
         var (hits, s, entries) = Run(new SearchQuery("onedrive:\\My Files", "car"), online: Recorded("My Files",
             Item("car.txt", "/My%20Files"), Item("car2.txt", "/My%20Files/%C5%A0koda/Old"), Item("mycar", "/My Files", folder: true)));
         Assert.AreEqual("car.txt|Škoda\\Old\\car2.txt|mycar", string.Join("|", hits));
-        Assert.AreEqual("onedrive:\\My Files\\Škoda\\Old\\car2.txt", s.Query.PathOf(entries[1]));
+        Assert.AreEqual("onedrive:\\My Files\\Škoda\\Old\\car2.txt", s.PathOf(entries[1]));
     }
 
     [TestMethod]
@@ -334,9 +331,11 @@ public sealed class SearchTests
     public void AHitInAnArchiveHasThePathOfAnItemInIt()
     {
         var zip = Tree(); var q = new SearchQuery(zip, "notes");
-        var hit = Run(q).Entries.Single();
-        Assert.AreEqual(zip + @"\docs\deep\notes.txt", q.PathOf(hit));
-        Assert.AreEqual("docs/deep/notes.txt", ZipPath.Split(q.PathOf(hit))!.Value.Inner);
+        var (_, s, found) = Run(q); var hit = found.Single();
+        Assert.AreEqual(zip + @"\docs\deep\notes.txt", s.PathOf(hit));
+        Assert.AreEqual("docs/deep/notes.txt", ZipPath.Split(s.PathOf(hit))!.Value.Inner);
+        var odd = new Entry { Folder = @"C:\x" }; odd.Rename("note.");
+        Assert.AreEqual(@"\\?\C:\x\note.", PaneLocation.Of("").PathOf(odd), "a hit of This PC: Windows would take the dot away");
     }
 
     [TestMethod]

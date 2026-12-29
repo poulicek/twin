@@ -57,6 +57,16 @@ internal sealed class PaneLocation
 
     public string? Parent => ParentOf(Path);
 
+    // The path of an item listed or found here: where a favorite points, a drive, else by the item's folder below this place and its name. On a disk as
+    // Windows has to be given it ("note." is not "note"), also for what was found from This PC.
+    public string PathOf(Entry e)
+    {
+        if (e.Target != null) return e.Target;
+        if (e.IsDrive) return e.Name;
+        var p = System.IO.Path.Combine(Path, e.Folder ?? "", e.Name);
+        return Kind is LocationKind.Folder or LocationKind.ThisPc ? Native.Exact(p) : p;
+    }
+
     public string? Root => Kind switch
     {
         LocationKind.ThisPc or LocationKind.Favorites => null,

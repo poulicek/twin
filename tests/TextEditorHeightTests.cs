@@ -6,7 +6,7 @@ namespace Twin.Tests;
 public partial class TextEditorTests
 {
     // Each block has a "@" behind which something is typed; the line that follows it must stay where it is.
-    private static void HeightsStay(string ext, params string[] blocks) => InWindow((editor, box) =>
+    private static void HeightsStay(params string[] blocks) => InWindow((editor, box) =>
     {
         var moved = new List<string>();
         for (int n = 0; n < blocks.Length; n++)
@@ -22,11 +22,9 @@ public partial class TextEditorTests
                 if (after != before) moved.Add($"{blocks[n]} + {type}: {after - before}");
             }
         Assert.AreEqual("", string.Join("; ", moved));
-    }, string.Concat(blocks.Select((b, i) => $"{b}\nnext{i}\n\n")), new(700, 500), ext: ext);
+    }, string.Concat(blocks.Select((b, i) => $"{b}\nnext{i}\n\n")), new(700, 500));
 
-    [TestMethod] public void Typing_in_a_markdown_line_moves_nothing_below() => HeightsStay(".md", "word@", "# head@", "## second@", "### third@", "- item@", "1. one@", "> quote@", "**bold@**");
+    [TestMethod] public void Typing_in_a_markdown_line_moves_nothing_below() => HeightsStay("word@", "# head@", "## second@", "### third@", "- item@", "1. one@", "> quote@", "**bold@**");
 
-    [TestMethod] public void Typing_in_a_plain_line_moves_nothing_below() => HeightsStay(".txt", "word@", "more@");
-
-    [TestMethod] public void Typing_in_a_table_moves_nothing_below() => HeightsStay(".md", "| aaa | b |\n|---|---|\n| c@ | d |", "- i\n  | a@ | b |\n  |---|---|\n  | c | d |");
+    [TestMethod] public void Typing_in_a_table_moves_nothing_below() => HeightsStay("| aaa | b |\n|---|---|\n| c@ | d |", "- i\n  | a@ | b |\n  |---|---|\n  | c | d |");
 }

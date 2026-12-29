@@ -122,6 +122,10 @@ internal static class MarkdownStyle
         }
     }
 
+    // How long the box of a task ("[ ]", "[x]") is at that place, the space behind it included. 0: none; right before a word it is no box.
+    internal static int Box(string line, int at) => TaskBox.Match(line, at, line.Length - at).Length;
+    private static readonly Regex TaskBox = new(@"\G\[[ xX]\](?: |$)");
+
     // The emoji an item's words begin with, also inside marks (- **✅ done**).
     internal static MdSign? Sign(string line, int at, IReadOnlyList<MdRun> runs)
     {

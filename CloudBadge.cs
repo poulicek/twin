@@ -7,6 +7,11 @@ internal static class CloudRule
 {
     public const int RecallOnOpen = 0x40000, Pinned = 0x80000, RecallOnData = 0x400000;
 
+    // A file of a cloud service that is not on this disk: reading it fetches it.
+    public static bool OnlineOnly(FileAttributes a) => ((int)a & (RecallOnData | RecallOnOpen)) != 0;
+    // Moved to storage that is slow to answer (no cloud service): it is not read just to show something of it.
+    public static bool SlowStorage(FileAttributes a) => (a & FileAttributes.Offline) != 0 && !OnlineOnly(a);
+
     // online = the place is an online service (nothing of it is on this device); synced = the place is inside a synced OneDrive folder;
     // folder = what a folder of such a place is (asked only then; the scan runs in the background and answers None until it is known); syncing = OneDrive is transferring the item (beats Local / Pinned);
     // inSync = the listing already says that it is not (SyncStates), so `syncing`, which is slow, is not asked.
@@ -15,7 +20,7 @@ internal static class CloudRule
         if (inSync) syncing = null;
         if (isUp || isDrive) return Cloud.None;
         if (online) return Cloud.Online;
-        if ((attr & (RecallOnData | RecallOnOpen)) != 0) return Cloud.Online;
+        if (OnlineOnly((FileAttributes)attr)) return Cloud.Online;
         if ((attr & Pinned) != 0) return synced && syncing?.Invoke() == true ? Cloud.Syncing : Cloud.Pinned;
         if (!synced) return Cloud.None;
         if (syncing?.Invoke() == true) return Cloud.Syncing;
@@ -32,8 +37,8 @@ internal sealed class DiskDirScan : IDirScan
         try
         {
             var opt = new EnumerationOptions { IgnoreInaccessible = true, RecurseSubdirectories = false, AttributesToSkip = 0, ReturnSpecialDirectories = false };
-            foreach (var a in new FileSystemEnumerable<int>(folder, (ref FileSystemEntry fe) => (int)fe.Attributes, opt))
-                if ((a & 0x10) == 0 && (a & (CloudRule.RecallOnData | CloudRule.RecallOnOpen)) != 0) return Cloud.Online;
+            foreach (var a in new FileSystemEnumerable<FileAttributes>(folder, (ref FileSystemEntry fe) => fe.Attributes, opt))
+                if ((a & FileAttributes.Directory) == 0 && CloudRule.OnlineOnly(a)) return Cloud.Online;
         }
         catch { }
         return Cloud.Local;

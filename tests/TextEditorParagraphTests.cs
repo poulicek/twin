@@ -7,7 +7,7 @@ public partial class TextEditorTests
 {
     private const string Items = "intro\n\n- one\n  more\n  - sub\n- two\nend";
 
-    [TestMethod] public void A_click_in_the_margin_selects_the_item_and_it_is_copied_as_one() => InWindow((editor, box) =>
+    [TestMethod] public void A_click_in_the_margin_selects_the_item_and_it_is_copied_and_pasted_as_one() => InWindow((editor, box) =>
     {
         DataObject? copied = null;
         var was = TextEditor.ToClipboard; TextEditor.ToClipboard = d => copied = d;
@@ -29,12 +29,7 @@ public partial class TextEditorTests
             }
         }
         finally { TextEditor.ToClipboard = was; }
-    }, Items);
-
-    [TestMethod] public void An_item_taken_whole_is_pasted_as_an_item() => InWindow((editor, box) =>
-    {
-        editor.BeginEdit();
-        box.Select(box.Text.IndexOf("end", StringComparison.Ordinal) - 1, 0);
+        // and pasted as one
         box.Select(box.Text.IndexOf("two", StringComparison.Ordinal) + 3, 0);
         editor.PasteText("- new\n", source: true);
         Assert.AreEqual("intro\n\n- one\n  more\n  - sub\n- two\n- new\nend", box.Text);

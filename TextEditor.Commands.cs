@@ -37,16 +37,14 @@ internal sealed partial class TextEditor
 
     public Task Format(MdCmd cmd)
     {
-        if (!Writable || !_markdown) return Task.CompletedTask;
+        if (!Writable) return Task.CompletedTask;
         if ((EmojiMarks.Command(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd) ?? MarkdownEdit.Apply(_box.Text, _box.SelectionStart, _box.SelectionLength, cmd)) is { } c)
         {
-            if (TextFile.IsPlain(_path) && TextConvert.Adds(_box.Text, After(c))) return Convert(c);
+            if (TextFile.IsPlain(_path) && TextConvert.Adds(_box.Text, c.On(_box.Text))) return Convert(c);
             Make(c);
         }
         return Task.CompletedTask;
     }
-
-    private string After(MdChange c) => _box.Text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
 
     // A text file gets its first Markdown: it is made a Markdown file, then changed.
     private async Task Convert(MdChange change)
@@ -122,7 +120,7 @@ internal sealed partial class TextEditor
     // The box takes hidden characters beside a change with it, so nothing is hidden while the text is changed.
     private void Unhide()
     {
-        if (_markdown) _box.Quietly(() => { _box.SelectAll(); _box.ShowAll(); });
+        _box.Quietly(() => { _box.SelectAll(); _box.ShowAll(); });
         _looks = new();
     }
 
@@ -137,17 +135,17 @@ internal sealed partial class TextEditor
 
     private const string OwnFormat = "Twin.Markdown";      // the source, for a paste in Twin
 
-    // Markdown goes out formatted (HTML for Word and the like, the words for a plain box) or as its source; plain text as it is. For Twin itself the source
-    // is always with it. Where a link's definition is seen and selected, or a part of it, that is what is copied.
+    // It goes out formatted (HTML for Word and the like, the words for a plain box) or as its source. For Twin itself the source is always with it.
+    // Where a link's definition is seen and selected, or a part of it, that is what is copied.
     public void Copy(bool asSource = false)
     {
         int at = _box.SelectionStart, length = _box.SelectionLength;
         if (length == 0) return;
         var data = new DataObject();
-        var source = _markdown ? Copied(at, length) : "";
-        if (_markdown) data.SetData(OwnFormat, source);
-        if (_markdown && !asSource && SeesDefinition(at, length)) data.SetData(DataFormats.UnicodeText, source);
-        else if (!_markdown || asSource) data.SetData(DataFormats.UnicodeText, Source(_box.Text.Substring(at, length)).Replace("\t|", " |").Replace("\n", "\r\n"));      // (rows copied without their table)
+        var source = Copied(at, length);
+        data.SetData(OwnFormat, source);
+        if (!asSource && SeesDefinition(at, length)) data.SetData(DataFormats.UnicodeText, source);
+        else if (asSource) data.SetData(DataFormats.UnicodeText, Source(_box.Text.Substring(at, length)).Replace("\t|", " |").Replace("\n", "\r\n"));      // (rows copied without their table)
         else
         {
             var (html, plain) = MarkdownHtml.Of(_box.Text, at, length);
@@ -180,7 +178,7 @@ internal sealed partial class TextEditor
     // A selection reaching into a table loses only its words. False: no table there.
     private bool ClearCells()
     {
-        if (!_markdown || !Writable || _box.SelectionLength == 0 || MarkdownTable.Clear(_box.Text, _box.SelectionStart, _box.SelectionLength) is not { } c) return false;
+        if (!Writable || _box.SelectionLength == 0 || MarkdownTable.Clear(_box.Text, _box.SelectionStart, _box.SelectionLength) is not { } c) return false;
         Make(c);
         return true;
     }
@@ -203,16 +201,15 @@ internal sealed partial class TextEditor
         if (keyData == Keys.Down && MenuByDown() || keyData == (Keys.Control | Keys.OemPeriod) && MenuByKey() || keyData == (Keys.Control | Keys.Down) && MenuByCtrlDown()) return true;
         if (FoldKey(keyData) || FilterKey(keyData)) return true;
         if (keyData == (Keys.Control | Keys.Down) && ToNextItem()) return true;
-        // in Markdown the keys mean rows, cells and items first (MarkdownKeys)
-        if (_markdown && Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
+        // the keys mean rows, cells and items first (MarkdownKeys)
+        if (Writable && MarkdownKeys.TryPress(_box.Text, _box.SelectionStart, _box.SelectionLength, keyData, AltGr, out var change))
         {
-            if (change is { } made) { if (TextFile.IsPlain(_path) && TextConvert.AddsTable(_box.Text, After(made))) _ = Convert(made); else Make(made); }
+            if (change is { } made) { if (TextFile.IsPlain(_path) && TextConvert.AddsTable(_box.Text, made.On(_box.Text))) _ = Convert(made); else Make(made); }
             return true;
         }
         switch (keyData)
         {
             case Keys.Back or Keys.Delete or Keys.Enter or (Keys.Control | Keys.Enter) when ClearCells(): return true;
-            case Keys.Shift | Keys.Enter when Writable: Insert("\n"); return true;      // (plain text: a line end like any other)
             case Keys.Escape: EndEditing(); return true;
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.F: OpenFind(false); return true;
@@ -223,8 +220,8 @@ internal sealed partial class TextEditor
             case Keys.Control | Keys.Shift | Keys.C: Copy(asSource: true); return true;
             case Keys.Control | Keys.X: case Keys.Shift | Keys.Delete when _box.SelectionLength > 0: Cut(); return true;
             case Keys.Control | Keys.V: case Keys.Shift | Keys.Insert: Paste(); return true;
-            case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back) when _markdown: UndoRedo(_box.Undo); return true;
-            case Keys.Control | Keys.Y when _markdown: UndoRedo(_box.Redo); return true;
+            case Keys.Control | Keys.Z or (Keys.Alt | Keys.Back): UndoRedo(_box.Undo); return true;
+            case Keys.Control | Keys.Y: UndoRedo(_box.Redo); return true;
         }
         if (EmojiMarks.Of(keyData) is var mark and >= 0) { PutEmoji(mark); return true; }
         foreach (var f in Formats)
@@ -240,7 +237,7 @@ internal sealed partial class TextEditor
     // Ctrl+Down onto a list item: to where its words begin, behind the bullet or the emoji that stands for one (the box would stop before them).
     private bool ToNextItem()
     {
-        if (!_markdown || _box.SelectionLength > 0) return false;
+        if (_box.SelectionLength > 0) return false;
         var lines = Lines();
         int n = LineAt(lines, _box.SelectionStart) + 1;
         while (n < lines.Count && Hidden(n)) n++;
@@ -252,13 +249,13 @@ internal sealed partial class TextEditor
 
     private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { InTable: true };
 
-    private bool Plain => _markdown && Writable && _box.SelectionLength == 0;      // (no selection in Markdown)
+    private bool Plain => Writable && _box.SelectionLength == 0;
     private static bool AltGr => (GetAsyncKeyState((int)Keys.RMenu) & 0x8000) != 0;
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
 
     public void Table(TableCmd cmd)
     {
-        if (_markdown && Writable && MarkdownTable.Apply(_box.Text, _box.SelectionStart, cmd) is { } c) Make(c);
+        if (Writable && MarkdownTable.Apply(_box.Text, _box.SelectionStart, cmd) is { } c) Make(c);
     }
 
     // A number typed where bullets are (or the other way round) starts a sub-list.
@@ -292,7 +289,7 @@ internal sealed partial class TextEditor
     // After typing in a table its columns are lined up again (once the box is done with the key).
     private void LineUp()
     {
-        if (!Writable || !_markdown || _box.SelectionLength > 0) return;
+        if (!Writable || _box.SelectionLength > 0) return;
         if (MarkdownTable.Align(_box.Text, _box.SelectionStart) is { } c) Make(c);
     }
 
@@ -319,11 +316,11 @@ internal sealed partial class TextEditor
         bool some = _box.SelectionLength > 0;
         if (!Edits && CanEdit) { m.Add("Edit\tF2", () => BeginEdit()); m.AddSeparator(); }
         m.Add("Cut\tCtrl+X", Cut, some && Writable);
-        m.Add(_markdown ? "Copy formatted\tCtrl+C" : "Copy\tCtrl+C", () => Copy(), some);
-        if (_markdown) m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
+        m.Add("Copy formatted\tCtrl+C", () => Copy(), some);
+        m.Add("Copy as Markdown\tCtrl+Shift+C", () => Copy(asSource: true), some);
         m.Add("Paste\tCtrl+V", Paste, Writable);
         m.AddSeparator();
-        if (_markdown && Writable && InTable())
+        if (Writable && InTable())
         {
             var t = m.AddSubmenu("Table");
             t.Add("Insert column left\tCtrl+Alt+E", () => Table(TableCmd.ColumnLeft));

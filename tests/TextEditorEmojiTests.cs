@@ -21,6 +21,20 @@ public partial class TextEditorTests
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
         Assert.IsNull(Button(), "an item with words keeps its mark");
+        // a click on its mark brings the button, and it goes with the cursor (the menu has its own message loop: looked at and closed from there)
+        bool seen = false;
+        using (var close = new System.Windows.Forms.Timer { Interval = 100 })
+        {
+            close.Tick += (_, _) => { seen |= Button() != null; EndMenu(); };
+            close.Start();
+            Click(box, "one", 13);
+        }
+        Assert.IsTrue(seen, "there with the menu");
+        Assert.IsNotNull(Button(), "and after it");
+        box.Select(box.Text.IndexOf("plain", StringComparison.Ordinal), 0); Settle();
+        Assert.IsNull(Button(), "the cursor moved away");
+        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
+        Assert.IsNull(Button(), "and back: not by itself");
         int Empty() => box.Text.IndexOf('\n', box.Text.IndexOf("one", StringComparison.Ordinal) + 4) is var end ? end : 0;
         box.Select(Empty(), 0); Settle();
         var shown = Button();
@@ -38,7 +52,7 @@ public partial class TextEditorTests
         Assert.AreEqual("- one\n- \n## plain", box.Text);
     }, "- one\n- \nplain", new(500, 307));
 
-    [TestMethod] public void Ctrl_Down_on_an_empty_item_opens_the_menu() => InWindow((editor, box) =>
+    [TestMethod] public void Ctrl_Down_goes_to_the_next_item_and_on_an_empty_one_opens_the_menu() => InWindow((editor, box) =>
     {
         int opened = 0;
         using var close = new System.Windows.Forms.Timer { Interval = 100 };
@@ -50,15 +64,10 @@ public partial class TextEditorTests
         Assert.IsTrue(opened > 0);
         box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
         Press(editor, Keys.Control | Keys.Down);
-        Assert.AreEqual(box.TextLength, box.SelectionStart, "an item with words: on to the next one");
-    }, "- one\n- ");
-
-    [TestMethod] public void Ctrl_Down_goes_behind_the_next_items_bullet() => InWindow((editor, box) =>
-    {
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
-        Press(editor, Keys.Control | Keys.Down);
         Assert.AreEqual(box.Text.IndexOf("x", StringComparison.Ordinal), box.SelectionStart, "behind the emoji");
-    }, "- one\n- ✅ x");
+        Press(editor, Keys.Control | Keys.Down);
+        Assert.AreEqual(box.TextLength, box.SelectionStart, "an item with words: on to the next one");
+    }, "- one\n- ✅ x\n- ");
 
     [TestMethod] public void The_text_stays_when_the_box_is_made_anew_for_another_scale() => InWindow((editor, box) =>
     {
@@ -73,27 +82,6 @@ public partial class TextEditorTests
         Assert.IsTrue(box.SelectionFont!.Bold, "styled again");
         Assert.IsFalse(editor.Changed);
     }, "- **one**\n- two");
-
-    // By the cursor alone an item with words has no button; a click on its mark brings it, and it goes with the cursor.
-    [TestMethod] public void A_click_on_the_mark_shows_the_button_until_the_cursor_moves() => InWindow((editor, box) =>
-    {
-        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
-        Assert.IsNull(Button());
-        bool seen = false;
-        // (the menu has its own message loop: looked at and closed from there)
-        using var close = new System.Windows.Forms.Timer { Interval = 100 };
-        close.Tick += (_, _) => { seen |= Button() != null; EndMenu(); };
-        close.Start();
-        Click(box, "one", 13);
-        close.Stop();
-        Assert.IsTrue(seen, "there with the menu");
-        Assert.IsNotNull(Button(), "and after it");
-        box.Select(box.Text.IndexOf("two", StringComparison.Ordinal), 0); Settle();
-        Assert.IsNull(Button(), "the cursor moved away");
-        box.Select(box.Text.IndexOf("one", StringComparison.Ordinal), 0); Settle();
-        Assert.IsNull(Button(), "and back: not by itself");
-    }, "- one\n- two");
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EndMenu();
 
@@ -125,16 +113,20 @@ public partial class TextEditorTests
         Assert.AreEqual("a 🟡 words", File.ReadAllText(path));
     }, "a 🟡 words", ".md");
 
-    // An item that begins with an emoji has no bullet, and its words, wrapped ones too, begin where those of the other items do.
-    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet() => InWindow((editor, box) =>
+    // An item that begins with an emoji has no bullet, and its words, a numbered item's and wrapped ones too, begin where those of the other items do.
+    [TestMethod] public void An_emoji_stands_in_place_of_the_bullet_and_all_words_share_a_column() => InWindow((editor, box) =>
     {
         int X(string of) => box.GetPositionFromCharIndex(box.Text.IndexOf(of, StringComparison.Ordinal)).X;
-        foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further" }), ("under", new[] { "deep" }) })
+        foreach (var (plain, others) in new[] { ("plain", new[] { "check", "heart", "bold", "thumb", "family", "strong", "further", "one", "ten" }), ("under", new[] { "deep" }), ("below", new[] { "second" }) })
             foreach (var other in others) Assert.AreEqual(X(plain), X(other), 1.01, other);
-        int check = box.Text.IndexOf("check", StringComparison.Ordinal), wrapped = check;
-        while (box.GetPositionFromCharIndex(wrapped).Y == box.GetPositionFromCharIndex(check).Y) wrapped++;
-        Assert.IsTrue(wrapped < box.Text.IndexOf('\n', check), "the item wraps");
-        Assert.AreEqual(X("plain"), box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
+        int check = box.Text.IndexOf("check", StringComparison.Ordinal);
+        foreach (int first in new[] { check, box.Text.IndexOf("ten", StringComparison.Ordinal) })
+        {
+            int wrapped = first;
+            while (box.GetPositionFromCharIndex(wrapped).Y == box.GetPositionFromCharIndex(first).Y) wrapped++;
+            Assert.IsTrue(wrapped < box.Text.IndexOf('\n', first), "the item wraps");
+            Assert.AreEqual(X("plain"), box.GetPositionFromCharIndex(wrapped).X, 1.01, "wrapped");
+        }
         box.Select(check, 0); Assert.IsFalse(box.SelectionBullet);
         box.Select(box.Text.IndexOf("plain", StringComparison.Ordinal), 0); Assert.IsTrue(box.SelectionBullet);
         // the emoji gone, the bullet is back
@@ -142,5 +134,5 @@ public partial class TextEditorTests
         box.Select(mark, 2); box.SelectedText = "";
         box.Select(mark, 0); Assert.IsTrue(box.SelectionBullet);
         Assert.AreEqual(X("plain"), X("check"), 1.01);
-    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep", new(300, 407), focus: false);
+    }, "- plain\n- ✅ check " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n- ❤️ heart\n- **🟡 bold** x\n- 👍🏽 thumb\n- 👨‍👩‍👧 family\n- **👍🏽 strong**\n  further\n  - under\n  - ⏳ deep\n1. one\n10. ten " + string.Concat(Enumerable.Repeat("many words ", 12)) + "\n  - below\n  2. second", new(300, 407), focus: false);
 }

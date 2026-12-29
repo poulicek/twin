@@ -30,7 +30,6 @@ internal sealed partial class PaneView
     }
 
     private Entry? _newEntry;
-    private bool _closing;
 
     // F7: a placeholder folder row at the top of the list, named in place (Enter creates it, Esc discards it).
     public void BeginNewFolder() => BeginNewItem(new List<NewChoice> { new() { Label = "Folder", Icon = ShellIcons.FolderIcon(), IsFolder = true } });
@@ -113,16 +112,39 @@ internal sealed partial class PaneView
     {
         if (_ses == null) return;
         _field.Forget(i);
-        BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
+        KeepKeys();
     }
-    private void HidePop() { if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); } _field.End(); }
+
+    // The keys stay in the editor after a click on its popup (once the click is through).
+    private void KeepKeys() => BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
+
+    // The one way the editor goes, with what it shows; the session ends and the rows may move again. (Hiding it posts WhenLeft, which asks whether it is still seen.)
+    private void CloseEditor(bool focus)
+    {
+        _edit.Visible = false;
+        if (_pop != null) { _pop.Picked -= PopPicked; _pop.Hide(); }
+        if (_rnPop != null) { _rnPop.Picked -= _field.PickOffered; _rnPop.Forget -= ForgetPattern; _rnPop.Hide(); }
+        _field.End();
+        CloseBox();
+        DropNewEntry();
+        if (focus) Focus();
+        _nav.Release();
+        Invalidate();
+    }
 
     private void DropNewEntry()
     {
-        HidePop();
         if (_newEntry == null) return;
         var e = _newEntry; _newEntry = null;
-        _list.Keep(l => l.Remove(e));
+        _list.Remove(e);
+    }
+
+    // An item just made online, in the list before the server lists it.
+    private void ShowMade(Entry e, bool focus)
+    {
+        _list.Renew(_list.All.Append(e).ToList());
+        if (focus) { _list.Focus(PaneList.Key(e)); EnsureVisible(); }
+        Invalidate();
     }
 
     // Enter: the session says what it comes to, this carries it out.
@@ -130,11 +152,7 @@ internal sealed partial class PaneView
     {
         var outcome = ses.Commit();
         if (outcome is EditSession.Refused { KeepOpen: true } stay) { ShowMessage(stay.Message); return; }      // all or none: the editor stays to be corrected
-        _closing = true; try { _edit.Visible = false; } finally { _closing = false; }     // hiding fires LostFocus while still "Visible": it must not cancel the commit
-        EndRnUi(); CloseBox();
-        Focus();
-        _nav.Release();
-        DropNewEntry(); Invalidate();
+        CloseEditor(focus: true);
         if (outcome.Remember is { } r) PatternUsed?.Invoke(r.Pattern, r.Folder);
         switch (outcome)
         {
@@ -190,7 +208,7 @@ internal sealed partial class PaneView
             if (k != null && _field.Key(k.Value))
             {
                 e.SuppressKeyPress = true; e.Handled = true;
-                if (k == EditSession.EditKey.Forget) BeginInvoke(() => { if (_ses != null && _edit.Visible && !_edit.Focused) _edit.Focus(); });
+                if (k == EditSession.EditKey.Forget) KeepKeys();
                 return;
             }
         }
@@ -198,16 +216,7 @@ internal sealed partial class PaneView
         else if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; CommitEdit(); }
     }
 
-    private void CancelEdit(bool focus)
-    {
-        if (!_edit.Visible) return;
-        _edit.Visible = false;
-        EndRnUi(); CloseBox();
-        DropNewEntry();
-        if (focus) Focus();
-        _nav.Release();
-        Invalidate();
-    }
+    private void CancelEdit(bool focus) { if (_edit.Visible) CloseEditor(focus); }
 
     // Enter in the editor: the session says what it comes to.
     private void CommitEdit() { if (_ses != null) CommitSession(_ses); }
@@ -218,7 +227,7 @@ internal sealed partial class PaneView
         var dir = _path; var place = Place();
         if (PlaceOperations.Vet(place, dir, name) is { } refused) { ShowMessage(refused.Message); return; }
         var made = _made.Add(dir, name, file == null);
-        if (!InResults) { _list.Renew(_list.All.Append(made.E).ToList()); _list.Focus(PaneList.Key(made.E)); EnsureVisible(); Invalidate(); }
+        if (!InResults) ShowMade(made.E, focus: true);
         using var busy = Busy(file == null ? "Creating the folder…" : "Creating the file…");
         try
         {
@@ -229,7 +238,7 @@ internal sealed partial class PaneView
         catch (Exception ex)
         {
             _made.Remove(made);
-            _list.Keep(l => l.Remove(made.E));
+            _list.Remove(made.E);
             Invalidate(); ShowMessage(ex);
         }
     }

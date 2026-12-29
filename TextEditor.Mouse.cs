@@ -41,7 +41,7 @@ internal sealed partial class TextEditor
     }
 
     // Are the lines those of the text in the box? Not while it is just changing: then nothing in it can be placed or pressed.
-    private bool InStep => _markdown && _linesOf.Length == _box.TextLength;
+    private bool InStep => _linesOf.Length == _box.TextLength;
 
     // The line seen at a point of the box (-1: none).
     private int LineOver(Point p)

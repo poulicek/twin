@@ -22,26 +22,22 @@ public partial class TextEditorTests
         if (release) { SendMessageW(box.Handle, 0x202, 0, end); Settle(); }
     }
 
-    [TestMethod] public void An_item_is_dragged_with_its_branch_in_one_step() => InWindow((editor, box) =>
+    [TestMethod] public void An_item_is_dragged_with_its_branch_in_one_step_and_stays_folded() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
-        Drag(editor, box, "a", "d", below: true);
-        Assert.AreEqual("- c\n- d\n- a\n  - b\nend", box.Text);
-        Key(editor, box, Keys.Control | Keys.Z);
-        Assert.AreEqual(DragList, box.Text);
+        foreach (bool folded in new[] { false, true })
+        {
+            if (folded) Click(box, "a", Arrow);
+            Drag(editor, box, "a", "d", below: true);
+            Assert.AreEqual("- c\n- d\n- a\n  - b\nend", box.Text);
+            Assert.AreEqual(folded ? "c d a end" : "c d a b end", Rows(box));
+            Key(editor, box, Keys.Control | Keys.Z);
+            Assert.AreEqual(DragList, box.Text);
+            Assert.AreEqual(folded ? "a c d end" : "a b c d end", Rows(box));
+        }
+        Click(box, "a", Arrow);
         Drag(editor, box, "d", "c", below: true, across: 1);
         Assert.AreEqual("- a\n  - b\n- c\n  - d\nend", box.Text);
-    }, DragList);
-
-    [TestMethod] public void A_dragged_item_stays_folded() => InWindow((editor, box) =>
-    {
-        editor.BeginEdit();
-        Click(box, "a", Arrow);
-        Drag(editor, box, "a", "d", below: true);
-        Assert.AreEqual("- c\n- d\n- a\n  - b\nend", box.Text);
-        Assert.AreEqual("c d a end", Rows(box));
-        Key(editor, box, Keys.Control | Keys.Z);
-        Assert.AreEqual("a c d end", Rows(box));
     }, DragList);
 
     [TestMethod] public void Escape_and_reading_move_nothing() => InWindow((editor, box) =>

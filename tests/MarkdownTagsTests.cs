@@ -89,7 +89,8 @@ public class MarkdownTagsTests
 
     [TestMethod]
     [DataRow("a #x", true)] [DataRow("- a #x", true)] [DataRow("- #x", false)] [DataRow("12. #x", false)] [DataRow("> #x", false)] [DataRow("- [ ] #x", false)]
-    [DataRow("#a #x", true)] [DataRow("#x", false)]
+    [DataRow("#a #x", true)] [DataRow("#x", false)] [DataRow("28. 12. #x", true)]
+    [DataRow("| a \\| #x |\n|---|", true)] [DataRow("| b | #x |\n|---|---|", false)]
     public void A_space_before_a_tag_is_widened_only_after_words(string text, bool follows)
     {
         var line = MarkdownStyle.Of(text)[0];

@@ -67,7 +67,7 @@ public partial class TextEditorTests
     }, "a\nneedle\n" + string.Concat(Enumerable.Repeat("a line\n", 80)) + "needle\n");
 
     // The box of a text only read is locked: the colours must get in all the same.
-    [TestMethod] public void Hits_are_coloured_in_a_text_only_read() => OnItsThread((editor, _) =>
+    [TestMethod] public void Hits_are_coloured_in_a_text_only_read_and_with_the_mouse_button_down() => OnItsThread((editor, _) =>
     {
         editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
         editor.EndEditing();
@@ -79,13 +79,8 @@ public partial class TextEditorTests
         editor.ToggleFind();
         Assert.AreEqual(0, editor.Input.SelectionLength, "nothing stays marked");
         Assert.AreNotEqual(TextEditor.HitColor.ToArgb(), Back(editor, 12).ToArgb());
-    }, "needle a\nb needle\n", ".md");
-
-    // The host's find button acts while the mouse button is still down.
-    [TestMethod] public void The_colours_come_and_go_with_the_bar_also_while_the_mouse_is_down() => OnItsThread((editor, _) =>
-    {
-        editor.Size = new Size(500, 300); Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-        editor.Seek("needle"); editor.ToggleFind(); editor.Input.Select(0, 0);
+        // the host's find button acts while the mouse button is still down
+        editor.BeginEdit(); editor.Input.Select(0, 0);
         var keys = new byte[256]; keys[1] = 0x80;      // the left button, for this thread
         SetKeyboardState(keys);
         try

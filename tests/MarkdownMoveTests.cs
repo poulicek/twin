@@ -57,6 +57,8 @@ public class MarkdownMoveTests
         Assert.AreEqual("5. c\n6. a\n7. b", Move("5. a\n6. b\n7. c", "c", "", "a", 0));
         Assert.AreEqual("5. b\n6. c\n7. a", Move("5. a\n6. b\n7. c", "a", "c", "", 0));
         Assert.AreEqual("3. a\n4. b\n   1. c\n5. d", Move("3. a\n4. c\n5. b\n6. d", "c", "b", "d", 1));
+        const string Code = "1. a\n   ~~~c\n   5. x\n   5. y\n   ~~~\n";
+        Assert.AreEqual(Code + "   1. t\n   2. s", Move(Code + "   1. s\n   2. t", "t", "~~~", "s", 0), "lines of code are no items");
     }
 
     [TestMethod] public void Both_lists_are_numbered_again()

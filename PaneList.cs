@@ -64,6 +64,9 @@ internal sealed class PaneList
         if (Items.Count != had) Changed?.Invoke();
     }
 
+    // The item goes, also when it is not shown (Notes, tiles).
+    public void Remove(Entry e) { _aside.Remove(e); Keep(l => l.Remove(e)); }
+
     private void InPlace(Action<List<Entry>> change)
     {
         var at = Current; change(Items);

@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace Twin;
 
 // A tag: where it stands in its line (from the line's beginning, the "#" included) and its name (with the "#").
@@ -14,42 +12,55 @@ internal static class MarkdownTags
     public static List<MdTag> Of(MdLine l)
     {
         var tags = new List<MdTag>();
-        if (l.Block is not (MdBlock.Text or MdBlock.Quote or MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation or MdBlock.Table) || l.Text.IndexOf('#') < 0) return tags;
-        if (!l.InTable) At(l, 0, l.Text.Length, tags);
-        else if (l.Depth != 2)
+        if (!Holds(l) || l.Text.IndexOf('#') < 0) return tags;
+        for (int from = 0, to; from <= l.Text.Length; from = to + 1)
         {
-            int from = 0;
-            foreach (int bar in l.Runs.Where(r => r.Look == MdLook.Bar).Select(r => r.Start).Order().Append(l.Text.Length))
-            {
-                At(l, from, bar, tags);
-                from = bar + 1;
-            }
+            to = Cell(l, from).To;
+            At(l, from, to, tags);
         }
         tags.Sort((a, b) => a.Start - b.Start);
         return tags;
+    }
+
+    // Can the line have tags? (Not a heading, code, a comment or a table's rule line.)
+    private static bool Holds(MdLine l) =>
+        l.Block is MdBlock.Text or MdBlock.Quote or MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation || l.Block == MdBlock.Table && l.Depth != 2;
+
+    // The table cell a place of the line is in, without its pipes; elsewhere the whole line.
+    private static (int From, int To) Cell(MdLine l, int column)
+    {
+        int from = 0, to = l.Text.Length;
+        if (l.InTable)
+            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
+                if (bar.Start < column) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        return (from, to);
+    }
+
+    private static int LineAt(IReadOnlyList<MdLine> lines, int at)
+    {
+        int n = 0;
+        while (n + 1 < lines.Count && lines[n + 1].Start <= at) n++;
+        return n;
     }
 
     // Whether a space stands before the tag with words (or another tag) before it, not just the line's marker or the cell's border.
     public static bool FollowsWords(MdLine l, MdTag t)
     {
         if (t.Start == 0 || l.Text[t.Start - 1] != ' ') return false;      // (a tab is as wide as its stop)
-        var before = l.Text[..t.Start];
-        if (l.InTable) before = before[(before.LastIndexOf('|') + 1)..];
-        return Regex.Replace(before, @"^\s*(?:(?:[-*+]|\d+[.)]|>)(?:\s+|$))*(?:\[[ xX]\](?:\s+|$))?", "").Length > 0;
+        int from = Cell(l, t.Start).From;
+        if (l.IsItem) { from = MarkdownStyle.Item.Match(l.Text).Length; from += MarkdownStyle.Box(l.Text, from); }
+        else if (l.Block == MdBlock.Quote) from = l.Runs[0].Length;      // (its marks)
+        return from < t.Start && l.Text[from..t.Start].Trim().Length > 0;
     }
 
     // The tag the cursor at `at` is behind the "#" of or in: where it stands, how long all of it is and what of it is left of the cursor. Null: the cursor is
     // at no place for a tag (not in a word that begins with "#", or something other than tags follows on the line or in the cell).
     public static (int Start, int Length, string Typed)? Typing(IReadOnlyList<MdLine> lines, int at)
     {
-        int n = 0;
-        while (n + 1 < lines.Count && lines[n + 1].Start <= at) n++;
-        var l = lines[n];
-        if (l.Block is not (MdBlock.Text or MdBlock.Quote or MdBlock.Bullet or MdBlock.Number or MdBlock.Continuation or MdBlock.Table) || l.InTable && l.Depth == 2) return null;
-        int column = at - l.Start, from = 0, to = l.Text.Length;
-        if (l.InTable)
-            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
-                if (bar.Start < column) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        var l = lines[LineAt(lines, at)];
+        if (!Holds(l)) return null;
+        int column = at - l.Start;
+        var (from, to) = Cell(l, column);
         int start = column, end = column;
         while (start > from && !char.IsWhiteSpace(l.Text[start - 1])) start--;
         while (end < to && !char.IsWhiteSpace(l.Text[end])) end++;
@@ -71,13 +82,9 @@ internal static class MarkdownTags
     // The tags of the paragraph the one at `start` is in, that one too.
     private static IEnumerable<string> Used(IReadOnlyList<MdLine> lines, int start)
     {
-        int n = 0;
-        while (n + 1 < lines.Count && lines[n + 1].Start <= start) n++;
-        int first = n, last = n, from = 0, to = int.MaxValue;
+        int n = LineAt(lines, start), first = n, last = n;
         var l = lines[n];
-        if (l.InTable)
-            foreach (var bar in l.Runs.Where(r => r.Look == MdLook.Bar))
-                if (bar.Start < start - l.Start) from = Math.Max(from, bar.Start + 1); else to = Math.Min(to, bar.Start);
+        var (from, to) = l.InTable ? Cell(l, start - l.Start) : (0, int.MaxValue);      // (a paragraph is more than its line)
         if (!l.InTable && l.OfItem)
         {
             while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;

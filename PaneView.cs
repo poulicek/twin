@@ -166,7 +166,7 @@ internal sealed partial class PaneView : Control
         InitTips();
         _edit.KeyDown += EditKey;
         _edit.GotFocus += (_, _) => Activated?.Invoke(this);
-        _edit.LostFocus += (_, _) => { if (!_closing) WhenLeft(_edit, () => CancelEdit(false)); };
+        _edit.LostFocus += (_, _) => { WhenLeft(_edit, () => CancelEdit(false)); };
         _msgTimer.Tick += (_, _) => { _msgTimer.Stop(); _msg = ""; Invalidate(); };
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); Refresh2(); };
         _badgeTimer.Tick += (_, _) => { _badgeTimer.Stop(); Invalidate(); };
@@ -400,7 +400,7 @@ internal sealed partial class PaneView : Control
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
         _list.Adds = PaneLocation.Of(path).TakesNewText;
-        _list.Best = InFavorites ? (a, b) => a.Number - b.Number : null;      // (sorted "by name" they stay in the order of their keys)
+        OrderList();
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
@@ -448,7 +448,7 @@ internal sealed partial class PaneView : Control
     public void GoBack() { if (_search) EndSearch(true); else GoHistory(true, 0); }      // in a search Back closes it
     public void GoForward() => GoHistory(false, 0);
 
-    public string PathOf(Entry e) => e.Target ?? (e.IsDrive ? e.Name : (e.Folder != null ? System.IO.Path.Combine(_path, e.Folder, e.Name) : System.IO.Path.Combine(_path, e.Name)) is var p && _loc.Kind == LocationKind.Folder ? Native.Exact(p) : p);
+    public string PathOf(Entry e) => _loc.PathOf(e);
 
     // Ctrl+Shift+arrow, link target: put the cursor on a file (going to its folder first).
     public void Locate(string full)

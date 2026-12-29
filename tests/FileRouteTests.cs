@@ -28,43 +28,6 @@ public class FileRouteTests
         Assert.IsEmpty(here); Assert.HasCount(2, rest);
     }
 
-    [TestMethod] public void Online_items_move_within_an_account_and_are_copied_to_another()
-    {
-        var a = new List<(string, bool)> { (@"onedrive:\x\p.jpg", false) };
-        Assert.AreEqual(DragDropEffects.Move, FileRoute.OnlineDrop(a, false, @"onedrive:\y", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"onedrive:\y", true, false, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"onedrive:\*b@example.com\y", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"gdrive:\y", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"C:\y", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Move, FileRoute.OnlineDrop(a, false, @"C:\y", false, true, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"onedrive:\y", false, false, DragDropEffects.Copy));      // (the source allows only a copy)
-    }
-
-    [TestMethod] public void Online_items_are_not_dropped_where_they_are_or_into_themselves()
-    {
-        var a = new List<(string, bool)> { (@"onedrive:\x\p.jpg", false) };
-        Assert.AreEqual(DragDropEffects.None, FileRoute.OnlineDrop(a, false, @"onedrive:\x", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(a, false, @"onedrive:\x", true, false, Both));      // (Ctrl: a copy there)
-        var d = new List<(string, bool)> { (@"onedrive:\x", true) };
-        Assert.AreEqual(DragDropEffects.None, FileRoute.OnlineDrop(d, false, @"onedrive:\x\sub", true, false, Both));
-    }
-
-    [TestMethod] public void Local_files_dropped_on_an_online_folder_are_copied_and_Shift_moves_them()
-    {
-        var none = new List<(string, bool)>();
-        Assert.AreEqual(DragDropEffects.Copy, FileRoute.OnlineDrop(none, true, @"onedrive:\x", false, false, Both));
-        Assert.AreEqual(DragDropEffects.Move, FileRoute.OnlineDrop(none, true, @"onedrive:\x", false, true, Both));
-        Assert.AreEqual(DragDropEffects.None, FileRoute.OnlineDrop(none, false, @"onedrive:\x", false, false, Both));      // (virtual files: nothing to carry)
-    }
-
-    [TestMethod] public void Dropping_local_files_where_they_are_is_pointless_unless_a_key_asks_for_more()
-    {
-        var f = new[] { @"C:\a\1.txt", @"C:\a\2.txt" };
-        Assert.IsTrue(FileRoute.PointlessDrop(f, @"C:\a", false)); Assert.IsFalse(FileRoute.PointlessDrop(f, @"C:\a", true));
-        Assert.IsFalse(FileRoute.PointlessDrop(f, @"C:\b", false));
-        Assert.IsTrue(FileRoute.PointlessDrop(new[] { @"C:\a" }, @"C:\a\", true));      // (a folder on itself: never)
-    }
-
     [TestMethod] public void Deleting_asks_what_the_place_does_with_the_items()
     {
         Assert.AreEqual(("Move 2 items to the Recycle Bin?", "Recycle"), FileRoute.Delete(LocationKind.Folder, false, "2 items"));
@@ -121,6 +84,7 @@ public class FileRouteTests
             Assert.AreEqual(NoZipZip, ex.Message);
             ex = Assert.ThrowsExactly<IOException>(() => Transfer.Plan(new[] { new OnlineItem(@"onedrive:\p.txt", false, default) }, z, false));
             Assert.AreEqual(NoMix, ex.Message);
+            Assert.ThrowsExactly<IOException>(() => Transfer.Plan(new[] { new OnlineItem(z + "\\x", false, default) }, @"onedrive:\", false));
         }
         finally { Directory.Delete(dir, true); }
     }
