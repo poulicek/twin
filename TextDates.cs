@@ -15,7 +15,7 @@ internal sealed record DateForm(string Separator, bool Padded, bool Year = true,
 internal readonly record struct TextDate(int Start, int Length, DateTime Day, DateForm Form);      // Start: in the whole text
 
 // The dates of a text: d.M.yyyy, d. M. yyyy, yyyy-MM-dd, d/M/yyyy, d.M. and d. M.; with the month's name in Czech (28. prosinec, 28. prosince) or English
-// (Dec 28, 28 December, December 28, 2026), the year optional. One without a year is of the current year. Only days there are, none in code, comments,
+// (Dec 28, 28 December, December 28, 2026), the year optional. One without a year is of the year the caller gives (its file was made in it), else the current one. Only days there are, none in code, comments,
 // links, file names, version or chapter numbers. A date is written again the way it was. Pure; TextEditor underlines them and changes them with a
 // calendar (TextEditor.Dates). Tests: tests/TextDatesTests.cs.
 internal static class TextDates
@@ -48,7 +48,8 @@ internal static class TextDates
     private static readonly Regex MoreNumbers = new(@"\G[ \u00A0]?(?:\d{1,2}\.|\d{4}(?!\d))");
     private static readonly Regex HeadingStart = new(@"^\s{0,3}#{1,6}\s+$");
 
-    public static List<TextDate> In(MdLine line)
+    // `year`: of the dates written without one; null = the current year.
+    public static List<TextDate> In(MdLine line, int? year = null)
     {
         var found = new List<TextDate>();
         var text = line.Text;
@@ -58,7 +59,7 @@ internal static class TextDates
         foreach (Match m in Written.Matches(text))
         {
             int end = m.Index + m.Length;
-            if (m.Index < words || Read(line, m) is not var (day, form)) continue;
+            if (m.Index < words || Read(line, m, year ?? DateTime.Today.Year) is not var (day, form)) continue;
             if (Joined(line, m.Index - 1) || end < text.Length && (Joined(line, end) && text[end] != '.' || text[end] == '.' && end + 1 < text.Length && char.IsLetterOrDigit(text[end + 1]))) continue;
             // (without a year, the dot that ends it must end the number: "3.2.1" and "5.3. 2026" are none)
             if (m.Groups["n"].Success && (end < text.Length && char.IsLetterOrDigit(text[end]) || MoreNumbers.IsMatch(text, end))) continue;
@@ -71,10 +72,10 @@ internal static class TextDates
     }
 
     // The day of a match and how it is written; null: no day there is, or not written as a date.
-    private static (DateTime Day, DateForm Form)? Read(MdLine line, Match m)
+    private static (DateTime Day, DateForm Form)? Read(MdLine line, Match m, int unwritten)
     {
         bool hasYear = m.Groups["y"].Success;
-        int year = hasYear ? int.Parse(m.Groups["y"].Value) : DateTime.Today.Year, day = int.Parse(m.Groups["d"].Value), month;
+        int year = hasYear ? int.Parse(m.Groups["y"].Value) : unwritten, day = int.Parse(m.Groups["d"].Value), month;
         var d = m.Groups["d"].Value;
         DateForm form;
         if (m.Groups["m"].Success)
@@ -118,7 +119,7 @@ internal static class TextDates
         return (new DateTime(year, month, Math.Min(day, DateTime.DaysInMonth(year, month))), form);
     }
 
-    public static List<TextDate> In(IReadOnlyList<MdLine> lines) => lines.SelectMany(In).ToList();
+    public static List<TextDate> In(IReadOnlyList<MdLine> lines, int? year = null) => lines.SelectMany(l => In(l, year)).ToList();
 
     // The character at `at` makes what is beside it a part of a longer word: a name, a path, a version. A mark of Markdown does not.
     private static bool Joined(MdLine line, int at)

@@ -98,7 +98,7 @@ internal sealed partial class PaneView
     {
         if (_editor == null)
         {
-            _editor = new TextEditor { Visible = false };
+            _editor = new TextEditor { Visible = false, MadeOn = () => DayShown };
             _editor.StatusChanged += () => { SyncTitle(); Invalidate(); };
             _editor.Enter += (_, _) => ViewEntered();
             _editor.Converted += Converted;
