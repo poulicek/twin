@@ -273,8 +273,8 @@ public class EditSessionRenameTests
 [TestClass]
 public class EditSessionAddressTests
 {
-    private static EditSession Start(string path = @"C:\work\a.zip", bool canSearch = true, Func<string, (string, string?)?>? resolve = null) =>
-        EditSession.AddressItem(new(path, resolve ?? (_ => null), canSearch));
+    private static EditSession Start(string path = @"C:\work\a.zip", Func<string, (string, string?)?>? resolve = null) =>
+        EditSession.AddressItem(new(path, resolve ?? (_ => null)));
 
     [TestMethod] public void The_address_starts_with_all_of_it_selected()
     {
@@ -287,20 +287,9 @@ public class EditSessionAddressTests
         var go = (EditSession.GoTo)s.Commit(); Assert.AreEqual(@"C:\home\Docs", go.Dir); Assert.AreEqual("x.txt", go.Focus);
     }
 
-    [TestMethod] public void Text_that_is_not_a_path_is_searched_where_the_place_can_be_searched()
+    [TestMethod] public void What_leads_nowhere_is_refused()
     {
-        var s = Start(); s.Typed("budget", 6, 0); Assert.AreEqual("budget", ((EditSession.Search)s.Commit()).Text);
-        s = Start(canSearch: false); s.Typed("budget", 6, 0); Assert.AreEqual("Path not found: budget", ((EditSession.Refused)s.Commit()).Message);
-    }
-
-    [TestMethod] public void Text_that_looks_like_a_path_is_never_searched()
-    {
-        foreach (var t in new[] { @"D:\nope", "a/b", "~\\x", "%NOPE%", ".\\x" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual("Path not found: " + t, ((EditSession.Refused)s.Commit()).Message, t); }
-    }
-
-    [TestMethod] public void A_leading_dot_or_tilde_alone_is_searched_as_in_the_folder_box()
-    {
-        foreach (var t in new[] { ".pdf", "~x", "50%" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual(t, ((EditSession.Search)s.Commit()).Text, t); }
+        foreach (var t in new[] { @"D:\nope", "budget" }) { var s = Start(); s.Typed(t, t.Length, 0); Assert.AreEqual("Path not found: " + t, ((EditSession.Refused)s.Commit()).Message, t); }
     }
 
     [TestMethod] public void A_OneDrive_link_is_opened_as_typed_without_quotes()

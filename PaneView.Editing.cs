@@ -162,7 +162,6 @@ internal sealed partial class PaneView
             case EditSession.RenameMany many: RenameManyNow(many); break;
             case EditSession.GoTo go: Navigate(go.Dir, go.Focus); break;
             case EditSession.OpenLink link: OnlineLinkEntered?.Invoke(this, link.Link); break;
-            case EditSession.Search search: BeginSearch(search.Text); Focus(); break;
         }
     }
 
@@ -197,7 +196,7 @@ internal sealed partial class PaneView
         _renaming = false;
         OpenBox();
         ShowEdit(_rAddr);
-        StartSession(EditSession.AddressItem(new(_path, t => Places.Resolve(t, _path), !(_path.Length == 0 || InZip || InOnline))));
+        StartSession(EditSession.AddressItem(new(_path, t => Places.Resolve(t, _path))));
     }
 
     private void EditKey(object? s, KeyEventArgs e)

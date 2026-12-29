@@ -51,7 +51,7 @@ internal sealed partial class TextEditor
     // Another filter: the cursor comes out of what is hidden, its line stays where it is seen if it can.
     private void Filter(Action change)
     {
-        int keep = LineAt(Lines(), _box.SelectionStart);
+        int keep = MarkdownStyle.LineAt(Lines(), _box.SelectionStart);
         int y = _box.PlaceOf(_lines[keep].Start).Y;
         bool seen = y >= 0 && y < _box.ClientSize.Height;
         bool kept = AtOnce(() =>
@@ -94,8 +94,8 @@ internal sealed partial class TextEditor
     {
         var lines = Lines();
         int start = _box.SelectionStart, end = start + _box.SelectionLength;
-        for (int n = LineAt(lines, start); start < end && Hidden(n) && n + 1 < lines.Count; n++) start = Math.Min(end, lines[n + 1].Start);
-        while (start < end && LineAt(lines, end - 1) is var last && Hidden(last)) end = Math.Max(start, lines[last].Start);
+        for (int n = MarkdownStyle.LineAt(lines, start); start < end && Hidden(n) && n + 1 < lines.Count; n++) start = Math.Min(end, lines[n + 1].Start);
+        while (start < end && MarkdownStyle.LineAt(lines, end - 1) is var last && Hidden(last)) end = Math.Max(start, lines[last].Start);
         return (start, end - start);
     }
 
@@ -114,7 +114,7 @@ internal sealed partial class TextEditor
             return true;
         }
         var lines = Lines();
-        int n = LineAt(lines, at);
+        int n = MarkdownStyle.LineAt(lines, at);
         var l = lines[n];
         int begin = MarkdownKeys.Place(_box.Text, lines, l.Start);
         if (code == Keys.Back && at <= begin && Hidden(n - 1)) return true;

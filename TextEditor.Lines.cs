@@ -6,6 +6,7 @@ namespace Twin;
 internal sealed partial class TextEditor
 {
     private ListLayer? _list;
+    private readonly MarkPool<Control> _ruled;      // the dividers and the grid of the tables
     private List<MdLink> _links = new();      // of the lines _linksOf
     private List<int> _parents = new();       // and the items there that can be folded
     private HashSet<int> _branches = new();   // and those with something nested in them
@@ -59,17 +60,14 @@ internal sealed partial class TextEditor
         PlaceThumbs();
         PlaceMissing();
         PlacePluses();
-        while (_box.Controls.Count - (_list == null ? 0 : 1) - _views.Count - _missing.Count - _pluses.Count < wanted.Count) _box.Controls.Add(new Control { Enabled = false });
-        int n0 = 0;
-        foreach (Control line in _box.Controls)
+        for (int i = 0; i < wanted.Count; i++)
         {
-            if (line == _list || line is ThumbView or MissingMark or PlusMark) continue;
-            int i = n0++;
-            if (i >= wanted.Count) { line.Visible = false; continue; }
+            var line = _ruled.At(i);
             if (line.BackColor != wanted[i].Color) line.BackColor = wanted[i].Color;
             if (line.Bounds != wanted[i].At) line.Bounds = wanted[i].At;
             line.Visible = true;
         }
+        _ruled.HideFrom(wanted.Count);
     }
 
     // The layer of the lists' lines reaches two screens above and below what is seen, and the box takes it along when it scrolls: as long as it covers

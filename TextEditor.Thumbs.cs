@@ -25,7 +25,7 @@ internal sealed partial class TextEditor
 
     private List<MediaThumb> _thumbs = new();
     private Dictionary<int, int> _rooms = new();      // the room below a line, of those that have any
-    private readonly List<ThumbView> _views = new();
+    private readonly MarkPool<ThumbView> _views;
     private LinkedFiles? _linkedFiles;
     private LinkedFiles Linked => _linkedFiles ??= MakeLinked();
 
@@ -113,8 +113,7 @@ internal sealed partial class TextEditor
                 // the line ends where the next one that is seen begins; its room is the last of it
                 int next = table ? RowUnder(_lines, n) : n + 1;
                 bool last = table && EndsTable(_lines, next);
-                while (next < _lines.Count && Hidden(next)) next++;
-                int end = next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y;
+                int end = TopOf(_view.Next(next));
                 int top = end - Zoomed(Room(n) + Space(n) - Above + (table ? Pad + (last ? TableMargin : 0) : 0));
                 foreach (var t in line)
                 {
@@ -126,12 +125,9 @@ internal sealed partial class TextEditor
             var shown = _thumbs.FindAll(t => t.Seen.IntersectsWith(near));
             _pictures.OnScreen(this, shown.Select(t => (t.File, t.Path, Math.Max(t.Seen.Width, t.Seen.Height))));
             foreach (var t in shown)
-            {
-                if (used == _views.Count) { var made = new ThumbView { Enabled = false, Visible = false }; _views.Add(made); _box.Controls.Add(made); }
-                _views[used++].Show(t.File, _pictures.For(t.File, t.Path, Math.Max(t.Seen.Width, t.Seen.Height), Use.Tile), t.Seen);
-            }
+                _views.At(used++).Show(t.File, _pictures.For(t.File, t.Path, Math.Max(t.Seen.Width, t.Seen.Height), Use.Tile), t.Seen);
         }
-        for (int i = used; i < _views.Count; i++) if (_views[i].Visible) _views[i].Visible = false;
+        _views.HideFrom(used);
     }
 
     // It is disabled, so that the box gets the mouse: LinkAt knows where it stands.

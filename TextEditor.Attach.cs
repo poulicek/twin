@@ -6,8 +6,6 @@ namespace Twin;
 // which gets links to them (Attachments); all else is pasted as text.
 internal sealed partial class TextEditor
 {
-    private bool _storing;      // files are being stored: the text is locked, so that the links come where they were pasted
-
     private void Paste()
     {
         if (!Writable) return;
@@ -55,7 +53,7 @@ internal sealed partial class TextEditor
     // Stores the files and links them at the cursor.
     internal async Task Attach(IReadOnlyList<Attachment> files)
     {
-        if (!Writable || _storing || _converting || _moving || files.Count == 0) return;
+        if (!Writable || Busy || files.Count == 0) return;
         // a text file has no links: it becomes Markdown first, or nothing happens
         if (TextFile.IsPlain(_path)) await Convert(new(_box.SelectionStart, 0, "", _box.SelectionStart, _box.SelectionLength));
         if (!Writable || TextFile.IsPlain(_path)) return;
@@ -63,15 +61,14 @@ internal sealed partial class TextEditor
         var doc = _doc; var note = _path;
         string problem;
         List<string> names;
-        _storing = true;
-        Lock();
+        var job = Begin(Work.Storing, doc);
         try
         {
             Say(files.Count == 1 ? $"Storing {files[0].Name} beside the text…" : $"Storing {files.Count} files beside the text…");
             (names, problem) = await Task.Run(() => Attachments.Store(note, files));
         }
         catch (Exception ex) { (names, problem) = (new(), "Not attached: " + ex.Message); }
-        finally { _storing = false; if (!IsDisposed) Lock(); }
+        finally { End(job); }
         if (IsDisposed) return;
         if (doc != _doc || !Writable) { Lost?.Invoke("The text was left meanwhile: what was stored beside it is not linked"); return; }
         Say(problem.Length > 0 ? problem : "Attached");

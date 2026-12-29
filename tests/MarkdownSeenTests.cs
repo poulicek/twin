@@ -36,6 +36,13 @@ public class MarkdownSeenTests
         Assert.AreEqual(on != "", seen.Show(line)); Assert.IsFalse(seen.Hidden(line), "shown");
     }
 
+    [TestMethod] public void The_next_seen_line_is_the_line_itself_or_the_end_of_the_text()
+    {
+        var seen = On(Text, "folded");
+        Assert.AreEqual((0, 3, 6), (seen.Next(0), seen.Next(1), seen.Next(6)));
+        Assert.AreEqual(6, On(Text, "#x").Next(5));
+    }
+
     private static string Seen(MarkdownSeen seen) => string.Join(" ", Enumerable.Range(0, 6).Where(i => !seen.Hidden(i)));
 
     [TestMethod] public void A_filter_lays_the_folds_aside_and_keeps_them()

@@ -55,7 +55,7 @@ internal sealed partial class TextEditor
     private List<(LineChange Change, int First, int End)> ChangesBeside(Point p)
     {
         var strip = ChangeStrip;
-        if (!strip.Contains(p) || _doc == null || _storing || _converting || _moving) return [];
+        if (!strip.Contains(p) || _doc == null || Busy) return [];
         int y = p.Y - strip.Top;
         var all = ChangesInSight().ToList();
         var there = all.Where(c => c.End > c.First && TopOf(c.First) <= y && y < TopOf(c.End)).ToList();
@@ -170,14 +170,11 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    private int TopOf(int line) => line < _starts.Length ? _box.PlaceOf(_starts[line]).Y : _box.Whole - _box.ScrollAt.Y;
-
     // The lines a change is marked at, the last one not included: what is under a folded item is marked at the item.
     private (int First, int End) Seen(LineChange change)
     {
         int first = change.First < _starts.Length ? Math.Max(0, _view.At(change.First)) : change.First, end = change.First + change.Count;
-        while (end < _starts.Length && Hidden(end)) end++;
-        return (first, end);
+        return (first, _view.Next(end));
     }
 
     // The marks go with the text, at once, as the thumb does. What is shown is noted here, not when painting: a paint may be of another part only.

@@ -6,11 +6,12 @@ public sealed class LinkedFilesTests
     private readonly List<TaskCompletionSource> _waits = new();
     private readonly List<List<string>> _asked = new();
     private readonly TaskCompletionSource _told = new();
+    private readonly ManualResetEventSlim _gate = new(true);      // closed: an answer is held back
 
     private LinkedFiles Make()
     {
         var links = new LinkedFiles(() => @"C:\n\note.md",
-            paths => { _asked.Add(paths); return paths.ToDictionary(p => p, _ => new Found(null, true), StringComparer.OrdinalIgnoreCase); },
+            paths => { _asked.Add(paths); _gate.Wait(); return paths.ToDictionary(p => p, _ => new Found(null, true), StringComparer.OrdinalIgnoreCase); },
             _ => Task.CompletedTask,
             _ => { var t = new TaskCompletionSource(); _waits.Add(t); return t.Task; });
         links.Changed += () => _told.TrySetResult();
@@ -41,12 +42,20 @@ public sealed class LinkedFilesTests
     }
 
     [TestMethod]
-    public void An_answer_for_another_text_is_dropped()
+    public async Task An_answer_for_another_text_is_dropped()
     {
         var links = Make();
         links.Link("a.png");
-        links.Forget();
         _waits[0].SetResult();
-        Assert.AreEqual(0, _asked.Count);
+        await _told.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        int news = 0; links.Changed += () => news++;
+        _gate.Reset();
+        var look = links.LookAgain();
+        _waits[1].SetResult();
+        links.Forget();      // another text, while the answer is on its way
+        _gate.Set();
+        await look.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.AreEqual(2, _asked.Count);
+        Assert.AreEqual(0, news); Assert.IsFalse(links.Missing("a.png"));
     }
 }

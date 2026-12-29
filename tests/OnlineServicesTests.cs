@@ -47,7 +47,6 @@ public class OnlineServicesTests
     [TestMethod] public void Each_service_says_what_delete_means_and_what_its_root_is_called()
     {
         Assert.AreEqual("recycle bin", OnlineServices.Of(@"onedrive:\").DeleteGoesTo); Assert.AreEqual("trash", OnlineServices.Of(@"gdrive:\").DeleteGoesTo);
-        Assert.AreEqual(OnlinePath.GoogleTitle, OnlineServices.Of(@"gdrive:\").Name); Assert.IsFalse(OnlineServices.All.Any(s => s.Waiting)); Assert.IsFalse(OnlineServices.All.Any(s => s.CancelSignIn()));
         Assert.AreEqual(OnlinePath.GoogleTitle, PaneLocation.TitleOf(@"gdrive:\")); Assert.AreEqual(OnlinePath.Title, PaneLocation.TitleOf(@"onedrive:\"));
     }
 

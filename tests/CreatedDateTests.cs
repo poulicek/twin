@@ -11,6 +11,9 @@ public class CreatedDateTests
     {
         Assert.IsTrue(CreatedDate.CanSet(@"C:\notes\a.md")); Assert.IsTrue(CreatedDate.CanSet(@"onedrive:\a.md"));
         Assert.IsFalse(CreatedDate.CanSet(@"gdrive:\a.md"));
+        var dir = TestFiles.NewDir();
+        try { Assert.IsFalse(CreatedDate.CanSet(TestFiles.Zip(Path.Combine(dir, "a.zip"), "a.md") + @"\a.md")); }
+        finally { Directory.Delete(dir, true); }
     }
 
     [TestMethod] public void The_date_set_stays_when_the_text_is_saved_and_the_file_counts_as_changed()

@@ -130,7 +130,7 @@ internal sealed partial class TextEditor
         menu.Add("Bullet\tCtrl+Shift+8", () => Mark(EmojiMarks.Bullet), icon: bullet);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
         // (Backspace does the same only at the first level: further in it goes a level back)
-        var line = Lines()[LineAt(Lines(), _box.SelectionStart)];
+        var line = Lines()[MarkdownStyle.LineAt(Lines(), _box.SelectionStart)];
         menu.Add(line.Depth == 0 ? "No list\tBackspace" : "No list", () => Apply(MarkdownEdit.Plain(_box.Text, _box.SelectionStart)), icon: none);
         menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)

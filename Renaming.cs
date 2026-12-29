@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Renaming items on disk, each within its own folder (search results can come from several): checked first, then all or nothing.
+// Renaming items, each within its own folder (search results can come from several): checked first, then all or nothing.
 // When one cannot be renamed (open in a program), those already done get their old names back.
 internal static class Renaming
 {
@@ -28,10 +28,9 @@ internal static class Renaming
         return null;
     }
 
-    // move: carries out one rename (default: on disk; OneDrive renames the item on the server)
-    public static void Run(IReadOnlyList<Item> items, Action<string, string, bool>? move = null)
+    // move: carries out one rename (IPlace.Move)
+    public static void Run(IReadOnlyList<Item> items, Action<string, string, bool> move)
     {
-        move ??= (from, to, isDir) => { if (isDir) Directory.Move(from, to); else File.Move(from, to); };
         var done = new List<(string From, string To, bool IsDir)>();
         void Move(string from, string to, bool isDir) { move(from, to, isDir); done.Add((from, to, isDir)); }
         string last = "";

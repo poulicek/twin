@@ -49,7 +49,7 @@ internal sealed partial class TextEditor
         else if (!Box.Held && !_box.SelectedText.Contains('\n')) Reveal(_box.SelectionStart);
         void Reveal(int at)
         {
-            reveal = LineAt(lines, at);
+            reveal = MarkdownStyle.LineAt(lines, at);
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
@@ -60,7 +60,7 @@ internal sealed partial class TextEditor
         // (a line that came by a key has the look of the one it was split from, whatever its key says)
         if (!all && keys.Count != _looks.Count && _looks.Count > 0)
         {
-            int at = LineAt(lines, _box.SelectionStart);
+            int at = MarkdownStyle.LineAt(lines, _box.SelectionStart);
             head = Math.Min(head, Math.Max(0, at - 1));
             tail = Math.Min(tail, keys.Count - 1 - at);
         }
@@ -97,7 +97,7 @@ internal sealed partial class TextEditor
     {
         var text = _box.Text;
         if (text != _linesOf) { _linesOf = text; _lines = MarkdownStyle.Of(text); }
-        _view.Follow(_lines, () => LineAt(_lines, _box.SelectionStart));
+        _view.Follow(_lines, () => MarkdownStyle.LineAt(_lines, _box.SelectionStart));
         return _lines;
     }
 
@@ -160,16 +160,8 @@ internal sealed partial class TextEditor
         _box.Invalidate();      // (new tab stops alone are not repainted, and the grid is placed on a paint)
     }
 
-    private static int LineAt(List<MdLine> lines, int at)
-    {
-        int low = 0, high = lines.Count - 1;      // the last one that starts at or before it
-        while (low < high)
-        {
-            int middle = (low + high + 1) / 2;
-            if (lines[middle].Start <= at) low = middle; else high = middle - 1;
-        }
-        return low;
-    }
+    // The top of a line as it is seen now, or of what comes behind the last one.
+    private int TopOf(int line) => line < _lines.Count ? _box.PlaceOf(_lines[line].Start).Y : _box.Whole - _box.ScrollAt.Y;
 
     // The line with its line end selected.
     private void Whole(MdLine l) => _box.Select(l.Start, Math.Min(l.Text.Length + 1, _box.TextLength - l.Start));

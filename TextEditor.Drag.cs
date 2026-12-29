@@ -27,7 +27,7 @@ internal sealed partial class TextEditor
             if (!_menuDue || !Writable || Math.Abs(p.X - _pressedAt.X) <= slack.Width / 2 && Math.Abs(p.Y - _pressedAt.Y) <= slack.Height / 2) return;
             _menuDue = false;
             var lines = Lines();
-            int item = LineAt(lines, _box.SelectionStart);
+            int item = MarkdownStyle.LineAt(lines, _box.SelectionStart);
             var gaps = MarkdownMove.Gaps(lines, item);
             if (gaps.Count == 0) return;
             _drag = new() { Item = item, Text = _box.Text, Gaps = gaps };

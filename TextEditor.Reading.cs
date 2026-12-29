@@ -15,7 +15,29 @@ internal sealed partial class TextEditor
     public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
     public bool Typing => ContainsFocus && (_edits && !_box.ReadOnly || Finding);      // the keys are text
 
-    private void Lock() => _box.ReadOnly = _doc == null || !_edits || _storing;
+    // Work with the file that is under way, one at a time. Converting and storing files lock the text they are for: the change that comes last was made for the
+    // text as it is. A renaming lets the typing go on.
+    private enum Work { Converting, Storing, Moving }
+    private sealed record Job(Work What, TextDocument? Of);
+    private Job? _job;
+
+    private bool Busy => _job != null;
+    private bool Locked => _job is { What: not Work.Moving, Of: { } of } && of == _doc;      // (another text opened meanwhile is not)
+
+    private Job Begin(Work what, TextDocument? of)
+    {
+        _job = new(what, of);
+        if (Locked) Lock();
+        return _job;
+    }
+
+    private void End(Job job)
+    {
+        if (_job == job) _job = null;      // (else a later renaming goes on)
+        if (!IsDisposed && !_loading) Lock();
+    }
+
+    private void Lock() => _box.ReadOnly = _doc == null || !_edits || Locked;
 
     // Edits the text and takes the keys. A selection stays, with the bar over it. The cursor stays where it was (out of sight: it goes to what is seen), or goes `toEnd`. A text that cannot be edited only takes the keys.
     public void BeginEdit(bool toEnd = false)
@@ -32,7 +54,7 @@ internal sealed partial class TextEditor
     // Back to reading; what was typed is saved and accepted: nothing is marked and nothing left to discard.
     public void EndEditing()
     {
-        if (!_edits || _converting || _storing) return;
+        if (!_edits || Locked) return;
         _box.Focus();      // (first: the replacing row goes)
         _edits = false;
         if (!_loading) Lock();

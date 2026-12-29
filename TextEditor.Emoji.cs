@@ -21,7 +21,7 @@ internal sealed partial class TextEditor
 
     private int WordsBehind(int at)
     {
-        int n = LineAt(_lines, at);
+        int n = MarkdownStyle.LineAt(_lines, at);
         // (marks seen before the emoji, on the cursor's line, take the bullet's place)
         return _lines[n] is { Sign: { } sign } l && l.Start + sign.Start == at && (n != _revealed || sign.Start == MarkdownStyle.Item.Match(l.Text).Length) ? l.Start + sign.End : -1;
     }

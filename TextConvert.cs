@@ -16,13 +16,8 @@ internal static class TextConvert
     private static int Tables(string text) => MarkdownStyle.Of(text).Count(l => l is { Block: MdBlock.Table, Depth: 3 });
 
     // "notes.txt" -> "notes.md", or "notes (2).md" …
-    public static string FreeName(string name, Func<string, bool> taken)
-    {
-        var stem = Path.GetFileNameWithoutExtension(name);
-        var free = stem + ".md";
-        for (int i = 2; taken(free); i++) free = $"{stem} ({i}).md";
-        return free;
-    }
+    public static string FreeName(string name, Func<string, bool> taken) =>
+        Transfer.FreeName(Path.GetFileNameWithoutExtension(name), true, stem => taken(stem + ".md"), first: true) + ".md";
 
     // Where `path` would go.
     public static string Target(string path)

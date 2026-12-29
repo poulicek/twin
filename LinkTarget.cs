@@ -16,12 +16,12 @@ internal static class LinkTarget
     {
         var a = address.Trim();
         if (a.Length == 0 || a[0] == '#') return (LinkKind.None, "");
+        if (OnlinePath.Is(a)) return OnlinePath.Parse(Uri.UnescapeDataString(a)) is { } o ? (LinkKind.File, o) : (LinkKind.None, "");
         if (Scheme.Match(a) is { Success: true } s)
             switch (s.Groups[1].Value.ToLowerInvariant())
             {
                 case "http" or "https" or "mailto" or "tel": return (LinkKind.Web, a);
                 case "file": return Uri.TryCreate(a, UriKind.Absolute, out var u) && u.LocalPath.Length > 0 ? (LinkKind.File, u.LocalPath) : (LinkKind.None, "");
-                case "onedrive" or "gdrive": return OnlinePath.Parse(Uri.UnescapeDataString(a)) is { } o ? (LinkKind.File, o) : (LinkKind.None, "");
                 default: return (LinkKind.Other, a);
             }
         int cut = a.IndexOfAny(['#', '?']);

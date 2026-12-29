@@ -86,13 +86,13 @@ internal sealed partial class TextEditor
     {
         using var menu = new NativeMenu();
         AddSelectBranch(menu);
-        var (x, y, _) = Marked(_lines[LineAt(_lines, _box.SelectionStart)]);
+        var (x, y, _) = Marked(_lines[MarkdownStyle.LineAt(_lines, _box.SelectionStart)]);
         menu.Show(FindForm()?.Handle ?? Handle, _box.PointToScreen(new Point(x - Zoomed(10), y + Zoomed(12))));
     }
 
     private void AddSelectBranch(NativeMenu menu, Bitmap? icon = null)
     {
-        if (MarkdownFolds.Nested(Lines(), LineAt(Lines(), _box.SelectionStart))) menu.Add("Select with sub-items", SelectBranch, icon: icon);
+        if (MarkdownFolds.Nested(Lines(), MarkdownStyle.LineAt(Lines(), _box.SelectionStart))) menu.Add("Select with sub-items", SelectBranch, icon: icon);
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)
@@ -104,7 +104,7 @@ internal sealed partial class TextEditor
         int now = -1;
         if (InStep && _box.Focused && (Edits || _clicked) && _lines.Count > 0)
         {
-            int n = LineAt(_lines, _box.SelectionStart);
+            int n = MarkdownStyle.LineAt(_lines, _box.SelectionStart);
             for (now = n; now >= 0 && !_lines[now].IsItem;) now--;
             if (now >= 0 && MarkdownFolds.End(_lines, now) < n) now = -1;
         }
@@ -135,7 +135,7 @@ internal sealed partial class TextEditor
         if (_loading || _lines.Count == 0 || MarkdownFolds.Levels(Lines()) < 2) return;
         int at = _box.SelectionStart, y = _box.PlaceOf(at).Y;
         if (y < 0 || y >= _box.ClientSize.Height) at = _box.InSight().From;
-        int keep = LineAt(_lines, at);
+        int keep = MarkdownStyle.LineAt(_lines, at);
         Glide(f => f.Level(level >= MarkdownFolds.Levels(_lines) ? 0 : level), keep);
     }
 
@@ -154,8 +154,8 @@ internal sealed partial class TextEditor
         AtOnce(() =>
         {
             _view.Fold(change);
-            int hidden = LineAt(_lines, _box.SelectionStart);
-            if (!Hidden(hidden) && _box.SelectionLength > 0) hidden = LineAt(_lines, _box.SelectionStart + _box.SelectionLength);
+            int hidden = MarkdownStyle.LineAt(_lines, _box.SelectionStart);
+            if (!Hidden(hidden) && _box.SelectionLength > 0) hidden = MarkdownStyle.LineAt(_lines, _box.SelectionStart + _box.SelectionLength);
             if (Hidden(hidden)) During(Own.Making, () => _box.Select(_at = EndOf(_view.At(hidden)), 0));
             Restyle();
         }, Anew.Columns | Anew.Rules, Keep.Line, keep);      // (columns: of tables that came back)
@@ -169,11 +169,11 @@ internal sealed partial class TextEditor
     private int OutOfHidden(int at, bool forward)
     {
         var lines = Lines();
-        return !_view.AnyHidden || _view.Out(LineAt(lines, at), forward) is not var (n, begin) ? at : begin ? MarkdownKeys.Place(_box.Text, lines, lines[n].Start) : EndOf(n);
+        return !_view.AnyHidden || _view.Out(MarkdownStyle.LineAt(lines, at), forward) is not var (n, begin) ? at : begin ? MarkdownKeys.Place(_box.Text, lines, lines[n].Start) : EndOf(n);
     }
 
     // What a change, an undo or the search went to is seen.
-    private bool ShowPlace(int at) => Lines() is var lines && _view.AnyHidden && _view.Show(LineAt(lines, at));
+    private bool ShowPlace(int at) => Lines() is var lines && _view.AnyHidden && _view.Show(MarkdownStyle.LineAt(lines, at));
 
     // Keys beside folded lines: Enter behind a folded item makes the next one of its level, and what would delete into the folded lines unfolds them first.
     private bool FoldKey(Keys key)
@@ -188,7 +188,7 @@ internal sealed partial class TextEditor
             if (!ClearCells()) Make(new(at, length, "", at, 0));
             return true;
         }
-        int n = LineAt(Lines(), at);
+        int n = MarkdownStyle.LineAt(Lines(), at);
         var l = _lines[n];
         if (at == EndOf(n) && Hidden(n + 1))
         {
@@ -213,7 +213,7 @@ internal sealed partial class TextEditor
     private void AddFolding(NativeMenu m)
     {
         if (_loading || _view.Filtered) return;
-        int n = LineAt(Lines(), _box.SelectionStart);
+        int n = MarkdownStyle.LineAt(Lines(), _box.SelectionStart);
         bool some = false;
         for (int i = 0; i < _lines.Count && !some; i++) some = _view.CanFold(i);
         if (!some) return;
@@ -233,7 +233,7 @@ internal sealed partial class TextEditor
     internal void SelectBranch()
     {
         var lines = Lines();
-        int n = LineAt(lines, _box.SelectionStart), last = MarkdownFolds.End(lines, n);
+        int n = MarkdownStyle.LineAt(lines, _box.SelectionStart), last = MarkdownFolds.End(lines, n);
         // (seen to its end: a selection that ends in hidden lines the box would widen over the bullet of the next item)
         if (!_view.Filtered && Hidden(last)) Fold(f => f.Show(last), n);
         _box.Select(lines[n].Start, Math.Min(EndOf(last) + 1, _box.TextLength) - lines[n].Start);

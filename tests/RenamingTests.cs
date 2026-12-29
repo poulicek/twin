@@ -18,7 +18,7 @@ public sealed class RenamingTests
     private void Make(params string[] files) { foreach (var f in files) { var p = Path.Combine(_dir, f); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, f); } }
     private string Show() => string.Join(" ", Directory.GetFiles(_dir, "*", SearchOption.AllDirectories).Select(f => f[(_dir.Length + 1)..] + "=" + File.ReadAllText(f)).OrderBy(x => x, StringComparer.Ordinal));
     private List<Renaming.Item> Items(params (string Path, string New)[] items) => items.Select(i => new Renaming.Item(Path.Combine(_dir, i.Path), Directory.Exists(Path.Combine(_dir, i.Path)), i.New)).ToList();
-    private void Run(params (string, string)[] items) { var l = Items(items); Assert.IsNull(Renaming.Problem(l)); Renaming.Run(l); }
+    private void Run(params (string, string)[] items) { var l = Items(items); Assert.IsNull(Renaming.Problem(l)); PlaceOperations.RenameMany(new DiskPlace(), l); }
 
     [TestMethod]
     public void NamesCanMoveUp() { Make("1", "2", "3"); Run(("1", "2"), ("2", "3"), ("3", "4")); Assert.AreEqual("2=1 3=2 4=3", Show()); }

@@ -12,7 +12,7 @@ public class ClickRulesTests
     private static PaneList List() { var l = new PaneList(); l.Show(new() { Up(), F("a.txt"), D("d"), F("b.txt") }, null); return l; }
     private static string Marks(PaneList l) => string.Concat(l.Items.Select(e => e.Sel ? "x" : "."));
 
-    [TestMethod] public void A_plain_click_on_a_file_or_folder_is_a_drag_candidate_everywhere_but_in_an_archive()
+    [TestMethod] public void A_plain_click_on_a_file_or_folder_is_a_drag_candidate()
     {
         foreach (int i in new[] { 1, 2 })
         {

@@ -26,7 +26,6 @@ public class TextPdfTests
             File.WriteAllText(to, "old");
             TextPdf.Save("# Žluťoučký\n\ntext", "poznámky", to);
             Assert.AreEqual("%PDF-", Encoding.ASCII.GetString(File.ReadAllBytes(to), 0, 5));
-            if (Environment.GetEnvironmentVariable("TWIN_PDF_SAMPLE") is { } sample) TextPdf.Save(File.ReadAllText(sample).Replace("\r\n", "\n"), "sample", sample + ".pdf");
         }
         finally { Directory.Delete(dir, true); }
     }

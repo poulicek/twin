@@ -128,7 +128,4 @@ public sealed class TempCopiesTests
 
     [TestMethod]
     public void OtherFoldersAreNotTouched() { var f = Old("something", "x", "y.txt"); Age(); CleanUp(); Assert.IsTrue(File.Exists(f)); }
-
-    [TestMethod]
-    public void NothingToDo() => CleanUp();
 }

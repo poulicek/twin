@@ -50,11 +50,7 @@ internal sealed partial class MainForm
         if (k == Keys.Escape && (keyData & (Keys.Control | Keys.Alt | Keys.Shift)) == 0 && OnlineServices.All.Any(s => s.CancelSignIn())) return true;      // waiting for the sign-in page: give up
         bool ctrl = (keyData & Keys.Control) != 0, shift = (keyData & Keys.Shift) != 0, alt = (keyData & Keys.Alt) != 0;
         // while the Ctrl card is up: Ctrl+arrows move its highlight, Ctrl+Enter runs the highlighted action
-        if (_hint.Visible && ctrl && !shift && !alt)
-        {
-            if (k is Keys.Up or Keys.Down or Keys.Left or Keys.Right) { _hint.Pick(k); return true; }
-            if (k == Keys.Enter && _hint.RunSelected()) return true;
-        }
+        if (HintKey(keyData)) return true;
         if (ctrl && k != Keys.ControlKey) { _hintBlocked = true; _hint.Visible = false; }     // a real shortcut: the hint card has done its job
 
         if (k >= Keys.D0 && k <= Keys.D9)

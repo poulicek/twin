@@ -36,6 +36,18 @@ internal static class MarkdownStyle
 {
     public static int LineIndex(string text, int at) => text.AsSpan(0, at).Count('\n');
 
+    // The line a place of the text is in: the last one that starts at or before it (0 when there are none).
+    public static int LineAt(IReadOnlyList<MdLine> lines, int at)
+    {
+        int low = 0, high = lines.Count - 1;
+        while (low < high)
+        {
+            int middle = (low + high + 1) / 2;
+            if (lines[middle].Start <= at) low = middle; else high = middle - 1;
+        }
+        return low;
+    }
+
     public static int Offset(string[] lines, int i) { int at = 0; for (int k = 0; k < i; k++) at += lines[k].Length + 1; return at; }
 
     public static bool IsCode(MdBlock b) => b is MdBlock.Code or MdBlock.Fence or MdBlock.Comment;

@@ -34,11 +34,10 @@ internal sealed class EditSession
         IReadOnlyList<string> FilePatterns,
         Func<DateTime>? Now = null);
 
-    // The address typed in an archive (a folder shows it as the search box instead): a path to go to, a OneDrive link, or text to search for.
+    // The address typed in an archive (a folder shows it as the search box instead): a path to go to or a OneDrive link.
     public sealed record AddressContext(
         string Path,
-        Func<string, (string Dir, string? Focus)?> Resolve,      // ~, shell:downloads, %ENV%, relative to the open place ... (Places.Resolve)
-        bool CanSearch);                                         // anything that is not a path searches, where the place can be searched
+        Func<string, (string Dir, string? Focus)?> Resolve);      // ~, shell:downloads, %ENV%, relative to the open place ... (Places.Resolve)
 
     // What Enter comes to. `Remember` = a name with variables was used: the panel passes it on.
     public abstract record Outcome { public (string Pattern, bool Folder)? Remember { get; init; } }
@@ -48,7 +47,6 @@ internal sealed class EditSession
     public sealed record RenameOne(Entry Item, string NewName) : Outcome;
     public sealed record GoTo(string Dir, string? Focus) : Outcome;           // navigate there, the cursor on Focus
     public sealed record OpenLink(string Link) : Outcome;                    // a OneDrive sharing link
-    public sealed record Search(string Text) : Outcome;
     public sealed record RenameMany(IReadOnlyList<Entry> Items, List<string> Names, List<Renaming.Item> Plan) : Outcome;
 
     public sealed record Preview(string Old, string New, bool Bad);
@@ -246,12 +244,8 @@ internal sealed class EditSession
 
     private string UniqueName(string name)
     {
-        string stem = Path.GetFileNameWithoutExtension(name), ext = Path.GetExtension(name);
-        string n = name;
-        var listed = _ctx!.Online ? _ctx.Listed() : null;
-        bool Taken(string x) => listed != null ? listed.Contains(x) : _ctx.OnDisk(x);
-        for (int i = 2; Taken(n); i++) n = $"{stem} ({i}){ext}";
-        return n;
+        Func<string, bool> taken = _ctx!.Online ? _ctx.Listed().Contains : _ctx.OnDisk;
+        return Transfer.FreeName(name, false, taken, first: true);
     }
 
     // The type a file pattern makes: the one of its ending, else the file type picked, else the first one.
@@ -403,14 +397,12 @@ internal sealed class EditSession
 
     // ---- an address ----
 
-    // like a browser's address bar: a path goes there, anything else is a search in the folder that was shown
     private Outcome CommitAddress()
     {
         var text = _text.Trim();
         if (OnlinePath.IsLink(text)) return new OpenLink(text.Trim('"'));
         if (_addr!.Resolve(text) is { } r) return new GoTo(r.Dir, r.Focus);
-        if (AddressText.IsPath(text) || !_addr.CanSearch) return new Refused("Path not found: " + text);
-        return new Search(text);
+        return new Refused("Path not found: " + text);
     }
 
     // ---- both ----

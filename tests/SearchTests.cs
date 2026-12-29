@@ -141,23 +141,13 @@ public sealed class SearchTests
     public void MissingFolderIsAnError() => Assert.IsNotNull(Run(new SearchQuery(Path.Combine(_dir, "nope"), "a")).Search.Error);
 
     [TestMethod]
-    public void AStoppedSearchEnds()
-    {
-        Files(Enumerable.Range(0, 50).Select(i => $"f{i}.txt").ToArray());
-        var s = Search.Start(new SearchQuery(_dir, "f"), true); s.Stop();
-        var l = new List<Entry>(); var end = DateTime.UtcNow.AddSeconds(10);
-        while (s.Running && DateTime.UtcNow < end) { s.Take(l); Thread.Sleep(2); }
-        Assert.IsFalse(s.Running); Assert.IsNull(s.Error);
-    }
-
-    [TestMethod]
     public void AStoppedSearchEndsWithoutAHit()      // typing starts a new search at every pause; the old ones must not go on reading the disk
     {
         var s = Search.Start(new SearchQuery(Environment.GetFolderPath(Environment.SpecialFolder.Windows), Guid.NewGuid().ToString()), true);
         Thread.Sleep(100); s.Stop();
         var l = new List<Entry>(); var end = DateTime.UtcNow.AddMilliseconds(1000);
         while (s.Running && DateTime.UtcNow < end) { s.Take(l); Thread.Sleep(2); }
-        Assert.IsFalse(s.Running);
+        Assert.IsFalse(s.Running); Assert.IsNull(s.Error);
     }
 
     // ---- OneDrive (recorded answers) ----

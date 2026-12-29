@@ -59,7 +59,7 @@ internal sealed partial class TextEditor
         if (click is { } p && HrefAt(p) is var (line, href, _)) link = (line, href);
         else if (click == null)
         {
-            int n = LineAt(Lines(), _box.SelectionStart);
+            int n = MarkdownStyle.LineAt(Lines(), _box.SelectionStart);
             var l = _lines[n];
             int at = _box.SelectionStart - l.Start;
             foreach (var h in l.Hrefs) if (at >= h.Start && at <= h.End) link = (n, h);

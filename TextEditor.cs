@@ -20,7 +20,7 @@ internal sealed partial class TextEditor : Control
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
     private TextDraft? _draft;                              // the text shown has no file yet
-    private bool _loading, _wantEnd, _wentLeft, _keyed, _converting, _moving, _undoing;
+    private bool _loading, _wantEnd, _wentLeft, _keyed, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
 
@@ -34,6 +34,7 @@ internal sealed partial class TextEditor : Control
 
     public TextEditor()
     {
+        (_views, _missing, _pluses, _ruled) = (new(_box), new(_box), new(_box), new(_box));
         _box.TextChanged += (_, _) => Typed();
         _box.SelectionChanged += (_, _) => CursorMoved();
         _box.MouseMove += (_, e) => { if (e.Button == MouseButtons.Left) DragParagraphsTo(e.Y + _box.Top); };
@@ -297,7 +298,7 @@ internal sealed partial class TextEditor : Control
     // The text as it was when opened, and back to reading; one step, which Ctrl+Z takes back once it is edited again.
     public void Discard()
     {
-        if (_doc == null || !CanDiscard) return;
+        if (_doc == null || !CanDiscard || Locked) return;
         ClearFilter();
         int at = _box.SelectionStart;
         AtOnce(() =>
@@ -315,19 +316,19 @@ internal sealed partial class TextEditor : Control
     // unless a save of it is still under way after it was left. Throws what `move` throws.
     public async Task Rename(string from, string to, Action move)
     {
-        if (_converting) throw new IOException("The file is being converted");
-        if (_storing) throw new IOException("Files are being attached to it");
+        if (_job?.What == Work.Converting) throw new IOException("The file is being converted");
+        if (_job?.What == Work.Storing) throw new IOException("Files are being attached to it");
         var doc = _path == from ? _doc : null;
         void Go() { if (doc != null) doc.Move(TextStores.For(to), move); else move(); }
         if (OnlinePath.Is(from))
         {
-            _moving = true;
+            var job = Begin(Work.Moving, doc);
             try
             {
                 // with its text shown, the last save and closing Twin wait for it
                 await (doc != null ? Saves.Run(from, doc, Go) : Saves.After(from).ContinueWith(_ => Go(), TaskScheduler.Default));
             }
-            finally { _moving = false; }
+            finally { End(job); }
         }
         else
         {

@@ -24,7 +24,7 @@ internal static class MarkdownEdit
         int indent = added[0].Length - added[0].TrimStart().Length;
         if (added.Any(a => a.Length - a.TrimStart().Length < indent)) return null;
         var lines = MarkdownStyle.Of(text);
-        int n = lines.FindLastIndex(l => l.Start <= at);
+        int n = MarkdownStyle.LineAt(lines, at);
         while (n > 0 && lines[n].Block == MdBlock.Continuation) n--;
         if (n < 0 || !lines[n].IsItem) return null;
         var on = lines[n];
@@ -529,7 +529,7 @@ internal static class MarkdownEdit
     // A cursor inside the unseen beginning of a list line goes to its text, or, coming from there (going left), to the end of the line before.
     public static int Snap(List<MdLine> lines, int caret, int from)
     {
-        var l = lines.FindLast(x => x.Start <= caret)!;
+        var l = lines[MarkdownStyle.LineAt(lines, caret)];
         if (l.Block == MdBlock.Table && l.Depth == 2) return caret;      // (the table's business)
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;

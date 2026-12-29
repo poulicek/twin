@@ -49,9 +49,8 @@ internal sealed partial class TextEditor
     // A text file gets its first Markdown: it is made a Markdown file, then changed.
     private async Task Convert(MdChange change)
     {
-        if (_converting || _moving || _doc is not { } doc) return;
-        _converting = true;
-        _box.ReadOnly = true;      // (what was typed now would stay in the old text)
+        if (Busy || _doc is not { } doc) return;
+        var job = Begin(Work.Converting, doc);
         try
         {
             // (a new text without a file is asked about under the name its title gives it)
@@ -78,17 +77,13 @@ internal sealed partial class TextEditor
             if (made == null) { Say(why); return; }
             (_doc, _path) = (made, to);
             ChangesFromHere();      // (the file made starts from the text as it is now)
-            Lock();
+            Lock();      // (the file made is not locked)
             Converted?.Invoke(path, to);
             _box.Focus();
             Make(change);      // (the box was locked: its text is the one the change was made for)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OnlineException) { Say("Not converted: " + ex.Message); }
-        finally
-        {
-            _converting = false;
-            if (doc == _doc) Lock();      // (not converted: the same text goes on)
-        }
+        finally { End(job); }      // (not converted: the same text goes on)
     }
 
     // Nothing of what is replaced on the way is seen selected, and the places of the change are not taken for places of the cursor (which would be moved
@@ -100,7 +95,7 @@ internal sealed partial class TextEditor
         if (c.Text.Contains('\n') || _box.Text.AsSpan(c.Start, c.Length).Contains('\n'))
         {
             int y = _box.PlaceOf(c.Start).Y;
-            foreach (var plus in _pluses) if (plus.Bottom > y) plus.Visible = false;
+            foreach (var plus in _pluses.All) if (plus.Bottom > y) plus.Visible = false;
         }
         _box.Unseen(() =>
         {
@@ -239,7 +234,7 @@ internal sealed partial class TextEditor
     {
         if (_box.SelectionLength > 0) return false;
         var lines = Lines();
-        int n = LineAt(lines, _box.SelectionStart) + 1;
+        int n = MarkdownStyle.LineAt(lines, _box.SelectionStart) + 1;
         while (n < lines.Count && Hidden(n)) n++;
         if (n >= lines.Count || !lines[n].IsItem) return false;
         _box.Select(lines[n].Start + MarkdownLayout.WordsAt(lines[n]), 0);
@@ -247,7 +242,7 @@ internal sealed partial class TextEditor
         return true;
     }
 
-    private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[LineAt(lines, _box.SelectionStart)] is { InTable: true };
+    private bool InTable() => Lines() is var lines && lines.Count > 0 && lines[MarkdownStyle.LineAt(lines, _box.SelectionStart)] is { InTable: true };
 
     private bool Plain => Writable && _box.SelectionLength == 0;
     private static bool AltGr => (GetAsyncKeyState((int)Keys.RMenu) & 0x8000) != 0;

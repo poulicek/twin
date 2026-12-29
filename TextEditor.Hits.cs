@@ -44,7 +44,7 @@ internal sealed partial class TextEditor
     // Where a place is seen: what is under a folded item is marked at the item.
     private int Shows(int at, List<MdLine> lines)
     {
-        int n = LineAt(lines, at);
+        int n = MarkdownStyle.LineAt(lines, at);
         return Hidden(n) ? lines[Math.Max(0, _view.At(n))].Start : at;
     }
 
@@ -107,7 +107,7 @@ internal sealed partial class TextEditor
     // In a table hidden marks keep their room and are painted in the colour of the paper: on another colour they would be seen.
     private bool PaintedOut(List<MdLine> lines, int at, int length)
     {
-        int n = LineAt(lines, at); var l = lines[n];
+        int n = MarkdownStyle.LineAt(lines, at); var l = lines[n];
         return l.InTable && n != _revealed && l.Runs.Any(r => (r.Look & MdLook.Mark) != 0 && l.Start + r.Start < at + length && at < l.Start + r.Start + r.Length);
     }
 

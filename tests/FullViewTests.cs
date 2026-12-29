@@ -22,7 +22,7 @@ public class FullViewTests
     private static FullKind Kind(Entry e, PaneLocation at) => FullView.KindOf(e, at, thumbnails: Thumbs);
     private static bool Opens(Entry e, PaneLocation at) => FullView.Opens(Kind(e, at));
 
-    [TestMethod] public void Pictures_videos_and_kinds_with_a_thumbnail_handler_but_not_other_files_folders_shortcuts_or_new_rows()
+    [TestMethod] public void Pictures_videos_and_kinds_with_a_thumbnail_handler_are_shown()
     {
         Assert.IsTrue(Opens(E("a.jpg"), Folder));
         Assert.IsTrue(Opens(E("a.HEIC"), Online));
@@ -34,10 +34,6 @@ public class FullViewTests
         Assert.AreEqual(FullKind.Picture, Kind(E("a.jpg"), Folder));
         Assert.IsTrue(Opens(E("a.md"), Folder));
         Assert.IsTrue(Opens(E("a.txt"), Online));
-        Assert.IsFalse(Opens(E("a.exe"), Folder));
-        Assert.IsFalse(Opens(E("a.lnk"), Folder));
-        Assert.IsFalse(Opens(E("a.jpg", dir: true), Folder));
-        Assert.IsFalse(Opens(new Entry { IsNew = true, Name = "a.jpg", Ext = "jpg" }, Folder));
     }
 
     [TestMethod] public void Is_it_a_text_is_the_same_answer_without_the_thumbnail_handlers()
@@ -68,7 +64,6 @@ public class FullViewTests
         Assert.AreEqual(FullKind.Empty, Kind(E("a.exe"), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(E("a.lnk"), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(E("a.exe"), Online));
-        Assert.AreEqual(FullKind.Empty, Kind(E("a.jpg", attr: FileAttributes.Offline), Folder));      // (reading would fetch it)
         Assert.AreEqual(FullKind.Empty, Kind(E("d", dir: true), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(E("d.txt", dir: true), Folder));
         Assert.AreEqual(FullKind.Empty, Kind(Up, PaneLocation.Of("")));

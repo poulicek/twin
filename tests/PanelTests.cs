@@ -392,7 +392,7 @@ public class DiskTests
         foreach (int what in new[] { Native.FO_COPY, Native.FO_MOVE, Native.FO_DELETE }) Assert.ThrowsExactly<IOException>(() => Native.FileOp(0, what, new[] { _dir + @"\note", odd }, _dir + @"\x", recycle: what == Native.FO_DELETE));
         Assert.ThrowsExactly<IOException>(() => Native.FileOp(0, Native.FO_COPY, new[] { _dir + @"\note" }, Native.Exact(_dir + @"\d.")));
         Assert.AreEqual(0, ShellItems.Bind(new[] { odd }, ShellItems.Data, new Guid("0000010E-0000-0000-C000-000000000046")));
-        Renaming.Run(new[] { new Renaming.Item(odd, false, "fine") }); Assert.AreEqual("odd", File.ReadAllText(_dir + @"\fine")); Assert.AreEqual("good", File.ReadAllText(_dir + @"\note"));
+        PlaceOperations.Rename(new DiskPlace(), odd, false, "fine"); Assert.AreEqual("odd", File.ReadAllText(_dir + @"\fine")); Assert.AreEqual("good", File.ReadAllText(_dir + @"\note"));
         File.Move(_dir + @"\fine", odd); Assert.IsTrue(Native.FileOp(0, Native.FO_DELETE, new[] { odd }, null)); CollectionAssert.AreEqual(new[] { "note" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray());
     }
 

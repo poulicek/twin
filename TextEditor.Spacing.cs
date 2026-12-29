@@ -7,7 +7,7 @@ internal sealed partial class TextEditor
 {
     private int[] _spaced = [];
     private bool _respacing;
-    private readonly List<PlusMark> _pluses = new();
+    private readonly MarkPool<PlusMark> _pluses;
     private readonly List<(Rectangle At, int Item)> _plusAt = new();      // where they are, in the box
 
     private int Space(int line) => line < _spaced.Length ? _spaced[line] : 0;
@@ -30,22 +30,20 @@ internal sealed partial class TextEditor
             }
         for (int i = 0; i < _plusAt.Count; i++)
         {
-            if (i == _pluses.Count) { var made = new PlusMark { Enabled = false, Visible = false }; _pluses.Add(made); _box.Controls.Add(made); }
-            var mark = _pluses[i];
+            var mark = _pluses.At(i);
             if (mark.Bounds != _plusAt[i].At) { mark.Bounds = _plusAt[i].At; mark.Invalidate(); }
             mark.Visible = true;
         }
-        for (int i = _plusAt.Count; i < _pluses.Count; i++) if (_pluses[i].Visible) _pluses[i].Visible = false;
+        _pluses.HideFrom(_plusAt.Count);
     }
 
     private bool Plused => Edits && !_view.Filtered && InStep;
 
     private Rectangle PlusPlace(MarkdownSpacing.Plus plus)
     {
-        int size = Zoomed(ButtonSize), next = plus.Under + 1;
-        while (next < _lines.Count && Hidden(next)) next++;
+        int size = Zoomed(ButtonSize);
         // (in the room at the end of the list, right above the next line)
-        int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - size / 2;
+        int middle = TopOf(_view.Next(plus.Under + 1)) - size / 2;
         return new(Marked(_lines[plus.Item]).X - size / 2, middle - size / 2, size, size);
     }
 
@@ -59,7 +57,7 @@ internal sealed partial class TextEditor
     // (the box has the mouse: it says which one is under it)
     private void HoverPlus(Point p)
     {
-        foreach (var mark in _pluses) mark.Hot = mark.Visible && mark.Bounds.Contains(p);
+        foreach (var mark in _pluses.All) mark.Hot = mark.Visible && mark.Bounds.Contains(p);
     }
 
     // A click on a "+": the next item of that level, the cursor where its words begin.

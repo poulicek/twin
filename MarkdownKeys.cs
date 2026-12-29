@@ -55,7 +55,7 @@ internal static class MarkdownKeys
     public static bool OnItem(string text, int start, int length)
     {
         var lines = MarkdownStyle.Of(text);
-        int a = lines.FindLastIndex(l => l.Start <= start), b = lines.FindLastIndex(l => l.Start <= start + Math.Max(0, length - 1));
+        int a = MarkdownStyle.LineAt(lines, start), b = MarkdownStyle.LineAt(lines, start + Math.Max(0, length - 1));
         return lines.Skip(a).Take(b - a + 1).Any(l => l.OfItem);
     }
 }

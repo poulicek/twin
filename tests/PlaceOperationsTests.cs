@@ -3,61 +3,11 @@ using Twin;
 
 namespace Twin.Tests;
 
-// Making and renaming items through a place: the rules are the same whatever is behind it. The in-memory place stands for a folder
-// that compares names without regard to case; the disk place runs on a temporary folder; the online place on a fake service.
+// Making and renaming items through a place: the rules are the same whatever is behind it. The disk place runs on a
+// temporary folder, the online place on a fake service. Several renames at once: RenamingTests.
 [TestClass]
 public sealed class PlaceOperationsTests
 {
-    private sealed class MemoryPlace : IPlace
-    {
-        public readonly Dictionary<string, string> Items = new(StringComparer.OrdinalIgnoreCase);      // name -> "dir" or "file"
-        public string? FailOn;      // a rename of this name fails
-        public string? Problem(string name) => name.IndexOfAny(new[] { '\\', '/' }) >= 0 ? "Invalid characters in name" : null;
-        public bool Taken(string folder, string name) => Items.ContainsKey(name);
-        public bool IsFile(string folder, string name) => Items.TryGetValue(name, out var k) && k == "file";
-        public void MakeFolder(string folder, string name) => Items[name] = "dir";
-        public void MakeFile(string folder, string name, Action<string> make, bool parents) { make(name); Items[name] = "file"; }
-        public void Rename(string path, bool isDir, string newName) { var old = Path.GetFileName(path); if (old == FailOn) throw new IOException("in use"); var k = Items[old]; Items.Remove(old); Items[newName] = k; }
-        public void Move(string from, string to, bool isDir) => Rename(from, isDir, Path.GetFileName(to));
-    }
-
-    [TestMethod]
-    public void ANewFolderOrFileIsMade()
-    {
-        var p = new MemoryPlace();
-        Assert.IsNull(PlaceOperations.Make(p, "f", "dir", true));
-        string? wrote = null;
-        Assert.IsNull(PlaceOperations.Make(p, "f", "a.txt", false, n => wrote = n));
-        Assert.AreEqual("dir", p.Items["dir"]); Assert.AreEqual("file", p.Items["a.txt"]); Assert.AreEqual("a.txt", wrote);
-    }
-
-    [TestMethod]
-    public void ATakenNameIsRefusedWhateverTheCaseAndNothingIsChanged()
-    {
-        var p = new MemoryPlace(); p.Items["Notes"] = "file";
-        var r = PlaceOperations.Make(p, "f", "notes", true);
-        Assert.IsNotNull(r); Assert.IsTrue(r!.Value.Taken); Assert.AreEqual("Already exists: notes", r.Value.Message);
-        Assert.AreEqual("file", p.Items["Notes"]); Assert.AreEqual(1, p.Items.Count);
-    }
-
-    [TestMethod]
-    public void InvalidCharactersAreRefusedBeforeTheNameIsLookedUp()
-    {
-        var p = new MemoryPlace(); p.Items["a\\b"] = "file";
-        var r = PlaceOperations.Vet(p, "f", "a\\b");
-        Assert.AreEqual("Invalid characters in name", r!.Value.Message); Assert.IsFalse(r.Value.Taken);
-    }
-
-    [TestMethod]
-    public void AllOrNoneForSeveralRenames()
-    {
-        var p = new MemoryPlace(); p.Items["a"] = "file"; p.Items["b"] = "file"; p.Items["c"] = "file"; p.FailOn = "c";
-        var plan = new List<Renaming.Item> { new(@"x\a", false, "a2"), new(@"x\b", false, "b2"), new(@"x\c", false, "c2") };
-        var ex = Assert.ThrowsExactly<IOException>(() => PlaceOperations.RenameMany(p, plan));
-        StringAssert.Contains(ex.Message, "Nothing was renamed");
-        CollectionAssert.AreEquivalent(new[] { "a", "b", "c" }, p.Items.Keys.ToList());
-    }
-
     // ---- the disk ----
     private string _dir = "";
     [TestInitialize] public void MakeFolder() { _dir = TestFiles.NewDir(); }
@@ -79,7 +29,7 @@ public sealed class PlaceOperationsTests
         File.WriteAllText(Path.Combine(_dir, "Note.txt"), "mine"); Directory.CreateDirectory(Path.Combine(_dir, "Dir"));
         var p = new DiskPlace();
         Assert.IsTrue(PlaceOperations.Make(p, _dir, "note.TXT", false, f => File.WriteAllText(f, "new"))!.Value.Taken);
-        Assert.IsTrue(PlaceOperations.Make(p, _dir, "dir", true)!.Value.Taken);
+        Assert.AreEqual(new PlaceOperations.Refusal("Already exists: dir", true), PlaceOperations.Make(p, _dir, "dir", true));
         Assert.IsTrue(PlaceOperations.Make(p, _dir, "Note.txt", true)!.Value.Taken);
         Assert.AreEqual("mine", File.ReadAllText(Path.Combine(_dir, "Note.txt")));
     }
@@ -101,18 +51,6 @@ public sealed class PlaceOperationsTests
         Assert.AreEqual("A.TXT", Directory.GetFiles(_dir).Select(Path.GetFileName).Single());
     }
 
-    [TestMethod]
-    public void OnDiskSeveralRenamesAreAllOrNoneAFileInUseUndoesThem()
-    {
-        File.WriteAllText(Path.Combine(_dir, "a"), "a"); File.WriteAllText(Path.Combine(_dir, "b"), "b");
-        var plan = new List<Renaming.Item> { new(Path.Combine(_dir, "a"), false, "a2"), new(Path.Combine(_dir, "b"), false, "b2") };
-        using (new FileStream(Path.Combine(_dir, "b"), FileMode.Open, FileAccess.Read, FileShare.None))
-            Assert.ThrowsExactly<IOException>(() => PlaceOperations.RenameMany(new DiskPlace(), plan));
-        CollectionAssert.AreEquivalent(new[] { "a", "b" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToList());
-        PlaceOperations.RenameMany(new DiskPlace(), plan);
-        CollectionAssert.AreEquivalent(new[] { "a2", "b2" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToList());
-    }
-
     // ---- online ----
     private sealed class FakeService : IOnlineWrites
     {
@@ -131,8 +69,8 @@ public sealed class PlaceOperationsTests
     [TestMethod]
     public void OnlineInvalidCharactersAndNamesTheListingHasAreRefused()
     {
-        var (p, s) = Online("Taken");
-        Assert.AreEqual("Invalid characters in name", PlaceOperations.Make(p, @"onedrive:\", @"a\b", true)!.Value.Message);
+        var (p, s) = Online("Taken", @"a\b");
+        Assert.AreEqual(new PlaceOperations.Refusal("Invalid characters in name", false), PlaceOperations.Make(p, @"onedrive:\", @"a\b", true));      // (said before the listing is asked)
         Assert.AreEqual("Invalid characters in name", PlaceOperations.Make(p, @"onedrive:\", "a:b", true)!.Value.Message);
         Assert.IsTrue(PlaceOperations.Make(p, @"onedrive:\", "taken", true)!.Value.Taken);
         Assert.AreEqual(0, s.Calls.Count);

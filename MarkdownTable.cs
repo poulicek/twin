@@ -162,7 +162,8 @@ internal static class MarkdownTable
     // A typed line becomes the first cell of a new table (the cursor at the end of the line, which is ordinary text).
     private static MdChange? Create(string text, int caret)
     {
-        var line = MarkdownStyle.Of(text).FindLast(l => l.Start <= caret)!;
+        var lines = MarkdownStyle.Of(text);
+        var line = lines[MarkdownStyle.LineAt(lines, caret)];
         if (line.Block is not (MdBlock.Text or MdBlock.Continuation) || line.Text.Trim().Length == 0 || line.Text.Contains('|') || caret != line.Start + line.Text.Length) return null;
         var g = new Grid(line.Start, line.Text.Length, new() { new() { line.Text.Trim(), "" } }, new() { "---", "---" }, 0, 1, 0, line.Text[..(line.Text.Length - line.Text.TrimStart().Length)]);
         return Write(text, g, 0, 1, 0);

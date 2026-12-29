@@ -74,4 +74,11 @@ public class MarkdownStyleTests
         Assert.AreEqual(("", "https://x.org/_a_/*b"), (Marks(l), With(l, MdLook.Link)));
         Assert.AreEqual(0, l.Runs.Count(r => r.Look == MdLook.Italic));
     }
+
+    [TestMethod] public void A_place_is_in_the_last_line_that_starts_before_it()
+    {
+        var lines = MarkdownStyle.Of("ab\n\ncd");
+        Assert.AreEqual("0 0 0 1 2 2 2", string.Join(" ", Enumerable.Range(0, 7).Select(at => MarkdownStyle.LineAt(lines, at))));
+        Assert.AreEqual(0, MarkdownStyle.LineAt([], 3));
+    }
 }

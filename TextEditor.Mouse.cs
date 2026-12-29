@@ -47,7 +47,7 @@ internal sealed partial class TextEditor
     private int LineOver(Point p)
     {
         if (!InStep || _lines.Count == 0 || !_box.ClientRectangle.Contains(p)) return -1;
-        int n = LineAt(_lines, _box.CharAt(p));
+        int n = MarkdownStyle.LineAt(_lines, _box.CharAt(p));
         while (Hidden(n) && n + 1 < _lines.Count) n++;      // (for the box the row begins with the hidden lines before it)
         return Hidden(n) ? -1 : n;
     }

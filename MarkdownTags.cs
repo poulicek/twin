@@ -36,13 +36,6 @@ internal static class MarkdownTags
         return (from, to);
     }
 
-    private static int LineAt(IReadOnlyList<MdLine> lines, int at)
-    {
-        int n = 0;
-        while (n + 1 < lines.Count && lines[n + 1].Start <= at) n++;
-        return n;
-    }
-
     // Whether a space stands before the tag with words (or another tag) before it, not just the line's marker or the cell's border.
     public static bool FollowsWords(MdLine l, MdTag t)
     {
@@ -57,7 +50,7 @@ internal static class MarkdownTags
     // at no place for a tag (not in a word that begins with "#", or something other than tags follows on the line or in the cell).
     public static (int Start, int Length, string Typed)? Typing(IReadOnlyList<MdLine> lines, int at)
     {
-        var l = lines[LineAt(lines, at)];
+        var l = lines[MarkdownStyle.LineAt(lines, at)];
         if (!Holds(l)) return null;
         int column = at - l.Start;
         var (from, to) = Cell(l, column);
@@ -82,7 +75,7 @@ internal static class MarkdownTags
     // The tags of the paragraph the one at `start` is in, that one too.
     private static IEnumerable<string> Used(IReadOnlyList<MdLine> lines, int start)
     {
-        int n = LineAt(lines, start), first = n, last = n;
+        int n = MarkdownStyle.LineAt(lines, start), first = n, last = n;
         var l = lines[n];
         var (from, to) = l.InTable ? Cell(l, start - l.Start) : (0, int.MaxValue);      // (a paragraph is more than its line)
         if (!l.InTable && l.OfItem)

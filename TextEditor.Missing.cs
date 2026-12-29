@@ -8,9 +8,9 @@ namespace Twin;
 internal sealed partial class TextEditor
 {
     private const int MarkRoom = 2;      // characters
-    private readonly List<MissingMark> _missing = new();
+    private readonly MarkPool<MissingMark> _missing;
 
-    internal IReadOnlyList<Rectangle> MissingShown => _missing.Where(m => m.Visible).Select(m => m.Bounds).ToList();
+    internal IReadOnlyList<Rectangle> MissingShown => _missing.All.Where(m => m.Visible).Select(m => m.Bounds).ToList();
 
     // Where its room begins, counted from the line's beginning.
     private static int MarkAt(MdHref h) => h.Words + h.WordsLength;
@@ -34,14 +34,13 @@ internal sealed partial class TextEditor
                     int size = Zoomed(12), room = to.Y == from.Y && to.X > from.X ? to.X - from.X : Zoomed(14);      // (else: the last one before a wrap)
                     int pad = l.InTable ? Zoomed(Pad + (l.Depth == 3 ? TableMargin : 0)) : 0;
                     int row = LetterRow(l.Block);
-                    if (used == _missing.Count) { var made = new MissingMark { Enabled = false, Visible = false }; _missing.Add(made); _box.Controls.Add(made); }
-                    var mark = _missing[used++];
+                    var mark = _missing.At(used++);
                     var place = new Rectangle(from.X + (room - size) / 2 + Px(1), from.Y + (Zoomed(row) - size) / 2 + pad, size, size);
                     if (mark.Bounds != place) mark.Bounds = place;
                     mark.Visible = true;
                 }
             }
-        for (int i = used; i < _missing.Count; i++) if (_missing[i].Visible) _missing[i].Visible = false;
+        _missing.HideFrom(used);
     }
 
     private sealed class MissingMark : Control

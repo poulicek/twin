@@ -18,7 +18,7 @@ internal sealed partial class TextEditor
         int picked = _box.SelectionStart, end = picked + _box.SelectionLength;
         var hits = _finds ? Hits(_seen) : null;
         int row = int.MinValue, baseline = 0;      // (chips often stand side by side)
-        for (int n = LineAt(_lines, from); n < _lines.Count && _lines[n].Start <= to; n++)
+        for (int n = MarkdownStyle.LineAt(_lines, from); n < _lines.Count && _lines[n].Start <= to; n++)
         {
             if (Hidden(n)) continue;
             var l = _lines[n];

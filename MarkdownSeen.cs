@@ -30,13 +30,19 @@ internal sealed class MarkdownSeen
         return line;
     }
 
+    // The first seen line from this one on, or how many lines there are.
+    public int Next(int line)
+    {
+        while (line < _lines.Count && Hidden(line)) line++;
+        return line;
+    }
+
     // Where a cursor goes that came to an unseen line: on to the beginning of the next seen one with a key that went forward, else to the end of the line it
     // is shown at. Null: it can stay.
     public (int Line, bool Begin)? Out(int line, bool forward)
     {
         if (!Hidden(line)) return null;
-        int next = line, back = At(line);
-        while (next < _lines.Count && Hidden(next)) next++;
+        int next = Next(line), back = At(line);
         if (next < _lines.Count && (forward || back < 0)) return (next, true);
         return back >= 0 ? (back, false) : null;
     }
