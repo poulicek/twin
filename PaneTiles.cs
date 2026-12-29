@@ -222,12 +222,13 @@ internal sealed partial class PaneView
     // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
     private static readonly (string Text, Col Col)[] Sorts = { ("Name", 0), ("Type", Col.Ext), ("Date", Col.Date), ("Size", Col.Size) };
 
-    // the segments (each stands for a column of the list: the same click and hover code serves both)
+    // the segments (each stands for a column of the list: the same click and hover code serves both); none in a panel too narrow for all of them
     private List<(string Text, Col Col, Rectangle R)> TileChips()
     {
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int seg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, f).Width) + Px(13) + Px(18);      // one width for all: nothing moves when the order changes
         int h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
+        if (x - Px(2) < Px(12)) return [];
         return Sorts.Select((t, i) => (t.Text, t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
@@ -237,6 +238,7 @@ internal sealed partial class PaneView
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         var chips = TileChips();
+        if (chips.Count == 0) return;
         var frame = Rectangle.FromLTRB(chips[0].R.Left - Px(2), chips[0].R.Top - Px(2), chips[^1].R.Right + Px(2), chips[0].R.Bottom + Px(2));
         int lw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
         if (frame.Left - Px(10) - lw >= Px(12)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(frame.Left - Px(10) - lw, y, lw, _hdrH), p.Dim, Gfx.Cell);

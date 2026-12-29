@@ -139,6 +139,22 @@ public class ViewFocusTests
 
     [DllImport("user32.dll")] private static extern bool EndMenu();
 
+    [TestMethod] public void The_sorting_over_tiles_is_there_only_where_all_of_it_fits() => WithPanels((l, r, dir) =>
+    {
+        List<Rectangle> Places()
+        {
+            l.Refresh();
+            var chips = (System.Collections.IEnumerable)typeof(PaneView).GetMethod("TileChips", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, null)!;
+            return chips.Cast<(string, Col, Rectangle R)>().Select(c => c.R).ToList();
+        }
+        l.ToggleTiles(); Until(() => l.Tiles, "tiles");
+        var all = Places(); Assert.AreEqual(4, all.Count);
+        int needs = all[^1].Right - all[0].Left;
+        l.Width = needs + 40; Assert.AreEqual(4, Places().Count); Assert.IsTrue(Places()[0].Left > 0);
+        l.Width = needs; Assert.AreEqual(0, Places().Count);
+        l.DebugClick(needs / 2, all[0].Y + 3);      // (nothing there to click)
+    });
+
     [TestMethod] public void The_button_of_an_open_menu_stays_lit_without_the_mouse() => WithPanels((l, r, dir) =>
     {
         Rectangle At(PaneView p, string field) { p.Refresh(); return (Rectangle)typeof(PaneView).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!; }
