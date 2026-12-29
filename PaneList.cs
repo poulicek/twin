@@ -22,7 +22,7 @@ internal sealed class PaneList
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
     public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
     public bool NotesList => _sections && Best == null;                               // search results keep every hit and their order
-    public RowMap Rows => new(Items, _sections, NotesList);
+    public RowMap Rows => new(Items, _sections, NotesList ? DateTime.Today : null);
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;

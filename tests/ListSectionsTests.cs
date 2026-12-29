@@ -77,9 +77,9 @@ public class ListSectionsTests
         Entry M(string name, int year, int month, int day) { var e = E(name); e.Created = new DateTime(year, month, day); return e; }
         var l = new PaneList { Sections = true, Adds = true };
         l.Show(new() { M("d.txt", 2026, 12, 1), E("dir", true), M("b.txt", 2026, 11, 2), M("a.txt", 2025, 11, 30), M("c.txt", 2026, 11, 30) }, null);
-        var map = l.Rows;
+        var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, true, today);
         var rows = Enumerable.Range(0, map.Count).Select(r => map.ItemAt(r) is var i and >= 0 ? l.Items[i].Name : map.HeadingAt(r));
-        var month = (int y, int m) => CreatedDate.Month(new DateTime(y, m, 1));
+        var month = (int y, int m) => CreatedDate.Month(new DateTime(y, m, 1), today);
         CollectionAssert.AreEqual(new[] { "dir", month(2025, 11), "a.txt", month(2026, 11), "b.txt", "c.txt", month(2026, 12), "d.txt", "", "<new>" }, rows.ToArray());
         for (int i = 0; i < l.Items.Count; i++) Assert.AreEqual(i, map.ItemAt(map.RowOf(i)));
         // a page is counted in rows; from a heading to the item on the near side of it, always at least one on
@@ -89,6 +89,14 @@ public class ListSectionsTests
         // results keep their order, so no months
         l.Best = (a, b) => 0; l.Sort();
         Assert.AreEqual(l.Items.Count, l.Rows.Count);
+    }
+
+    [TestMethod] public void A_month_has_its_year_only_from_12_months_back()
+    {
+        var today = new DateTime(2026, 12, 29); string Of(int y, int m) => CreatedDate.Month(new DateTime(y, m, 31), today);
+        Assert.AreEqual(new DateTime(2026, 12, 1).ToString("MMMM"), Of(2026, 12)); Assert.AreEqual(new DateTime(2026, 1, 1).ToString("MMMM"), Of(2026, 1));
+        Assert.AreEqual(new DateTime(2025, 12, 1).ToString("MMMM yyyy"), Of(2025, 12));
+        Assert.AreEqual(new DateTime(2027, 1, 1).ToString("MMMM yyyy"), Of(2027, 1), "a date to come");
     }
 
     [TestMethod] public void The_view_going_up_to_the_first_text_of_a_month_shows_the_month()

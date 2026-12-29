@@ -24,7 +24,8 @@ internal sealed class RowMap
     private readonly List<int>? _gaps;      // the items that have a row of no item above them
     private readonly List<string> _names = new();      // what each of those rows says ("" = it is empty)
 
-    public RowMap(List<Entry> items, bool sections, bool months = false)
+    // today: the texts are under their months, named as seen from that day; null = no months.
+    public RowMap(List<Entry> items, bool sections, DateTime? today = null)
     {
         _items = items.Count;
         if (!sections) return;
@@ -34,9 +35,9 @@ internal sealed class RowMap
         {
             if (items[i].IsNew && !items[i].IsAdd) continue;      // (an item being named stays in the section it was put in)
             int s = ListSections.Of(items[i]);
-            if (months && s == ListSections.Texts)
+            if (today is { } day && s == ListSections.Texts)
             {
-                string its = items[i].IsAdd || ListSections.Made(items[i]) is var made && made == default ? "" : CreatedDate.Month(made);
+                string its = items[i].IsAdd || ListSections.Made(items[i]) is var made && made == default ? "" : CreatedDate.Month(made, day);
                 if (its != month) { _gaps.Add(i); _names.Add(its); }
                 month = its;
             }
