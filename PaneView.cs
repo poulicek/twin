@@ -149,7 +149,7 @@ internal sealed partial class PaneView : Control
     public PaneView()
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
-        _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor));
+        _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor), () => _list.Rows is var map && map.RowOf(_cursor) is > 0 and var row && map.ItemAt(row - 1) < 0 ? 1 : 0);
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
@@ -557,6 +557,8 @@ internal sealed partial class PaneView : Control
         _qs = "";
         EnsureVisible(); Invalidate();
     }
+
+    private int Paged(int by) => by == 0 ? _cursor : _list.Rows.Paged(_cursor, by);
 
     // Shift+arrows / Home / End / PgUp / PgDn: select (or unselect, if the focused item is already selected) the items passed over.
     private void ShiftMove(int target, bool inclusive)

@@ -2,7 +2,8 @@ namespace Twin;
 
 // Which rows of a list are on the screen. The view follows the cursor until the user scrolls it out of sight; from then on whatever happens to the list
 // (a refresh, a new size of the window) leaves the view alone, until the cursor moves. Rows are whole; no window needed.
-internal sealed class Viewport(Func<int> count, Func<int> rows, Func<int> cursor)
+// above: how many rows over the cursor's belong to it (the month of a text): shown with it when the view goes up to it.
+internal sealed class Viewport(Func<int> count, Func<int> rows, Func<int> cursor, Func<int>? above = null)
 {
     private int _top, _wheel; private bool _away;      // _wheel: turned, but not yet a whole row (in 1/120 of a row); _away: the cursor was scrolled out of sight
 
@@ -15,7 +16,7 @@ internal sealed class Viewport(Func<int> count, Func<int> rows, Func<int> cursor
     public void Follow()
     {
         _away = false; int c = cursor(), top = Top;
-        Top = c < top ? c : c >= top + Rows ? c - Rows + 1 : top;
+        Top = c < top ? c - (Rows > 1 ? above?.Invoke() ?? 0 : 0) : c >= top + Rows ? c - Rows + 1 : top;
     }
 
     // The list or the window has changed, the cursor has not moved.

@@ -5,6 +5,7 @@ namespace Twin;
 internal static class CreatedDate
 {
     public static string Day(DateTime made) => made.ToString("d MMM yyyy");
+    public static string Month(DateTime made) => made.ToString("MMMM yyyy");
     public static string Long(DateTime made) => "Created " + Day(made);
 
     // The day picked from the calendar; the time of day stays, so that texts made on one day keep their order.

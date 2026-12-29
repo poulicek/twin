@@ -225,6 +225,11 @@ internal sealed partial class PaneView
             if (_top + r >= map.Count) break;
             int i = map.ItemAt(_top + r), y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
+            if (i < 0 && map.HeadingAt(_top + r) is { Length: > 0 } month)
+            {
+                TextRenderer.DrawText(g, month, _small, new Rectangle(Px(16), y, Math.Max(0, Width - Px(28) - _gutter), _rowH - Px(5)), p.HeaderText, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                continue;
+            }
             if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
             DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
         }
