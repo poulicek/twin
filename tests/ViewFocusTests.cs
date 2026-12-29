@@ -108,6 +108,24 @@ public class ViewFocusTests
         Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused, "the list has the keys again");
     });
 
+    [TestMethod] public void The_day_a_note_was_made_is_changed_in_the_header_and_moves_it_in_the_list() => WithPanels((l, r, dir) =>
+    {
+        string a = Path.Combine(dir, "a.txt"), b = Path.Combine(dir, "b.txt");
+        File.SetCreationTime(a, new(2024, 5, 6, 7, 8, 9)); File.SetCreationTime(b, new(2024, 6, 1));
+        l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created: { Year: 2024 } }, "listed with its date");
+        l.OpenNotes(); Settle(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Status == "1 line", "shown");
+        Rectangle Day() { r.Refresh(); return (Rectangle)typeof(PaneView).GetField("_rCreated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!; }
+        string Texts() => string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name));
+        Assert.IsFalse(Day().IsEmpty); Assert.AreEqual("a.txt,b.txt", Texts());
+        var was = TextEditor.ShowCalendar; DateTime from = default;
+        TextEditor.ShowCalendar = (_, _, day, pick) => { from = day; pick(new(2024, 7, 8)); };
+        try { r.DebugClick(Day().X + 5, Day().Y + 5); Until(() => Texts() == "b.txt,a.txt", "moved"); }
+        finally { TextEditor.ShowCalendar = was; }
+        Assert.AreEqual(new DateTime(2024, 5, 6, 7, 8, 9), from);
+        Assert.AreEqual(new DateTime(2024, 7, 8, 7, 8, 9), File.GetCreationTime(a)); Assert.AreEqual("a.txt", l.Current!.Name);
+        Editor(r).ToggleFind(); Settle(); Assert.IsTrue(Day().IsEmpty, "the find bar takes the room");
+    });
+
     [TestMethod] public void The_title_offers_the_remembered_names_and_takes_a_typed_ending() => WithPanels((l, r, dir) =>
     {
         string used = "";

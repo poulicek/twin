@@ -28,9 +28,14 @@ internal static class ItemProps
         return rows;
     }
 
-    // All the status line says beside Notes: the file's type, by its ending ("md").
-    public static string Kind(Entry e) => e.IsAdd ? Ending(TextTitle.New) : e.IsUp || e.IsDir ? "folder" : Ending(e.Name) is { Length: > 0 } ending ? ending : "file";
-    private static string Ending(string name) => Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+    // All the status line says beside Notes: the file's type in words, with its ending.
+    public static string Kind(Entry e) => e.IsUp || e.IsDir ? "Folder" : Path.GetExtension(e.IsAdd ? TextTitle.New : e.Name).ToLowerInvariant() switch
+    {
+        "" => "File",
+        ".txt" => "Text file (.txt)",
+        var md when md is ".md" or ".markdown" => $"Markdown file ({md})",
+        var other => $"{other[1..].ToUpperInvariant()} file ({other})",
+    };
 
     public static PropFact Modified(DateTime t) => new("Modified", t.ToString("d MMM yyyy, HH:mm"));
 

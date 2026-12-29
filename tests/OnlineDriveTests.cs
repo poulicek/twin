@@ -14,7 +14,7 @@ public class OnlineDriveTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken c) => Task.FromResult(Send(r, c));
     }
 
-    private readonly List<string> _log = new(); private readonly List<TimeSpan> _waits = new(); private string _account = "";
+    private readonly List<string> _log = new(); private readonly List<TimeSpan> _waits = new(); private string _account = "", _sent = "";
     private readonly (HttpClient, Func<string?, bool, string>, Func<string?, string>, Action<TimeSpan>, Settings?) _real = (OnlineTransport.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineTransport.Wait, OnlineTransport.Config);
     [TestInitialize] public void Before() { _account = Guid.NewGuid().ToString(); OnlineDrive.Token = (_, f) => f ? "new" : "old"; OnlineDrive.Account = _ => _account; OnlineTransport.Wait = _waits.Add; OnlineTransport.Config = new(); }
     [TestCleanup] public void After() => (OnlineTransport.Http, OnlineDrive.Token, OnlineDrive.Account, OnlineTransport.Wait, OnlineTransport.Config) = _real;
@@ -22,7 +22,7 @@ public class OnlineDriveTests
     private static HttpResponseMessage Ok(string json, HttpStatusCode code = HttpStatusCode.OK) => new(code) { Content = new StringContent(json) };
     private void Answers(Func<string, HttpRequestMessage, HttpResponseMessage?> rest) => OnlineTransport.Http = new(new Fake((r, body) =>
     {
-        var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body.Length}");
+        _sent = body; var u = Uri.UnescapeDataString(r.RequestUri!.ToString()); _log.Add($"{r.Method} {u} [{r.Headers.Authorization?.Parameter}] {body.Length}");
         return rest(u, r) ?? (u.Contains("/me/drive?") ? Ok($"{{\"id\":\"D-{_account}\"}}") : u.Contains("/me/drive/root") ? Ok("{\"id\":\"R\"}") : Ok("{\"value\":[]}"));
     }));
 
@@ -51,6 +51,20 @@ public class OnlineDriveTests
         Answers((u, r) => r.Method == HttpMethod.Put ? u.Contains("a.txt:/content?@microsoft.graph.conflictBehavior=fail") ? Ok("{\"error\":{\"code\":\"nameAlreadyExists\",\"message\":\"taken\"}}", HttpStatusCode.Conflict) : Ok("{}") : null);
         Assert.ThrowsExactly<OnlineException>(() => OnlineDrive.CreateFile(@"onedrive:\x", "a.txt", []));
         OnlineDrive.CreateFile(@"onedrive:\x", "b.txt", []);
+    }
+
+    [TestMethod] public void The_date_of_creation_is_the_files_own_and_can_be_set()
+    {
+        Answers((u, r) =>
+        {
+            if (r.Method == HttpMethod.Patch) return Ok("{}");
+            return u.Contains("/children") ? Ok("{\"value\":[{\"name\":\"a.md\",\"createdDateTime\":\"2026-05-01T10:00:00Z\",\"fileSystemInfo\":{\"createdDateTime\":\"2020-02-03T10:00:00Z\"}},{\"name\":\"b.md\",\"createdDateTime\":\"2026-05-01T10:00:00Z\"}]}") : null;
+        });
+        var made = OnlineDrive.Read(@"onedrive:\x", null).Select(e => e.Created.ToUniversalTime().Year).ToList();
+        CollectionAssert.AreEqual(new[] { 2020, 2026 }, made);
+        OnlineDrive.SetCreated(@"onedrive:\x\a.md", new DateTime(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc));
+        Assert.AreEqual("{\"fileSystemInfo\":{\"createdDateTime\":\"2021-03-04T05:06:07Z\"}}", _sent);
+        StringAssert.Contains(_log.Single(l => l.StartsWith("PATCH")), "/x/a.md");
     }
 
     [TestMethod] public void A_sharing_link_opens_as_a_mount_that_a_second_link_reuses()

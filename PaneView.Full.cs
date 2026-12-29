@@ -12,8 +12,8 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Find, Edit, Pdf, Tags, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn, Level }
-    private Rectangle _rClose, _rFind, _rEdit, _rPdf, _rTags;   // the buttons of the view's header (empty = not there)
+    private enum ViewButton { None, Close, Created, Find, Edit, Pdf, Tags, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn, Level }
+    private Rectangle _rClose, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
     public event Action<PaneView>? EnlargeToggled;
@@ -316,10 +316,11 @@ internal sealed partial class PaneView
         // (wider while filtered: the number of chosen tags stands beside the mark)
         int chosen = _editor?.FilterTags.Count ?? 0, wide = chosen > 0 ? _btn + Px(14) : _btn;
         _rTags = text && _editor?.TagNames.Count > 0 ? new(x -= wide + Px(2), top, wide, _btn) : Rectangle.Empty;
+        PlaceCreated(text, x, top);
     }
-    private int ViewButtonsLeft => new[] { _rClose, _rFind, _rEdit, _rPdf, _rTags }.Where(r => !r.IsEmpty).Min(r => r.Left);
+    private int ViewButtonsLeft => new[] { _rClose, _rFind, _rEdit, _rPdf, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
-    // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) and the buttons; the × always closes the view.
+    // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
     {
         PlaceViewButtons(text);
@@ -332,6 +333,7 @@ internal sealed partial class PaneView
             Gfx.Toggle(g, r, Px(5), on, _hoverView == b);
             Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
+        DrawCreated(g, p);
         Button(_rPdf, ViewButton.Pdf, "\uEA90", _icons);
         if (!_rTags.IsEmpty && _editor!.FilterTags.Count is var chosen)
         {
@@ -345,7 +347,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : LevelAt(at) >= 0 ? ViewButton.Level : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : LevelAt(at) >= 0 ? ViewButton.Level : ZoomButtonAt(at);
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -359,6 +361,7 @@ internal sealed partial class PaneView
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
             case ViewButton.Tags: _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2)))); return true;
+            case ViewButton.Created: PickCreated(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
             case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Open: _of!.Open(_of.Current); return true;
@@ -382,6 +385,7 @@ internal sealed partial class PaneView
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Pdf => "Save as PDF…",
             ViewButton.Tags => _editor?.FilterTags is { Count: > 0 } tags ? $"Filtered by {string.Join(", ", tags.Select(t => t[1..]))} (Esc clears)" : "Filter by tags",
+            ViewButton.Created => CreatedTip,
             ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
             ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.Open => _of is { _f3.Active: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",

@@ -40,11 +40,11 @@ public class ItemPropsTests
 
     [TestMethod] public void Beside_notes_only_the_type_is_said()
     {
-        Assert.AreEqual("md", ItemProps.Kind(new Entry { Name = "Plan v1.2.MD" }));
-        Assert.AreEqual("txt", ItemProps.Kind(new Entry { Name = "<new>", IsAdd = true, IsNew = true }));
-        Assert.AreEqual("file", ItemProps.Kind(new Entry { Name = "LICENSE" }));
-        Assert.AreEqual("folder", ItemProps.Kind(new Entry { Name = "docs.old", IsDir = true }));
-        Assert.AreEqual("folder", ItemProps.Kind(new Entry { Name = "..", IsUp = true }));
+        Assert.AreEqual("Markdown file (.md)", ItemProps.Kind(new Entry { Name = "Plan v1.2.MD" }));
+        Assert.AreEqual("Text file (.txt)", ItemProps.Kind(new Entry { Name = "<new>", IsAdd = true, IsNew = true }));
+        Assert.AreEqual("File", ItemProps.Kind(new Entry { Name = "LICENSE" }));
+        Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "docs.old", IsDir = true }));
+        Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "..", IsUp = true }));
     }
 
     [TestMethod] public void The_extra_text_of_the_open_folder_sits_between_the_two()
