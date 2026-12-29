@@ -13,7 +13,7 @@ public partial class TextEditorTests
         int plain = Step(box, "bb", "cc"), spaced = Step(box, "aa", "bb");
         Assert.IsTrue(spaced > plain, $"{plain} {spaced}");
         Assert.AreEqual(plain, Step(box, "xx", "yy"), 1, "items have none");
-        Assert.IsTrue(Step(box, "yy", "ee") > spaced + 8, "the end of an edited list has room for the plus");
+        Assert.AreEqual(spaced + MarkdownSpacing.Tail * box.DeviceDpi / 96, Step(box, "yy", "ee"), 2, "the plus has no row of its own");
         editor.EndEditing();
         Settle();
         Assert.AreEqual(spaced + MarkdownSpacing.Tail * box.DeviceDpi / 96, Step(box, "yy", "ee"), 2, "the end of the list has more");
@@ -46,7 +46,7 @@ public partial class TextEditorTests
         Settle();
         Assert.AreEqual(2, editor.Pluses.Count);
         var (inner, last) = (editor.Pluses[0].At, editor.Pluses[1].At);
-        Assert.IsTrue(inner.Bottom < At(box, "dd").Y, "in the middle of the list the room is there, and some behind it");
+        Assert.IsTrue(inner.Bottom <= At(box, "dd").Y, "above the next line");
         Assert.AreEqual(inner.Left, last.Left, "each at the level of the item before it");
         UiThread.Click(box, new(inner.X + inner.Width / 2, inner.Y + inner.Height / 2));
         Assert.AreEqual("- aa\n  - bb\n  - cc\n  - \n- dd\n  - ee\ntext", box.Text);

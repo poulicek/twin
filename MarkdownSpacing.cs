@@ -2,12 +2,12 @@ namespace Twin;
 
 // Which lines of the shown Markdown have a little room below: the end of a paragraph (a line that Enter ended, not a hard break of Ctrl+Enter: two spaces
 // or a backslash), and of a list only the end of an item of more than one row (further lines, sub-items: below the last line of its branch; a wrapped
-// line), and the list itself. A folded item counts as one with nothing under it. Never in code or between quoted lines. An empty line is a paragraph like any other, and whether the next line is empty
+// line), and the list itself; less between an item and its sub-list (Rooms). A folded item counts as one with nothing under it. Never in code or between quoted lines. An empty line is a paragraph like any other, and whether the next line is empty
 // does not count: the room would come with the first letter typed there and move the text. a table has room of its own. Pure; TextEditor
-// sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
+// sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends holds the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
-    public const int Space = 9, Add = 26, Tail = 7;      // at 96 DPI and 100 %; Tail: more below the last line of a list or sub-list
+    public const int Space = 9, Part = 5, Tail = 7;      // at 96 DPI and 100 %; Part: between an item and its sub-list; Tail: more below the last line of a list or sub-list
 
     // The "+" where a list or sub-list ends: a new item beside Item; it stands below line Under. Where several levels end together there is one, of the
     // item right before it.
@@ -28,12 +28,10 @@ internal static class MarkdownSpacing
         return adds.Select(a => new Plus(a.Value, a.Key)).ToList();
     }
 
-    // The room below each line, at 96 DPI and 100 %. That of a "+" is its own row and, as below the last item of a list, room behind it.
+    // The room below each line, at 96 DPI and 100 %. A "+" has no row of its own: it stands in the room at the end of its list, which is there for it even where there would be none.
     public static int[] Rooms(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps, bool editing)
     {
         var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
-        if (editing)
-            foreach (var plus in Adds(lines, hidden)) rooms[plus.Under] = Add + Space;
         // where a list or sub-list ends, the room is higher (once, where several end together)
         var ends = Lasts(lines).Select(item =>
         {
@@ -43,6 +41,16 @@ internal static class MarkdownSpacing
         });
         foreach (int last in ends.Distinct())
             if (rooms[last] > 0) rooms[last] += Tail;
+        if (editing)
+            foreach (var plus in Adds(lines, hidden)) rooms[plus.Under] = Math.Max(rooms[plus.Under], Space + Tail);
+        // a sub-list stands a little apart from its item
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (!lines[i].IsItem || hidden(i)) continue;
+            int end = MarkdownFolds.End(lines, i), child = i + 1;
+            while (child <= end && !lines[child].IsItem) child++;
+            if (child <= end && !hidden(child) && !lines[child - 1].InTable && rooms[child - 1] == 0) rooms[child - 1] = Part;
+        }
         return rooms;
     }
 

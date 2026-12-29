@@ -42,11 +42,10 @@ internal sealed partial class TextEditor
 
     private Rectangle PlusPlace(MarkdownSpacing.Plus plus)
     {
-        int size = Zoomed(20), next = plus.Under + 1;
+        int size = Zoomed(MarkdownSpacing.Space + MarkdownSpacing.Tail), next = plus.Under + 1;
         while (next < _lines.Count && Hidden(next)) next++;
-        // (its row is above the room that follows it)
-        int behind = Math.Max(0, Space(plus.Under) - MarkdownSpacing.Add);
-        int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - Zoomed(behind + MarkdownSpacing.Add / 2);
+        // (in the room at the end of the list, right above the next line)
+        int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - size / 2;
         return new(Marked(_lines[plus.Item]).X - size / 2, middle - size / 2, size, size);
     }
 
