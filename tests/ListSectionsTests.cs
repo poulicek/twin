@@ -72,6 +72,41 @@ public class ListSectionsTests
         Assert.AreEqual(2, new RowMap(new() { E("d", true), E("c.png") }, true).Count);
     }
 
+    [TestMethod] public void Each_month_has_its_name_above_its_texts_and_the_offer_is_parted_from_them()
+    {
+        Entry M(string name, int year, int month, int day) { var e = E(name); e.Created = new DateTime(year, month, day); return e; }
+        var l = new PaneList { Sections = true, Adds = true };
+        l.Show(new() { M("d.txt", 2026, 12, 1), E("dir", true), M("b.txt", 2026, 11, 2), M("a.txt", 2025, 11, 30), M("c.txt", 2026, 11, 30) }, null);
+        var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, true, today);
+        var rows = Enumerable.Range(0, map.Count).Select(r => map.ItemAt(r) is var i and >= 0 ? l.Items[i].Name : map.HeadingAt(r));
+        var month = (int y, int m) => CreatedDate.Month(new DateTime(y, m, 1), today);
+        CollectionAssert.AreEqual(new[] { "dir", month(2025, 11), "a.txt", month(2026, 11), "b.txt", "c.txt", month(2026, 12), "d.txt", "", "<new>" }, rows.ToArray());
+        for (int i = 0; i < l.Items.Count; i++) Assert.AreEqual(i, map.ItemAt(map.RowOf(i)));
+        // a page is counted in rows; from a heading to the item on the near side of it, always at least one on
+        Assert.AreEqual(3, map.Paged(1, 3)); Assert.AreEqual(3, map.Paged(1, 4)); Assert.AreEqual(2, map.Paged(1, 1));
+        Assert.AreEqual(4, map.Paged(5, -2)); Assert.AreEqual(2, map.Paged(4, -4)); Assert.AreEqual(0, map.Paged(1, -9));
+        Assert.IsTrue(map.Paged(4, 9) >= 5);
+        // results keep their order, so no months
+        l.Best = (a, b) => 0; l.Sort();
+        Assert.AreEqual(l.Items.Count, l.Rows.Count);
+    }
+
+    [TestMethod] public void A_month_has_its_year_only_from_12_months_back()
+    {
+        var today = new DateTime(2026, 12, 29); string Of(int y, int m) => CreatedDate.Month(new DateTime(y, m, 31), today);
+        Assert.AreEqual(new DateTime(2026, 12, 1).ToString("MMMM"), Of(2026, 12)); Assert.AreEqual(new DateTime(2026, 1, 1).ToString("MMMM"), Of(2026, 1));
+        Assert.AreEqual(new DateTime(2025, 12, 1).ToString("MMMM yyyy"), Of(2025, 12));
+        Assert.AreEqual(new DateTime(2027, 1, 1).ToString("MMMM yyyy"), Of(2027, 1), "a date to come");
+    }
+
+    [TestMethod] public void The_view_going_up_to_the_first_text_of_a_month_shows_the_month()
+    {
+        int cursor = 9; var v = new Viewport(() => 20, () => 5, () => cursor, () => cursor == 4 ? 1 : 0);
+        v.Follow(); cursor = 4; v.Follow();
+        Assert.AreEqual(3, v.Top);
+        v.ScrollTo(4); v.Follow(); Assert.AreEqual(4, v.Top, "a row that is seen stays where it is");
+    }
+
     [TestMethod] public void Without_sections_or_with_one_rows_are_items()
     {
         Assert.AreEqual(2, new RowMap(new() { E("d", true), E("a.txt") }, false).Count);

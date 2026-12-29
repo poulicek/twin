@@ -226,6 +226,11 @@ internal sealed partial class PaneView
             if (_top + r >= map.Count) break;
             int i = map.ItemAt(_top + r), y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
+            if (i < 0 && map.HeadingAt(_top + r) is { Length: > 0 } month)
+            {
+                TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                continue;
+            }
             if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
             DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
         }
@@ -236,7 +241,8 @@ internal sealed partial class PaneView
         g.Restore(st);
     }
 
-    // A text of Notes (or the offer of a new one): its title alone, without icon and ending.
+    // A text of Notes (or the offer of a new one): its title alone, without icon and ending, a little indented under its month.
+    private const int NoteIndent = 20;
     private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.NotesList);
 
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
@@ -267,7 +273,7 @@ internal sealed partial class PaneView
             var cl = CloudOf(it);
             if (cl != Cloud.None && !ShowStatus) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
-        int tx = note && !it.IsAdd ? Px(16) : ix + _icon + Px(8);
+        int tx = note && !it.IsAdd ? Px(NoteIndent) : ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
         string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (note || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);

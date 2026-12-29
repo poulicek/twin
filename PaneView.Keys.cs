@@ -56,8 +56,8 @@ internal sealed partial class PaneView
             {
                 case Keys.Up: if (shift) ShiftMove(_cursor - 1, false); else MoveTo(_cursor - 1); return true;
                 case Keys.Down: if (shift) ShiftMove(_cursor + 1, false); else MoveTo(_cursor + 1); return true;
-                case Keys.PageUp: if (shift) ShiftMove(_cursor - VisRows + 1, false); else MoveTo(_cursor - VisRows + 1); return true;
-                case Keys.PageDown: if (shift) ShiftMove(_cursor + VisRows - 1, false); else MoveTo(_cursor + VisRows - 1); return true;
+                case Keys.PageUp: if (shift) ShiftMove(Paged(1 - VisRows), false); else MoveTo(Paged(1 - VisRows)); return true;
+                case Keys.PageDown: if (shift) ShiftMove(Paged(VisRows - 1), false); else MoveTo(Paged(VisRows - 1)); return true;
                 case Keys.Home: if (shift) ShiftMove(0, true); else MoveTo(0); return true;
                 case Keys.End: if (shift) ShiftMove(_items.Count - 1, true); else MoveTo(_items.Count - 1); return true;
                 case Keys.Left: case Keys.Right: return true;
