@@ -17,7 +17,7 @@ internal sealed partial class TextEditor
     private ItemDrag? _drag;
     private Point _pressedAt;                     // where the button went down on a mark
     private Control? _drop;                       // the line that shows where the item will land
-    private Control? _stem, _arm;                 // and the one from the item it would hang on down to there (to a parent: round the corner)
+    private ListLayer? _join;                     // and the line a list would draw to it there, from the item it would hang on
 
     // The button held on a mark and moved: far enough, it is a drag and no click any more.
     private void DragItemTo(Point p)
@@ -105,36 +105,34 @@ internal sealed partial class TextEditor
         int level = Math.Clamp((int)Math.Round((drag.Mouse.X - zero) / (double)step), to.Min, most);
         drag.Target = (to, level);
         if (_drop == null) Controls.Add(_drop = new Control { Enabled = false, Visible = false });
-        int thick = Math.Max(2, Px(2)), x = Math.Max(0, zero + step * level - Zoomed(5));
+        int thick = Math.Max(2, Px(2)), x = Math.Max(0, zero + step * level + Zoomed(Box.BulletMiddle));      // (where the words will begin: room for the mark)
         _drop.BackColor = Theme.P.Accent;
         _drop.Bounds = new(_box.Left + x, _box.Top + Math.Clamp(at - thick / 2, 0, Math.Max(0, _box.ClientSize.Height - thick)), Math.Max(0, _clip.Width - x - Px(4)), thick);
         _drop.Visible = true;
         _drop.BringToFront();
-        JoinDrop(drag.Item, to, level, at, x);
+        JoinDrop(drag.Item, to, level, at, zero + step * level);
     }
 
-    // As the lines of a list join its items: straight down from the mark of the one before, from a parent's also across to where the landing line begins.
-    private void JoinDrop(int item, MarkdownMove.Gap gap, int level, int at, int x)
+    // The line as ListLines draws it: to a further item of a level straight down, to a first one under an item down and round a corner. `mark`: where the
+    // mark of the landed item will stand, `at` its height; the line ends before it.
+    private void JoinDrop(int item, MarkdownMove.Gap gap, int level, int at, int mark)
     {
-        Rectangle stem = default, arm = default;
+        var parts = new List<(Rectangle At, Piece What, bool Lit)>();
         if (MarkdownMove.Before(_lines, item, gap, level) is var (line, parent) && !Hidden(line))
         {
-            var mark = Marked(_lines[line]);
-            int thin = Math.Max(1, Px(1)), top = Math.Clamp(mark.Y + mark.Room, 0, _box.ClientSize.Height), end = Math.Clamp(at, 0, _box.ClientSize.Height);
-            if (end > top) stem = new(_box.Left + mark.X, _box.Top + top, thin, end - top);
-            if (parent && x > mark.X) arm = new(_box.Left + mark.X, _box.Top + Math.Clamp(at, 0, Math.Max(0, _box.ClientSize.Height - thin)), x - mark.X, thin);
+            var from = Marked(_lines[line]);
+            int thin = Math.Max(1, Px(1)), y = from.Y + from.Room, stop = mark - Zoomed(6);
+            if (!parent) { if (at - Zoomed(6) > y) parts.Add((new(from.X, y, thin, at - Zoomed(6) - y), Piece.Bar, false)); }
+            else if (Math.Min(Zoomed(6), Math.Min(stop - from.X, at - y)) is var round and > 0)
+            {
+                if (at - round > y) parts.Add((new(from.X, y, thin, at - round - y), Piece.Bar, false));
+                parts.Add((new(from.X, at - round, round, round + thin), Piece.Turn, false));
+                if (stop > from.X + round) parts.Add((new(from.X + round, at, stop - from.X - round, thin), Piece.Bar, false));
+            }
         }
-        Show(ref _stem, stem);
-        Show(ref _arm, arm);
-        void Show(ref Control? part, Rectangle where)
-        {
-            if (where.IsEmpty) { if (part != null) part.Visible = false; return; }
-            if (part == null) Controls.Add(part = new Control { Enabled = false, Visible = false });
-            part.BackColor = Theme.P.Accent;
-            part.Bounds = where;
-            part.Visible = true;
-            part.BringToFront();
-        }
+        if (_join == null) _box.Controls.Add(_join = new ListLayer { Enabled = false });
+        _join.Set(parts, Theme.P.Accent, new Rectangle(Point.Empty, _box.ClientSize));
+        _join.BringToFront();
     }
 
     private void DropItem()
@@ -151,7 +149,7 @@ internal sealed partial class TextEditor
         if (_drag == null) return;
         _drag.Scroll.Dispose();
         _drag = null;
-        foreach (var part in new[] { _drop, _stem, _arm })
-            if (part != null) part.Visible = false;
+        if (_drop != null) _drop.Visible = false;
+        if (_join != null) _join.Visible = false;
     }
 }
