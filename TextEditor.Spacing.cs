@@ -42,7 +42,7 @@ internal sealed partial class TextEditor
 
     private Rectangle PlusPlace(MarkdownSpacing.Plus plus)
     {
-        int size = Zoomed(MarkdownSpacing.Space + MarkdownSpacing.Tail), next = plus.Under + 1;
+        int size = Zoomed(ButtonSize), next = plus.Under + 1;
         while (next < _lines.Count && Hidden(next)) next++;
         // (in the room at the end of the list, right above the next line)
         int middle = (next < _lines.Count ? _box.PlaceOf(_lines[next].Start).Y : _box.Whole - _box.ScrollAt.Y) - size / 2;

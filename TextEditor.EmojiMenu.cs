@@ -5,6 +5,8 @@ namespace Twin;
 // words begin opens it too, Down as well on the last line. Another menu, Ctrl+. anywhere in Markdown that is edited, only puts in: a date, a table, a divider. The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
+    // Of the button over an item's mark and of the "+" alike, which has to fit the room at the end of its list.
+    private const int ButtonSize = MarkdownSpacing.Space + MarkdownSpacing.Tail;
     private EmojiButton? _marker;
     private int _markClicked = -1;      // where the cursor stands after a click on an item's mark: the button stays there while it does (-1: none)
 
@@ -41,7 +43,7 @@ internal sealed partial class TextEditor
     private Rectangle OverMark(int itemWords, int itemNumber)
     {
         var words = _box.PlaceOf(itemWords);
-        int size = Zoomed(20), y = words.Y + MarkMiddle(itemWords) - size / 2;
+        int size = Zoomed(ButtonSize), y = words.Y + MarkMiddle(itemWords) - size / 2;
         // a bullet's middle stands before the words; a number is text of its own, covered from its start to them
         int left = words.X - Zoomed(13) - size / 2, width = size;
         if (itemNumber >= 0)
@@ -200,14 +202,14 @@ internal sealed partial class TextEditor
             const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
             if (Number)
             {
-                using var font = new Font(Ui.Text, Height * 0.65f, GraphicsUnit.Pixel);      // (as large as the text's)
+                using var font = new Font(Ui.Text, Height * 0.8f, GraphicsUnit.Pixel);      // (as large as the text's)
                 TextRenderer.DrawText(g, Mark, font, ClientRectangle with { Y = -Px(1) }, p.Text, Middle);      // (on the line of the text's own number)
             }
-            else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(4), Height - Px(4), p.Text) is { } glyph)
+            else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(2), Height - Px(2), p.Text) is { } glyph)
                 g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);
             else
             {
-                using var dot = Dot(Height * 2 / 3, p.Text);
+                using var dot = Dot(Height * 5 / 6, p.Text);
                 g.DrawImageUnscaled(dot, (Width - dot.Width) / 2, (Height - dot.Height) / 2);
             }
         }
