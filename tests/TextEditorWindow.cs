@@ -19,7 +19,7 @@ public partial class TextEditorTests
             try { test(editor, path); } catch (Exception ex) { failed = ex; }
         }
         catch (Exception ex) { failed ??= ex; }      // (the first one says why)
-        finally { File.Delete(path); }
+        finally { Until(() => { try { File.Delete(path); return true; } catch (IOException) { return false; } }, "the text is let go (it may still be being saved)"); }
         if (failed != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
     });
 

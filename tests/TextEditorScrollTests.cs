@@ -31,9 +31,9 @@ public partial class TextEditorTests
         var start = Top();
         editor.Wheel(-120);
         Assert.IsTrue(Top() < start - 20, "one notch moves at once");
-        for (int i = 0; i < 300; i++) editor.Wheel(-120);
+        for (int i = 0; i < 300; i++) editor.Wheel(-1200);
         Assert.IsTrue(Bottom() > 0 && Bottom() < box.ClientSize.Height, $"the last line stays in sight: {Bottom()}");
-        for (int i = 0; i < 300; i++) editor.Wheel(120);
+        for (int i = 0; i < 300; i++) editor.Wheel(1200);
         Assert.AreEqual(start, Top());
     }, string.Concat(Enumerable.Range(1, 600).Select(i => $"line {i}\n")));
 
