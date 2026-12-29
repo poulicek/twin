@@ -6,7 +6,7 @@ namespace Twin;
 // PageDown and the wheel the months, Esc or a click elsewhere closes it. Names and the first day of the week are those of the region.
 internal static class DatePopup
 {
-    public static void Show(Control keys, Point screen, DateTime day, Action<DateTime> pick)
+    public static void Show(Control keys, Point screen, DateTime day, Action<DateTime> pick, Action? closed)
     {
         var calendar = new Days(keys.DeviceDpi);
         calendar.SetDate(day);
@@ -15,7 +15,7 @@ internal static class DatePopup
         drop.Items.Add(host);
         calendar.Picked += picked => { drop.Close(); pick(picked); };
         calendar.Cancelled += () => { drop.Close(); keys.Focus(); };
-        drop.Closed += (_, _) => { if (!keys.IsDisposed) keys.BeginInvoke(drop.Dispose); };
+        drop.Closed += (_, _) => { closed?.Invoke(); if (!keys.IsDisposed) keys.BeginInvoke(drop.Dispose); };
         host.Size = drop.Size = calendar.Size;
         PopupForm.RoundCorners(drop.Handle);
         drop.Show(screen);

@@ -27,7 +27,7 @@ public partial class TextEditorTests
         try
         {
             var shown = new List<DateTime>();
-            TextEditor.ShowCalendar = (_, _, day, pick) => { shown.Add(day); pick(new DateTime(2027, 11, 17)); };
+            TextEditor.ShowCalendar = (_, _, day, pick, _) => { shown.Add(day); pick(new DateTime(2027, 11, 17)); };
             editor.Size = new(900, 500);
             var date = TextDates.In(MarkdownStyle.Of(editor.Input.Text))[0];
             var at = editor.Input.GetPositionFromCharIndex(date.Start + 2);
@@ -53,7 +53,7 @@ public partial class TextEditorTests
         try
         {
             TextEditor.InputCulture = () => System.Globalization.CultureInfo.GetCultureInfo("en-US");
-            TextEditor.ShowCalendar = (_, _, day, pick) => { Assert.AreEqual(DateTime.Today, day); pick(new DateTime(2027, 11, 7)); };
+            TextEditor.ShowCalendar = (_, _, day, pick, _) => { Assert.AreEqual(DateTime.Today, day); pick(new DateTime(2027, 11, 7)); };
             editor.Input.Select(editor.Input.Text.IndexOf("x", StringComparison.Ordinal), 1);
             editor.InsertDate();
             Assert.AreEqual("2026-03-05 and Nov 7, 2027 here\n", editor.Input.Text);

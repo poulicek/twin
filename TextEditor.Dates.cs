@@ -4,8 +4,8 @@ namespace Twin;
 // calendar (DatePopup) and the day picked there is written in its place, the way it was written. A new one is put in by the menu of Ctrl+., written as the keyboard's language does. Tests: tests/TextEditorDateTests.cs.
 internal sealed partial class TextEditor
 {
-    // the box whose keys the calendar takes and gives back, where it stands (screen), the day it starts on, what is done with the one picked
-    internal static Action<Control, Point, DateTime, Action<DateTime>> ShowCalendar = DatePopup.Show;
+    // the box whose keys the calendar takes and gives back, where it stands (screen), the day it starts on, what is done with the one picked, and when it is gone (before that)
+    internal static Action<Control, Point, DateTime, Action<DateTime>, Action?> ShowCalendar = DatePopup.Show;
 
     // of the keyboard the date is put in with
     internal static Func<System.Globalization.CultureInfo> InputCulture = () =>
@@ -52,7 +52,7 @@ internal sealed partial class TextEditor
     private void Calendar(int at, DateTime day, Action<DateTime> pick)
     {
         var place = _box.PlaceOf(at);
-        ShowCalendar(_box, _box.PointToScreen(new Point(place.X, place.Y + Zoomed(22))), day, pick);
+        ShowCalendar(_box, _box.PointToScreen(new Point(place.X, place.Y + Zoomed(22))), day, pick, null);
     }
 
     // `was` at `at` becomes `date`, unless the text has changed meanwhile.

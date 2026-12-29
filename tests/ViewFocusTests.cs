@@ -117,14 +117,18 @@ public class ViewFocusTests
         Rectangle Day() { r.Refresh(); return (Rectangle)typeof(PaneView).GetField("_rCreated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!; }
         string Texts() => string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name));
         Assert.IsFalse(Day().IsEmpty); Assert.AreEqual("a.txt,b.txt", Texts());
-        var was = TextEditor.ShowCalendar; DateTime from = default;
-        TextEditor.ShowCalendar = (_, _, day, pick) => { from = day; pick(new(2024, 7, 8)); };
+        var was = TextEditor.ShowCalendar; DateTime from = default; Action? close = null; Action<DateTime>? choose = null;
+        TextEditor.ShowCalendar = (_, _, day, pick, closed) => (from, choose, close) = (day, pick, closed);
         var old = new DateTime(2025, 1, 1); File.SetLastWriteTime(a, old);
         try
         {
             r.DebugClick(Day().X + 5, Day().Y + 5); Settle(); Assert.AreEqual(default, from, "only read: no calendar");
             Editor(r).BeginEdit(); Settle();
-            r.DebugClick(Day().X + 5, Day().Y + 5); Until(() => Texts() == "b.txt,a.txt", "moved");
+            r.DebugClick(Day().X + 5, Day().Y + 5); Settle(); Assert.IsNotNull(close);
+            typeof(Control).GetMethod("OnMouseLeave", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, [EventArgs.Empty]);
+            Assert.IsTrue(r.CreatedLit, "active while its calendar is open, also without the mouse");
+            close!(); Assert.IsFalse(r.CreatedLit, "the calendar is gone");
+            choose!(new(2024, 7, 8)); Until(() => Texts() == "b.txt,a.txt", "moved");
         }
         finally { TextEditor.ShowCalendar = was; }
         Assert.IsTrue(Editor(r).Edits, "the editing goes on"); Assert.IsTrue(DateTime.Now - File.GetLastWriteTime(a) < TimeSpan.FromMinutes(1), "changed now");
