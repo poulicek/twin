@@ -245,7 +245,8 @@ internal sealed partial class PaneView
         var q = s.Query; int n = _items.Count;
         return (q.Content ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
-            + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "");
+            + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")
+            + (_f3.Notes && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (the list of Notes shows names only)
     }
 
     // debug: --search "query"
