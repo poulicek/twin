@@ -28,6 +28,10 @@ internal static class ItemProps
         return rows;
     }
 
+    // All the status line says beside Notes: the file's type, by its ending ("md").
+    public static string Kind(Entry e) => e.IsAdd ? Ending(TextTitle.New) : e.IsUp || e.IsDir ? "folder" : Ending(e.Name) is { Length: > 0 } ending ? ending : "file";
+    private static string Ending(string name) => Path.GetExtension(name).TrimStart('.').ToLowerInvariant();
+
     public static PropFact Modified(DateTime t) => new("Modified", t.ToString("d MMM yyyy, HH:mm"));
 
     private const string Gap = "  ·  ";      // between the facts of the status line

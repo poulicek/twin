@@ -1,6 +1,6 @@
 namespace Twin;
 
-// The name of a text file as the title over it while it is edited: without its ending, which stays unless another one is typed. Pure but for asking Windows which endings it knows; PaneView.Title carries it out. Tests: tests/TextTitleTests.cs.
+// The name of a text file as the title over it, read or edited: without its ending, which stays unless another one is typed. Pure but for asking Windows which endings it knows; PaneView.Title carries it out. Tests: tests/TextTitleTests.cs.
 internal static class TextTitle
 {
     public const string New = "New text file.txt";      // what a new one is called without a title

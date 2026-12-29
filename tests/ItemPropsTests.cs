@@ -38,6 +38,15 @@ public class ItemPropsTests
         Assert.AreEqual("1.5 KB (1,500 bytes)\n21 Dec 2026, 13:05\n3 files · 1 KB\nJPEG image\nLength: 0:01:23", ItemProps.Tip(line));
     }
 
+    [TestMethod] public void Beside_notes_only_the_type_is_said()
+    {
+        Assert.AreEqual("md", ItemProps.Kind(new Entry { Name = "Plan v1.2.MD" }));
+        Assert.AreEqual("txt", ItemProps.Kind(new Entry { Name = "<new>", IsAdd = true, IsNew = true }));
+        Assert.AreEqual("file", ItemProps.Kind(new Entry { Name = "LICENSE" }));
+        Assert.AreEqual("folder", ItemProps.Kind(new Entry { Name = "docs.old", IsDir = true }));
+        Assert.AreEqual("folder", ItemProps.Kind(new Entry { Name = "..", IsUp = true }));
+    }
+
     [TestMethod] public void The_extra_text_of_the_open_folder_sits_between_the_two()
         => Assert.AreEqual("21 Dec 2026, 13:05  ·  3 files  ·  File folder", ItemProps.Status(File(-1, dir: true), "3 files", new[] { new PropFact("Type", "File folder") }));
 

@@ -388,6 +388,7 @@ internal sealed partial class PaneView
             right = CloudText(CloudOf(c)) + (right.Length > 0 ? "  ·  " + right : "");
         if (_git != null && _msg.Length == 0 && !InResults && _git.Branch.Length > 0)
             right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
+        if (_f3.Notes) right = "";      // (the type of the file is all it says there)
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);

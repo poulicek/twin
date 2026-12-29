@@ -124,7 +124,7 @@ internal sealed partial class PaneView : Control
     public Func<string, PanelView>? FavoriteView;
     public Action<string, string>? FavoriteRenamed;                          // (path, new name)
 
-    private Font _font = null!, _small = null!, _icons = null!, _iconsSmall = null!;
+    private Font _font = null!, _bold = null!, _small = null!, _icons = null!, _iconsSmall = null!;
     private int _rowH, _hdrH, _barH, _statH, _icon, _btn, _radius;
     private ColumnWidths _widths;
     private int _gutter;
@@ -182,7 +182,7 @@ internal sealed partial class PaneView : Control
     private void Metrics()
     {
         float s = DeviceDpi / 96f;
-        _font = Ui.Font(13f * s); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
+        _font = Ui.Font(13f * s); _bold = Ui.Font(13f * s, FontStyle.Bold); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         SizeRows(); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
         _widths = ColumnWidths.At(v => Px(v));
         ApplyEditTheme();

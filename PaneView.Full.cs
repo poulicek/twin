@@ -319,12 +319,12 @@ internal sealed partial class PaneView
     }
     private int ViewButtonsLeft => new[] { _rClose, _rFind, _rEdit, _rPdf, _rTags }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
-    // The header, in the place of the list's address row: the item's name (over a text that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) and the buttons; the × always closes the view.
+    // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
     {
         PlaceViewButtons(text);
         int top = _rClose.Top, left = Px(16), right = ViewButtonsLeft - Px(6);
-        if (right > left && _title is not { Visible: true }) TextRenderer.DrawText(g, name, _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
+        if (right > left && _title is not { Visible: true }) TextRenderer.DrawText(g, text ? TextTitle.Of(name) : name, text ? _bold : _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
         Gfx.Line(g, p.Stroke, Px(8), _barH - 1, Width - Px(8), _barH - 1);
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)
         {
