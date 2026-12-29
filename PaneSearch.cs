@@ -185,10 +185,10 @@ internal sealed partial class PaneView
     {
         if (_results is not { } s) { _sPump.Stop(); return; }
         if (_edit.Visible) return;      // a name is being edited: the rows stay where they are until it is done
-        var into = _again ?? _items; int had = into.Count;
+        int Count() => _again?.Count ?? _list.All.Count(); int had = Count();
         void Take(List<Entry> l) { s.Take(l); if (_tiles) l.RemoveAll(x => !Media.Is(x)); }      // (tiles show only pictures and videos)
-        if (_again is { } later) Take(later); else _list.Keep(Take);
-        if (s.Running) { if (into.Count != had || s.Query.Content) Invalidate(); return; }
+        if (_again is { } later) Take(later); else _list.Arrive(Take);
+        if (s.Running) { if (Count() != had || s.Query.Content) Invalidate(); return; }
         _sPump.Stop();
         if (s.Error != null) ShowMessage(s.Error);
         var at = _focusHit ?? (Current is { IsUp: false } c && (_again != null || _cursor > 0) ? PathOf(c) : null); _focusHit = null;      // a cursor nobody moved goes to the best hit
@@ -198,7 +198,7 @@ internal sealed partial class PaneView
             if (s.Error == null) _list.Renew(hits);      // offline: better the old hits than none
         }
         else _list.Sort();
-        if (at == null || !_list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase))) _cursor = at == null ? 0 : _cursor;
+        if (at == null) _list.FocusBest(); else _list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
         _view.Keep(); Invalidate();
     }
 
@@ -214,14 +214,14 @@ internal sealed partial class PaneView
     // After file operations the results stay; the items that are gone drop out (removed: what Twin deleted or moved away on OneDrive).
     private async void DropGone(Search results, IReadOnlyCollection<string>? removed)
     {
-        if (OnlinePath.Is(results.Query.Root)) { _list.Keep(l => results.DropGone(l, removed)); if (_again != null) results.DropGone(_again, removed); }
+        if (OnlinePath.Is(results.Query.Root)) { _list.Drop(l => results.DropGone(l, removed)); if (_again != null) results.DropGone(_again, removed); }
         else
         {
-            var shown = _items.Where(x => !x.IsUp).Concat(_again ?? new()).ToList();
+            var shown = _list.All.Where(x => !x.IsUp).Concat(_again ?? new()).ToList();
             var was = shown.ToDictionary(x => x, PathOf); var gone = await Task.Run(() => results.Gone(shown));
             if (_results != results || IsDisposed) return;
             gone.RemoveWhere(x => PathOf(x) != was[x]);      // renamed meanwhile
-            if (gone.Count > 0) { _list.Keep(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
+            if (gone.Count > 0) { _list.Drop(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
         }
         _view.Keep(); Invalidate();
     }
@@ -244,7 +244,7 @@ internal sealed partial class PaneView
     {
         var q = s.Query; int n = _items.Count;
         return (q.Content ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
-            + (s.Running ? "Searching…  " : "") + (n >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
+            + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "");
     }
 

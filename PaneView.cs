@@ -245,7 +245,7 @@ internal sealed partial class PaneView : Control
         PlaceAddress();
     }
 
-    private bool HasHeader => Tiles || !_list.NotesList;      // (Notes has an order of its own and shows the names only)
+    private bool HasHeader => Tiles || !_list.Sections;      // (Notes has an order of its own and shows the names only)
     private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
@@ -386,7 +386,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        if (_viewer == this) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays)
+        if (_viewer == this || _f3.Notes && PaneLocation.Of(path).Kind == LocationKind.Favorites) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays, but Favorites have no texts to show, so no Notes)
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();

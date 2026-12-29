@@ -28,7 +28,9 @@ internal static class ItemProps
         return rows;
     }
 
-    // All the status line says beside Notes: the file's type in words, with its ending.
+    // All the status line says beside Notes: the file's type in words, with its ending; of a search hit also its folder, which the list there does not show.
+    public static string Beside(Entry e) => Kind(e) + (string.IsNullOrEmpty(e.Folder) ? "" : Gap + e.Folder);
+
     public static string Kind(Entry e) => e.IsUp || e.IsDir ? "Folder" : Path.GetExtension(e.IsAdd ? TextTitle.New : e.Name).ToLowerInvariant() switch
     {
         "" => "File",

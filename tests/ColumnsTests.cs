@@ -23,6 +23,7 @@ public class ColumnsTests
         Assert.AreEqual(All, ColumnSet.Wanted(All, false, false, cloud: true, repo: true));
         Assert.AreEqual(All & ~Col.Ext, ColumnSet.Wanted(All, false, sections: true, true, true));
         Assert.AreEqual(Col.Path | Col.Size | Col.Bytes | Col.Date | Col.Time | Col.Attr, ColumnSet.Wanted(All, results: true, false, true, true));
+        Assert.AreEqual(Col.Size | Col.Bytes | Col.Date | Col.Time | Col.Attr, ColumnSet.Wanted(All, results: true, sections: true, true, true));
     }
 
     [TestMethod] public void Columns_drop_from_the_right_and_nothing_right_of_the_first_that_does_not_fit_is_shown()

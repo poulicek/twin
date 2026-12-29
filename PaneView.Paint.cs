@@ -243,7 +243,7 @@ internal sealed partial class PaneView
 
     // A text of Notes (or the offer of a new one): its title alone, without icon and ending, a little indented under its month.
     private const int NoteIndent = 20;
-    private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.NotesList);
+    private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.Sections);
 
     private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
     {
@@ -274,7 +274,7 @@ internal sealed partial class PaneView
             if (cl != Cloud.None && !ShowStatus) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
         int tx = note && !it.IsAdd ? Px(NoteIndent) : ix + _icon + Px(8);
-        bool inSearch = InResults && it.Folder != null;      // results: whole name + dim folder, the Ext column makes room
+        bool inSearch = InResults && it.Folder != null && !_list.Sections;      // results: whole name + dim folder, the Ext column makes room (Notes shows names only)
         string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (note || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
@@ -300,7 +300,7 @@ internal sealed partial class PaneView
             }
         }
         else if (ShowPath && inSearch) { if (it.Folder is { Length: > 0 } pf) TextRenderer.DrawText(g, pf, _small, new Rectangle(_xPath + Px(6), y, _wPath - Px(10), _rowH), p.Dim, Gfx.Cell | TextFormatFlags.PathEllipsis); }
-        else if (it.Folder is { Length: > 0 } fl)
+        else if (inSearch && it.Folder is { Length: > 0 } fl)
         {
             int nw = NameText.Width(g, shown, _font);
             int fx = tx + nw + Px(10), fw = nameEnd - fx - Px(2);

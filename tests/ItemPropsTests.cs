@@ -45,6 +45,8 @@ public class ItemPropsTests
         Assert.AreEqual("File", ItemProps.Kind(new Entry { Name = "LICENSE" }));
         Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "docs.old", IsDir = true }));
         Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "..", IsUp = true }));
+        Assert.AreEqual("Text file (.txt)  ·  docs\\sub", ItemProps.Beside(new Entry { Name = "a.txt", Folder = @"docs\sub" }));
+        Assert.AreEqual("Text file (.txt)", ItemProps.Beside(new Entry { Name = "a.txt", Folder = "" }));
     }
 
     [TestMethod] public void The_extra_text_of_the_open_folder_sits_between_the_two()

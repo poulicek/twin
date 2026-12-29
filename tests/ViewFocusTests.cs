@@ -300,6 +300,30 @@ public class ViewFocusTests
         Assert.AreEqual("a.txt", l.Current!.Name); Assert.AreEqual(PanelView.Notes, l.View);
     });
 
+    [TestMethod] public void Search_results_are_the_list_of_Notes_too_whichever_comes_first() => WithPanels((l, r, dir) =>
+    {
+        var sub = Directory.CreateDirectory(Path.Combine(dir, "sub")).FullName;
+        File.WriteAllText(Path.Combine(sub, "note.txt"), "deeper"); File.Copy(Path.Combine(dir, "c.png"), Path.Combine(sub, "note.png"));
+        string Names() => string.Join(",", l.Items.Select(x => x.Name).Order(StringComparer.Ordinal));
+        var header = typeof(PaneView).GetProperty("HasHeader", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        // the results first, the cursor on a picture: Notes show the text
+        l.DebugSearch("note"); Until(() => Names() == "note.png,note.txt", "found");
+        Assert.IsTrue((bool)header.GetValue(l)!);
+        l.Focus(); while (l.Current!.Name != "note.png") Press(l.Items[0].Name == "note.png" ? Keys.Up : Keys.Down);
+        l.OpenNotes(); Settle();
+        Assert.AreEqual("note.txt", Names()); Assert.AreEqual("note.txt", l.Current!.Name); Assert.IsFalse((bool)header.GetValue(l)!);
+        Until(() => Editor(r).Input.Text == "deeper", "its text is shown");
+        l.CloseFull(); Settle(); Assert.AreEqual("note.png,note.txt", Names(), "every hit again");
+        // Notes first, then the search
+        l.EndSearch(true); Until(() => l.Items.Any(x => x.Name == "a.txt"), "the folder again");
+        l.Focus(); l.OpenNotes(); Settle();
+        l.DebugSearch("note"); Until(() => Names() == "note.txt" && Editor(r).Input.Text == "deeper", "found and shown");
+        Assert.AreEqual(PanelView.Notes, l.View); Assert.IsFalse((bool)header.GetValue(l)!);
+        // Favorites have no texts to show: no Notes there
+        l.Navigate(FavoritesFolder.Root); Until(() => l.InFavorites, "there");
+        Assert.AreEqual(PanelView.List, l.View); Assert.IsFalse(r.ShowsOther);
+    });
+
     [TestMethod] public void The_row_of_a_new_text_offers_a_button_and_a_click_or_Enter_starts_it() => WithPanels((l, r, dir) =>
     {
         l.OpenNotes(); Settle(); l.Focus();

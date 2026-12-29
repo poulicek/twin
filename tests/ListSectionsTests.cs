@@ -56,20 +56,21 @@ public class ListSectionsTests
         Assert.AreEqual("b.png", Names(l));
     }
 
-    [TestMethod] public void Search_results_keep_every_hit()
+    [TestMethod] public void Search_results_are_shown_as_a_folder_is_without_the_offer_and_come_back_whole()
     {
-        var l = new PaneList { Sections = true, Adds = true, Best = (a, b) => 0 };
-        l.Show(new() { E("a.png"), E("a.txt") }, null);
-        Assert.AreEqual("a.txt a.png", Names(l));
-    }
-
-    [TestMethod] public void An_empty_row_parts_the_rest_of_search_results_from_the_texts_and_nothing_parts_the_folders()
-    {
-        var map = new RowMap(new() { E("d", true), E("a.txt"), E("b.txt"), E("c.png") }, true);
-        Assert.AreEqual(5, map.Count);
-        CollectionAssert.AreEqual(new[] { 0, 1, 2, 4 }, Enumerable.Range(0, 4).Select(map.RowOf).ToArray());
-        CollectionAssert.AreEqual(new[] { 0, 1, 2, -1, 3, 4 }, Enumerable.Range(0, 6).Select(map.ItemAt).ToArray());
-        Assert.AreEqual(2, new RowMap(new() { E("d", true), E("c.png") }, true).Count);
+        var l = new PaneList { Sections = true, Adds = true, Best = (a, b) => string.CompareOrdinal(a.Name, b.Name) };
+        l.Show(new(), null);
+        l.Arrive(hits => hits.AddRange([E("p.png"), T("b.txt", 9)]));
+        l.Arrive(hits => hits.AddRange([T("c.txt", 2), T("a.txt", 5), E("d", true)]));
+        Assert.AreEqual("d c.txt a.txt b.txt", Names(l));
+        Assert.AreEqual(5, l.Rows.Count, "one month above its texts");
+        Assert.AreEqual(0, l.Cursor, "nobody has moved it"); l.FocusBest(); Assert.AreEqual("a.txt", l.Current!.Name);
+        l.Arrive(hits => hits.Add(T("0.txt", 1))); Assert.AreEqual("a.txt", l.Current!.Name, "it stays on its text");
+        l.Drop(hits => hits.RemoveAll(e => e.Name is "p.png" or "0.txt")); Assert.AreEqual(4, l.All.Count());
+        l.Arrive(hits => hits.Add(E("p.png")));
+        l.Sections = false;
+        Assert.AreEqual("a.txt b.txt c.txt d p.png", Names(l));
+        l.FocusBest(); Assert.AreEqual(0, l.Cursor);
     }
 
     [TestMethod] public void Each_month_has_its_name_above_its_texts_and_the_offer_is_parted_from_them()
@@ -77,7 +78,7 @@ public class ListSectionsTests
         Entry M(string name, int year, int month, int day) { var e = E(name); e.Created = new DateTime(year, month, day); return e; }
         var l = new PaneList { Sections = true, Adds = true };
         l.Show(new() { M("d.txt", 2026, 12, 1), E("dir", true), M("b.txt", 2026, 11, 2), M("a.txt", 2025, 11, 30), M("c.txt", 2026, 11, 30) }, null);
-        var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, true, today);
+        var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, today);
         var rows = Enumerable.Range(0, map.Count).Select(r => map.ItemAt(r) is var i and >= 0 ? l.Items[i].Name : map.HeadingAt(r));
         var month = (int y, int m) => CreatedDate.Month(new DateTime(y, m, 1), today);
         CollectionAssert.AreEqual(new[] { "dir", month(2025, 11), "a.txt", month(2026, 11), "b.txt", "c.txt", month(2026, 12), "d.txt", "", "<new>" }, rows.ToArray());
@@ -86,9 +87,6 @@ public class ListSectionsTests
         Assert.AreEqual(3, map.Paged(1, 3)); Assert.AreEqual(3, map.Paged(1, 4)); Assert.AreEqual(2, map.Paged(1, 1));
         Assert.AreEqual(4, map.Paged(5, -2)); Assert.AreEqual(2, map.Paged(4, -4)); Assert.AreEqual(0, map.Paged(1, -9));
         Assert.IsTrue(map.Paged(4, 9) >= 5);
-        // results keep their order, so no months
-        l.Best = (a, b) => 0; l.Sort();
-        Assert.AreEqual(l.Items.Count, l.Rows.Count);
     }
 
     [TestMethod] public void A_month_has_its_year_only_from_12_months_back()
@@ -107,9 +105,9 @@ public class ListSectionsTests
         v.ScrollTo(4); v.Follow(); Assert.AreEqual(4, v.Top, "a row that is seen stays where it is");
     }
 
-    [TestMethod] public void Without_sections_or_with_one_rows_are_items()
+    [TestMethod] public void Outside_Notes_or_with_folders_only_rows_are_items()
     {
-        Assert.AreEqual(2, new RowMap(new() { E("d", true), E("a.txt") }, false).Count);
-        Assert.AreEqual(2, new RowMap(new() { E("a.txt"), E("b.md") }, true).Count);
+        Assert.AreEqual(2, new RowMap(new() { E("d", true), E("a.txt") }, null).Count);
+        Assert.AreEqual(2, new RowMap(new() { E("d", true), E("e", true) }, DateTime.Today).Count);
     }
 }
