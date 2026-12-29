@@ -43,7 +43,7 @@ internal sealed partial class PaneView
             case ViewAction.Tiles or ViewAction.LeaveTiles: ToggleTiles(); break;
             case ViewAction.Notes: OpenNotes(); break;
             case ViewAction.CloseNotes: CloseByUser(); break;
-            case ViewAction.Choose: ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2)))); break;
+            case ViewAction.Choose: Opens(Part.View, () => ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2))))); break;
         }
     }
 

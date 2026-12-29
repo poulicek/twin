@@ -4,7 +4,6 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     private string _createdText = "";
-    private bool _createdOpen;      // its calendar is open
     private const TextFormatFlags CreatedFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
 
     // In the viewer: the file whose date the header says; null = none (nothing made yet, a date nobody knows).
@@ -28,13 +27,10 @@ internal sealed partial class PaneView
         }
     }
 
-    // Drawn as active: under the mouse, and as long as its calendar is open, wherever the mouse is.
-    internal bool CreatedLit => (_createdOpen || _hoverView == ViewButton.Created) && Dated is { } it && CreatedSets(it);
-
     private void DrawCreated(Graphics g, Palette p)
     {
-        if (_rCreated.IsEmpty || Dated is null) return;
-        bool hot = CreatedLit;
+        if (_rCreated.IsEmpty || Dated is not { } it) return;
+        bool hot = Lit(ViewButton.Created) && CreatedSets(it);
         if (hot) Gfx.FillRound(g, p.Hover, _rCreated, Px(5));
         TextRenderer.DrawText(g, _createdText, _small, _rCreated, hot ? p.Text : p.Dim, CreatedFlags);
     }
@@ -43,12 +39,12 @@ internal sealed partial class PaneView
     {
         if (Dated is not { } it || !CreatedSets(it)) return;
         var was = it.Created;
-        _createdOpen = true; Invalidate();
+        HoldLit(ViewButton.Created, true);
         TextEditor.ShowCalendar(_editor!, PointToScreen(new Point(_rCreated.Left, _rCreated.Bottom + Px(2))), was, day =>
         {
             _editor!.Focus();
             if (Dated is { } now && now.Created == was) _ = SetCreated(_of!, now, CreatedDate.On(day, was));      // (the same text; its title may have renamed it meanwhile)
-        }, () => { _createdOpen = false; Invalidate(); });
+        }, () => HoldLit(ViewButton.Created, false));
     }
 
     private async Task SetCreated(PaneView src, Entry it, DateTime made)

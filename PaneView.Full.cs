@@ -330,7 +330,7 @@ internal sealed partial class PaneView
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)
         {
             if (r.IsEmpty) return;
-            Gfx.Toggle(g, r, Px(5), on, _hoverView == b);
+            Gfx.Toggle(g, r, Px(5), on, Lit(b));
             Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
         DrawCreated(g, p);
@@ -360,7 +360,7 @@ internal sealed partial class PaneView
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
             case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
-            case ViewButton.Tags: _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2)))); return true;
+            case ViewButton.Tags: Opens(b, () => _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2))))); return true;
             case ViewButton.Created: PickCreated(); return true;
             case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
             case ViewButton.New: _of!.NewText(); return true;

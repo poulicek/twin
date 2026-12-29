@@ -126,8 +126,8 @@ public class ViewFocusTests
             Editor(r).BeginEdit(); Settle();
             r.DebugClick(Day().X + 5, Day().Y + 5); Settle(); Assert.IsNotNull(close);
             typeof(Control).GetMethod("OnMouseLeave", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, [EventArgs.Empty]);
-            Assert.IsTrue(r.CreatedLit, "active while its calendar is open, also without the mouse");
-            close!(); Assert.IsFalse(r.CreatedLit, "the calendar is gone");
+            Assert.AreEqual("Created", r.LitForMenu, "active while its calendar is open, also without the mouse");
+            close!(); Assert.AreEqual("", r.LitForMenu, "the calendar is gone");
             choose!(new(2024, 7, 8)); Until(() => Texts() == "b.txt,a.txt", "moved");
         }
         finally { TextEditor.ShowCalendar = was; }
@@ -135,6 +135,31 @@ public class ViewFocusTests
         Assert.AreEqual(new DateTime(2024, 5, 6, 7, 8, 9), from);
         Assert.AreEqual(new DateTime(2024, 7, 8, 7, 8, 9), File.GetCreationTime(a)); Assert.AreEqual("a.txt", l.Current!.Name);
         Editor(r).ToggleFind(); Settle(); Assert.IsTrue(Day().IsEmpty, "the find bar takes the room");
+    });
+
+    [DllImport("user32.dll")] private static extern bool EndMenu();
+
+    [TestMethod] public void The_button_of_an_open_menu_stays_lit_without_the_mouse() => WithPanels((l, r, dir) =>
+    {
+        Rectangle At(PaneView p, string field) { p.Refresh(); return (Rectangle)typeof(PaneView).GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(p)!; }
+        void Leave(PaneView p) => typeof(Control).GetMethod("OnMouseLeave", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(p, [EventArgs.Empty]);
+        string during = "";
+        l.PlacesRequested += (p, _) => { Leave(p); during = p.LitForMenu; };
+        var places = At(l, "_rPlaces");
+        l.DebugClick(places.X + 5, places.Y + 5); Assert.AreEqual("Places", during); Assert.AreEqual("", l.LitForMenu);
+        during = ""; l.AskPlaces(); Assert.AreEqual("Places", during, "by key, too"); Assert.AreEqual("", l.LitForMenu);
+        // the tags: a real menu, looked at and closed from its own message loop
+        File.WriteAllText(Path.Combine(dir, "t.md"), "one #work\n"); l.Navigate(dir, "t.md"); Until(() => l.Current?.Name == "t.md", "listed");
+        l.ToggleFull(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).TagNames.Count == 1, "shown");
+        var tags = At(r, "_rTags"); Assert.IsFalse(tags.IsEmpty);
+        during = "";
+        using (var close = new System.Windows.Forms.Timer { Interval = 50 })
+        {
+            close.Tick += (_, _) => { Leave(r); if (during == "") during = r.LitForMenu; EndMenu(); };
+            close.Start();
+            r.DebugClick(tags.X + 5, tags.Y + 5);
+        }
+        Assert.AreEqual("Tags", during); Assert.AreEqual("", r.LitForMenu);
     });
 
     [TestMethod] public void The_title_offers_the_remembered_names_and_takes_a_typed_ending() => WithPanels((l, r, dir) =>

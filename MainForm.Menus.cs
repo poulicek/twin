@@ -21,8 +21,6 @@ internal sealed partial class MainForm
         return bm;
     }
 
-    private void ShowPlaces(PaneView pane) => ShowPlaces(pane, pane.PointToScreen(new Point(0, Px(46))));      // by key: below the address bar
-
     private void ShowPlaces(PaneView pane, Point screen)
     {
         pane.Focus();

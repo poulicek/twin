@@ -43,7 +43,7 @@ internal sealed partial class PaneView
 
     private void DrawNav(Graphics g, Palette p, Rectangle r, string glyph, bool enabled, Part part, double alpha = 1)
     {
-        if (part == _hover.Part && enabled && alpha >= 0.99) Gfx.FillRound(g, p.Hover, r, Px(5));
+        if (Lit(part) && enabled && alpha >= 0.99) Gfx.FillRound(g, p.Hover, r, Px(5));
         var col = enabled ? p.Text : Theme.Blend(p.Dim, p.Back, 0.55);
         if (alpha < 0.99) col = Color.FromArgb((int)(255 * alpha), col);
         Gfx.Glyph(g, glyph, _icons, r, col);
@@ -128,7 +128,7 @@ internal sealed partial class PaneView
         const TextFormatFlags keepClip = TextFormatFlags.PreserveGraphicsClipping;
         const TextFormatFlags glyphF = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
-        if (live && _hover.Part == Part.Places) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
+        if (live && Lit(Part.Places)) Gfx.FillRound(g, p.Hover, _rPlaces, Px(5));
         // the folder's own icon (OneDrive, Downloads… have their own) instead of a separate cloud mark
         if (all ? wiping : mode != 2)
         {

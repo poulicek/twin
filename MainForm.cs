@@ -551,9 +551,9 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Compress: _files.Compress(); break;
             case Cmd.Extract: _files.Extract(false); break;
             case Cmd.SwitchPanel: if (!_active.SwitchView() && !_maxPane) Other.Focus(); break;      // (Tab goes between the F3 view and the list first)
-            case Cmd.PlacesLeft: ShowPlaces(_maxPane ? _active : _l); break;
-            case Cmd.PlacesRight: ShowPlaces(_maxPane ? _active : _r); break;
-            case Cmd.Places: ShowPlaces(_active); break;
+            case Cmd.PlacesLeft: (_maxPane ? _active : _l).AskPlaces(); break;
+            case Cmd.PlacesRight: (_maxPane ? _active : _r).AskPlaces(); break;
+            case Cmd.Places: _active.AskPlaces(); break;
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.UserSearch(); break;
             case Cmd.History: ShowHistory(); break;

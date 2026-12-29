@@ -68,6 +68,7 @@ internal sealed class NativeMenu : IDisposable
         if (byKeys) SynchronizationContext.Current?.Post(_ => MenuKeys.PickFirst(), null);      // (run by the menu's own loop, when its window is there)
         var id = MenuKeys.Track(() => TrackPopupMenuEx(_menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, screen.X, screen.Y, owner, IntPtr.Zero));
         PostMessage(owner, 0, IntPtr.Zero, IntPtr.Zero);
+        MenuOpener.MenuGone();
         if (id > 0 && _actions.TryGetValue(id, out var action) && StillValid?.Invoke() != false) action();
     }
 

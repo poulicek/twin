@@ -107,7 +107,7 @@ internal sealed partial class TextEditor
         _box.Focus();
         // under the item's mark (where the button is, or would be)
         var over = OverMark(item.Words, item.Number);
-        menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(over.Left, over.Bottom + Px(2))), byKeys);
+        MenuOpener.Lit(on => { if (_marker != null) _marker.Open = on; }, () => menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(over.Left, over.Bottom + Px(2))), byKeys));
     }
 
     // What can be put in at the cursor; a table or a divider not where the command does nothing (in code, in a table).
@@ -189,7 +189,8 @@ internal sealed partial class TextEditor
 
     private sealed class EmojiButton : Control
     {
-        private bool _over;
+        private bool _over, _open;
+        public bool Open { get => _open; set { _open = value; Invalidate(); } }      // its menu is there
         public string? Mark;      // of the item: its emoji or number; null: the plain bullet
         public bool Number;
 
@@ -207,7 +208,7 @@ internal sealed partial class TextEditor
             var g = e.Graphics; var p = Twin.Theme.P;
             g.Clear(p.Back);
             var all = ClientRectangle;      // (the frame is the whole button, so that what stands in its middle stands in that of the frame)
-            Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _over ? 0.14 : 0.05), all, Px(5));
+            Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _over || _open ? 0.14 : 0.05), all, Px(5));
             Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, Px(5));
             const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
             if (Number)

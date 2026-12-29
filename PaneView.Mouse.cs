@@ -15,6 +15,18 @@ internal sealed partial class PaneView
     }
     private Spot _hover;
 
+    // A button is lit under the mouse, and as long as the popup it opened is there, wherever the mouse is.
+    private Part _openPart;
+    private ViewButton _openButton;
+    private bool Lit(Part part) => _hover.Part == part || part != Part.None && _openPart == part;
+    private bool Lit(ViewButton button) => _hoverView == button || button != ViewButton.None && _openButton == button;
+    private void Opens(Part part, Action menu) => MenuOpener.Lit(on => { _openPart = on ? part : Part.None; Invalidate(); }, menu);
+    private void Opens(ViewButton button, Action menu) => MenuOpener.Lit(on => HoldLit(button, on), menu);
+    private void HoldLit(ViewButton button, bool on) { _openButton = on ? button : ViewButton.None; Invalidate(); }
+    internal string LitForMenu => _openPart != Part.None ? _openPart.ToString() : _openButton != ViewButton.None ? _openButton.ToString() : "";      // (for tests)
+
+    public void AskPlaces() => Opens(Part.Places, () => PlacesRequested?.Invoke(this, PointToScreen(new Point(0, Px(46)))));      // by key: below the address bar
+
     private Spot SpotAt(Point at)
     {
         if (_rProps.Contains(at)) return new(Part.Props);
@@ -158,16 +170,16 @@ internal sealed partial class PaneView
         if (e.Button == MouseButtons.Right)
         {
             if (e.Y >= _barH) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); }
-            else if (spot.Part == Part.Back) HistoryRequested?.Invoke(this, Below(_rBack), true);
-            else if (spot.Part == Part.Forward) HistoryRequested?.Invoke(this, Below(_rFwd), false);
-            else if (spot.Part == Part.Places && _path.Length > 0) ContextRequested?.Invoke(this, Below(_rPlaces), ContextKind.Drive);      // the drive's menu
+            else if (spot.Part == Part.Back) Opens(Part.Back, () => HistoryRequested?.Invoke(this, Below(_rBack), true));
+            else if (spot.Part == Part.Forward) Opens(Part.Forward, () => HistoryRequested?.Invoke(this, Below(_rFwd), false));
+            else if (spot.Part == Part.Places && _path.Length > 0) Opens(Part.Places, () => ContextRequested?.Invoke(this, Below(_rPlaces), ContextKind.Drive));      // the drive's menu
         }
         if (e.Button != MouseButtons.Left) return;
         switch (spot.Part)
         {
             case Part.Back: GoBack(); break;
             case Part.Forward: GoForward(); break;
-            case Part.Places: PlacesRequested?.Invoke(this, Below(_rPlaces)); break;
+            case Part.Places: Opens(Part.Places, () => PlacesRequested?.Invoke(this, Below(_rPlaces))); break;
             case Part.View: PressView(); break;
             case Part.Subfolders or Part.Contents: ToggleSearchOption(spot.Part - Part.Subfolders); break;
             case Part.Copy: CopyPath(); break;
