@@ -15,14 +15,13 @@ internal sealed class PaneList
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
     private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
-    public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts
+    public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts (not below search results)
     private bool _pictures;                                                           // tiles: only pictures and videos
     public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
     private readonly List<Entry> _aside = new();                                      // what Notes or the tiles do not show
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
     public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
-    public bool NotesList => _sections && Best == null;                               // search results keep every hit and their order
-    public RowMap Rows => new(Items, _sections, NotesList ? DateTime.Today : null);
+    public RowMap Rows => new(Items, _sections ? DateTime.Today : null);
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;
@@ -64,8 +63,26 @@ internal sealed class PaneList
         if (Items.Count != had) Changed?.Invoke();
     }
 
-    // The item goes, also when it is not shown (Notes, tiles).
-    public void Remove(Entry e) { _aside.Remove(e); Keep(l => l.Remove(e)); }
+    // More hits of a search have come. In Notes they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
+    public void Arrive(Action<List<Entry>> take)
+    {
+        int had = Items.Count; bool top = _cursor == 0;
+        Keep(take);
+        if (!_sections || Items.Count == had) return;
+        Sort();
+        if (top) _cursor = 0;
+    }
+
+    // Where the cursor of a finished search goes: to the best hit; in Notes, which are ordered otherwise, to the best text.
+    public void FocusBest()
+    {
+        _cursor = 0;
+        if (_sections && Best is { } best && Items.Where(x => ListSections.TextRow(x, true)).Order(Comparer<Entry>.Create(best)).FirstOrDefault() is { } e) _cursor = Items.IndexOf(e);
+    }
+
+    // Items go, also ones that are not shown (Notes, tiles).
+    public void Remove(Entry e) => Drop(l => l.Remove(e));
+    public void Drop(Action<List<Entry>> remove) { remove(_aside); Keep(remove); }
 
     private void InPlace(Action<List<Entry>> change)
     {
@@ -80,7 +97,7 @@ internal sealed class PaneList
         string old = Key(e);
         e.Rename(name);
         if (e.IsDir && !string.IsNullOrEmpty(e.Folder))
-            foreach (var x in Items)
+            foreach (var x in All)
                 if (x.Folder is { } f && (f.Equals(old, StringComparison.OrdinalIgnoreCase) || f.StartsWith(old + "\\", StringComparison.OrdinalIgnoreCase))) x.Folder = Key(e) + f[old.Length..];
         Changed?.Invoke();
     }
@@ -201,21 +218,21 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _pictures ? e => !Media.Is(e) : NotesList ? ListSections.PutAside : null;
+        Predicate<Entry>? hidden = _pictures ? e => !Media.Is(e) : _sections ? ListSections.PutAside : null;
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));
             l.RemoveAll(hidden);
             foreach (var e in _aside) e.Sel = false;      // (a marked item that is not shown would be worked on unseen)
         }
-        if (NotesList && !_pictures && Adds) l.Add(_add);
+        if (_sections && !_pictures && Adds && Best == null) l.Add(_add);
         l.Sort(!_sections ? order : (a, b) =>
         {
             if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
             int s = ListSections.Of(a), t = ListSections.Of(b);
             if (s != t) return s - t;
             if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
-            return ListSections.TextRow(a, NotesList) ? Older(a, b) : order(a, b);
+            return ListSections.TextRow(a, _sections) ? Older(a, b) : order(a, b);
         });
     });
 

@@ -54,7 +54,7 @@ internal sealed partial class PaneView
     {
         var to = ViewSession.NotesEntry(KindOf(Current), byUser);
         if (to == NotesCursor.Up) MoveUp();
-        else if (to == NotesCursor.FirstText && _items.FindIndex(Note) is var first and >= 0) MoveTo(first);
+        else if (to == NotesCursor.FirstText) MoveToNote();
         if (_viewer == null) OpenView();
         Enlarge();
         SetNotes(true);
@@ -100,7 +100,8 @@ internal sealed partial class PaneView
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
-    private void MoveUp() { if (_items.FindIndex(x => x.IsUp) is var i and >= 0) MoveTo(i); }      // (search results have none: the cursor stays)
+    private void MoveUp() { if (_items.FindIndex(x => x.IsUp) is var i and >= 0) MoveTo(i); else MoveToNote(); }      // (search results have none: the first text, which is the best hit)
+    private void MoveToNote() { if (_items.FindIndex(Note) is var i and >= 0) MoveTo(i); }
 
     // Closed by the user (not making way for something else): the notes are then no longer this place's view.
     private void CloseByUser()

@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Notes shows its list in two sections: folders in the chosen order, and the texts (what Notes opens: TextFile.IsMarkdown) by their creation, then the row that
-// offers a new one. The texts of each month have its name above them, the offer an empty row; a list without texts has the offer right under the folders. The rest is put aside (PaneList); search results keep it, as a third section with an empty row above it.
+// offers a new one. The texts of each month have its name above them, the offer an empty row; a list without texts has the offer right under the folders. The rest is put aside (PaneList). Search results are shown the same way, without the offer.
 // Which row an item is in and the other way round; without sections rows and items are the same. Pure. Tests: tests/ListSectionsTests.cs.
 internal static class ListSections
 {
@@ -11,7 +11,7 @@ internal static class ListSections
     // What the list of Notes does not show (an item that is being named stays).
     public static bool PutAside(Entry e) => Of(e) == Rest && !e.IsNew;
 
-    // A row shown as a text of Notes: its title alone, ordered by creation. notesList: PaneList.NotesList.
+    // A row shown as a text of Notes: its title alone, ordered by creation. notesList: PaneList.Sections.
     public static bool TextRow(Entry e, bool notesList) => notesList && Of(e) == Texts;
 
     // When a text was made, for its place in the list (a service may not know: then its last change).
@@ -24,25 +24,20 @@ internal sealed class RowMap
     private readonly List<int>? _gaps;      // the items that have a row of no item above them
     private readonly List<string> _names = new();      // what each of those rows says ("" = it is empty)
 
-    // today: the texts are under their months, named as seen from that day; null = no months.
-    public RowMap(List<Entry> items, bool sections, DateTime? today = null)
+    // today: the list is that of Notes, its texts under their months, named as seen from that day; null = another list.
+    public RowMap(List<Entry> items, DateTime? today)
     {
         _items = items.Count;
-        if (!sections) return;
+        if (today is not { } day) return;
         _gaps = new();
-        int last = -1; string month = "";
+        string month = "";
         for (int i = 0; i < items.Count; i++)
         {
             if (items[i].IsNew && !items[i].IsAdd) continue;      // (an item being named stays in the section it was put in)
-            int s = ListSections.Of(items[i]);
-            if (today is { } day && s == ListSections.Texts)
-            {
-                string its = items[i].IsAdd || ListSections.Made(items[i]) is var made && made == default ? "" : CreatedDate.Month(made, day);
-                if (its != month) { _gaps.Add(i); _names.Add(its); }
-                month = its;
-            }
-            else if (last > ListSections.Folders && s != last) { _gaps.Add(i); _names.Add(""); }      // (nothing parts the folders from what follows)
-            last = s;
+            if (ListSections.Of(items[i]) != ListSections.Texts) continue;      // (nothing parts the folders from what follows)
+            string its = items[i].IsAdd || ListSections.Made(items[i]) is var made && made == default ? "" : CreatedDate.Month(made, day);
+            if (its != month) { _gaps.Add(i); _names.Add(its); }
+            month = its;
         }
     }
 
