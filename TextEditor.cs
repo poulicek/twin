@@ -293,7 +293,7 @@ internal sealed partial class TextEditor : Control
     // What the box shows as the file has it: tables are lined up with tabs there, with spaces here (untouched ones as they were).
     private string Source(string view) => _markdown ? MarkdownTable.ToSource(view, _tables) : view;
 
-    // The text as it was when opened; one step that Ctrl+Z takes back.
+    // The text as it was when opened, and back to reading; one step, which Ctrl+Z takes back once it is edited again.
     public void Discard()
     {
         if (_doc == null || !CanDiscard) return;
@@ -306,7 +306,8 @@ internal sealed partial class TextEditor : Control
             _box.Select(Math.Min(at, _box.TextLength), 0);      // (the cursor and the view stay where they were)
         }, Anew.Rows, Keep.Scroll);
         _doc.Edit(_doc.OriginalText);      // (the very text, however its tables were written)
-        _ = Save();
+        EndEditing();      // (it saves)
+        _ = Save();      // (also where no editing was there to end)
     }
 
     // The file `from` gets the name `to`; `move` does it. Shown here, the text, its undo and what it was when it was opened stay. A file of this PC is renamed before this returns,

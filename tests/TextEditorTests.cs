@@ -61,6 +61,8 @@ public partial class TextEditorTests
         editor.Input.SelectedText = "x";
         editor.Discard();
         Assert.AreEqual("a", editor.Input.Text);
+        Assert.IsFalse(editor.Edits, "back to reading");
+        editor.BeginEdit();
         editor.Input.Undo();
         Assert.AreEqual("ax", editor.Input.Text);
     }, "a");
@@ -89,6 +91,7 @@ public partial class TextEditorTests
         Assert.IsTrue(gone.Missing); Assert.IsTrue(Math.Abs(gone.At.Top - Top("three")) <= 2);
         editor.Discard();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "discarded");
+        editor.BeginEdit();
         box.SelectedText = "x";
         editor.EndEditing();
         Assert.AreEqual(0, editor.ChangeMarks().Count, "accepted when the editing ends");
