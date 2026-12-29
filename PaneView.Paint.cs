@@ -227,7 +227,7 @@ internal sealed partial class PaneView
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
             if (i < 0 && map.HeadingAt(_top + r) is { Length: > 0 } month)
             {
-                TextRenderer.DrawText(g, month, _bold, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 continue;
             }
             if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
