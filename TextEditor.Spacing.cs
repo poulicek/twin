@@ -94,7 +94,7 @@ internal sealed partial class TextEditor
             var g = e.Graphics; var p = Twin.Theme.P;
             int radius = (int)Math.Round(5 * DeviceDpi / 96f);
             g.Clear(p.Back);
-            var all = new Rectangle(0, 0, Width - 1, Height - 1);
+            var all = ClientRectangle;
             Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _hot ? 0.14 : 0.05), all, radius);
             Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, radius);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;

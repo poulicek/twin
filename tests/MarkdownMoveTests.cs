@@ -6,18 +6,6 @@ namespace Twin.Tests;
 [TestClass]
 public class MarkdownMoveTests
 {
-    [TestMethod] public void The_item_a_dropped_one_would_hang_on()
-    {
-        var lines = MarkdownStyle.Of("- a\n  - b\n- c\ntext\n- d");
-        var end = MarkdownMove.Gaps(lines, 4).Single(g => g.After == 2);
-        Assert.AreEqual((2, false), MarkdownMove.Before(lines, 4, end, 0));
-        Assert.AreEqual((2, true), MarkdownMove.Before(lines, 4, end, 1));
-        var inside = MarkdownMove.Gaps(lines, 4).Single(g => g.After == 1);
-        Assert.AreEqual((1, false), MarkdownMove.Before(lines, 4, inside, 1));
-        Assert.AreEqual((0, false), MarkdownMove.Before(lines, 4, inside, 0), "over what is deeper");
-        Assert.IsNull(MarkdownMove.Before(lines, 4, MarkdownMove.Gaps(lines, 4).Single(g => g.After == -1), 0), "it would begin the list");
-    }
-
     private static int Line(List<MdLine> lines, string word, int none) => word.Length == 0 ? none : lines.FindIndex(l => l.Text.EndsWith(word, StringComparison.Ordinal));
 
     private static MarkdownMove.Gap Gap(List<MdLine> lines, string item, string after, string next) =>

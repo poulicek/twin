@@ -95,6 +95,27 @@ public partial class TextEditorTests
         }
     }
 
+    // the frame, the dot and the plus round one middle: each button reads the same from either side
+    [TestMethod] public void The_buttons_of_a_mark_and_of_a_plus_are_centred() => InWindow((editor, box) =>
+    {
+        editor.BeginEdit(); box.Select(2, 0); Settle();
+        var buttons = editor.Controls.Cast<Control>().Concat(box.Controls.Cast<Control>()).Where(c => c.Visible && c.GetType().Name is "EmojiButton" or "PlusMark").ToList();
+        Assert.IsTrue(buttons.Any(b => b.GetType().Name == "EmojiButton") && buttons.Any(b => b.GetType().Name == "PlusMark"), string.Join(",", buttons.Select(b => b.GetType().Name)));
+        Assert.AreEqual(1, buttons.Select(b => b.Size).Distinct().Count());
+        foreach (var button in buttons)
+        {
+            using var picture = new Bitmap(button.Width, button.Height);
+            button.DrawToBitmap(picture, new(Point.Empty, button.Size));
+            for (int x = 0; x < picture.Width; x++)
+                for (int y = 0; y < picture.Height; y++)
+                {
+                    int here = picture.GetPixel(x, y).G;
+                    Assert.AreEqual(here, picture.GetPixel(picture.Width - 1 - x, y).G, 24, $"{button.GetType().Name} {x},{y} across of {picture.Width}");
+                    Assert.AreEqual(here, picture.GetPixel(x, picture.Height - 1 - y).G, 24, $"{button.GetType().Name} {x},{y} down of {picture.Width}");
+                }
+        }
+    }, "- \n  - b\n- c\nend");
+
     [TestMethod] public void A_wrapped_item_has_room_below_and_loses_it_when_it_fits() => InWindow((editor, box) =>
     {
         Settle();

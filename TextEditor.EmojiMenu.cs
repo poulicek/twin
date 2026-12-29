@@ -143,15 +143,25 @@ internal sealed partial class TextEditor
         }
     }
 
-    // The plain bullet's picture, as large as those of the emoji.
-    private static Bitmap Dot(int size, Color color)
+    // The plain bullet's picture, as large as those of the emoji, or with a dot `wide` across. Each pixel is as inked as much of it lies in the circle, so
+    // that the dot is the same from all four sides (Windows' own smoothing is not).
+    private static Bitmap Dot(int size, Color color, float wide = 0)
     {
         var dot = new Bitmap(size, size);
-        using var g = Graphics.FromImage(dot);
-        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        using var fill = new SolidBrush(color);
-        float wide = size * 0.375f;
-        g.FillEllipse(fill, (size - wide) / 2, (size - wide) / 2, wide, wide);
+        float middle = size / 2f, radius = (wide > 0 ? wide : size * 0.375f) / 2;
+        const int Parts = 8;
+        for (int x = 0; x < size; x++)
+            for (int y = 0; y < size; y++)
+            {
+                int inside = 0;
+                for (int i = 0; i < Parts; i++)
+                    for (int j = 0; j < Parts; j++)
+                    {
+                        float dx = x + (i + 0.5f) / Parts - middle, dy = y + (j + 0.5f) / Parts - middle;
+                        if (dx * dx + dy * dy <= radius * radius) inside++;
+                    }
+                if (inside > 0) dot.SetPixel(x, y, Color.FromArgb(255 * inside / (Parts * Parts), color));
+            }
         return dot;
     }
 
@@ -196,7 +206,7 @@ internal sealed partial class TextEditor
         {
             var g = e.Graphics; var p = Twin.Theme.P;
             g.Clear(p.Back);
-            var all = new Rectangle(0, 0, Width - 1, Height - 1);
+            var all = ClientRectangle;      // (the frame is the whole button, so that what stands in its middle stands in that of the frame)
             Gfx.FillRound(g, Twin.Theme.Blend(p.Dialog, p.Text, _over ? 0.14 : 0.05), all, Px(5));
             Gfx.StrokeRound(g, Twin.Theme.Blend(p.Stroke, p.Text, 0.14), all, Px(5));
             const TextFormatFlags Middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
@@ -209,9 +219,8 @@ internal sealed partial class TextEditor
                 g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);
             else
             {
-                using var dot = Dot(Height * 5 / 6, p.Text);
-                g.DrawImageUnscaled(dot, (Width - dot.Width) / 2, (Height - dot.Height) / 2);
-            }
+                using var dot = Dot(Height, p.Text, Height * 5 / 16f);      // (round the very middle, whether the side is even or odd)
+                g.DrawImageUnscaled(dot, (Width - Height) / 2, 0);            }
         }
 
         protected override void OnMouseEnter(EventArgs e) { _over = true; Invalidate(); base.OnMouseEnter(e); }
