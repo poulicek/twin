@@ -80,14 +80,6 @@ public class MarkdownTagsTests
     }
 
     [TestMethod]
-    [DataRow(0, 120, 215)] [DataRow(255, 185, 0)] [DataRow(232, 17, 35)] [DataRow(16, 124, 16)] [DataRow(255, 255, 255)] [DataRow(0, 0, 0)]
-    public void Text_on_a_chip_is_well_read_whatever_the_accent(int r, int g, int b)
-    {
-        foreach (var (paper, ink, dark) in new[] { (Color.FromArgb(27, 27, 27), Color.FromArgb(240, 240, 240), true), (Color.White, Color.FromArgb(27, 27, 27), false) })
-            Assert.IsGreaterThanOrEqualTo(4.5, TagChip.Contrast(ink, TagChip.Fill(paper, ink, Color.FromArgb(r, g, b), dark)));
-    }
-
-    [TestMethod]
     [DataRow("a #x", true)] [DataRow("- a #x", true)] [DataRow("- #x", false)] [DataRow("12. #x", false)] [DataRow("> #x", false)] [DataRow("- [ ] #x", false)]
     [DataRow("#a #x", true)] [DataRow("#x", false)] [DataRow("28. 12. #x", true)]
     [DataRow("| a \\| #x |\n|---|", true)] [DataRow("| b | #x |\n|---|---|", false)]

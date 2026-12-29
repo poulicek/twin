@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// TextEditor: while reading, each tag is a chip: a pill behind its name (the "#" is painted out, TextEditor.Tags). The box can
+// TextEditor: while reading, each tag is a chip: a rectangle with rounded corners behind its name (the "#" is painted out, TextEditor.Tags). The box can
 // colour only plain rectangles of characters, so the chip is laid into what it has painted (Box.PaintWithEmoji, as the emoji are), behind the letters: a
 // pixel gets as much of the chip as it is paper. A selected tag and one with a search hit have none, their own colour shows.
 internal sealed partial class TextEditor
@@ -52,7 +52,7 @@ internal sealed partial class TextEditor
         private void DrawPill(nint dc, Rectangle at)
         {
             var p = Twin.Theme.P;
-            var fill = TagChip.Fill(p.Back, p.Text, p.Accent, Twin.Theme.Dark);
+            var fill = p.CursorOn;      // (as the highlighted item of the list)
             int paper = p.Back.ToArgb(), ink = p.Text.ToArgb();
             int[] tint = { fill.B - p.Back.B, fill.G - p.Back.G, fill.R - p.Back.R };
             using var picture = new Bitmap(at.Width, at.Height, PixelFormat.Format32bppRgb);
@@ -63,7 +63,7 @@ internal sealed partial class TextEditor
                 g.ReleaseHdc(to);
             }
             static int Far(int a, int b) => Math.Abs((a & 255) - (b & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a >> 16 & 255) - (b >> 16 & 255));
-            double whole = Math.Max(1, Far(ink, paper)), r = Math.Min(at.Width, at.Height) / 2.0;      // (of the corners: the ends are round)
+            double whole = Math.Max(1, Far(ink, paper)), r = Math.Min(Math.Min(at.Width, at.Height) / 2.0, 5 * DeviceDpi / 96.0 * ZoomFactor);      // (of the corners: as everywhere)
             var data = picture.LockBits(new(0, 0, at.Width, at.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppRgb);
             var pixels = new int[at.Width * at.Height];      // (a row of 32-bit pixels has no padding)
             Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);

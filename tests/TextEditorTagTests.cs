@@ -45,7 +45,7 @@ public partial class TextEditorTests
             using var picture = new Bitmap(box.Width, box.Height);
             box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
             var p = Theme.P;
-            int fill = TagChip.Fill(p.Back, p.Text, p.Accent, Theme.Dark).ToArgb();
+            int fill = p.CursorOn.ToArgb();
             int x = box.GetPositionFromCharIndex(box.Text.IndexOf("#HHH", StringComparison.Ordinal) + 1).X;
             // the column through the first H's upright: chip, letter, chip
             int over = 0, below = 0, best = 0;

@@ -255,30 +255,3 @@ internal sealed class MarkdownFilter
         return true;
     }
 }
-
-// The colour of the chip a tag stands on while the text is read: a quiet grey with a breath of the accent, on which the text stays well read (WCAG 4.5 : 1).
-// Pure. Tests: tests/MarkdownTagsTests.cs.
-internal static class TagChip
-{
-    public static Color Fill(Color paper, Color ink, Color accent, bool dark)
-    {
-        var grey = Mix(paper, ink, dark ? 0.11 : 0.07);
-        double share = dark ? 0.14 : 0.08;
-        var fill = Mix(grey, accent, share);
-        while (share > 0.02 && Contrast(ink, fill) < 4.5) fill = Mix(grey, accent, share -= 0.02);
-        return fill;
-    }
-
-    public static double Contrast(Color a, Color b)
-    {
-        static double Light(Color c)
-        {
-            static double Part(int v) { double s = v / 255.0; return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4); }
-            return 0.2126 * Part(c.R) + 0.7152 * Part(c.G) + 0.0722 * Part(c.B);
-        }
-        double x = Light(a), y = Light(b);
-        return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
-    }
-
-    private static Color Mix(Color a, Color b, double t) => Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
-}
