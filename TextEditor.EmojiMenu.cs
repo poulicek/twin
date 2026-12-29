@@ -1,8 +1,8 @@
 namespace Twin;
 
 // TextEditor: the emoji of EmojiMarks, by Ctrl+1 … 9 (the first nine) and by a button: with the cursor where an empty list item's words begin, its mark (bullet,
-// emoji or number) becomes one (of an item with words only a click on the mark does) and opens a menu: bullet, number or one of them. Ctrl+. opens it anywhere in Markdown that is edited, Ctrl+Down where an
-// empty item's words begin, Down too on the last line. It puts in a date, a table and a divider everywhere; the lists and emoji are offered at the start of an item's words or of a line (EmojiMarks.Lists). The button stands where it covers no words, and never takes the focus.
+// emoji or number) becomes one (of an item with words only a click on the mark does) and opens the menu of the item: what can be done with it, bullet, number or one of them; Ctrl+Down where an empty item's
+// words begin opens it too, Down as well on the last line. Another menu, Ctrl+. anywhere in Markdown that is edited, only puts in: a date, a table, a divider. The button stands where it covers no words, and never takes the focus.
 internal sealed partial class TextEditor
 {
     private EmojiButton? _marker;
@@ -67,19 +67,28 @@ internal sealed partial class TextEditor
     }
 
     // At the start of an empty item's words.
-    private bool MenuByCtrlDown() => EmojiMarks.Empty(Lines(), _box.SelectionStart) && MenuByKey();
+    private bool MenuByCtrlDown()
+    {
+        if (!_markdown || !Writable || _box.SelectionLength > 0 || !EmojiMarks.Empty(Lines(), _box.SelectionStart)) return false;
+        ShowEmojiMenu(byKeys: true);
+        return true;
+    }
 
+    // Of what can be put in, under the cursor.
     private bool MenuByKey()
     {
         if (!_markdown || !Writable || _box.SelectionLength > 0) return false;
-        ShowEmojiMenu(byKeys: true);
+        using var menu = new NativeMenu();
+        AddInserting(menu);
+        _box.Focus();
+        var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
+        menu.Show(FindForm()?.Handle ?? Handle, _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22))), byKeys: true);
         return true;
     }
 
     private void ShowEmojiMenu(bool byKeys = false)
     {
-        var item = EmojiMarks.At(Lines(), _box.SelectionStart);      // (null: not where an item's words begin)
-        bool lists = EmojiMarks.Lists(Lines(), _box.SelectionStart);
+        if (EmojiMarks.At(Lines(), _box.SelectionStart) is not { } item) return;      // (not where an item's words begin)
         using var menu = new NativeMenu();
         using var bullet = Sign(Px(16), MdCmd.Bullet);
         using var one = Sign(Px(16), MdCmd.Number);
@@ -88,22 +97,15 @@ internal sealed partial class TextEditor
         using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
         using var remove = Glyph(Px(16), "\uE74D");
-        if (item != null)
-        {
-            menu.Add("New item", () => NewItem(under: false), icon: add);
-            menu.Add("New sub-item", () => NewItem(under: true), icon: under);
-            AddSelectBranch(menu, select);
-            if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone), icon: remove);
-            menu.AddSeparator();
-        }
-        AddInserting(menu);
-        if (lists) AddMarks(menu, item != null, bullet, one, none);
+        menu.Add("New item", () => NewItem(under: false), icon: add);
+        menu.Add("New sub-item", () => NewItem(under: true), icon: under);
+        AddSelectBranch(menu, select);
+        if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone), icon: remove);
+        AddMarks(menu, bullet, one, none);
         _box.Focus();
-        // under the item's mark (where the button is, or would be), else under the cursor's line
-        var cursor = _box.GetPositionFromCharIndex(_box.SelectionStart);
-        var over = item is { } on ? OverMark(on.Words, on.Number) : default;
-        var at = item != null ? PointToScreen(new Point(over.Left, over.Bottom + Px(2))) : _box.PointToScreen(new Point(cursor.X, cursor.Y + Zoomed(22)));
-        menu.Show(FindForm()?.Handle ?? Handle, at, byKeys);
+        // under the item's mark (where the button is, or would be)
+        var over = OverMark(item.Words, item.Number);
+        menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(over.Left, over.Bottom + Px(2))), byKeys);
     }
 
     // What can be put in at the cursor; a table or a divider not where the command does nothing (in code, in a table).
@@ -118,28 +120,24 @@ internal sealed partial class TextEditor
         menu.Add("Horizontal divider\tCtrl+Shift+H", () => _ = Format(MdCmd.Divider), Takes(MdCmd.Divider), icon: divider);
     }
 
-    // The bullet, the numbered list, none and the emoji. `item`: the cursor is where an item's words begin, else a line of plain words.
-    private void AddMarks(NativeMenu menu, bool isItem, Bitmap bullet, Bitmap one, Bitmap none)
+    // The bullet, the numbered list, none and the emoji, for the item whose words the cursor is at.
+    private void AddMarks(NativeMenu menu, Bitmap bullet, Bitmap one, Bitmap none)
     {
         void Apply(MdChange? c) { if (Writable && c is { } made) Make(made); }
         menu.AddSeparator();
-        menu.Add("Bullet\tCtrl+Shift+8", () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, EmojiMarks.Bullet)); else Mark(EmojiMarks.Bullet); }, icon: bullet);
+        menu.Add("Bullet\tCtrl+Shift+8", () => Mark(EmojiMarks.Bullet), icon: bullet);
         menu.Add("Numbered list\tCtrl+Shift+7", Number, icon: one);
-        if (isItem)
-        {
-            // (Backspace does the same only at the first level: further in it goes a level back)
-            var line = Lines()[LineAt(Lines(), _box.SelectionStart)];
-            menu.Add(line.Depth == 0 ? "No list\tBackspace" : "No list", () => Apply(MarkdownEdit.Plain(_box.Text, _box.SelectionStart)), icon: none);
-        }
+        // (Backspace does the same only at the first level: further in it goes a level back)
+        var line = Lines()[LineAt(Lines(), _box.SelectionStart)];
+        menu.Add(line.Depth == 0 ? "No list\tBackspace" : "No list", () => Apply(MarkdownEdit.Plain(_box.Text, _box.SelectionStart)), icon: none);
         menu.AddSeparator();
         for (int i = 0; i < EmojiMarks.All.Length; i++)
         {
             var (emoji, label) = EmojiMarks.All[i];
             var glyph = ColorEmoji.Get(emoji, Px(16), Px(16), Theme.P.Text);
             int which = i;
-            var key = isItem && i < 9 ? $"\tCtrl+{i + 1}" : "";      // (in a line of plain words the key types the emoji)
-            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}",
-                () => { if (!isItem) Apply(EmojiMarks.Begin(_box.Text, _box.SelectionStart, emoji)); else PutEmoji(which); }, icon: glyph?.Picture);
+            var key = i < 9 ? $"\tCtrl+{i + 1}" : "";
+            menu.Add($"{(glyph == null ? emoji + "  " : "")}{label}{key}", () => PutEmoji(which), icon: glyph?.Picture);
         }
     }
 

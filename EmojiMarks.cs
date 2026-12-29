@@ -89,22 +89,6 @@ internal static class EmojiMarks
         return MarkdownEdit.Change(text, bare.Remove(c.Start, c.Length).Insert(c.Start, c.Text), c.SelStart, c.SelLength);
     }
 
-    // The cursor before the first word of a line of plain words (or of an empty one): a list can begin there.
-    public static bool Starts(IReadOnlyList<MdLine> lines, int caret) =>
-        lines.LastOrDefault(x => x.Start <= caret) is { Block: MdBlock.Text } l && caret == l.Start + l.Text.Length - l.Text.TrimStart().Length;
-
-    // The menu offers lists and their marks only there: at the start of an item's words or of a line of plain words.
-    public static bool Lists(IReadOnlyList<MdLine> lines, int caret) => At(lines, caret) != null || Starts(lines, caret);
-
-    // Such a line made a bulleted item, with the emoji (or Bullet).
-    public static MdChange? Begin(string text, int caret, string emoji)
-    {
-        if (MarkdownEdit.Apply(text, caret, 0, MdCmd.Bullet) is not { } c) return null;
-        var item = text.Remove(c.Start, c.Length).Insert(c.Start, c.Text);
-        var marked = Put(item, c.SelStart, 0, emoji, markdown: true);
-        return MarkdownEdit.Change(text, item.Remove(marked.Start, marked.Length).Insert(marked.Start, marked.Text), marked.SelStart, 0);
-    }
-
     // The command for bulleted or numbered lists where items with an emoji are reached: the emoji goes, as with the menu. Null: there is none, the
     // command does what it always does.
     public static MdChange? Command(string text, int start, int length, MdCmd cmd)

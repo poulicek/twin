@@ -16,7 +16,7 @@ public partial class TextEditorTests
         Assert.IsTrue(Step(box, "yy", "ee") > spaced + 8, "the end of an edited list has room for the plus");
         editor.EndEditing();
         Settle();
-        Assert.AreEqual(spaced, Step(box, "yy", "ee"), 2, "the end of the list has");
+        Assert.AreEqual(spaced + MarkdownSpacing.Tail * box.DeviceDpi / 96, Step(box, "yy", "ee"), 2, "the end of the list has more");
         Assert.AreEqual(spaced, Step(box, "aa", "bb"), 1, "while reading, too");
     }, "aa\nbb  \ncc\n- xx\n- yy\nee");
 

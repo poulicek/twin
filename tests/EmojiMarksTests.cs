@@ -16,18 +16,6 @@ public class EmojiMarksTests
         return c.SelLength == 0 ? now.Insert(c.SelStart, "|") : now.Insert(c.SelStart + c.SelLength, "»").Insert(c.SelStart, "«");
     }
 
-    [TestMethod]
-    [DataRow("- |a", true)]
-    [DataRow("1. |a", true)]
-    [DataRow("|a", true)]
-    [DataRow("|", true)]
-    [DataRow("- a|", false)]
-    [DataRow("a |b", false)]
-    [DataRow("# |a", false)]
-    [DataRow("```\n|a\n```", false)]
-    public void Lists_are_offered_only_where_an_item_or_a_line_begins(string text, bool offered) =>
-        Assert.AreEqual(offered, EmojiMarks.Lists(MarkdownStyle.Of(text.Replace("|", "")), text.IndexOf('|')));
-
     // only such an item's mark is a button by itself
     [TestMethod] public void An_item_without_words_is_empty()
     {
@@ -82,19 +70,6 @@ public class EmojiMarksTests
         Assert.AreEqual("- 💡 |a", Put("1. |💡 a", "💡").Replace("|💡 ", "💡 |"));      // it has it already: it stays
         Assert.IsNull(EmojiMarks.Number("1. a", 3, 0));      // it is one
     }
-
-    [TestMethod]
-    [DataRow("|a", "✅", "- ✅ |a")] [DataRow("|", "✅", "- ✅ |")] [DataRow("x\n|a", "", "x\n- |a")]
-    public void A_line_of_words_begins_a_list(string s, string emoji, string now)
-    {
-        int at = s.IndexOf('|'); var text = s.Remove(at, 1);
-        Assert.IsTrue(EmojiMarks.Starts(MarkdownStyle.Of(text), at));
-        var c = EmojiMarks.Begin(text, at, emoji)!.Value;
-        Assert.AreEqual(now, text.Remove(c.Start, c.Length).Insert(c.Start, c.Text).Insert(c.SelStart, "|"));
-    }
-
-    [TestMethod] [DataRow("a|b")] [DataRow("# |a")] [DataRow("- |a")] [DataRow("```\n|a")]
-    public void No_list_begins_elsewhere(string s) => Assert.IsFalse(EmojiMarks.Starts(MarkdownStyle.Of(s.Replace("|", "")), s.IndexOf('|')));
 
     [TestMethod] public void The_list_commands_take_an_items_emoji_away()
     {
