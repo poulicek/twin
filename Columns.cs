@@ -48,8 +48,6 @@ internal static class ColumnSet
     public static ColumnLayout Fit(Col want, int room, ColumnWidths w, int right, Func<float, int> px)
     {
         int Wide(Col c) => c switch { Col.Ext => w.Ext, Col.Status => w.Status, Col.Git => w.Git, Col.Size => w.Size, Col.Path => w.Path, Col.Bytes => w.Bytes, Col.Date => w.Date, Col.Time => w.Time, _ => w.Attr };
-        var first = Order.FirstOrDefault(c => (want & c) != 0);
-        bool nameOnly = (first == 0 ? w.Ext : Wide(first)) > room;
         int used = 0; Col shown = 0;
         foreach (var c in Order)
         {
@@ -59,7 +57,7 @@ internal static class ColumnSet
         }
         // the folder column also takes what the others leave over
         if ((shown & Col.Path) != 0) w = w with { Path = Math.Min(px(380), w.Path + room - used) };
-        return new(shown, nameOnly, w, right);
+        return new(shown, w, right);
     }
 
     // The Size column (friendly) or the Bytes column. A folder shows its size once counted.
@@ -75,7 +73,7 @@ internal static class ColumnSet
 }
 
 // Where the columns stand. A hidden one has the place where it would end, so that what is measured from it stays right.
-internal readonly record struct ColumnLayout(Col Shown, bool NameOnly, ColumnWidths Widths, int Right)
+internal readonly record struct ColumnLayout(Col Shown, ColumnWidths Widths, int Right)
 {
     private static readonly Col[] FromRight = [Col.Attr, Col.Time, Col.Date, Col.Bytes, Col.Size, Col.Git, Col.Status, Col.Path, Col.Ext];
 

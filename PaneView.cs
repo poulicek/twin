@@ -184,7 +184,7 @@ internal sealed partial class PaneView : Control
         float s = DeviceDpi / 96f;
         _font = Ui.Font(13f * s); _bold = Ui.Font(13f * s, FontStyle.Bold); _small = Ui.Font(12f * s); _icons = Ui.IconFont(14f * s); _iconsSmall = Ui.IconFont(10f * s); _iconsBig = Ui.IconFont(30f * s);
         SizeRows(); _hdrH = Px(28); _barH = Px(46); _statH = Px(28); _icon = Px(16); _btn = Px(30); _radius = Px(8);
-        _widths = ColumnWidths.At(v => Px(v));
+        _widths = ColumnWidths.At(v => Px(v)); SizeSorts();
         ApplyEditTheme();
     }
 
@@ -236,9 +236,6 @@ internal sealed partial class PaneView : Control
     private int _wTime => _widths.Time;
     private int _wAttr => _widths.Attr;
     private int _wPath => _layout.W(Col.Path);
-
-    // no room for a column beside the name (whether or not one is switched on): the address bar becomes a button at the same width
-    private bool _nameOnly => _layout.NameOnly;
 
     private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 

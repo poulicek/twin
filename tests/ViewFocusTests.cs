@@ -139,7 +139,7 @@ public class ViewFocusTests
 
     [DllImport("user32.dll")] private static extern bool EndMenu();
 
-    [TestMethod] public void The_sorting_over_tiles_is_there_only_where_all_of_it_fits() => WithPanels((l, r, dir) =>
+    [TestMethod] public void The_sorting_over_tiles_goes_and_the_address_bar_is_a_button_at_one_width() => WithPanels((l, r, dir) =>
     {
         List<Rectangle> Places()
         {
@@ -150,9 +150,13 @@ public class ViewFocusTests
         l.ToggleTiles(); Until(() => l.Tiles, "tiles");
         var all = Places(); Assert.AreEqual(4, all.Count);
         int needs = all[^1].Right - all[0].Left;
-        l.Width = needs + 40; Assert.AreEqual(4, Places().Count); Assert.IsTrue(Places()[0].Left > 0);
-        l.Width = needs; Assert.AreEqual(0, Places().Count);
+        int least = needs; while (Places().Count == 0 || l.Width > least) l.Width = least++;
+        least = l.Width; Assert.IsTrue(Places()[0].Left > 0); Assert.IsFalse(l.Narrow);
+        l.Width = least - 1; Assert.AreEqual(0, Places().Count); Assert.IsTrue(l.Narrow);
         l.DebugClick(needs / 2, all[0].Y + 3);      // (nothing there to click)
+        // the same over a list
+        l.ToggleTiles(); Until(() => !l.Tiles, "a list"); l.Refresh(); Assert.IsTrue(l.Narrow);
+        l.Width = least; l.Refresh(); Assert.IsFalse(l.Narrow);
     });
 
     [TestMethod] public void The_button_of_an_open_menu_stays_lit_without_the_mouse() => WithPanels((l, r, dir) =>

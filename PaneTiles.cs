@@ -222,13 +222,17 @@ internal sealed partial class PaneView
     // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
     private static readonly (string Text, Col Col)[] Sorts = { ("Name", 0), ("Type", Col.Ext), ("Date", Col.Date), ("Size", Col.Size) };
 
-    // the segments (each stands for a column of the list: the same click and hover code serves both); none in a panel too narrow for all of them
+    private int _sortSeg;      // one width for all: nothing moves when the order changes
+    private void SizeSorts() => _sortSeg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width) + Px(13) + Px(18);
+
+    // The one threshold of a narrow panel, whatever it shows: the sorting of the tiles does not fit it. The address bar is a button then.
+    private bool TooNarrow => Width < 2 * (Px(12) + Px(2)) + Sorts.Length * _sortSeg;
+
+    // the segments (each stands for a column of the list: the same click and hover code serves both); none in a narrow panel
     private List<(string Text, Col Col, Rectangle R)> TileChips()
     {
-        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
-        int seg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, f).Width) + Px(13) + Px(18);      // one width for all: nothing moves when the order changes
-        int h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
-        if (x - Px(2) < Px(12)) return [];
+        if (TooNarrow) return [];
+        int seg = _sortSeg, h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
         return Sorts.Select((t, i) => (t.Text, t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 

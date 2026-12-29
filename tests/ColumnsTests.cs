@@ -30,9 +30,7 @@ public class ColumnsTests
         var want = Col.Ext | Col.Size | Col.Date | Col.Time;
         Assert.AreEqual(want, Fit(want, 1000).Shown);
         Assert.AreEqual(Col.Ext | Col.Size, Fit(want, 56 + 74 + 95).Shown);      // Date does not fit, so Time (which would) is out too
-        Assert.IsFalse(Fit(want, 56).NameOnly);
-        Assert.IsTrue(Fit(want, 55).NameOnly);
-        Assert.IsTrue(Fit(0, 55).NameOnly);      // with no column switched on, as if Ext were
+        Assert.AreEqual(Col.Ext, Fit(want, 56).Shown); Assert.AreEqual((Col)0, Fit(want, 55).Shown);
     }
 
     [TestMethod] public void Columns_stand_from_the_right_and_a_hidden_one_takes_no_room()

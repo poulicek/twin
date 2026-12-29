@@ -10,7 +10,7 @@ internal sealed partial class PaneView
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; var p = Theme.P;
-        if (Fit().Shown != _layout.Shown || Gutter != _gutter || _nameOnly != Narrow) Relayout();
+        if (Fit().Shown != _layout.Shown || Gutter != _gutter || TooNarrow != Narrow) Relayout();
         SyncFull();
         if (DrawBusyOnly(g, p, e.ClipRectangle)) return;
         using (var b = new SolidBrush(p.Surround)) g.FillRectangle(b, e.ClipRectangle);

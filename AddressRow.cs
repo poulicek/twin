@@ -1,7 +1,7 @@
 namespace Twin;
 
 // The row above a list as numbers: Back, Forward, the address bar from X to Right, the view button. PaneView.PlaceAddress places the buttons by it. Tests: tests/AddressRowTests.cs.
-// Narrow = the panel has no room for a column beside the name (the caller knows): the bar shows only the folder's own name and is one button (the places menu). Forward = there is room for the forward button.
+// Narrow = the panel is too narrow for the sorting of the tiles (the caller knows: PaneView.TooNarrow): the bar shows only the folder's own name and is one button (the places menu). Forward = there is room for the forward button.
 internal readonly record struct AddressRow(bool Narrow, bool Forward, int X, int Right)
 {
     // Can the address / search box be opened? Not in a narrow bar, which is a button only; a search already open keeps its box.
