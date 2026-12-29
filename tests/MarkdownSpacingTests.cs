@@ -59,7 +59,7 @@ public class MarkdownSpacingTests
     [TestMethod] public void The_plus_stands_below_a_further_line_still_without_words() =>
         Assert.AreEqual(1, MarkdownSpacing.Adds(MarkdownStyle.Of("- a\n  \ntext"), _ => false).Single().Under);
 
-    // the room of a "+" where a whole list ends
+    // the room of a "+" where a list or sub-list ends
     private const int End = MarkdownSpacing.Add + MarkdownSpacing.Space + MarkdownSpacing.Tail;
 
     [TestMethod] public void Each_list_and_sub_list_has_a_plus_below_its_last_item()
@@ -68,7 +68,7 @@ public class MarkdownSpacingTests
         Assert.AreEqual("1,1", Adds("- a\n- b\ntext"));
         Assert.AreEqual("1,2", Adds("- a\n  - b\n    more\ntext"), "levels that end together: one, of the item right before");
         Assert.AreEqual("2,2 3,3", Adds("- a\n  - b\n  - c\n- d\ntext"), "a sub-list in the middle of a list");
-        CollectionAssert.AreEqual(new[] { MarkdownSpacing.Space, 0, MarkdownSpacing.Add + MarkdownSpacing.Space, End }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
+        CollectionAssert.AreEqual(new[] { MarkdownSpacing.Space, 0, End, End }, MarkdownSpacing.Rooms(MarkdownStyle.Of("- a\n  - b\n  - c\n- d"), _ => false, _ => false, editing: true));
         Assert.AreEqual("0,0 2,2", Adds("- a\n\n1. b"), "a row of its own before an empty line, too");
         var lines = MarkdownStyle.Of("- a\n- b");
         CollectionAssert.AreEqual(new[] { 0, End }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: true), "also at the end of the text");

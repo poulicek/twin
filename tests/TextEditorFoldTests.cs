@@ -22,7 +22,7 @@ public partial class TextEditorTests
         Assert.AreEqual("a b c d e f end", Rows(box));
         editor.EndEditing();
         Settle();
-        int room = MarkdownSpacing.Space * box.DeviceDpi / 96, below = At(box, "a").Y + At(box, "e").Y - At(box, "d").Y - room;      // (read: under d only the room of its branch)
+        int room = (MarkdownSpacing.Space + MarkdownSpacing.Tail) * box.DeviceDpi / 96, below = At(box, "a").Y + At(box, "e").Y - At(box, "d").Y - room;      // (read: under d only the room of its branch)
         Click(box, "a", Arrow);
         Assert.AreEqual("a e f end", Rows(box));
         Assert.AreEqual(below, At(box, "e").Y, 2, "no room is left");

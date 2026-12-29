@@ -7,7 +7,7 @@ namespace Twin;
 // sets the room (TextEditor.Spacing). While editing, the room where a list or a sub-list ends is that of the "+" that adds an item to it. Tests: tests/MarkdownSpacingTests.cs.
 internal static class MarkdownSpacing
 {
-    public const int Space = 9, Add = 26, Tail = 7;      // at 96 DPI and 100 %; Tail: more below the last line of a whole list
+    public const int Space = 9, Add = 26, Tail = 7;      // at 96 DPI and 100 %; Tail: more below the last line of a list or sub-list
 
     // The "+" where a list or sub-list ends: a new item beside Item; it stands below line Under. Where several levels end together there is one, of the
     // item right before it.
@@ -34,14 +34,15 @@ internal static class MarkdownSpacing
         var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
         if (editing)
             foreach (var plus in Adds(lines, hidden)) rooms[plus.Under] = Add + Space;
-        // a whole list stands further from what follows it than a sub-list does
-        foreach (int item in Lasts(lines))
+        // where a list or sub-list ends, what follows stands further than a sub-list from its item (once, where several end together)
+        var ends = Lasts(lines).Select(item =>
         {
-            if (lines[item].Depth > 0) continue;
             int last = MarkdownFolds.End(lines, item);
             while (last > item && hidden(last)) last--;
+            return last;
+        });
+        foreach (int last in ends.Distinct())
             if (rooms[last] > 0) rooms[last] += Tail;
-        }
         return rooms;
     }
 
