@@ -88,6 +88,15 @@ public class TextDatesTests
     }
 
     [TestMethod]
+    [DataRow("28. 12.", 2019, "2019-12-28")]
+    [DataRow("Dec 28", 2019, "2019-12-28")]
+    [DataRow("29. 2.", 2024, "2024-02-29")]
+    [DataRow("29. 2.", 2023, "2023-02-28")]
+    [DataRow("28. 12. 2026", 2019, "2026-12-28")]
+    public void A_date_without_a_year_is_of_the_year_given(string text, int year, string day) =>
+        Assert.AreEqual(day, TextDates.In(MarkdownStyle.Of(text), year).Single().Day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+    [TestMethod]
     [DataRow("28. prosinec 2026", "7. listopad 2027")]
     [DataRow("28. Prosince", "7. Listopadu")]
     [DataRow("28.prosince", "7.listopadu")]

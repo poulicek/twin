@@ -14,13 +14,15 @@ internal sealed partial class TextEditor
         catch (ArgumentException) { return System.Globalization.CultureInfo.CurrentCulture; }      // (a layout of no culture .NET knows)
     };
 
+    public Func<DateTime?>? MadeOn;      // the day the file was made, whose year a date without one is of (set by the panel; null = not known: the current year)
+
     private TextDate? _pressedDate;      // the button went down on it: the calendar comes when it goes up there
 
     // The date at a point of the box.
     internal TextDate? DateAt(Point p)
     {
         if (LineOver(p) is not (var n and >= 0)) return null;
-        foreach (var d in TextDates.In(_lines[n])) if (Covers(_lines[n], d.Start, d.Length, p)) return d;
+        foreach (var d in TextDates.In(_lines[n], MadeOn?.Invoke()?.Year)) if (Covers(_lines[n], d.Start, d.Length, p)) return d;
         return null;
     }
 

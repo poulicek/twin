@@ -484,6 +484,16 @@ public class ViewFocusTests
         Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
     });
 
+    [TestMethod] public void A_date_without_a_year_is_of_the_year_its_file_was_made() => WithPanels((l, r, dir) =>
+    {
+        var a = Path.Combine(dir, "a.txt");
+        File.WriteAllText(a, "28. 12. party"); File.SetCreationTime(a, new(2019, 5, 6));
+        l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created.Year: 2019 }, "listed with its date");
+        l.ToggleFull(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Input.Text.StartsWith("28."), "shown");
+        var at = Editor(r).Input.GetPositionFromCharIndex(1);
+        Assert.AreEqual(new DateTime(2019, 12, 28), Editor(r).DateAt(new(at.X + 2, at.Y + 8))?.Day);
+    });
+
     [TestMethod] public void The_day_of_a_new_text_is_picked_before_it_has_a_file_and_places_it_in_Notes_which_have_no_header() => WithPanels((l, r, dir) =>
     {
         const System.Reflection.BindingFlags Inner = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
