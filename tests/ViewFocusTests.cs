@@ -484,6 +484,31 @@ public class ViewFocusTests
         Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
     });
 
+    [TestMethod] public void The_day_of_a_new_text_is_picked_before_it_has_a_file_and_places_it_in_Notes_which_have_no_header() => WithPanels((l, r, dir) =>
+    {
+        const System.Reflection.BindingFlags Inner = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        int Top() => (int)typeof(PaneView).GetProperty("RowsTop", Inner)!.GetValue(l)!;
+        int list = Top();
+        File.SetCreationTime(Path.Combine(dir, "a.txt"), new(2024, 5, 6)); File.SetCreationTime(Path.Combine(dir, "b.txt"), new(2024, 6, 1));
+        l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created.Year: 2024 }, "listed with its date");
+        l.OpenNotes(); Settle(); Assert.IsTrue(Top() < list, "no header in Notes");
+        l.Focus(); Press(Keys.End); Press(Keys.Enter);
+        Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
+        Title(r).Input.SelectedText = "Ideas"; r.Refresh();
+        var day = (Rectangle)typeof(PaneView).GetField("_rCreated", Inner)!.GetValue(r)!; Assert.IsFalse(day.IsEmpty);
+        var was = TextEditor.ShowCalendar; DateTime from = default;
+        TextEditor.ShowCalendar = (_, _, d, pick, _) => { from = d; pick(new(2024, 5, 20)); };
+        try { r.DebugClick(day.X + 5, day.Y + 5); Settle(); }
+        finally { TextEditor.ShowCalendar = was; }
+        Assert.AreEqual(DateTime.Today, from.Date); Assert.IsTrue(Title(r).ContainsFocus, "the title is still typed"); Assert.AreEqual("Ideas", Title(r).Text);
+        Assert.AreEqual(3, Directory.GetFiles(dir).Length, "a day alone makes no file");
+        Press(Keys.Enter); Editor(r).Input.SelectedText = "one"; Press(Keys.Escape);
+        Until(() => l.Current!.Name == "Ideas.txt", "made");
+        Assert.AreEqual(new DateTime(2024, 5, 20), File.GetCreationTime(Path.Combine(dir, "Ideas.txt")).Date);
+        Assert.AreEqual("a.txt,Ideas.txt,b.txt", string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name)));
+        l.CloseFull(); Settle(); Assert.AreEqual(list, Top(), "the list has its header again");
+    });
+
     [TestMethod] public void A_new_text_left_empty_makes_no_file_and_one_left_at_once_is_still_made() => WithPanels((l, r, dir) =>
     {
         l.OpenNotes(); Settle(); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered"); l.CloseFull(); Later(300);

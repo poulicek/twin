@@ -182,6 +182,7 @@ internal sealed partial class PaneView
     {
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
+        if (!HasHeader) { Gfx.Line(g, p.Stroke, Px(8), y - 1, Width - Px(8), y - 1); return; }      // (in line with that under the view's header)
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         void H(string t, int x, int w, Col col)              // titles are always left-aligned
         {

@@ -245,7 +245,8 @@ internal sealed partial class PaneView : Control
         PlaceAddress();
     }
 
-    private int RowsTop => _barH + _hdrH;
+    private bool HasHeader => Tiles || !_list.NotesList;      // (Notes has an order of its own and shows the names only)
+    private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)

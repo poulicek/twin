@@ -222,10 +222,12 @@ internal sealed partial class PaneView
         if (!OnlinePath.Is(path) || !here) { if (held || !here) src.Arrived(path); else src.Refresh2(); }
         else
         {
-            var made = src._made.Add(draft.Dir, name, false); src._made.Finished(made);      // (the server may not list it yet)
+            var made = src._made.Add(draft.Dir, name, false); if (draft.Day is { } day) made.E.Created = day;
+            src._made.Finished(made);      // (the server may not list it yet)
             src.ShowMade(made.E, focus: held);
             src._nav.Refresh();
         }
+        SetDraftDay(src, draft);
         Invalidate();
     }
 }

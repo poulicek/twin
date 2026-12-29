@@ -64,6 +64,27 @@ public class TextTitleTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [TestMethod] public void A_day_picked_for_a_draft_is_the_date_its_file_is_made_with()
+    {
+        var dir = Directory.CreateTempSubdirectory("draft").FullName;
+        try
+        {
+            DateTime day = new(2024, 5, 6, 7, 8, 9), other = new(2030, 1, 2, 3, 4, 5);
+            var draft = new TextDraft(new DiskPlace(), dir) { Title = "Plan", Day = day };
+            Assert.IsNull(draft.DayLeft(), "no file yet");
+            var doc = TextDocument.Open(draft).Doc!;
+            foreach (var text in new[] { "one", "two" })
+            {
+                doc.Edit(text); Assert.AreEqual(SaveResult.Saved, doc.Save().Result);
+                Assert.AreEqual(day, File.GetCreationTime(draft.Path!));
+            }
+            Assert.IsNull(draft.DayLeft(), "it has it");
+            draft.Day = other;
+            Assert.AreEqual(other, draft.DayLeft(), "picked after the file was made"); Assert.IsNull(draft.DayLeft());
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [TestMethod] public void Nothing_new_or_nothing_at_all_keeps_the_name()
     {
         foreach (var typed in new[] { "notes", " notes ", "notes.txt", "", "  ", ".txt" }) Assert.IsNull(TextTitle.Name(typed, "notes.txt"), typed);
