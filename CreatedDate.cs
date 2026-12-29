@@ -12,10 +12,10 @@ internal static class CreatedDate
 
     public static bool CanSet(string path) => OnlineServices.For(path) is { } service ? service.SetsCreated : ZipPath.Inside(path) == null;
 
-    // Blocks: pool thread.
-    public static void Set(string path, DateTime made)
+    // The file counts as changed at `now`. Blocks: pool thread.
+    public static void Set(string path, DateTime made, DateTime now)
     {
-        if (OnlinePath.Is(path)) OnlineServices.Require(path).SetCreated(path, made);
-        else File.SetCreationTime(path, made);
+        if (OnlinePath.Is(path)) OnlineServices.Require(path).SetCreated(path, made, now);
+        else { File.SetCreationTime(path, made); File.SetLastWriteTime(path, now); }
     }
 }

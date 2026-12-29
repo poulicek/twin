@@ -62,8 +62,8 @@ public class OnlineDriveTests
         });
         var made = OnlineDrive.Read(@"onedrive:\x", null).Select(e => e.Created.ToUniversalTime().Year).ToList();
         CollectionAssert.AreEqual(new[] { 2020, 2026 }, made);
-        OnlineDrive.SetCreated(@"onedrive:\x\a.md", new DateTime(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc));
-        Assert.AreEqual("{\"fileSystemInfo\":{\"createdDateTime\":\"2021-03-04T05:06:07Z\"}}", _sent);
+        OnlineDrive.SetCreated(@"onedrive:\x\a.md", new DateTime(2021, 3, 4, 5, 6, 7, DateTimeKind.Utc), new DateTime(2026, 7, 8, 9, 10, 11, DateTimeKind.Utc));
+        Assert.AreEqual("{\"fileSystemInfo\":{\"createdDateTime\":\"2021-03-04T05:06:07Z\",\"lastModifiedDateTime\":\"2026-07-08T09:10:11Z\"}}", _sent);
         StringAssert.Contains(_log.Single(l => l.StartsWith("PATCH")), "/x/a.md");
     }
 

@@ -36,7 +36,7 @@ internal interface IOnlineService : IOnlineWrites
     string WebUrl(string path);
     string EnsureFolders(string parent, IEnumerable<string> names);
     bool SetsCreated { get; }                                  // can a file get another date of creation
-    void SetCreated(string path, DateTime made);
+    void SetCreated(string path, DateTime made, DateTime now); // and that it was changed `now`
     void Delete(string path);                                  // to the recycle bin / trash of the service
     string Duplicate(OnlineItem item);                         // a copy next to the original; returns the new name
     byte[]? Thumbnail(string path, int size);                  // the service's own small picture of a file (image bytes, about `size` pixels or more); null = it has none
@@ -80,7 +80,7 @@ internal sealed class OneDriveService : IOnlineService
     public string EnsureFolders(string parent, IEnumerable<string> names) => OnlineDrive.EnsureFolders(parent, names);
     public void Rename(string path, string newName) => OnlineDrive.Rename(path, newName);
     public bool SetsCreated => true;
-    public void SetCreated(string path, DateTime made) => OnlineDrive.SetCreated(path, made);
+    public void SetCreated(string path, DateTime made, DateTime now) => OnlineDrive.SetCreated(path, made, now);
     public void Delete(string path) => OnlineDrive.Delete(path);
     public string Duplicate(OnlineItem item) => OnlineDrive.Duplicate(item);
     public byte[]? Thumbnail(string path, int size) => OnlineDrive.Thumbnail(path, size);
@@ -122,7 +122,7 @@ internal sealed class GoogleDriveService : IOnlineService
     public string EnsureFolders(string parent, IEnumerable<string> names) => GoogleDrive.EnsureFolders(parent, names);
     public void Rename(string path, string newName) => GoogleDrive.Rename(path, newName);
     public bool SetsCreated => false;      // (Drive takes that date only with a new file)
-    public void SetCreated(string path, DateTime made) => throw new OnlineException("Google Drive does not change the date of creation");
+    public void SetCreated(string path, DateTime made, DateTime now) => throw new OnlineException("Google Drive does not change the date of creation");
     public void Delete(string path) => GoogleDrive.Delete(path);
     public string Duplicate(OnlineItem item) => GoogleDrive.Duplicate(item);
     public byte[]? Thumbnail(string path, int size) => GoogleDrive.Thumbnail(path, size);

@@ -13,13 +13,13 @@ public class CreatedDateTests
         Assert.IsFalse(CreatedDate.CanSet(@"gdrive:\a.md"));
     }
 
-    [TestMethod] public void The_date_set_stays_when_the_text_is_saved_and_the_time_of_change_is_left_alone()
+    [TestMethod] public void The_date_set_stays_when_the_text_is_saved_and_the_file_counts_as_changed()
     {
         var f = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(f, "one"); var changed = new DateTime(2026, 1, 2, 3, 4, 5); File.SetLastWriteTime(f, changed);
-            CreatedDate.Set(f, new(2020, 5, 6, 7, 8, 9));
+            File.WriteAllText(f, "one"); var changed = new DateTime(2026, 1, 2, 3, 4, 5);
+            CreatedDate.Set(f, new(2020, 5, 6, 7, 8, 9), changed);
             Assert.AreEqual(changed, File.GetLastWriteTime(f));
             TextStores.For(f).Write("two"u8.ToArray());
             Assert.AreEqual("two", File.ReadAllText(f)); Assert.AreEqual(new DateTime(2020, 5, 6, 7, 8, 9), File.GetCreationTime(f));

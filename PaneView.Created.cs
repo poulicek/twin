@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PaneView: the day the shown text was made, in the header of the view left of its buttons; a click changes it by the calendar (rules: CreatedDate). Tests: tests/ViewFocusTests.cs.
+// PaneView: the day the shown text was made, in the header of the view left of its buttons; while the text is edited a click changes it by the calendar (rules: CreatedDate). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private string _createdText = "";
@@ -8,9 +8,10 @@ internal sealed partial class PaneView
 
     // In the viewer: the file whose date the header says; null = none (nothing made yet, a date nobody knows).
     private Entry? Dated => _of is { } src && !Drafting && src.Current is { IsNew: false } it && it.Created != default && src.KindOf(it) == FullKind.Text ? it : null;
-    private bool CreatedSets(Entry it) => CreatedDate.CanSet(_of!.PathOf(it)) && !_of.InZip;
+    private bool CreatedCan(Entry it) => _editor?.CanEdit == true && !_of!.InZip && CreatedDate.CanSet(_of.PathOf(it));
+    private bool CreatedSets(Entry it) => _editor?.Edits == true && CreatedCan(it);
 
-    private string CreatedTip => Dated is { } it ? $"Created {it.Created:d MMM yyyy, HH:mm}" + (CreatedSets(it) ? " (click to change the day)" : "") : "";
+    private string CreatedTip => Dated is { } it ? $"Created {it.Created:d MMM yyyy, HH:mm}" + (CreatedSets(it) ? " (click to change the day)" : CreatedCan(it) ? " (can be changed while editing)" : "") : "";
 
     // Right of it the buttons begin at `x`. The title keeps the room of some words; the find bar takes all there is.
     private void PlaceCreated(bool text, int x, int top)
@@ -48,16 +49,16 @@ internal sealed partial class PaneView
     private async Task SetCreated(PaneView src, Entry it, DateTime made)
     {
         if (made == it.Created) return;
-        var path = src.PathOf(it);
+        var path = src.PathOf(it); var now = DateTime.Now;
         try
         {
             using var busy = OnlinePath.Is(path) ? src.Busy("Changing the date…") : null;
             await TextSaves.Shared.After(path);
-            await Task.Run(() => CreatedDate.Set(path, made));
+            await Task.Run(() => CreatedDate.Set(path, made, now));
         }
         catch (Exception ex) { if (!src.IsDisposed) src.ShowMessage("Date not changed: " + ex.Message); return; }
         if (IsDisposed || src.IsDisposed) return;
-        foreach (var e in src._items.Where(e => !e.IsUp && src.PathOf(e) == path)) e.Created = made;      // (the list may have been read again)
+        foreach (var e in src._items.Where(e => !e.IsUp && src.PathOf(e) == path)) (e.Created, e.Time) = (made, now);      // (the list may have been read again)
         if (src._list.NotesList) src._list.Sort();
         src.Invalidate(); Invalidate();
     }

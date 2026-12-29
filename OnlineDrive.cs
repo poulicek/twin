@@ -302,8 +302,9 @@ internal static class OnlineDrive
 
     public static void Rename(string path, string newName) => Json(HttpMethod.Patch, Url(path), new Dictionary<string, object> { ["name"] = newName });
 
-    public static void SetCreated(string path, DateTime made) => Json(HttpMethod.Patch, Url(path), new Dictionary<string, object>
-        { ["fileSystemInfo"] = new Dictionary<string, object> { ["createdDateTime"] = made.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) } });
+    private static string Utc(DateTime t) => t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+    public static void SetCreated(string path, DateTime made, DateTime now) => Json(HttpMethod.Patch, Url(path), new Dictionary<string, object>
+        { ["fileSystemInfo"] = new Dictionary<string, object> { ["createdDateTime"] = Utc(made), ["lastModifiedDateTime"] = Utc(now) } });
 
     public static void Delete(string path)
     {

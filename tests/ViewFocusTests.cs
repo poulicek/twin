@@ -119,8 +119,15 @@ public class ViewFocusTests
         Assert.IsFalse(Day().IsEmpty); Assert.AreEqual("a.txt,b.txt", Texts());
         var was = TextEditor.ShowCalendar; DateTime from = default;
         TextEditor.ShowCalendar = (_, _, day, pick) => { from = day; pick(new(2024, 7, 8)); };
-        try { r.DebugClick(Day().X + 5, Day().Y + 5); Until(() => Texts() == "b.txt,a.txt", "moved"); }
+        var old = new DateTime(2025, 1, 1); File.SetLastWriteTime(a, old);
+        try
+        {
+            r.DebugClick(Day().X + 5, Day().Y + 5); Settle(); Assert.AreEqual(default, from, "only read: no calendar");
+            Editor(r).BeginEdit(); Settle();
+            r.DebugClick(Day().X + 5, Day().Y + 5); Until(() => Texts() == "b.txt,a.txt", "moved");
+        }
         finally { TextEditor.ShowCalendar = was; }
+        Assert.IsTrue(Editor(r).Edits, "the editing goes on"); Assert.IsTrue(DateTime.Now - File.GetLastWriteTime(a) < TimeSpan.FromMinutes(1), "changed now");
         Assert.AreEqual(new DateTime(2024, 5, 6, 7, 8, 9), from);
         Assert.AreEqual(new DateTime(2024, 7, 8, 7, 8, 9), File.GetCreationTime(a)); Assert.AreEqual("a.txt", l.Current!.Name);
         Editor(r).ToggleFind(); Settle(); Assert.IsTrue(Day().IsEmpty, "the find bar takes the room");
