@@ -32,6 +32,36 @@ public partial class TextEditorTests
         Assert.IsFalse(editor.Changed); Assert.IsFalse(box.CanUndo);
     }, Tagged);
 
+    // The letters of a tag stand in the middle of its chip, whatever line it is on: "H" has as much of the chip over it as below.
+    [TestMethod]
+    [DataRow("#HHH")] [DataRow("words #HHH")] [DataRow("- item #HHH\n- b")] [DataRow("| a #HHH |\n|---|\n| b |")] [DataRow("one\n\n#HHH #HH\n\ntwo")]
+    public void The_name_stands_in_the_middle_of_its_chip(string text) => InWindow((editor, box) =>
+    {
+        editor.EndEditing();
+        foreach (int zoom in new[] { 100, 150 })
+        {
+            editor.ZoomTo(zoom);
+            Settle();
+            using var picture = new Bitmap(box.Width, box.Height);
+            box.DrawToBitmap(picture, new(0, 0, box.Width, box.Height));
+            var p = Theme.P;
+            int fill = TagChip.Fill(p.Back, p.Text, p.Accent, Theme.Dark).ToArgb();
+            int x = box.GetPositionFromCharIndex(box.Text.IndexOf("#HHH", StringComparison.Ordinal) + 1).X;
+            // the column through the first H's upright: chip, letter, chip
+            int over = 0, below = 0, best = 0;
+            for (int column = x; column < x + 6 * zoom / 100 * box.DeviceDpi / 96; column++)
+            {
+                var own = Enumerable.Range(0, picture.Height).Where(y => picture.GetPixel(column, y).ToArgb() == fill).ToList();
+                if (own.Count < 2) continue;
+                var gap = own.Zip(own.Skip(1)).MaxBy(two => two.Second - two.First);
+                if (gap.Second - gap.First <= best) continue;
+                (best, over, below) = (gap.Second - gap.First, gap.First - own[0] + 1, own[^1] - gap.Second + 1);
+            }
+            Assert.IsGreaterThan(5, best, $"the letter is found in its chip at {zoom} %");
+            Assert.IsLessThanOrEqualTo(2, Math.Abs(over - below), $"{over} over, {below} below at {zoom} %");
+        }
+    }, text);
+
     [TestMethod] public void Editing_a_filtered_text_leaves_the_unseen_lines() => InWindow((editor, box) =>
     {
         editor.BeginEdit();
