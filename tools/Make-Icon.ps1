@@ -1,5 +1,5 @@
-# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes.
-param([string]$Out = (Join-Path $PSScriptRoot "..\app.ico"))
+# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twinpad): the same tile in blue with one sheet of text.
+param([switch]$Pad, [string]$Out = (Join-Path $PSScriptRoot $(if ($Pad) { "..\pad.ico" } else { "..\app.ico" })))
 Add-Type -AssemblyName System.Drawing
 
 function C([string]$hex, [int]$a = 255) {
@@ -24,8 +24,21 @@ function Draw-Icon([int]$size) {
     $s = [float]$size; $u = $s / 256.0
     $pad = 8 * $u
     $bg = New-RoundedPath $pad $pad ($s - 2 * $pad) ($s - 2 * $pad) (52 * $u)
-    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush((PF 0 0), (PF $s $s), (C '#FFC12E'), (C '#F5690B'))
+    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush((PF 0 0), (PF $s $s), (C $(if ($Pad) { '#4FC3F7' } else { '#FFC12E' })), (C $(if ($Pad) { '#1557C0' } else { '#F5690B' })))
     $g.FillPath($grad, $bg)
+    if ($Pad) {
+        # one sheet: a heading and lines of text
+        $x = 62 * $u; $top = 44 * $u
+        $g.FillPath((New-Object System.Drawing.SolidBrush (C '#F4FAFF')), (New-RoundedPath $x $top (132 * $u) (168 * $u) (14 * $u)))
+        $g.FillPath((New-Object System.Drawing.SolidBrush (C '#1557C0')), (New-RoundedPath ($x + 20 * $u) ($top + 24 * $u) (62 * $u) (18 * $u) (6 * $u)))
+        $i = 0
+        foreach ($rw in 92, 74, 88, 50) {
+            $g.FillPath((New-Object System.Drawing.SolidBrush (C '#5AA9E6')), (New-RoundedPath ($x + 20 * $u) ($top + (62 + $i * 25) * $u) ($rw * $u) (12 * $u) (5 * $u)))
+            $i++
+        }
+        $g.Dispose()
+        return $bmp
+    }
     # two panes
     $top = 58 * $u; $h = 140 * $u; $w = 78 * $u; $gap = 12 * $u; $x0 = (256 * $u - 2 * $w - $gap) / 2
     foreach ($i in 0, 1) {

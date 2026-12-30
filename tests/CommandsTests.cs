@@ -39,6 +39,7 @@ public sealed class CommandsTests
     [DataRow(nameof(Cmd.DirSizes), "yy---")] [DataRow(nameof(Cmd.DirSizesMarked), "yy---")] [DataRow(nameof(Cmd.Search), "yyyyy")] [DataRow(nameof(Cmd.Terminal), "yy---")] [DataRow(nameof(Cmd.Compare), "yyy--")]
     [DataRow(nameof(Cmd.Reveal), "yyy-y")] [DataRow(nameof(Cmd.OpenInExplorer), "yyy--")] [DataRow(nameof(Cmd.LocateLeft), "yyy-y")] [DataRow(nameof(Cmd.LocateRight), "yyy-y")] [DataRow(nameof(Cmd.DriveInfo), "yyy--")]
     [DataRow(nameof(Cmd.Refresh), "yyyyy")] [DataRow(nameof(Cmd.Filter), "yyyyy")] [DataRow(nameof(Cmd.Hidden), "yyyyy")] [DataRow(nameof(Cmd.SwapPanels), "yyyyy")] [DataRow(nameof(Cmd.OpenInOther), "yyyyy")] [DataRow(nameof(Cmd.ChangeDir), "yyyyy")] [DataRow(nameof(Cmd.Places), "yyyyy")] [DataRow(nameof(Cmd.ToggleFavorite), "yyyyy")]
+    [DataRow(nameof(Cmd.NewPad), "yyyyy")] [DataRow(nameof(Cmd.PopOut), "yy-yD")]
     public void Where_a_command_runs(string command, string want)
     {
         var c = Enum.Parse<Cmd>(command); var places = Places(File1);
@@ -55,6 +56,8 @@ public sealed class CommandsTests
     {
         var online = S(@"onedrive:\x", false, File1);
         Assert.AreEqual(Can.Never, Commands.For(Cmd.Edit, online).Can); Assert.IsTrue(Commands.For(Cmd.Edit, online with { TextShown = true }).Ok);
+        Assert.AreEqual(new Answer(Can.NotNow, "Select a text file first"), Commands.For(Cmd.PopOut, S(@"C:\x", false, E("a.png"))));
+        Assert.IsTrue(Commands.For(Cmd.PopOut, S(@"C:\x", false) with { TextShown = true }).Ok, "a new text without a file");
         var results = S(@"C:\x", true) with { Clipboard = false };
         Assert.AreEqual(Can.Never, Commands.For(Cmd.Paste, results).Can); Assert.IsTrue(Commands.For(Cmd.Paste, results with { PathCopied = true }).Ok);
         Assert.AreEqual("Ctrl+3", Commands.JumpKey(Jump.HotGo, 3)); Assert.AreEqual("Ctrl+Shift+9", Commands.JumpKey(Jump.Favorite, 9));

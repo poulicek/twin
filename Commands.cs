@@ -8,7 +8,7 @@ internal enum Cmd
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Previews, Theme, Update,
-    Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite,
+    Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite, NewPad, PopOut,
 }
 
 // The keys that go to a folder by a digit or by the character a key types on the current layout (Czech: ; is not Oem1); not in the table above.
@@ -42,6 +42,8 @@ internal static class Commands
         new(Cmd.Help, new[] { Keys.F1 }),
         new(Cmd.Rename, new[] { Keys.F2, S | Keys.F6 }, On.Cursor, Not.Zip | Not.Drives),
         new(Cmd.View, new[] { Keys.F3 }),
+        new(Cmd.NewPad, new[] { C | Keys.N }),
+        new(Cmd.PopOut, new[] { TextEditor.PopKey }, On.Cursor, Not.Zip | Not.Drives),
         new(Cmd.OpenWith, Array.Empty<Keys>(), On.Cursor, Not.Zip | Not.Online | Not.Favorites),      // (menus only)
         new(Cmd.Share, new[] { Keys.F4 }, On.Items, Not.Zip | Not.Online | Not.Drives | Not.Favorites),
         new(Cmd.Copy, new[] { Keys.F5 }, On.Items, Not.Drives | Not.Favorites),
@@ -144,8 +146,8 @@ internal static class Commands
     public static Answer For(Cmd c, Situation s)
     {
         var d = ByCmd[c];
-        // what works although the place refuses the command otherwise: a text that is shown is edited there, a path on the clipboard is gone to
-        if (c == Cmd.Edit && s.TextShown || c == Cmd.Paste && s.PathCopied) return new(Can.Yes);
+        // what works although the place refuses the command otherwise: a text that is shown is edited there (a new one, which has no file yet, also popped out), a path on the clipboard is gone to
+        if (c is Cmd.Edit or Cmd.PopOut && s.TextShown || c == Cmd.Paste && s.PathCopied) return new(Can.Yes);
         if (Place(d.Not, s) is { } never) return new(Can.Never, d.Not.HasFlag(Not.Drives) && d.On != On.Place && s is { Results: false, At.Kind: LocationKind.ThisPc } ? "Not available for a drive" : never);
         if (c == Cmd.Compare && s.Other is { } o && Place(d.Not, o) is { } there) return new(Can.Never, there + " (the other panel)");
         if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)
@@ -164,11 +166,13 @@ internal static class Commands
             if (to.At.Kind == LocationKind.ThisPc) return new(Can.NotNow, "Open a folder in the other panel first");
         }
         if (c == Cmd.Edit && s.Cursor!.IsDir) return new(Can.NotNow, "Select a file first");
+        if (c == Cmd.PopOut && !IsText(s.Cursor!)) return new(Can.NotNow, "Select a text file first");
         if (c == Cmd.Extract && s.At.Kind != LocationKind.Zip && !s.Items.Any(IsArchive)) return new(Can.NotNow, "Select an archive first");
         if (c == Cmd.Paste && !s.Clipboard) return new(Can.NotNow, "Nothing to paste");
         return new(Can.Yes);
     }
 
+    public static bool IsText(Entry e) => e is { IsDir: false, IsUp: false, IsDrive: false } && TextFile.IsMarkdown(e.Name);      // opens in Twinpad
     public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);      // files can be added to it
     public static bool IsArchive(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && ArchiveFormats.Named(e.Name);      // opens as a folder
 

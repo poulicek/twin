@@ -526,12 +526,14 @@ internal static class MarkdownEdit
         return new(from, to - from, s, from + s.Length, 0);
     }
 
-    // A cursor inside the unseen beginning of a list line goes to its text, or, coming from there (going left), to the end of the line before.
+    // A cursor inside the unseen beginning of a list line, or before the emoji that stands for its bullet, goes to its text, or, coming from there (going left), to the end of the line before.
     public static int Snap(List<MdLine> lines, int caret, int from)
     {
         var l = lines[MarkdownStyle.LineAt(lines, caret)];
         if (l.Block == MdBlock.Table && l.Depth == 2) return caret;      // (the table's business)
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
+        // (not over the box of a task: that can be typed into)
+        if (hidden > 0 && l.Sign is { } sign && MarkdownStyle.Box(l.Text, hidden) == 0) hidden = sign.End;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;
         return from == l.Start + hidden && l.Start > 0 ? l.Start - 1 : l.Start + hidden;
     }
@@ -570,7 +572,7 @@ internal static class MarkdownEdit
         return m.Groups[1].Length > 0 && Level(text, caret, 0, deeper: false) is { } back ? back : Plain(text, caret);
     }
 
-    // Delete at the end of a line before a list line: its words come up, not its indent and bullet. Null: an ordinary Delete.
+    // Delete at the end of a line before a list line: its words come up, not its indent and bullet, nor the emoji that stood for the bullet. Null: an ordinary Delete.
     public static MdChange? Delete(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -580,7 +582,10 @@ internal static class MarkdownEdit
         if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;
         // an empty line goes as a whole: the list line keeps its bullet
         if (lines[i].Trim().Length == 0) return Change(text, text[..line] + text[(caret + 1)..], line + (m.Success ? m.Length : Indent(lines[i + 1])), 0);
-        var all = text[..caret] + text[(caret + 1 + (m.Success ? m.Length : Indent(lines[i + 1])))..];
+        int begin = m.Success ? m.Length : Indent(lines[i + 1]);
+        var words = lines[i + 1][begin..];
+        if (MarkdownStyle.Of(text)[i + 1].Sign is { } sign) words = words.Remove(sign.Start - begin, sign.End - sign.Start);
+        var all = text[..caret] + words + text[(caret + 1 + lines[i + 1].Length)..];
         return Change(text, Renumbered(all, caret), caret, 0);
     }
 }

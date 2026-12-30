@@ -1,0 +1,188 @@
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+using static Twin.Tests.UiThread;
+
+namespace Twin.Tests;
+
+// Twinpad's window: a new text, a file, the way back into Twin.
+[TestClass, DoNotParallelize]
+public class PadFormTests
+{
+    private static void InPad(string? content, Action<PadForm, string, List<string[]>> test) => Run(() =>
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        var (start, started) = (TwinWindows.Start, new List<string[]>());
+        try
+        {
+            TwinWindows.Start = started.Add;
+            var file = Path.Combine(dir, "Plan.md");
+            if (content != null) File.WriteAllText(file, content);
+            using var pad = new PadForm(content == null ? null : file, new Settings { KeepFile = true }) { ShowInTaskbar = false, Opacity = 0 };
+            pad.Show();
+            Until(() => pad.Editor.Edits && !pad.Editor.Status.StartsWith("Opening"), "it is edited at once");
+            test(pad, dir, started);
+            pad.AskSave = () => false;
+            if (!pad.IsDisposed) pad.Close();
+            Settle();
+        }
+        finally { TwinWindows.Start = start; Directory.Delete(dir, true); }
+    });
+
+    private static void Type(PadForm pad, string text) { pad.Editor.Input.SelectedText = text; Settle(); }
+
+    [TestMethod] public void A_new_text_has_no_file_until_it_is_saved_and_goes_on_in_it() => InPad(null, (pad, dir, started) =>
+    {
+        StringAssert.EndsWith(pad.Text, "New text - Twinpad");
+        Type(pad, "# Ideas\none");
+        Wait(pad.Editor.Save());
+        Assert.IsTrue(pad.Editor.HasUnsaved);
+        Wait(pad.PopIn());
+        Assert.AreEqual(0, started.Count, "nothing to pop in yet");
+        string? offered = null;
+        pad.AskWhere = name => { offered = name; return Path.Combine(dir, name); };
+        Assert.IsTrue(pad.Editor.TakesKey(Keys.Control | Keys.S));
+        var file = Path.Combine(dir, "Ideas.md");
+        Until(() => pad.Editor.FilePath == file && !pad.Editor.Input.ReadOnly, "saved");
+        Assert.AreEqual("Ideas.md", offered);
+        StringAssert.EndsWith(pad.Text, "Ideas.md - Twinpad");
+        Assert.AreEqual("# Ideas\r\none", File.ReadAllText(file));
+        pad.Editor.Input.Select(pad.Editor.Input.TextLength, 0);
+        Type(pad, " two");
+        Wait(pad.Editor.Save());
+        Assert.AreEqual("# Ideas\r\none two", File.ReadAllText(file));
+    });
+
+    [TestMethod] public void A_file_read_ahead_is_there_and_edited_at_once() => InPad(null, (pad, dir, _) =>
+    {
+        var file = Path.Combine(dir, "Ahead.md");
+        File.WriteAllText(file, "# One\ntwo");
+        var opening = pad.Open(file, Task.FromResult(TextEditor.ContentsOf(file)));
+        Assert.IsTrue(opening.IsCompleted, "nothing to wait for");
+        Assert.AreEqual("# One\ntwo", pad.Editor.AllText);
+        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly);
+        StringAssert.EndsWith(pad.Text, "Ahead.md - Twinpad");
+    });
+
+    [TestMethod] public void Popped_in_a_file_is_saved_and_handed_to_Twin_and_the_window_closes() => InPad("one", (pad, dir, started) =>
+    {
+        Type(pad, "two ");
+        Wait(pad.PopIn());
+        Settle();
+        var file = Path.Combine(dir, "Plan.md");
+        CollectionAssert.AreEqual(new[] { "--notes", file }, started.Single());
+        Assert.AreEqual("two one", File.ReadAllText(file));
+        Assert.IsTrue(pad.IsDisposed);
+    });
+
+    [TestMethod] public void It_is_always_edited() => InPad("one", (pad, _, _) =>
+    {
+        foreach (var key in new[] { Keys.F2, Keys.Escape, Keys.Control | Keys.F2 }) { pad.Editor.TakesKey(key); Settle(); Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly, key.ToString()); }
+        Type(pad, "two "); Wait(pad.Editor.Save());
+        Assert.IsTrue(pad.Editor.CanDiscard);
+        pad.Editor.Discard(); Settle();
+        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.CanDiscard);
+        Assert.AreEqual("one", pad.Editor.AllText);
+    });
+
+    [TestMethod] public void The_foot_says_how_long_the_text_is_saved_or_not() => InPad("one\ntwo\n", (pad, _, _) =>
+    {
+        Assert.AreEqual("2 lines  ·  6 characters", pad.Editor.StatusLine);
+        Type(pad, "x");
+        Assert.AreEqual("Not saved yet  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
+        Wait(pad.Editor.Save());
+        Assert.AreEqual("Saved  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
+    });
+
+    [TestMethod] public void Changes_are_marked_only_once_a_new_text_is_opened_again() => InPad(null, (pad, dir, _) =>
+    {
+        var file = Path.Combine(dir, "new.md");
+        pad.AskWhere = _ => file;
+        Type(pad, "one"); Assert.IsTrue(GetResult(pad.SaveAs()));
+        Type(pad, " two"); Wait(pad.Editor.Save());
+        Assert.AreEqual((0, false), (pad.Editor.ChangeMarks().Count, pad.Editor.CanDiscard), "made here");
+        Wait(pad.Open(Path.Combine(dir, "none.md"))); Wait(pad.Open(file));
+        Type(pad, "x");
+        Assert.AreEqual((1, true), (pad.Editor.ChangeMarks().Count, pad.Editor.CanDiscard), "opened again");
+        Wait(pad.Editor.Save());
+    });
+
+    [TestMethod] public void The_day_it_was_made_can_be_changed_also_before_there_is_a_file()
+    {
+        var day = new DateTime(2020, 2, 3);
+        InPad("one", (pad, dir, _) =>
+        {
+            var file = Path.Combine(dir, "Plan.md");
+            var was = File.GetCreationTime(file);
+            Type(pad, "two ");
+            Wait(pad.SetDay(day));
+            Assert.AreEqual(day + was.TimeOfDay, File.GetCreationTime(file));
+            Assert.AreEqual(day, pad.DayShown!.Value.Date);
+            Type(pad, "x"); Wait(pad.Editor.Save());
+            Assert.AreEqual("two xone", File.ReadAllText(file));
+            Assert.AreEqual(day, File.GetCreationTime(file).Date, "saving keeps it");
+        });
+        InPad(null, (pad, dir, _) =>
+        {
+            Assert.AreEqual(DateTime.Today, pad.DayShown!.Value.Date);
+            Wait(pad.SetDay(day));
+            pad.AskWhere = _ => Path.Combine(dir, "n.txt");
+            Type(pad, "x"); Assert.IsTrue(GetResult(pad.SaveAs()));
+            Assert.AreEqual(day, File.GetCreationTime(Path.Combine(dir, "n.txt")).Date);
+            Assert.AreEqual(day, pad.DayShown!.Value.Date);
+        });
+    }
+
+    [TestMethod] public void Closing_asks_about_a_new_text_but_not_about_an_empty_one()
+    {
+        InPad(null, (pad, dir, _) =>
+        {
+            int asked = 0; bool? answer = null;
+            pad.AskSave = () => { asked++; return answer; };
+            Type(pad, "keep");
+            pad.Close(); Settle();
+            Assert.AreEqual((1, false), (asked, pad.IsDisposed), "cancelled: it stays");
+            answer = true; pad.AskWhere = _ => Path.Combine(dir, "k.txt");
+            pad.Close();
+            Until(() => pad.IsDisposed, "saved and closed");
+            Assert.AreEqual("keep", File.ReadAllText(Path.Combine(dir, "k.txt")));
+        });
+        InPad(null, (pad, _, _) => { pad.AskSave = () => throw new AssertFailedException("asked"); pad.Close(); Settle(); Assert.IsTrue(pad.IsDisposed); });
+    }
+
+    [TestMethod] public void Saved_as_another_file_the_first_one_stays_as_it_was_saved() => InPad("one", (pad, dir, _) =>
+    {
+        var other = Path.Combine(dir, "other.txt");
+        File.WriteAllText(other, "to be written over");
+        pad.AskWhere = _ => other;
+        Assert.IsTrue(GetResult(pad.SaveAs()));
+        Type(pad, "two ");
+        Wait(pad.Editor.Save());
+        Assert.AreEqual("two one", File.ReadAllText(other));
+        Assert.AreEqual("one", File.ReadAllText(Path.Combine(dir, "Plan.md")));
+    });
+
+    [TestMethod] public void A_file_that_a_pad_has_is_not_opened_twice() => InPad("one", (pad, dir, started) =>
+    {
+        TwinWindows.OpenPad(Path.Combine(dir, "PLAN.md"));
+        Assert.AreEqual(0, started.Count);
+        TwinWindows.OpenPad(Path.Combine(dir, "other.md"));
+        TwinWindows.OpenPad(null);
+        CollectionAssert.AreEqual(new[] { "--pad", Path.Combine(dir, "other.md") }, started[0]);
+        CollectionAssert.AreEqual(new[] { "--pad" }, started[1]);
+    });
+
+    private static T GetResult<T>(Task<T> task) { Wait(task); return task.Result; }
+
+    // Set TWIN_PAD_SHOT to a folder for pictures of it.
+    [TestMethod] public void It_draws_in_dark_and_light() => InPad("# Plan\n\nSome **bold** words #idea\n\n- one\n  - two\n    - three\n- four\n\n| a | b |\n|---|---|\n| 1 | 2 |\n", (pad, _, _) =>
+    {
+        foreach (var mode in new[] { "dark", "light" })
+        {
+            Theme.SetMode(mode); Settle();
+            using var picture = new Bitmap(pad.Width, pad.Height);
+            pad.DrawToBitmap(picture, new(Point.Empty, pad.Size));
+            Assert.AreEqual(Theme.P.Back.ToArgb(), picture.GetPixel(pad.Width / 2, pad.Height - 60).ToArgb(), mode);
+            if (Environment.GetEnvironmentVariable("TWIN_PAD_SHOT") is { } to) picture.Save(Path.Combine(to, $"pad-{mode}.png"));
+        }
+        Theme.SetMode("auto");
+    });
+}

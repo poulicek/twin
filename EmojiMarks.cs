@@ -32,7 +32,14 @@ internal static class EmojiMarks
 
     // Is the item of the cursor's line still without words (an emoji in place of its bullet and a task's box are none)? Its mark is then a button by itself.
     public static bool Empty(IReadOnlyList<MdLine> lines, int caret) =>
-        At(lines, caret) is { } item && lines.Last(l => l.Start <= caret) is var line && item.Words - line.Start is var at && line.Text[(at + MarkdownStyle.Box(line.Text, at))..].Trim().Length == 0;
+        At(lines, caret) != null && Wordless(lines.Last(l => l.Start <= caret));
+
+    public static bool Wordless(MdLine item)
+    {
+        var (from, sign) = Parts(item);
+        int at = item.Block == MdBlock.Number ? from : sign?.End ?? from;      // (an emoji behind a number is a word)
+        return item.Text[(at + MarkdownStyle.Box(item.Text, at))..].Trim().Length == 0;
+    }
 
     // Where the words begin (behind the box of a task) and the emoji there.
     private static (int From, MdSign? Sign) Parts(MdLine l)

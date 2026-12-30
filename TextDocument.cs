@@ -108,6 +108,17 @@ internal sealed class TextDocument
     // The file gets another name (`move` does it): never during a save, and what is typed goes to `store` from then on. Blocks.
     public void Move(ITextStore store, Action move) { lock (_saving) { move(); _store = store; } }
 
+    // The text goes to another place (`put` writes it there) and is saved to that one from then on; what was changed before is accepted. Blocks. Throws what `put` throws.
+    public void SaveTo(Func<byte[], ITextStore> put)
+    {
+        lock (_saving)
+        {
+            var text = _text; var bytes = Encode(text);
+            _store = put(bytes);
+            _stored = bytes; _start = new(text, bytes);
+        }
+    }
+
     // The last save. "" = the file has the text; else what is to be told, with where the copy of the text went.
     public string Finish(string name, string keepIn)
     {

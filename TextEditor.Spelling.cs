@@ -32,7 +32,7 @@ internal sealed partial class TextEditor
     private void Spell()
     {
         _look.Stop();
-        if (_filling || _styling || _making || !_box.IsHandleCreated || IsDisposed) return;
+        if (_filling || _styling || _making || !_box.IsHandleCreated || IsDisposed || Unseen) return;
         bool wanted = _worked && CheckSpelling && _doc != null;
         // putting lines in selects words: that would break what the user is selecting. Taking them all away does not wait for that: only for a drag
         // in the text (a button held elsewhere, as the host's one that ends the editing, is none)

@@ -45,7 +45,7 @@ internal sealed partial class TextEditor
         _spaced = Spacing(lines);
         int reveal = _revealed, opened = _opened;      // kept while something is being selected: over several lines, or with the mouse
         if (_showing >= 0) Reveal(_showing);
-        else if (!Finding && (!_box.Focused || _box.ReadOnly)) reveal = opened = -1;
+        else if (!Finding && (!_box.Focused && !Unseen || _box.ReadOnly)) reveal = opened = -1;
         else if (!Box.Held && !_box.SelectedText.Contains('\n')) Reveal(_box.SelectionStart);
         void Reveal(int at)
         {

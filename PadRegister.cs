@@ -1,0 +1,106 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+
+namespace Twin;
+
+// Twinpad as a program Windows knows: its icon on the disk, its own button on the taskbar, and, when the user asks for it, an entry in "Open with" and in Windows' default apps for text
+// files, with a shortcut in Start. Windows lets only the user choose the default, in its settings. Taken away by the uninstaller (installer/Twin.iss). Tests: tests/PadRegisterTests.cs.
+internal static class PadRegister
+{
+    private const string Name = "Twinpad", ProgId = "Twinpad.Text", Capabilities = @"Software\Twin\Pad\Capabilities", Id = "Twin.Pad";
+    private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
+
+    // The icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
+    private static string IconFile()
+    {
+        var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, "pad.ico");
+        using var from = typeof(PadRegister).Assembly.GetManifestResourceStream("pad.ico")!;
+        if (File.Exists(file) && new FileInfo(file).Length == from.Length) return file;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        using var to = File.Create(file);
+        from.CopyTo(to);
+        return file;
+    }
+
+    // Before the first window: a taskbar button apart from Twin's.
+    public static void OwnButton() { try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch (Exception) { } }
+
+    // Pinned to the taskbar, the button starts the pad, not Twin.
+    public static void OnWindow(IntPtr window)
+    {
+        try
+        {
+            var kind = typeof(IPropertyStore).GUID;
+            if (SHGetPropertyStoreForWindow(window, ref kind, out var store) != 0) return;
+            void Set(int id, string value)
+            {
+                var key = new PropertyKey { Set = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = id };
+                var v = new PropVariant { Type = 31 /* VT_LPWSTR */, Text = Marshal.StringToCoTaskMemUni(value) };
+                try { store.SetValue(ref key, ref v); } finally { Marshal.FreeCoTaskMem(v.Text); }
+            }
+            Set(2, $"\"{Environment.ProcessPath}\" {PadStart.PadArg}");      // RelaunchCommand
+            Set(4, Name);                                                   // RelaunchDisplayNameResource
+            Set(3, IconFile() + ",0");                                      // RelaunchIconResource
+            Set(5, AppId);                                                  // ID
+            Marshal.ReleaseComObject(store);
+        }
+        catch (Exception) { }      // (only the pinning would be less good)
+    }
+
+    // The entries under HKEY_CURRENT_USER (`root` for tests).
+    internal static void Write(RegistryKey root, string exe, string icon)
+    {
+        void Set(string key, string? name, string value) { using var k = root.CreateSubKey(key); k.SetValue(name, value); }
+        var type = @"Software\Classes\" + ProgId;
+        Set(type, null, "Text document");
+        Set(type + @"\DefaultIcon", null, $"{icon},0");
+        Set(type + @"\Application", "ApplicationName", Name);
+        Set(type + @"\Application", "ApplicationIcon", $"{icon},0");
+        Set(type + @"\shell\open\command", null, $"\"{exe}\" {PadStart.PadArg} \"%1\"");
+        Set(Capabilities, "ApplicationName", Name);
+        Set(Capabilities, "ApplicationDescription", "Text and Markdown editor");
+        Set(Capabilities, "ApplicationIcon", $"{icon},0");
+        foreach (var ending in TextFile.Endings)
+        {
+            Set(Capabilities + @"\FileAssociations", ending, ProgId);
+            Set($@"Software\Classes\{ending}\OpenWithProgids", ProgId, "");
+        }
+        Set(@"Software\RegisteredApplications", Name, Capabilities);
+    }
+
+    // Not from a test build: its program is gone one day.
+    public static bool Offered => TestBuild.Name is null or "";
+
+    public static void MakeEditor()
+    {
+        string exe = Environment.ProcessPath!, icon = IconFile();
+        Write(Registry.CurrentUser, exe, icon);
+        Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk"), exe, icon);
+        SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
+        Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(Name)) { UseShellExecute = true })?.Dispose();
+    }
+
+    private static void Shortcut(string file, string exe, string icon)
+    {
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+        var link = shell.CreateShortcut(file);
+        (link.TargetPath, link.Arguments, link.IconLocation, link.Description) = (exe, PadStart.PadArg, icon + ",0", "Text and Markdown editor");
+        link.Save();
+    }
+
+    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IPropertyStore
+    {
+        void GetCount(out uint count);
+        void GetAt(uint i, out PropertyKey key);
+        void GetValue(ref PropertyKey key, out PropVariant value);
+        void SetValue(ref PropertyKey key, ref PropVariant value);
+        void Commit();
+    }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct PropertyKey { public Guid Set; public int Id; }
+    [StructLayout(LayoutKind.Sequential)] private struct PropVariant { public ushort Type, A, B, C; public IntPtr Text, More; }
+    [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid kind, out IPropertyStore store);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+    [DllImport("shell32.dll")] private static extern void SHChangeNotify(int what, uint flags, nint a, nint b);
+}

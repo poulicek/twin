@@ -11,7 +11,8 @@ internal sealed record TextFile(string Text, Encoding Encoding, bool Cut = false
     public const int PreviewBytes = 256 * 1024;
 
     // Shown and edited as Markdown: a text file, too.
-    public static bool IsMarkdown(string path) => Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".txt";
+    public static readonly string[] Endings = [".txt", ".md", ".markdown"];
+    public static bool IsMarkdown(string path) => Endings.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     // Of these the ones that become a .md file once Markdown is added (TextConvert).
     public static bool IsPlain(string path) => Path.GetExtension(path).Equals(".txt", StringComparison.OrdinalIgnoreCase);

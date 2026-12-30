@@ -17,6 +17,7 @@ function Physical([string]$path) {
 }
 
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\Make-Icon.ps1')
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\Make-Icon.ps1') -Pad
 $staging = Join-Path $root 'bin\publish'
 dotnet publish (Join-Path $root 'Twin.csproj') -c Release -o $staging
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }

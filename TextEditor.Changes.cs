@@ -3,9 +3,11 @@ namespace Twin;
 // TextEditor: a bar left of every line that is not as it was when the text was opened (ChangedLines), a short stroke where lines are missing, and for the
 // whole text a small rectangle behind the thumb of the scroll bar where each change begins. They stay, saved
 // or not, while editing, as long as "Discard changes" can take the changes back (ending the editing accepts them). They are drawn beside the box, not in it: the
-// text knows nothing of them. A text that began empty has none: all of it is new.
+// text knows nothing of them. A text made since it was opened here (_new: a new one, one saved as another file, one
+// that began empty) has none, and nothing to discard: all of it is new, until it is opened again.
 internal sealed partial class TextEditor
 {
+    private bool _new;
     private string[] _asOpened = [];      // the lines as the box showed them when the text was opened
     private string? _changesOf;           // the text _changes and _starts are of
     private List<LineChange> _changes = new();
@@ -158,7 +160,7 @@ internal sealed partial class TextEditor
     // Is there anything to mark, and is the box where it can be asked for the places?
     private bool HasChanges()
     {
-        if (!Changed || _asOpened is [""] || !_box.IsHandleCreated || _seen.Length != _box.TextLength || !InStep) return false;
+        if (!Changed || _new || !_box.IsHandleCreated || _seen.Length != _box.TextLength || !InStep) return false;
         if (!ReferenceEquals(_changesOf, _seen))
         {
             var lines = _seen.Split('\n');

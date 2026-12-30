@@ -95,7 +95,7 @@ public class ViewFocusTests
     {
         Assert.IsTrue(l.ToggleFull());
         Until(() => r.ContainsFocus, "the view has the keys");
-        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        var e = Editor(r); Until(() => e.StatusLine.StartsWith("1 line"), "opened");
         Assert.IsFalse(e.Edits); Assert.IsFalse(r.Editing, "the window's keys still work");
         Press(Keys.X); Assert.AreEqual("first", e.Input.Text);
         Press(Keys.F2);
@@ -113,7 +113,7 @@ public class ViewFocusTests
         string a = Path.Combine(dir, "a.txt"), b = Path.Combine(dir, "b.txt");
         File.SetCreationTime(a, new(2024, 5, 6, 7, 8, 9)); File.SetCreationTime(b, new(2024, 6, 1));
         l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created: { Year: 2024 } }, "listed with its date");
-        l.OpenNotes(); Settle(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Status == "1 line", "shown");
+        l.OpenNotes(); Settle(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).StatusLine.StartsWith("1 line"), "shown");
         Rectangle Day() { r.Refresh(); return (Rectangle)typeof(PaneView).GetField("_rCreated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!; }
         string Texts() => string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name));
         Assert.IsFalse(Day().IsEmpty); Assert.AreEqual("a.txt,b.txt", Texts());
@@ -187,7 +187,7 @@ public class ViewFocusTests
         string used = "";
         l.Patterns = () => (new List<string>(), new List<string> { "[Name] [C]" }); l.PatternUsed += (p, _) => used = p;
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");
-        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        var e = Editor(r); Until(() => e.StatusLine.StartsWith("1 line"), "opened");
         Press(Keys.F2);
         var title = r.Controls.OfType<FieldBox>().Single().Input;
         title.Focus(); Settle();
@@ -224,7 +224,7 @@ public class ViewFocusTests
         var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
         r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false);
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");
-        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        var e = Editor(r); Until(() => e.StatusLine.StartsWith("1 line"), "opened");
         Press(Large); Assert.IsTrue(e.Edits); Assert.IsTrue(Big());
         Press(Large); Assert.IsFalse(e.Edits); Assert.IsFalse(Big()); Assert.AreEqual(0.4, split.Now);
         foreach (var leave in new[] { Keys.F2, Keys.Escape })
@@ -473,7 +473,7 @@ public class ViewFocusTests
     [TestMethod] public void The_title_over_an_edited_text_renames_its_file_and_the_editing_goes_on() => WithPanels((l, r, dir) =>
     {
         l.ToggleFull(); Until(() => r.ContainsFocus, "active");
-        var e = Editor(r); Until(() => e.Status == "1 line", "opened");
+        var e = Editor(r); Until(() => e.StatusLine.StartsWith("1 line"), "opened");
         Assert.IsFalse(TitleShown(r), "only read: just the name");
         Press(Keys.F2);
         var title = Title(r); Assert.AreEqual("a", title.Text);

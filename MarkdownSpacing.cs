@@ -13,8 +13,11 @@ internal static class MarkdownSpacing
     // item right before it.
     public readonly record struct Plus(int Item, int Under);
 
-    // In the order of the lines they stand below.
+    // In the order of the lines they stand below. None where the last item is still without words: that one is to be filled first.
     public static List<Plus> Adds(List<MdLine> lines, Func<int, bool> hidden)
+        => Ends(lines, hidden).FindAll(p => !EmojiMarks.Wordless(lines[p.Item]) || Enumerable.Range(p.Item + 1, p.Under - p.Item).Any(i => !Empty(lines[i])));
+
+    private static List<Plus> Ends(List<MdLine> lines, Func<int, bool> hidden)
     {
         var adds = new SortedDictionary<int, int>();      // the line -> the item (the later one is the nearer)
         foreach (int item in Lasts(lines))
@@ -28,7 +31,7 @@ internal static class MarkdownSpacing
         return adds.Select(a => new Plus(a.Value, a.Key)).ToList();
     }
 
-    // The room below each line, at 96 DPI and 100 %. A "+" has no row of its own: it stands in the room at the end of its list, which is there for it even where there would be none.
+    // The room below each line, at 96 DPI and 100 %. A "+" has no row of its own: it stands in the room at the end of its list, which is there for it even where there would be none, and also while an empty item has none (its first letter moves nothing).
     public static int[] Rooms(List<MdLine> lines, Func<int, bool> hidden, Func<int, bool> wraps, bool editing)
     {
         var rooms = Array.ConvertAll(Below(lines, hidden, wraps), below => below ? Space : 0);
@@ -42,7 +45,7 @@ internal static class MarkdownSpacing
         foreach (int last in ends.Distinct())
             if (rooms[last] > 0) rooms[last] += Tail;
         if (editing)
-            foreach (var plus in Adds(lines, hidden)) rooms[plus.Under] = Math.Max(rooms[plus.Under], Space + Tail);
+            foreach (var plus in Ends(lines, hidden)) rooms[plus.Under] = Math.Max(rooms[plus.Under], Space + Tail);
         // a sub-list stands a little apart from its item
         for (int i = 0; i < lines.Count; i++)
         {

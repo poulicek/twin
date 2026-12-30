@@ -46,9 +46,20 @@ SolidCompression=yes
 
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\pad.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Minimal dual-pane file manager"
+Name: "{userprograms}\Twinpad"; Filename: "{app}\{#AppExe}"; Parameters: "--pad"; IconFilename: "{app}\pad.ico"; AppUserModelID: "Twin.Pad"; Comment: "Text and Markdown editor"
+
+[Registry]
+; Written by Twinpad when the user makes it an editor for text files (PadRegister.cs); only taken away here.
+Root: HKCU; Subkey: "Software\Classes\Twinpad.Text"; ValueType: none; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Twin\Pad"; ValueType: none; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueName: "Twinpad"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: none; ValueName: "Twinpad.Text"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: none; ValueName: "Twinpad.Text"; Flags: dontcreatekey uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: none; ValueName: "Twinpad.Text"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 Filename: "{app}\{#AppExe}"; Flags: nowait
