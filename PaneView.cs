@@ -372,7 +372,7 @@ internal sealed partial class PaneView : Control
         Show(a.Path, a.Items, a.Free, a.Focus);
         if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
-            SetSearchOptions(q.Sub, q.Content);
+            SetSearchOptions(q.Sub, q.Content, q.Names);
             BeginSearch(q.Text);
             _focusHit = v.Focus;
         }

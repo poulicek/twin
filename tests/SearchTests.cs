@@ -113,6 +113,15 @@ public sealed class SearchTests
     public void ContentsIgnoreCaseAndNames() { File_("a.txt", "one Needle two"); File_("needle.txt", "nothing"); File_("x\\b.txt", "needle"); Finds("NEEDLE", "a.txt|x\\b.txt", content: true); }
 
     [TestMethod]
+    public void ContentsWithNamesFindFilesByEitherAndNamesComeFirst()
+    {
+        File_("a.txt", "one Needle two"); File_("my needle.txt", "nothing"); File_("x\\needle.md", "needle"); File_("needles\\b.txt", "no");      // (a folder is no hit)
+        string Found(string text) => string.Join("|", Run(new SearchQuery(_dir, text, Content: true, Names: true)).Hits);
+        Assert.AreEqual("x\\needle.md|my needle.txt|a.txt", Found("needle"));
+        Assert.AreEqual("a.txt|needles\\b.txt|x\\needle.md|my needle.txt", Found("*.txt;*.md"));
+    }
+
+    [TestMethod]
     public void ContentsTakeTheTextAsItIs() { File_("a.txt", "x; y*"); File_("b.txt", "x"); File_("c.txt", "y"); Finds("x; y*", "a.txt", content: true); }
 
     [TestMethod]
@@ -313,6 +322,7 @@ public sealed class SearchTests
     {
         var zip = Tree();
         Assert.AreEqual(@"docs\deep\notes.txt", Names(new SearchQuery(zip, "SECRET", Content: true)));
+        Assert.AreEqual(@"docs\guide.md", Names(new SearchQuery(zip, "guide", Content: true, Names: true)));
         Assert.AreEqual(@"docs\guide.md|readme.txt", Names(new SearchQuery(zip, "ll", Content: true)));      // folders are never hits of a text
         Assert.AreEqual("", Names(new SearchQuery(zip, "nothing like it", Content: true)));
     }

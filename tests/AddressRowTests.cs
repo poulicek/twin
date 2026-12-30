@@ -32,9 +32,9 @@ public class AddressRowTests
         Assert.IsFalse(narrow.Opens(searching: false)); Assert.IsTrue(narrow.Opens(searching: true)); Assert.IsTrue(wide.Opens(searching: false));
     }
 
-    [TestMethod] public void A_search_in_a_narrow_bar_looks_into_the_files_of_all_subfolders()
+    [TestMethod] public void A_search_in_a_narrow_bar_finds_files_by_name_and_contents_in_all_subfolders()
     {
-        Assert.AreEqual(new SearchQuery(@"C:\a", "", Sub: true, Content: true), Place(200, narrow: true).NewSearch(@"C:\a"));
+        Assert.AreEqual(new SearchQuery(@"C:\a", "", Sub: true, Content: true, Names: true), Place(200, narrow: true).NewSearch(@"C:\a"));
         Assert.AreEqual(new SearchQuery(@"C:\a", "", Sub: true, Content: false), Place(400).NewSearch(@"C:\a"));
     }
 

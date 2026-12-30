@@ -8,7 +8,8 @@ namespace Twin;
 //   Names:    words separated by spaces must all be in the name; a word with * or ? covers the whole name; ";" separates alternatives ("*.cs;*.txt").
 //             Text that reads as a regular expression (SearchPattern) also finds what the expression matches.
 //   Content:  files that contain the text, or have a line that matches it as wildcards / regular expression.
-internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false)
+//   Names:    (with Content) also the files whose name a name search would find; they come first.
+internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false, bool Names = false)
 {
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
@@ -55,9 +56,10 @@ internal sealed class Search
         _old = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(PageFor(q.Text))));
         var t = q.Text.Trim();
         var regex = Expression(t, out bool bad); BadPattern = bad;
-        _match = Matcher(q, regex);
+        var names = q.Content && q.Names ? q with { Content = false } : q;      // (";" separates alternatives in names only)
+        _match = Matcher(names, regex);
         _line = q.Content ? LinePattern(t) : null;
-        _first = q.Content ? new[] { "" } : q.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
+        _first = names.Content ? new[] { "" } : names.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
 
     public static Search Start(SearchQuery query, bool showHidden, OnlineHits? online = null, OnlineList? list = null)
@@ -71,7 +73,11 @@ internal sealed class Search
                 if (OnlinePath.Is(s.Query.Root))
                 {
                     if (!s.Query.Content && SearchPattern.Is(s.Query.Text)) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
-                    else s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
+                    else
+                    {
+                        s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
+                        if (s.Query.Names && SearchPattern.Is(s.Query.Text) && s._found < MaxHits) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));      // (it knows no patterns: the names are looked through)
+                    }
                 }
                 else if (ZipPath.Split(s.Query.Root) is { } zip) s.CrawlZip(zip.Zip, zip.Inner);
                 else if (s.Query.Root.Length > 0) s.Crawl(s.Query.Root, showHidden);
@@ -101,11 +107,20 @@ internal sealed class Search
         }
     }
 
-    // Best first: names that start with the first word, then shorter names, then alphabetical. Contents: by folder.
+    // With Names: a file found by its name (asked again and again while sorting).
+    private bool Named(Entry e) => Query.Names && !e.IsDir && _named.GetOrAdd(e.Name, _match);
+    private readonly ConcurrentDictionary<string, bool> _named = new();
+
+    // Best first: names that start with the first word, then shorter names, then alphabetical. Contents: by folder, after those found by name.
     public int Compare(Entry a, Entry b)
     {
         var cmp = StringComparer.CurrentCultureIgnoreCase;
-        if (Query.Content) { int c = cmp.Compare(a.Folder, b.Folder); return c != 0 ? c : cmp.Compare(a.Name, b.Name); }
+        bool named = Named(a);
+        if (named != Named(b)) return named ? -1 : 1;
+        if (Query.Content && !named)
+        {
+            int c = cmp.Compare(a.Folder, b.Folder); return c != 0 ? c : cmp.Compare(a.Name, b.Name);
+        }
         int Rank(Entry x) => _first.Any(w => x.Name.StartsWith(w, Same)) ? 0 : 1;
         int r = Rank(a).CompareTo(Rank(b));
         if (r == 0) r = a.Stem.Length.CompareTo(b.Stem.Length);
@@ -143,9 +158,9 @@ internal sealed class Search
         return ++_found < MaxHits;
     }
 
+    private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);      // online: found already
     private void AskOneDrive(OnlineHits ask)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var alt in Query.Alternatives)
         {
             var text = alt.Replace('*', ' ').Replace('?', ' ').Trim();      // it finds whole words and word starts; wildcards are applied to its answer
@@ -155,7 +170,7 @@ internal sealed class Search
                 _stop.Token.ThrowIfCancellationRequested();
                 if (Query.Content ? e.IsDir : !_match(e.Name)) continue;      // it also finds names by their content
                 if (!Query.Sub && e.Folder is { Length: > 0 }) continue;
-                if (seen.Add(PathOf(e)) && !Found(e)) return;
+                if (_seen.Add(PathOf(e)) && !Found(e)) return;
             }
         }
     }
@@ -182,7 +197,7 @@ internal sealed class Search
             {
                 e.Folder = folder;
                 if (Query.Sub && e.IsDir && !e.IsShortcut) waiting.Enqueue(Path.Combine(folder, e.Name));
-                if (_match(e.Name) && !Found(e)) return;
+                if (_match(e.Name) && !(Query.Content && e.IsDir) && _seen.Add(PathOf(e)) && !Found(e)) return;
             }
         }
     }
@@ -207,6 +222,7 @@ internal sealed class Search
                 _stop.Token.ThrowIfCancellationRequested();      // here, not only on a hit: a stopped search must not go on through the whole drive
                 if (!Query.Content) return _match(fe.FileName.ToString());
                 if (fe.IsDirectory) return false;
+                if (Query.Names && _match(fe.FileName.ToString())) return true;      // (not read then)
                 if (CloudRule.OnlineOnly(fe.Attributes)) { _skipped++; return false; }
                 return Contains(fe.ToFullPath());
             },
@@ -223,7 +239,7 @@ internal sealed class Search
         ZipOps.Walk(zip, inner, Query.Sub, (e, open) =>
         {
             _stop.Token.ThrowIfCancellationRequested();
-            bool hit = Query.Content ? open != null && e.Size > 0 && e.Size <= MaxUnpacked && ContainsIn(open, e.Size) : _match(e.Name);
+            bool hit = Query.Content ? !e.IsDir && Query.Names && _match(e.Name) || open != null && e.Size > 0 && e.Size <= MaxUnpacked && ContainsIn(open, e.Size) : _match(e.Name);
             return !hit || Found(e);
         });
     }

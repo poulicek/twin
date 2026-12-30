@@ -7,8 +7,8 @@ internal readonly record struct AddressRow(bool Narrow, bool Forward, int X, int
     // Can a path be typed? Not in a narrow bar, which is a button only; a search already open keeps its box.
     public bool Opens(bool searching) => !Narrow || searching;
 
-    // How a new search starts. A narrow bar has no room for its options: it looks into the files, those of all subfolders too.
-    public SearchQuery NewSearch(string root) => new(root, "", Content: Narrow);
+    // How a new search starts. A narrow bar has no room for its options: it finds files by name and by contents, in all subfolders too.
+    public SearchQuery NewSearch(string root) => new(root, "", Content: Narrow, Names: Narrow);
 
     public static readonly AddressRow Start = new(false, true, 0, 0);
     public const int Button = 30, Edge = 8, Gap = 6;

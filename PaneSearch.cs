@@ -19,7 +19,7 @@ internal sealed partial class PaneView
     public bool InResults => _results != null;
     private string Sought => _results is { Query: { Content: true } q } ? q.Text : "";      // what the view marks in the text of a found file
 
-    public void SetSearchOptions(bool sub, bool content) { _query = _query with { Sub = sub, Content = content }; _keepOptions = true; }      // diagnostics
+    public void SetSearchOptions(bool sub, bool content, bool names = false) { _query = _query with { Sub = sub, Content = content, Names = names }; _keepOptions = true; }      // diagnostics
 
     private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsItem: true } c ? PathOf(c) : null) : new(_path);
 
@@ -72,7 +72,7 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = PaneLocation.TitleOf(_query.Root);
-        string what = _query.Content ? "Text in files of " : "Search in ";
+        string what = _query.Names ? "Search files of " : _query.Content ? "Text in files of " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (_query.Sub ? "" : " (this folder only)") + (_query.Content ? "" : ", or enter a path"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
@@ -94,7 +94,7 @@ internal sealed partial class PaneView
 
     private void ToggleSearchOption(int i)
     {
-        _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content };
+        _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content, Names = false };
         UpdateCue();
         FocusBox(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) RunSearch(_sbox.Text);
@@ -103,7 +103,7 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        _sbox.Visible = _of == null && BoxFits;      // (a child control would lie over a picture shown here)
+        _sbox.Visible = _of == null;      // (a child control would lie over a picture shown here)
         int h = _sbox.LineHeight, left = Px(36), right = Narrow ? Px(32) : Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
@@ -249,7 +249,7 @@ internal sealed partial class PaneView
     private string SearchStatus(Search s)
     {
         var q = s.Query; int n = _items.Count;
-        return (q.Content ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
+        return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")
             + (_f3.Notes && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (the list of Notes shows names only)

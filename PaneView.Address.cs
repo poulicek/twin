@@ -6,7 +6,7 @@ internal sealed partial class PaneView
     private AddressRow _row = AddressRow.Start;
     private bool _boxOpen;      // an address or a search is being typed
     private int _crumbEnd;      // the crumbs end here: at the copy button, in a narrow bar at its own end
-    private bool Covered => _boxOpen && Narrow;      // the box lies over the buttons
+    private bool Covered => Narrow && (_boxOpen || _search);      // the box lies over the buttons, as long as the search is on
     public bool Narrow => _row.Narrow;      // the path does not fit: the whole bar is the places button, its menu offers the path
 
     // The menus of a narrow bar offer the search, because the bar itself is their button.
@@ -33,11 +33,10 @@ internal sealed partial class PaneView
         _crumbEnd = Narrow ? _rAddr.Right - Px(4) : _rCopy.X;
         for (int i = 0; i < _rOpt.Length; i++)      // at the right end of the box; the text comes first when there is not room for both
             _rOpt[i] = Narrow ? Rectangle.Empty : new Rectangle(_rAddr.Right - Px(2) - Px(28) * (_rOpt.Length - i), _rAddr.Y, Px(28), _rAddr.Height);
-        _rExit = Narrow && _search && BoxFits ? new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height) : Rectangle.Empty;      // a narrow bar has the button that closes the search instead
+        _rExit = Narrow && _search ? new Rectangle(_rAddr.Right - Px(30), _rAddr.Y, Px(28), _rAddr.Height) : Rectangle.Empty;      // a narrow bar has the button that closes the search instead
         PlaceSearchBox();
     }
 
-    private bool BoxFits => _boxOpen || _rAddr.Width >= Px(70);
     private void OpenBox() { _boxOpen = true; Relayout(); Invalidate(); }
     private void CloseBox() { if (!_boxOpen) return; _boxOpen = false; Relayout(); Invalidate(); }
     private void FocusBox() { OpenBox(); _sbox.Focus(); }      // (opened first: a hidden box takes no focus)

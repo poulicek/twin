@@ -22,7 +22,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
 - One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).
-- In-panel search (`Ctrl+F`; in a narrow panel "Search here" in the menu of the address bar, which looks into the files) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
+- In-panel search (`Ctrl+F`; in a narrow panel "Search here" in the menu of the address bar, which finds files by name and contents at once) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
   regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`; no compressing in search results).
 - 7z and RAR archives open the same way, read-only: browse, view, search, copy out, extract. Password-protected ones are not supported.

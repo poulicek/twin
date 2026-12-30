@@ -324,15 +324,16 @@ public class ViewFocusTests
         Assert.AreEqual(PanelView.List, l.View); Assert.IsFalse(r.ShowsOther);
     });
 
-    [TestMethod] public void A_search_in_a_narrow_panel_looks_into_the_files_and_its_button_closes_it() => WithPanels((l, r, dir) =>
+    [TestMethod] public void A_search_in_a_narrow_panel_finds_names_and_contents_and_covers_the_row_until_it_is_closed() => WithPanels((l, r, dir) =>
     {
         var sub = Directory.CreateDirectory(Path.Combine(dir, "sub", "deep")).FullName;
         File.WriteAllText(Path.Combine(sub, "x.txt"), "the needle is here"); File.WriteAllText(Path.Combine(dir, "needle.txt"), "nothing");
         l.Width = 240; Settle(); Assert.IsTrue(l.Narrow); Assert.IsTrue(l.OffersSearch);
         l.UserSearch(); Settle(); Assert.IsFalse(l.OffersSearch);
         var box = l.Controls.OfType<LineBox>().Single(b => b.Visible); Assert.IsTrue(box.Focused);
-        box.Text = "needle"; Until(() => string.Join(",", l.Items.Select(x => x.Name)) == "x.txt", "found by its text only");
-        l.Focus(); Settle(); Assert.IsTrue(box.Visible, "the box stays while the list has the keys");
+        box.Text = "needle"; Until(() => string.Join(",", l.Items.Select(x => x.Name)) == "needle.txt,x.txt", "found by name, and by its text");
+        int across = box.Width;
+        l.Focus(); Settle(); Assert.IsTrue(box.Visible); Assert.AreEqual(across, box.Width, "the view button stays away while the list has the keys");
         var exit = (Rectangle)typeof(PaneView).GetField("_rExit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(l)!;
         Assert.IsTrue(exit.Left >= box.Right);
         l.DebugClick(exit.X + exit.Width / 2, exit.Y + exit.Height / 2);
