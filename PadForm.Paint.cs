@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PadForm: what is around the text: the name and the buttons above it, the state of the file, the outline levels and the zoom below it. The buttons are one list, made anew
+// PadForm: what is around the text: the name and the buttons above it, the state of the file, the outline levels (LevelBar) and the zoom below it. The buttons are one list, made anew
 // whenever something changes (Refit), so that drawing, mouse and tooltips ask the same one.
 internal sealed partial class PadForm
 {
@@ -13,6 +13,9 @@ internal sealed partial class PadForm
     private int _hot = -1, _fontsFor, _held = -1;
     private Rectangle _rName, _rState;
     private string _tipped = "", _state = "";
+
+    private LevelBar? _levelBar;
+    private LevelBar Levels => _levelBar ??= new(v => Px(v), () => _editor);
 
     private int Bar => Px(44);
     private int Foot => Px(28);
@@ -48,18 +51,12 @@ internal sealed partial class PadForm
         // below, from the right: the zoom, the levels of lists
         int y = ClientSize.Height - Foot + Px(3), h = Foot - Px(6);
         x = ClientSize.Width - Px(8);
-        void Below(string face, int w, string tip, Action run, bool text, bool on, bool enabled) => list.Add(new(new(x -= w, y, w, h), face, tip, (_, _) => run(), text, on, enabled, true));
+        void Below(string face, int w, string tip, Action run, bool text, bool enabled) => list.Add(new(new(x -= w, y, w, h), face, tip, (_, _) => run(), text, Enabled: enabled, Foot: true));
         int zoom = _editor.Zoom;
-        Below("\uE710", h, "Zoom in (Ctrl++)", () => _editor.ZoomBy(1), false, false, zoom < ViewZoom.Most);
-        Below($"{zoom}%", Wide($"{ViewZoom.Most}%") + Px(12), "Back to 100% (Ctrl+0)", () => _editor.ZoomTo(ViewZoom.Normal), true, false, zoom != ViewZoom.Normal);
-        Below("\uE738", h, "Zoom out (Ctrl+−)", () => _editor.ZoomBy(-1), false, false, zoom > ViewZoom.Least);
-        var levels = OutlineBar.Cells(_editor.OutlineLevels);
-        if (levels.Length > 0 && x > Px(150) + levels.Length * Px(30))
-        {
-            x -= Px(10);
-            foreach (int level in levels.Reverse())
-                Below(OutlineBar.Label(level), Math.Max(h, Wide(OutlineBar.Label(level)) + Px(12)), OutlineBar.Tip(level), () => _editor.ShowLevel(level), true, level == _editor.ShownLevel, true);
-        }
+        Below("\uE710", h, "Zoom in (Ctrl++)", () => _editor.ZoomBy(1), false, zoom < ViewZoom.Most);
+        Below($"{zoom}%", Wide($"{ViewZoom.Most}%") + Px(12), "Back to 100% (Ctrl+0)", () => _editor.ZoomTo(ViewZoom.Normal), true, zoom != ViewZoom.Normal);
+        Below("\uE738", h, "Zoom out (Ctrl+−)", () => _editor.ZoomBy(-1), false, zoom > ViewZoom.Least);
+        x = Levels.Place(new(0, ClientSize.Height - Foot, x, Foot), Wide).Right;
         _state = _editor.StatusLine;
         if (_editor.CanDiscard)
         {
@@ -87,10 +84,11 @@ internal sealed partial class PadForm
         Gfx.Line(g, p.Stroke, Px(8), ClientSize.Height - Foot, ClientSize.Width - Px(8), ClientSize.Height - Foot);
         TextRenderer.DrawText(g, TextTitle.Of(Called), _bold, _rName, _editor.Untitled ? p.Dim : p.Text, Gfx.Cell);
         TextRenderer.DrawText(g, _state, _small, _rState, p.Dim, Gfx.Cell);
+        Levels.Draw(g, p, _small!);
         for (int i = 0; i < _buttons.Count; i++)
         {
             var b = _buttons[i]; bool lit = i == _hot || i == _held;
-            if (b.Text && b.Foot && !b.On && lit) Gfx.FillRound(g, p.Hover, b.At, Px(4));
+            if (b.Text && b.Foot && lit) Gfx.FillRound(g, p.Hover, b.At, Px(4));
             else Gfx.Toggle(g, b.At, Px(b.Foot ? 4 : 5), b.On, lit);
             var c = !b.Enabled ? b.Text ? p.Dim : Theme.Blend(p.Dim, p.Back, 0.55) : b.On ? p.AccentText : lit || !b.Text ? p.Text : p.Dim;
             if (b.Text) TextRenderer.DrawText(g, b.Face, _small, b.At, b.Link && !lit ? p.AccentText : c, middle);
@@ -103,20 +101,29 @@ internal sealed partial class PadForm
     private void Hover(Point at)
     {
         int on = At(at);
-        var tip = on < 0 ? "" : _buttons[on].Tip;
+        var tip = on < 0 ? Levels.Tip(at) : _buttons[on].Tip;
         if (tip != _tipped) _tip.SetToolTip(this, (_tipped = tip).Length > 0 ? tip : null);
-        if (on == _hot) return;
+        if (!Levels.Hover(at) & on == _hot) return;
         _hot = on;
         Invalidate();
     }
 
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Hover(e.Location); }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (Levels.Dragged && e.Button == MouseButtons.Left) { Levels.Drag(e.Location); Invalidate(); }
+        else { Levels.Release(); Hover(e.Location); }
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Levels.Release(); Hover(e.Location); }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Levels.Wheel(e.Location, e.Delta)) Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hover(new(-1, -1)); }
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
-        if (e.Button == MouseButtons.Left && At(e.Location) is var i and >= 0) Press(i);
+        if (e.Button != MouseButtons.Left) return;
+        if (At(e.Location) is var i and >= 0) Press(i);
+        else if (Levels.Press(e.Location)) { _tip.Hide(this); Invalidate(); }
     }
 
     private void Press(int i)

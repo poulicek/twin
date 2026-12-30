@@ -62,7 +62,7 @@ internal sealed partial class PaneView
     // The mouse has gone, or something else covers what it was on: nothing is lit, no tooltip is left behind.
     private void ForgetHover()
     {
-        _hover = default; _tileHover = -1; (_hoverView, _hoverLevel) = (ViewButton.None, -1);
+        _hover = default; _tileHover = -1; _hoverView = ViewButton.None; Levels.Hover(new(-1, -1));
         _tip.Hide(this); SayTip("");
         Invalidate();
     }
@@ -195,7 +195,7 @@ internal sealed partial class PaneView
     {
         base.OnMouseUp(e);
         _editor?.EndParagraphDrag();
-        _dragItem = null; _push = null; _levelDrag = false;
+        _dragItem = null; _push = null; Levels.Release();
         if (_band) { _band = false; Capture = false; Invalidate(); return; }
         if (_dragThumb) { _dragThumb = false; Capture = false; Invalidate(); return; }
         if (e.Button == MouseButtons.Right && _of is { } src)      // (what is seen here is the other list's item, not this panel's)
@@ -302,10 +302,10 @@ internal sealed partial class PaneView
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (_levelDrag)
+        if (Levels.Dragged)
         {
-            if (e.Button != MouseButtons.Left || _of == null) _levelDrag = false;
-            else { DragLevels(e.Location); return; }
+            if (e.Button != MouseButtons.Left || _of == null) Levels.Release();
+            else { Levels.Drag(e.Location); Invalidate(); return; }
         }
         if (_push is { } from && _of != null)
         {

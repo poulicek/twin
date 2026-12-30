@@ -216,6 +216,7 @@ internal sealed partial class PadForm : ThemedForm
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } path) { m.Result = !_busy && path.Equals(_editor.FilePath, StringComparison.OrdinalIgnoreCase) ? 1 : 0; return; }
         if (_show?.Before(ref m) == true) return;
+        if (_show != null && Levels.Sideways(this, ref m)) { Invalidate(); return; }
         base.WndProc(ref m);
         _show?.After(ref m);
     }
