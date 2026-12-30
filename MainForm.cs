@@ -260,6 +260,23 @@ internal sealed partial class MainForm : ThemedForm
         if (_notes != null) PopIn(_notes);
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
+        BeginInvoke(AskRecovered);
+    }
+
+    // Old copies of texts that could not be saved (RecoveredTexts). The day is kept first: another window does not ask as well.
+    private void AskRecovered()
+    {
+        try
+        {
+            _s.Refresh();
+            var old = RecoveredTexts.Old(TextEditor.KeepIn, DateTime.Now, _s.RecoveredAsked);
+            if (old.Count == 0) return;
+            _s.Change(s => s.RecoveredAsked = DateTime.Now);
+            var answer = DarkDialog.Ask(this, "Recovered texts", RecoveredTexts.Question(old), "Delete", "Show folder", danger: true);
+            if (answer == true && RecoveredTexts.Delete(old) is var left and > 0) _active.ShowMessage($"{left} of the copies could not be deleted");
+            else if (answer == false) OpenInExplorer(TextEditor.KeepIn);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }      // (the next start asks)
     }
 
     // Per-monitor DPI: the system moves/resizes the window; fonts and metrics are rebuilt by the controls, layout here.

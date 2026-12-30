@@ -33,6 +33,7 @@ internal sealed class Settings
     public bool CheckSpelling { get; set; } = true;        // misspelt words underlined in an edited text (its right-click menu)
     public bool SinglePane { get; set; }                   // one panel instead of two (Ctrl+P)
     public bool AutoUpdate { get; set; } = true;           // install promoted GitHub releases in the background (restart to use)
+    public DateTime RecoveredAsked { get; set; }           // when it was asked last whether old copies of texts may go (RecoveredTexts)
     public string Columns { get; set; } = "ext,size,date,time";
     public Dictionary<string, string> HotPaths { get; set; } = new();
     public List<string> Favorites { get; set; } = new();
@@ -130,6 +131,7 @@ internal sealed class Settings
     {
         Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); FavoriteTiles = now.FavoriteTiles.ToList(); FavoriteNotes = now.FavoriteNotes.ToList(); FavoriteFiles = now.FavoriteFiles.ToList(); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
         FolderPatterns = now.FolderPatterns.ToList(); FilePatterns = now.FilePatterns.ToList(); RecentSearches = now.RecentSearches.ToList();
+        RecoveredAsked = now.RecoveredAsked;
         OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
         // Drive links are kept and forgotten only through `Change`, so the file has all of them: its list counts (a merge would bring back one that another window forgot)
         GoogleLinks = now.GoogleLinks.DistinctBy(l => ((l.Account ?? "").ToLowerInvariant(), l.Id)).ToList();
