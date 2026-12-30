@@ -52,6 +52,10 @@ _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 The item under one panel's cursor shown large, over the other panel (with one panel over its own). **Active** = the view has the keys' attention, not the list.
 _Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)
 
+**Twin Pad** (the pad):
+The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
+_Avoid_: editor window, notepad
+
 **Notes**:
 The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only. The list always has its simple look then, that of search results too.
 _Avoid_: notes mode, editor view

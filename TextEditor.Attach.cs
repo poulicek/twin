@@ -54,6 +54,7 @@ internal sealed partial class TextEditor
     internal async Task Attach(IReadOnlyList<Attachment> files)
     {
         if (!Writable || Busy || files.Count == 0) return;
+        if (Untitled) { Lost?.Invoke("Save the text first: files are stored beside it"); return; }
         // a text file has no links: it becomes Markdown first, or nothing happens
         if (TextFile.IsPlain(_path)) await Convert(new(_box.SelectionStart, 0, "", _box.SelectionStart, _box.SelectionLength));
         if (!Writable || TextFile.IsPlain(_path)) return;

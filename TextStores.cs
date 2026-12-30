@@ -6,6 +6,15 @@ internal static class TextStores
 {
     public static ITextStore For(string path) => OnlinePath.Is(path) ? new Online(path) : new Local(path);
 
+    // A file of this PC the user has chosen for a text: made, or written over (Windows' dialog has asked).
+    public static ITextStore Put(string path, byte[] bytes)
+    {
+        var store = new Local(path);
+        if (File.Exists(path)) store.Write(bytes);
+        else { using var f = new FileStream(path, FileMode.CreateNew); f.Write(bytes); }
+        return store;
+    }
+
     private static byte[] Beginning(Stream from, int limit)
     {
         var buffer = new byte[64 * 1024];

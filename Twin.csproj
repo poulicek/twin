@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="pad.ico" LogicalName="pad.ico" />
     <Compile Remove="tests/**;.claude/**" />
     <InternalsVisibleTo Include="Twin.Tests" />
     <!-- a test build of one branch: tools\Test-Build.ps1 -->

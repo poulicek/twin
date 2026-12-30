@@ -11,12 +11,7 @@ internal sealed partial class PaneView
         var list = _of ?? this;
         try
         {
-            if (kind == LinkKind.Web) { Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return; }
-            if (kind == LinkKind.Other)
-            {
-                if (DarkDialog.Confirm(FindForm()!, "Open link", $"The link opens another program:\n\n{target}", "Open")) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-                return;
-            }
+            if (OpenAddress(FindForm()!, kind, target)) return;
             if (OnlinePath.Is(target))
             {
                 if (!OnlineServices.Of(target).Ready(target)) { list.ShowMessage("Not signed in"); return; }
@@ -25,13 +20,13 @@ internal sealed partial class PaneView
                 var e = listed.Find(x => x.Name.Equals(OnlinePath.Leaf(target), StringComparison.OrdinalIgnoreCase));
                 if (e == null) list.ShowMessage("Not found: " + target);
                 else if (e.IsDir) list.GoTo(target);
-                else if (MayRun(target)) list.OpenOnlineFile(e, target);
+                else if (MayRun(FindForm()!, target)) list.OpenOnlineFile(e, target);
                 return;
             }
             var (file, folder) = await Task.Run(() => (File.Exists(target), Directory.Exists(target)));
             if (folder) list.GoTo(target);
             else if (!file) list.ShowMessage("Not found: " + target);
-            else if (MayRun(target)) Native.Open(target, System.IO.Path.GetDirectoryName(target));
+            else if (MayRun(FindForm()!, target)) Native.Open(target, System.IO.Path.GetDirectoryName(target));
         }
         catch (Exception ex) { list.ShowMessage(ex); }
     }
@@ -42,6 +37,14 @@ internal sealed partial class PaneView
         Navigate(folder, "..");
     }
 
-    private bool MayRun(string path) =>
-        !Native.Runs(path) || DarkDialog.Confirm(FindForm()!, "Open link", $"The link runs a program:\n\n{path}", "Run", danger: true);
+    // An address that is no file; false = it is one. (Twin Pad asks this and MayRun, too.)
+    internal static bool OpenAddress(Form window, LinkKind kind, string target)
+    {
+        if (kind == LinkKind.File) return false;
+        if (kind != LinkKind.Other || DarkDialog.Confirm(window, "Open link", $"The link opens another program:\n\n{target}", "Open")) Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        return true;
+    }
+
+    internal static bool MayRun(Form window, string path) =>
+        !Native.Runs(path) || DarkDialog.Confirm(window, "Open link", $"The link runs a program:\n\n{path}", "Run", danger: true);
 }

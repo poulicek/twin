@@ -1,0 +1,252 @@
+namespace Twin;
+
+// Twin Pad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint.
+// Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
+internal sealed partial class PadForm : ThemedForm
+{
+    private readonly Settings _s;
+    private readonly TextEditor _editor = new();
+    private readonly string? _first;
+    private DateTime? _made;      // the day the file was made
+    private bool _busy;           // popping in, or closing
+
+    internal TextEditor Editor => _editor;
+
+    public PadForm(string? file, Settings? settings = null)
+    {
+        _first = file;
+        _s = settings ?? Settings.Load();
+        MainWindow = true;
+        Theme.Mode = _s.Theme;
+        Theme.Init(SynchronizationContext.Current);
+        OnlineTransport.Config = _s;
+        TextEditor.CheckSpelling = _s.CheckSpelling;
+        TextEditor.SpellingSwitched += () => _s.Change(s => s.CheckSpelling = TextEditor.CheckSpelling);
+        if (!_s.KeepFile) PadRegister.OwnButton();      // (a test leaves Windows alone)
+        using (var icon = typeof(PadForm).Assembly.GetManifestResourceStream("pad.ico")!) Icon = new Icon(icon);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.P.Back;
+        KeepPlace();
+
+        _editor.MadeOn = () => _made;
+        _editor.StatusChanged += Refit;
+        _editor.Converted += (_, _) => Named();
+        _editor.SaveAsked += () => _ = Save();
+        _editor.PopAsked += () => _ = PopIn();
+        _editor.EditLargeAsked += SwitchEditing;
+        _editor.LinkOpened += OpenLink;
+        _editor.Lost += problem => DarkDialog.Info(this, "Twin Pad", problem);
+        Controls.Add(_editor);
+        StyleTips();
+        Named();
+    }
+
+    // Where the last one was closed, a step further when another one stands there.
+    private void KeepPlace()
+    {
+        var want = new Rectangle(_s.PadX, _s.PadY, _s.PadW, _s.PadH);
+        if (_s.PadX != int.MinValue && Screen.AllScreens.Any(sc => sc.WorkingArea.IntersectsWith(want)))
+        {
+            StartPosition = FormStartPosition.Manual;
+            for (int i = 0; i < 10 && TwinWindows.PadAt(want.Location); i++) want.Offset(Px(28), Px(28));
+            Bounds = want;
+        }
+        else { StartPosition = FormStartPosition.CenterScreen; Size = new(Px(_s.PadW), Px(_s.PadH)); }
+        if (_s.PadMaximized) WindowState = FormWindowState.Maximized;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        MinimumSize = new(Px(380), Px(260));
+        DialogCenter.Install(this);
+        TwinWindows.Mark(Handle, TwinWindows.Pad);
+        if (!_s.KeepFile) PadRegister.OnWindow(Handle);
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        if (_first != null) _ = Open(_first); else { _editor.OpenUntitled(); Named(); }
+    }
+
+    protected override void OnShown(EventArgs e) { base.OnShown(e); _editor.Activate(toEnd: false); }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        _s.Refresh();
+        if (_editor.CanEdit && !OnlinePath.Is(_editor.FilePath)) _ = _editor.Recheck();      // (it may have been changed elsewhere)
+    }
+
+    // To be edited at once.
+    internal async Task Open(string path)
+    {
+        var opening = _editor.Open(path);
+        _editor.BeginEdit();
+        Named();
+        await opening;
+        Refit();
+    }
+
+    // The window is called by its file.
+    private void Named()
+    {
+        var path = _editor.FilePath;
+        _made = null;
+        if (path.Length > 0 && !OnlinePath.Is(path)) try { if (File.Exists(path)) _made = File.GetCreationTime(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        Text = TestBuild.Title(Called, TestBuild.Name, "Twin Pad");
+        Refit();
+    }
+
+    private string Called => _editor.FilePath is { Length: > 0 } path ? OnlinePath.Is(path) ? OnlinePath.Leaf(path) : Path.GetFileName(path) : "New text";
+    private bool Blank => _editor.Untitled && !_editor.HasUnsaved;
+
+    // ---- what the buttons, the menu and the keys do ----
+    private void New() => Try(() => TwinWindows.OpenPad(null));
+
+    private void AskOpen()
+    {
+        var types = string.Join(";", TextFile.Endings.Select(e => "*" + e));
+        using var d = new OpenFileDialog { Title = "Open", Filter = $"Text and Markdown files|{types}|All files|*.*" };
+        if (Folder is { } dir) d.InitialDirectory = dir;
+        if (d.ShowDialog(this) != DialogResult.OK) return;
+        if (Blank) _ = Open(d.FileName); else Try(() => TwinWindows.OpenPad(d.FileName));
+    }
+
+    private string? Folder => _editor.FilePath is { Length: > 0 } path && !OnlinePath.Is(path) ? Path.GetDirectoryName(path) : null;
+
+    // Where to? null = not at all. (Replaceable: tests.)
+    internal Func<string, string?>? AskWhere;
+
+    private string? Where(string name)
+    {
+        if (AskWhere != null) return AskWhere(name);
+        bool markdown = !TextFile.IsPlain(name);
+        using var d = new SaveFileDialog
+        {
+            Title = "Save as", Filter = "Text file (*.txt)|*.txt|Markdown file (*.md)|*.md|All files|*.*", FilterIndex = markdown ? 2 : 1,
+            DefaultExt = markdown ? "md" : "txt", AddExtension = true, OverwritePrompt = true, FileName = name,
+        };
+        if (Folder is { } dir) d.InitialDirectory = dir;
+        return d.ShowDialog(this) == DialogResult.OK ? d.FileName : null;
+    }
+
+    // Ctrl+S: a new text gets its name now. False = it is not saved.
+    internal async Task<bool> Save()
+    {
+        if (_editor.Untitled) return await SaveAs();
+        await _editor.Save();
+        return !_editor.HasUnsaved;
+    }
+
+    internal async Task<bool> SaveAs()
+    {
+        if (!_editor.CanEdit || Where(_editor.Untitled ? PadStart.Suggest(_editor.AllText) : Called) is not { } path) return false;
+        bool saved = await _editor.SaveAs(path);
+        if (IsDisposed) return saved;
+        Named();
+        if (!saved) DarkDialog.Info(this, "Twin Pad", _editor.Status);
+        return saved;
+    }
+
+    private void SwitchEditing() { if (_editor.Edits) _editor.EndEditing(); else _editor.BeginEdit(); }
+
+    // Into Twin's Notes. A new text has to be saved first.
+    internal async Task PopIn()
+    {
+        if (_busy || _editor.FilePath.Length == 0) { if (_editor.Untitled) _editor.Say("Save the text first, then it can go into Twin"); return; }
+        _busy = true;
+        try
+        {
+            await _editor.Save();
+            if (_editor.HasUnsaved) { DarkDialog.Info(this, "Twin Pad", _editor.Status); return; }
+            var path = _editor.FilePath;
+            TwinWindows.ShowInNotes(path);
+            Close();
+        }
+        catch (Exception ex) { DarkDialog.Info(this, "Twin Pad", ex.Message); }
+        finally { _busy = false; }
+    }
+
+    private void Try(Action what) { try { what(); } catch (Exception ex) { DarkDialog.Info(this, "Twin Pad", ex.Message); } }
+
+    private void MakeEditor()
+    {
+        if (DarkDialog.Confirm(this, "Twin Pad for text files", "Twin Pad is added to Start and to the programs Windows offers for .txt and .md files.\n\nWindows then opens its settings, where you choose it as the default for each of them.", "Continue")) Try(PadRegister.MakeEditor);
+    }
+
+    private void OpenLink(LinkKind kind, string target) => Try(() =>
+    {
+        if (PaneView.OpenAddress(this, kind, target)) return;
+        if (OnlinePath.Is(target)) { _editor.Say("A file of an online drive: open the link in Twin"); return; }
+        if (!File.Exists(target) && !Directory.Exists(target)) { _editor.Say("Not found: " + target); return; }
+        if (PaneView.MayRun(this, target)) Native.Open(target, Path.GetDirectoryName(target));
+    });
+
+    private void ShowMenu(Point screen)
+    {
+        using var m = new NativeMenu();
+        m.Add("New\tCtrl+N", New);
+        m.Add("Open…\tCtrl+O", AskOpen);
+        m.Add("Save\tCtrl+S", () => _ = Save(), _editor.CanEdit);
+        m.Add("Save as…\tCtrl+Shift+S", () => _ = SaveAs(), _editor.CanEdit);
+        m.Add("Save as PDF…", () => _ = _editor.SavePdf(), _editor.CanSavePdf);
+        m.AddSeparator();
+        m.Add($"Show in Twin\t{Commands.Key(Cmd.PopOut)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
+        m.AddSeparator();
+        m.Add("Use for .txt and .md files…", MakeEditor, PadRegister.Offered);
+        m.Show(Handle, screen);
+    }
+
+    // (the editor takes its own keys first)
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        switch (keyData)
+        {
+            case Keys.Control | Keys.N: New(); return true;
+            case Keys.Control | Keys.O: AskOpen(); return true;
+            case Keys.Control | Keys.S: _ = Save(); return true;
+            case Keys.Control | Keys.Shift | Keys.S: _ = SaveAs(); return true;
+            case Keys.Control | Keys.W: Close(); return true;
+            case Keys.Up or Keys.Down when !_editor.Edits && !_editor.Finds: _editor.Wheel(keyData == Keys.Up ? 120 : -120); return true;      // (only read: there is no list to walk)
+        }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    // Another window asks for a file: this one has it.
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } path) { m.Result = !_busy && path.Equals(_editor.FilePath, StringComparison.OrdinalIgnoreCase) ? 1 : 0; return; }
+        base.WndProc(ref m);
+    }
+
+    // ---- closing ----
+    // true = save, false = do not, null = stay. (Replaceable: tests.)
+    internal Func<bool?>? AskSave;
+    private bool _leave;      // the user does not want the new text
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (e.CloseReason == CloseReason.WindowsShutDown) _editor.KeepUntitled();
+        else if (_editor.Untitled && _editor.HasUnsaved && !_leave)
+        {
+            e.Cancel = true;
+            var answer = AskSave != null ? AskSave() : DarkDialog.Ask(this, "Twin Pad", "Save this new text?", "Save", "Don't save", false);
+            if (answer == false) { _leave = true; BeginInvoke(Close); }
+            else if (answer == true) SaveAndClose();
+            return;
+        }
+        base.OnFormClosing(e);
+        if (e.Cancel) return;
+        _busy = true;
+        _ = _editor.Finish();
+        var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
+        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twin Pad", unsaved);
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
+        _s.Change(s => (s.PadX, s.PadY, s.PadW, s.PadH, s.PadMaximized) = (b.X, b.Y, b.Width, b.Height, max));
+    }
+
+    private async void SaveAndClose() { if (await SaveAs() && !IsDisposed) Close(); }
+}

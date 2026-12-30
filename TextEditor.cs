@@ -5,7 +5,7 @@ namespace Twin;
 // A text file shown and edited: Windows' rich edit box over a TextDocument, so that looking at a file and editing it are the same picture. Text
 // files, Markdown files and books are all formatted as Markdown (TextFile.Offers, TextEditor.Look). It saves on its own, shortly after typing stops, when the focus leaves it and when it is finished with;
 // Ctrl+S saves now, Ctrl+Shift+Z goes back to the text as it was opened (Ctrl+Z undoes that too). It is read until F2 or the host's button makes it editable, Esc ends that
-// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the marks of changed lines: TextEditor.Changes, the size of the text: TextEditor.Zoom, links: TextEditor.Links, dates: TextEditor.Dates, folding seen to move: TextEditor.Glide, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
+// (TextEditor.Reading). Keys and menu: TextEditor.Commands (find and replace: TextEditor.Find and TextEditor.Hits, the bar over a selection: TextEditor.Toolbar, the emoji for items: TextEditor.EmojiMenu, the scroll bar: TextEditor.Scroll, the drawn lines: TextEditor.Lines, the marks of changed lines: TextEditor.Changes, the size of the text: TextEditor.Zoom, links: TextEditor.Links, dates: TextEditor.Dates, folding seen to move: TextEditor.Glide, their thumbnails: TextEditor.Thumbs, what is pasted: TextEditor.Attach, a text without a name: TextEditor.Untitled). What cannot be edited is shown read-only, with the reason. It knows nothing about panels.
 // Tests: tests/TextEditorTests.cs.
 internal sealed partial class TextEditor : Control
 {
@@ -285,6 +285,7 @@ internal sealed partial class TextEditor : Control
     {
         _auto.Stop();
         if (_doc is not { } doc || !doc.Unsaved) return;
+        if (Untitled) { Say("Not saved yet"); return; }
         Say("Saving…");
         var saved = await Saves.Save(_path, doc);
         if (doc != _doc) return;
@@ -342,7 +343,8 @@ internal sealed partial class TextEditor : Control
     public Task<string> Finish()
     {
         _auto.Stop();
-        var doc = _doc; var path = _path;
+        var doc = Untitled ? null : _doc; var path = _path;      // (a text without a name is the host's to ask about)
+        Untitled = false;
         _doc = null; _draft = null; _path = ""; _load++; _loading = _wantEnd = false;
         if (doc == null) return Task.FromResult("");
         return Saves.Finish(path, doc, TextSaves.Name(path), KeepIn);

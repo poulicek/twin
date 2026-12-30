@@ -63,6 +63,8 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.New), "New folder / file / ZIP of the selection"),
                 ("", "Variables [F]…; Shift+Del forgets a name"),
                 (Commands.Key(Cmd.NewFile), "New file"),
+                (Commands.Key(Cmd.NewPad), "New text in Twin Pad, a window of its own"),
+                (Commands.Key(Cmd.PopOut), "The text in Twin Pad (there: back in Twin)"),
                 (Commands.Key(Cmd.Edit), "Edit (a text shown by F3: there)"),
                 (Commands.Key(Cmd.Copy), "Copy to a folder and name below the other panel"),
                 (Commands.Key(Cmd.Move), "Move (the same)"),

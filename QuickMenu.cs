@@ -7,7 +7,7 @@ internal enum QuickAct
     // a drive: Search here (from a narrow address bar), Open, Open in File Explorer, Open in Terminal, Eject (a removable one), Properties
     SearchHere, DriveOpen, DriveExplorer, DriveTerminal, DriveEject, DriveProperties,
     // items
-    Open, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
+    Open, OpenInPad, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
     KeepOnDevice, FreeUpSpace, Rename, Delete, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
     // the place itself
@@ -70,6 +70,8 @@ internal static class QuickMenu
         // an entry for a command: left out where the command never works, greyed when it cannot run now
         void Add(QuickAct a, string text, Cmd cmd, bool also = true) { if (Commands.For(cmd, at) is { Can: not Can.Never } r) Row(a, Commands.Menu(text, cmd), r.Ok && also); }
 
+        void Pad() { if (single && Commands.IsText(targets[0])) Add(QuickAct.OpenInPad, "Open in Twin Pad", Cmd.PopOut); }
+
         if (c.Drive)      // a drive is not a file: nothing here may delete, move or pack it
         {
             if (c.Search) { Row(QuickAct.SearchHere, Commands.Menu("Search here", Cmd.Search)); Line(); }
@@ -103,6 +105,7 @@ internal static class QuickMenu
                 if (targets.Count > 0)
                 {
                     Row(QuickAct.Open, "Open\tEnter", single);
+                    Pad();
                     Row(QuickAct.OpenInBrowser, "Open in browser", single);
                     Add(QuickAct.Cut, "Cut", Cmd.Cut);
                     Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
@@ -140,6 +143,7 @@ internal static class QuickMenu
         {
             var first = targets[0];
             if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single);
+            Pad();
             if (single)
             {
                 if (first.IsDir) Add(QuickAct.OpenInExplorer, "Open in File Explorer", Cmd.OpenWith); else Add(QuickAct.OpenWith, "Open with…", Cmd.OpenWith);

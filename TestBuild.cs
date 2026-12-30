@@ -8,5 +8,5 @@ internal static class TestBuild
     public static readonly string? Name = typeof(TestBuild).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "TestName")?.Value;
 
     // place = what the active panel shows, "" = not known yet
-    public static string Title(string place, string? name) => (string.IsNullOrEmpty(name) ? "" : $"[{name}] ") + (place.Length > 0 ? place + " - Twin" : "Twin");
+    public static string Title(string place, string? name, string app = "Twin") => (string.IsNullOrEmpty(name) ? "" : $"[{name}] ") + (place.Length > 0 ? $"{place} - {app}" : app);
 }

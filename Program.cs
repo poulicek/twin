@@ -31,13 +31,15 @@ internal static class Program
             catch { }
         };
         Updater.CleanUp();
+        var start = PadStart.Of(args, File.Exists);
+        if (start.Pad) { Application.Run(new PadForm(start.File)); return; }
         bool real = !args.Contains("--shot");      // a screenshot run leaves the temporary copies alone
         if (real)
         {
             var t = new Thread(CleanTemp) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA); t.Start();      // STA: it may have to look at the clipboard
         }
-        Application.Run(new MainForm(args));
+        Application.Run(new MainForm(start.File != null ? [] : args, start.File));
         if (real) CleanTemp();
     }
 }

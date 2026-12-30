@@ -123,8 +123,9 @@ internal sealed partial class MainForm : ThemedForm
         if (_maxPane != was) PerformLayout();
     }
 
-    public MainForm(string[] args)
+    public MainForm(string[] args, string? notes = null)
     {
+        _notes = notes;
         _saved = new(_s);
         _panels = new(_s.SinglePane);
         MainWindow = true;
@@ -198,6 +199,7 @@ internal sealed partial class MainForm : ThemedForm
             p.EnlargeToggled += pane => { _ratio.Toggle(pane == _l); Enlarged(); };
             p.ViewClosed += () => { _ratio.ViewClosed(); Reshare(); };
             p.Across = () => _maxPane ? null : p == _l ? _r : _l;
+            p.PopRequested += OpenPad;
             p.Activated += pane => { _active = pane; UpdateTitle(); _bar.Check(); };
             p.Invalidated += (_, _) => _bar.Check();      // another place, results: the bar follows
             p.MouseDown += (_, _) => MouseUsed(); p.MouseWheel += (_, _) => MouseUsed();
@@ -268,6 +270,7 @@ internal sealed partial class MainForm : ThemedForm
     }
 
 
+    private readonly string? _notes;      // the text to show in Notes at the start (popped in from Twin Pad)
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
@@ -275,13 +278,14 @@ internal sealed partial class MainForm : ThemedForm
         if (_s.Problem is { } problem) BeginInvoke(() => DarkDialog.Info(this, "Settings", problem));
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         Task.Run(Native.LoadForShare);
+        if (_notes != null) PopIn(_notes);
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
     }
 
     // Per-monitor DPI: the system moves/resizes the window; fonts and metrics are rebuilt by the controls, layout here.
     private void ApplyMinSize() => MinimumSize = new Size(Px(360), Px(400));
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyMinSize(); DialogCenter.Install(this); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyMinSize(); DialogCenter.Install(this); TwinWindows.Mark(Handle, TwinWindows.Main); }
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
@@ -492,6 +496,7 @@ internal sealed partial class MainForm : ThemedForm
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
         if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
         if (!_filled && IsWindowVisible(Handle)) FillFirstFrame();
@@ -526,7 +531,7 @@ internal sealed partial class MainForm : ThemedForm
     private void Do(Cmd c)
     {
         var here = At(_active, clip: c == Cmd.Paste);
-        if (c == Cmd.Edit) here = here with { TextShown = _active.ShowsText };
+        if (c is Cmd.Edit or Cmd.PopOut) here = here with { TextShown = _active.ShowsText };
         if (c == Cmd.Paste) here = here with { PathCopied = _files.PathCopied() != null };
         if (Commands.For(c, here) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
@@ -536,6 +541,8 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.ToggleFavorite: ToggleFavorite(_active); _active.Invalidate(); break;
             case Cmd.Rename: _active.BeginRename(); break;
             case Cmd.View: _active.ToggleFull(); break;
+            case Cmd.NewPad: OpenPad(null); break;
+            case Cmd.PopOut: _active.PopOut(); break;
             case Cmd.Share: ShareSelected(); break;
             case Cmd.Copy: _files.CopyMove(false); break;
             case Cmd.Move: _files.CopyMove(true); break;
