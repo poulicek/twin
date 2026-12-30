@@ -1,6 +1,6 @@
 namespace Twin;
 
-// MainForm: Twin Pad, the text editor in a window of its own (PadForm), and a text that comes back from it.
+// MainForm: Twinpad, the text editor in a window of its own (PadForm), and a text that comes back from it.
 internal sealed partial class MainForm
 {
     private void OpenPad(string? path)

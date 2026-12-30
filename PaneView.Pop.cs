@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PaneView: the shown text goes into a window of its own (Twin Pad) and the view closes; back in, it is shown in Notes.
+// PaneView: the shown text goes into a window of its own (Twinpad) and the view closes; back in, it is shown in Notes.
 internal sealed partial class PaneView
 {
     public event Action<string?>? PopRequested;      // the file to open there; null = a new text

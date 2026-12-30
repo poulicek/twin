@@ -15,7 +15,7 @@ public class PadRegisterTests
             using var root = Registry.CurrentUser.CreateSubKey(at);
             PadRegister.Write(root, @"C:\p q\Twin.exe", @"C:\d\pad.ico");
             object? Get(string key, string name) { using var k = root.OpenSubKey(key); return k?.GetValue(name); }
-            var capabilities = (string)Get(@"Software\RegisteredApplications", "Twin Pad")!;
+            var capabilities = (string)Get(@"Software\RegisteredApplications", "Twinpad")!;
             foreach (var ending in new[] { ".txt", ".md", ".markdown" })
             {
                 var type = (string)Get(capabilities + @"\FileAssociations", ending)!;

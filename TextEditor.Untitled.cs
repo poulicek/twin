@@ -1,10 +1,10 @@
 namespace Twin;
 
-// TextEditor: a new text of Twin Pad, which has no name until the user gives it one, and "Save as". It is never saved on its own: the host asks for a place (SaveAsked, SaveAs)
+// TextEditor: a new text of Twinpad, which has no name until the user gives it one, and "Save as". It is never saved on its own: the host asks for a place (SaveAsked, SaveAs)
 // and about a text that would be lost (HasUnsaved). Tests: tests/PadFormTests.cs.
 internal sealed partial class TextEditor
 {
-    public const Keys PopKey = Keys.Control | Keys.Shift | Keys.F3;      // out of Twin into Twin Pad, and back
+    public const Keys PopKey = Keys.Control | Keys.Shift | Keys.F3;      // out of Twin into Twinpad, and back
 
     public bool Untitled { get; private set; }
     public event Action? SaveAsked;      // Ctrl+S over a text without a name

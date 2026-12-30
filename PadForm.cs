@@ -1,7 +1,7 @@
 namespace Twin;
 
-// Twin Pad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint.
+// Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
@@ -13,10 +13,13 @@ internal sealed partial class PadForm : ThemedForm
 
     internal TextEditor Editor => _editor;
 
-    public PadForm(string? file, Settings? settings = null)
+    public PadForm(string? file, Settings settings) : this(file, () => settings) { }
+
+    private PadForm(string? file, Func<Settings> settings, Task<TextEditor.Contents>? ahead = null)
     {
-        _first = file;
-        _s = settings ?? Settings.Load();
+        (_first, _ahead) = (file, ahead);
+        _show = new(this, Ground, _editor.Seen);
+        _s = settings();      // (last of what is waited for)
         MainWindow = true;
         Theme.Mode = _s.Theme;
         Theme.Init(SynchronizationContext.Current);
@@ -36,7 +39,8 @@ internal sealed partial class PadForm : ThemedForm
         _editor.PopAsked += () => _ = PopIn();
         _editor.EditLargeAsked += SwitchEditing;
         _editor.LinkOpened += OpenLink;
-        _editor.Lost += problem => DarkDialog.Info(this, "Twin Pad", problem);
+        _editor.Lost += problem => DarkDialog.Info(this, "Twinpad", problem);
+        _editor.NotSeenYet();
         Controls.Add(_editor);
         StyleTips();
         Named();
@@ -62,29 +66,21 @@ internal sealed partial class PadForm : ThemedForm
         MinimumSize = new(Px(380), Px(260));
         DialogCenter.Install(this);
         TwinWindows.Mark(Handle, TwinWindows.Pad);
-        if (!_s.KeepFile) PadRegister.OnWindow(Handle);
     }
-
-    protected override void OnLoad(EventArgs e)
-    {
-        base.OnLoad(e);
-        if (_first != null) _ = Open(_first); else { _editor.OpenUntitled(); Named(); }
-    }
-
-    protected override void OnShown(EventArgs e) { base.OnShown(e); _editor.Activate(toEnd: false); }
 
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
+        if (!_open) return;      // (all has just been read)
         _s.Refresh();
         if (_editor.CanEdit && !OnlinePath.Is(_editor.FilePath)) _ = _editor.Recheck();      // (it may have been changed elsewhere)
     }
 
     // To be edited at once.
-    internal async Task Open(string path)
+    internal async Task Open(string path, Task<TextEditor.Contents>? ahead = null)
     {
-        var opening = _editor.Open(path);
-        _editor.BeginEdit();
+        var opening = _editor.Open(path, edit: true, ahead);
+        if (_open) _editor.BeginEdit();      // (else it takes the keys when the window shows)
         Named();
         await opening;
         Refit();
@@ -96,7 +92,7 @@ internal sealed partial class PadForm : ThemedForm
         var path = _editor.FilePath;
         _made = null;
         if (path.Length > 0 && !OnlinePath.Is(path)) try { if (File.Exists(path)) _made = File.GetCreationTime(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        Text = TestBuild.Title(Called, TestBuild.Name, "Twin Pad");
+        Text = TestBuild.Title(Called, TestBuild.Name, "Twinpad");
         Refit();
     }
 
@@ -147,7 +143,7 @@ internal sealed partial class PadForm : ThemedForm
         bool saved = await _editor.SaveAs(path);
         if (IsDisposed) return saved;
         Named();
-        if (!saved) DarkDialog.Info(this, "Twin Pad", _editor.Status);
+        if (!saved) DarkDialog.Info(this, "Twinpad", _editor.Status);
         return saved;
     }
 
@@ -161,20 +157,20 @@ internal sealed partial class PadForm : ThemedForm
         try
         {
             await _editor.Save();
-            if (_editor.HasUnsaved) { DarkDialog.Info(this, "Twin Pad", _editor.Status); return; }
+            if (_editor.HasUnsaved) { DarkDialog.Info(this, "Twinpad", _editor.Status); return; }
             var path = _editor.FilePath;
             TwinWindows.ShowInNotes(path);
             Close();
         }
-        catch (Exception ex) { DarkDialog.Info(this, "Twin Pad", ex.Message); }
+        catch (Exception ex) { DarkDialog.Info(this, "Twinpad", ex.Message); }
         finally { _busy = false; }
     }
 
-    private void Try(Action what) { try { what(); } catch (Exception ex) { DarkDialog.Info(this, "Twin Pad", ex.Message); } }
+    private void Try(Action what) { try { what(); } catch (Exception ex) { DarkDialog.Info(this, "Twinpad", ex.Message); } }
 
     private void MakeEditor()
     {
-        if (DarkDialog.Confirm(this, "Twin Pad for text files", "Twin Pad is added to Start and to the programs Windows offers for .txt and .md files.\n\nWindows then opens its settings, where you choose it as the default for each of them.", "Continue")) Try(PadRegister.MakeEditor);
+        if (DarkDialog.Confirm(this, "Twinpad for text files", "Twinpad is added to Start and to the programs Windows offers for .txt and .md files.\n\nWindows then opens its settings, where you choose it as the default for each of them.", "Continue")) Try(PadRegister.MakeEditor);
     }
 
     private void OpenLink(LinkKind kind, string target) => Try(() =>
@@ -219,7 +215,9 @@ internal sealed partial class PadForm : ThemedForm
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } path) { m.Result = !_busy && path.Equals(_editor.FilePath, StringComparison.OrdinalIgnoreCase) ? 1 : 0; return; }
+        if (_show?.Before(ref m) == true) return;
         base.WndProc(ref m);
+        _show?.After(ref m);
     }
 
     // ---- closing ----
@@ -233,7 +231,7 @@ internal sealed partial class PadForm : ThemedForm
         else if (_editor.Untitled && _editor.HasUnsaved && !_leave)
         {
             e.Cancel = true;
-            var answer = AskSave != null ? AskSave() : DarkDialog.Ask(this, "Twin Pad", "Save this new text?", "Save", "Don't save", false);
+            var answer = AskSave != null ? AskSave() : DarkDialog.Ask(this, "Twinpad", "Save this new text?", "Save", "Don't save", false);
             if (answer == false) { _leave = true; BeginInvoke(Close); }
             else if (answer == true) SaveAndClose();
             return;
@@ -243,7 +241,7 @@ internal sealed partial class PadForm : ThemedForm
         _busy = true;
         _ = _editor.Finish();
         var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
-        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twin Pad", unsaved);
+        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twinpad", unsaved);
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s => (s.PadX, s.PadY, s.PadW, s.PadH, s.PadMaximized) = (b.X, b.Y, b.Width, b.Height, max));
     }

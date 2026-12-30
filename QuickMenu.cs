@@ -70,7 +70,7 @@ internal static class QuickMenu
         // an entry for a command: left out where the command never works, greyed when it cannot run now
         void Add(QuickAct a, string text, Cmd cmd, bool also = true) { if (Commands.For(cmd, at) is { Can: not Can.Never } r) Row(a, Commands.Menu(text, cmd), r.Ok && also); }
 
-        void Pad() { if (single && Commands.IsText(targets[0])) Add(QuickAct.OpenInPad, "Open in Twin Pad", Cmd.PopOut); }
+        void Pad() { if (single && Commands.IsText(targets[0])) Add(QuickAct.OpenInPad, "Open in Twinpad", Cmd.PopOut); }
 
         if (c.Drive)      // a drive is not a file: nothing here may delete, move or pack it
         {

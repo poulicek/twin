@@ -28,7 +28,7 @@ internal sealed partial class PadForm
 
     private void Refit()
     {
-        if (IsDisposed || _editor.IsDisposed) return;
+        if (!IsHandleCreated || IsDisposed || _editor.IsDisposed) return;
         Fonts();
         var list = new List<Button>();
         int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(6);

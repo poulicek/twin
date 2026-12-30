@@ -21,7 +21,7 @@ internal sealed class Settings
     public int W { get; set; } = 1100;
     public int H { get; set; } = 680;
     public bool Maximized { get; set; }
-    public int PadX { get; set; } = int.MinValue;          // the window of Twin Pad, as it was closed last
+    public int PadX { get; set; } = int.MinValue;          // the window of Twinpad, as it was closed last
     public int PadY { get; set; }
     public int PadW { get; set; } = 760;
     public int PadH { get; set; } = 820;

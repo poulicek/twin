@@ -3,7 +3,7 @@ using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
-// Twin Pad's window: a new text, a file, the way back into Twin.
+// Twinpad's window: a new text, a file, the way back into Twin.
 [TestClass, DoNotParallelize]
 public class PadFormTests
 {
@@ -31,7 +31,7 @@ public class PadFormTests
 
     [TestMethod] public void A_new_text_has_no_file_until_it_is_saved_and_goes_on_in_it() => InPad(null, (pad, dir, started) =>
     {
-        StringAssert.EndsWith(pad.Text, "New text - Twin Pad");
+        StringAssert.EndsWith(pad.Text, "New text - Twinpad");
         Type(pad, "# Ideas\none");
         Wait(pad.Editor.Save());
         Assert.IsTrue(pad.Editor.HasUnsaved);
@@ -43,12 +43,23 @@ public class PadFormTests
         var file = Path.Combine(dir, "Ideas.md");
         Until(() => pad.Editor.FilePath == file && !pad.Editor.Input.ReadOnly, "saved");
         Assert.AreEqual("Ideas.md", offered);
-        StringAssert.EndsWith(pad.Text, "Ideas.md - Twin Pad");
+        StringAssert.EndsWith(pad.Text, "Ideas.md - Twinpad");
         Assert.AreEqual("# Ideas\r\none", File.ReadAllText(file));
         pad.Editor.Input.Select(pad.Editor.Input.TextLength, 0);
         Type(pad, " two");
         Wait(pad.Editor.Save());
         Assert.AreEqual("# Ideas\r\none two", File.ReadAllText(file));
+    });
+
+    [TestMethod] public void A_file_read_ahead_is_there_and_edited_at_once() => InPad(null, (pad, dir, _) =>
+    {
+        var file = Path.Combine(dir, "Ahead.md");
+        File.WriteAllText(file, "# One\ntwo");
+        var opening = pad.Open(file, Task.FromResult(TextEditor.ContentsOf(file)));
+        Assert.IsTrue(opening.IsCompleted, "nothing to wait for");
+        Assert.AreEqual("# One\ntwo", pad.Editor.AllText);
+        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly);
+        StringAssert.EndsWith(pad.Text, "Ahead.md - Twinpad");
     });
 
     [TestMethod] public void Popped_in_a_file_is_saved_and_handed_to_Twin_and_the_window_closes() => InPad("one", (pad, dir, started) =>

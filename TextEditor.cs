@@ -95,8 +95,24 @@ internal sealed partial class TextEditor : Control
         CountHits();
     }
 
-    // Shows the file from its top. The task ends when it is there.
-    public async Task Open(string path)
+    // What a file holds: a document to edit, or the text to show and why it is not edited. Blocks.
+    internal sealed record Contents(TextDocument? Doc, string Why, string Text);
+    internal static Contents ContentsOf(string path)
+    {
+        if (EpubText.Is(path))
+        {
+            var read = EpubText.Load(path);
+            return new(null, read.Note.Length > 0 ? read.Note : "Book, read-only" + (read.Cut ? " · the beginning only" : ""), read.Text);
+        }
+        var (doc, why) = ArchivePreview.Is(path) ? (null, "In an archive, read-only") : TextDocument.Open(TextStores.For(path));
+        if (doc != null) return new(doc, "", doc.OriginalText);
+        var file = TextFile.Load(path);      // (not edited here: its beginning is shown)
+        return new(null, file.Note.Length > 0 ? file.Note : why + (file.Cut ? " · the beginning only" : ""), file.Text.Replace("\r\n", "\n").Replace('\r', '\n'));
+    }
+
+    // Shows the file from its top. The task ends when it is there. `edit`: to be edited at once. `ahead`: read already (start-up); when that is done,
+    // the text is there when this returns.
+    public async Task Open(string path, bool edit = false, Task<Contents>? ahead = null)
     {
         bool other = path != _path || _draft != null;      // (a file can have the name a new text stands under)
         if (other)
@@ -104,29 +120,17 @@ internal sealed partial class TextEditor : Control
             CloseFind();
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
+        _edits |= edit;
         Tell(Finish());
         var view = other ? new() : _view;
         _view = new();
         int load = ++_load;
-        bool book = EpubText.Is(path);
         _path = path; _loading = true;
         ForgetThumbs();
         UpdateTags();
-        Fill(""); _box.ReadOnly = true; Say("Opening…");
+        if (ahead is not { IsCompleted: true }) { Fill(""); _box.ReadOnly = true; Say("Opening…"); }
         var before = Saves.After(path);
-        var (doc, why, shown) = await Task.Run(async () =>
-        {
-            await before;
-            if (book)
-            {
-                var read = EpubText.Load(path);
-                return ((TextDocument?)null, read.Note.Length > 0 ? read.Note : "Book, read-only" + (read.Cut ? " · the beginning only" : ""), read.Text);
-            }
-            var (doc, why) = ArchivePreview.Is(path) ? (null, "In an archive, read-only") : TextDocument.Open(TextStores.For(path));
-            if (doc != null) return (doc, "", doc.OriginalText);
-            var file = TextFile.Load(path);      // (not edited here: its beginning is shown)
-            return (doc, file.Note.Length > 0 ? file.Note : why + (file.Cut ? " · the beginning only" : ""), file.Text.Replace("\r\n", "\n").Replace('\r', '\n'));
-        });
+        var (doc, why, shown) = await (ahead ?? Task.Run(async () => { await before; return ContentsOf(path); }));
         if (load != _load || IsDisposed) return;      // (another one was asked for meanwhile, or this one again)
         _loading = false;
         // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
@@ -150,6 +154,19 @@ internal sealed partial class TextEditor : Control
         var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
         Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
         ShowSought();
+    }
+
+    // The host puts a text in before its window shows. Then it cannot be measured yet, and the spelling waits: Windows' checker, starting up, would hold up the show.
+    public bool Unseen { get; private set; }
+    public void NotSeenYet() => Unseen = true;
+
+    // Then these two: before the window is first painted, and when it is on the screen (the text takes the keys; it looks as if it had them already).
+    public void Seen() => Relook(Anew.Rows | Anew.Rules);
+    public void Shown()
+    {
+        Unseen = false;
+        Activate(toEnd: false);
+        _look.Start();
     }
 
     // A new, empty text to be typed into; its file is made by the first save.

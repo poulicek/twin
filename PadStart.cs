@@ -1,12 +1,12 @@
 namespace Twin;
 
-// What the command line opens: Twin, Twin Pad (the text editor in a window of its own) or a text in Twin's Notes; and the name a new text is offered.
+// What the command line opens: Twin, Twinpad (the text editor in a window of its own) or a text in Twin's Notes; and the name a new text is offered.
 // Pure. Tests: tests/PadStartTests.cs.
 internal readonly record struct PadStart(bool Pad, string? File)
 {
     public const string PadArg = "--pad", NotesArg = "--notes";
 
-    // Pad: in Twin Pad (without a File: a new text). Else a File is one to show in Notes, null = Twin with the arguments as they are.
+    // Pad: in Twinpad (without a File: a new text). Else a File is one to show in Notes, null = Twin with the arguments as they are.
     // A text file alone is what Windows' "Open with" gives: it is for the pad.
     public static PadStart Of(string[] args, Func<string, bool> exists)
     {

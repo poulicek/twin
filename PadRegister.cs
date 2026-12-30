@@ -4,11 +4,11 @@ using Microsoft.Win32;
 
 namespace Twin;
 
-// Twin Pad as a program Windows knows: its icon on the disk, its own button on the taskbar, and, when the user asks for it, an entry in "Open with" and in Windows' default apps for text
+// Twinpad as a program Windows knows: its icon on the disk, its own button on the taskbar, and, when the user asks for it, an entry in "Open with" and in Windows' default apps for text
 // files, with a shortcut in Start. Windows lets only the user choose the default, in its settings. Taken away by the uninstaller (installer/Twin.iss). Tests: tests/PadRegisterTests.cs.
 internal static class PadRegister
 {
-    private const string Name = "Twin Pad", ProgId = "TwinPad.Text", Capabilities = @"Software\Twin\Pad\Capabilities", Id = "Twin.Pad";
+    private const string Name = "Twinpad", ProgId = "Twinpad.Text", Capabilities = @"Software\Twin\Pad\Capabilities", Id = "Twin.Pad";
     private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
 
     // The icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).

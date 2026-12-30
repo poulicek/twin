@@ -385,7 +385,7 @@ internal sealed partial class PaneView
         SayTip(on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
-            ViewButton.Pop => $"Open in Twin Pad, a window of its own ({Commands.Key(Cmd.PopOut)})",
+            ViewButton.Pop => $"Open in Twinpad, a window of its own ({Commands.Key(Cmd.PopOut)})",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Pdf => "Save as PDF…",

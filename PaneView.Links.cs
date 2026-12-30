@@ -37,7 +37,7 @@ internal sealed partial class PaneView
         Navigate(folder, "..");
     }
 
-    // An address that is no file; false = it is one. (Twin Pad asks this and MayRun, too.)
+    // An address that is no file; false = it is one. (Twinpad asks this and MayRun, too.)
     internal static bool OpenAddress(Form window, LinkKind kind, string target)
     {
         if (kind == LinkKind.File) return false;

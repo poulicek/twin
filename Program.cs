@@ -16,7 +16,8 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         if (Diagnostics.Run(args)) return;
-        Warm();
+        var start = PadStart.Of(args, File.Exists);
+        if (!start.Pad) Warm();
         // An unexpected error must never take the file manager down: log it, tell the user, keep running.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, e) =>
@@ -30,9 +31,8 @@ internal static class Program
             }
             catch { }
         };
-        Updater.CleanUp();
-        var start = PadStart.Of(args, File.Exists);
-        if (start.Pad) { Application.Run(new PadForm(start.File)); return; }
+        _ = Task.Run(Updater.CleanUp);
+        if (start.Pad) { Application.Run(PadForm.Launch(start.File)); return; }
         bool real = !args.Contains("--shot");      // a screenshot run leaves the temporary copies alone
         if (real)
         {

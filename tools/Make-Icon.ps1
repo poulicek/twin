@@ -1,4 +1,4 @@
-# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twin Pad): the same tile in blue with one sheet of text.
+# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twinpad): the same tile in blue with one sheet of text.
 param([switch]$Pad, [string]$Out = (Join-Path $PSScriptRoot $(if ($Pad) { "..\pad.ico" } else { "..\app.ico" })))
 Add-Type -AssemblyName System.Drawing
 

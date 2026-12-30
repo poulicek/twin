@@ -27,20 +27,10 @@ internal sealed partial class MainForm : ThemedForm
     private long _ctrlSince;
     private bool _hintBlocked;
 
-    // Startup without a white flash, keeping the standard Windows open animation. Windows 11 plays the open animation only on a
-    // window's very first show (a later hide/show, uncloak or off-screen move does not animate), and DWM takes the frames for it
-    // from the window surface right after the window becomes visible - before WinForms gets to paint (WM_ACTIVATE handling alone
-    // takes ~10 ms, and the double-buffered controls ignore WM_ERASEBKGND), so the surface was often still white (always on a
-    // slow start). Therefore: the first show is held back until both panels have their first listing; on the first message that
-    // sees the window visible, the whole client area (panel areas included) is filled with the theme colours in one GDI call;
-    // then everything is painted synchronously inside the show (WM_WINDOWPOSCHANGED with SWP_SHOWWINDOW).
-    private bool _ready = true, _held, _filled;
+    // Start-up without a white flash (FirstShow): the first show is held back until both panels have their first listing.
+    private readonly FirstShow _first;
+    private bool _ready = true, _held;
     private int _firstLoads;
-    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr rgn, uint flags);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
-    [DllImport("user32.dll")] private static extern IntPtr GetDCEx(IntPtr h, IntPtr clip, uint flags);
-    [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr h, IntPtr dc);
-    [DllImport("gdi32.dll")] private static extern bool GdiFlush();
     protected override void SetVisibleCore(bool value)
     {
         if (value && !_ready) { if (!IsHandleCreated) CreateHandle(); _held = true; value = false; }
@@ -52,24 +42,12 @@ internal sealed partial class MainForm : ThemedForm
         _ready = true;
         if (_held) { _held = false; Visible = true; Activate(); }
     }
-    private void FillFirstFrame()
+    // What is not painted yet.
+    private void Ground(Graphics g)
     {
-        _filled = true;
-        var dc = GetDCEx(Handle, IntPtr.Zero, 0x2 /*DCX_CACHE, children not clipped*/);
-        if (dc == IntPtr.Zero) return;
-        try
-        {
-            using var g = Graphics.FromHdc(dc);
-            g.Clear(Theme.P.Surround);
-            using var b = new SolidBrush(Theme.P.Back);
-            foreach (var p in new[] { _l, _r }) if (p.Visible) g.FillRectangle(b, p.Bounds);
-        }
-        finally { ReleaseDC(Handle, dc); GdiFlush(); }
-    }
-    private void PaintNow()
-    {
-        // RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASENOW
-        RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x400 | 0x80 | 0x100 | 0x200);
+        g.Clear(Theme.P.Surround);
+        using var b = new SolidBrush(Theme.P.Back);
+        foreach (var p in new[] { _l, _r }) if (p.Visible) g.FillRectangle(b, p.Bounds);
     }
 
     private PaneView Other => _active == _l ? _r : _l;
@@ -126,6 +104,7 @@ internal sealed partial class MainForm : ThemedForm
     public MainForm(string[] args, string? notes = null)
     {
         _notes = notes;
+        _first = new(this, Ground);
         _saved = new(_s);
         _panels = new(_s.SinglePane);
         MainWindow = true;
@@ -270,7 +249,7 @@ internal sealed partial class MainForm : ThemedForm
     }
 
 
-    private readonly string? _notes;      // the text to show in Notes at the start (popped in from Twin Pad)
+    private readonly string? _notes;      // the text to show in Notes at the start (popped in from Twinpad)
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
@@ -414,7 +393,7 @@ internal sealed partial class MainForm : ThemedForm
         moved |= Place(_split, m + lw, top, gap, ph);
         moved |= Place(_r, m + lw + gap, top, w - 2 * m - lw - gap, ph);
         // Drawn at once, both panels and what is in them: a paint that waits its turn comes only when the mouse rests, and the panels would trail behind the divider.
-        if (moved && Visible) RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80 /* RDW_UPDATENOW | RDW_ALLCHILDREN */);
+        if (moved && Visible) FirstShow.RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x100 | 0x80 /* RDW_UPDATENOW | RDW_ALLCHILDREN */);
         TellWidths();
     }
 
@@ -499,15 +478,9 @@ internal sealed partial class MainForm : ThemedForm
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
         if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
-        if (!_filled && IsWindowVisible(Handle)) FillFirstFrame();
-        if (m.Msg == 0x14 /*WM_ERASEBKGND*/ && m.WParam != IntPtr.Zero)
-        {
-            // dark background for whatever is not painted yet (the double-buffered form would skip the erase)
-            using (var g = Graphics.FromHdc(m.WParam)) g.Clear(Theme.P.Surround);
-            m.Result = (IntPtr)1; return;
-        }
+        if (_first?.Before(ref m) == true) return;
         base.WndProc(ref m);
-        if (m.Msg == 0x47 /*WM_WINDOWPOSCHANGED*/ && (Marshal.ReadInt32(m.LParam, IntPtr.Size * 2 + 16) & 0x40 /*SWP_SHOWWINDOW*/) != 0) PaintNow();
+        _first?.After(ref m);
     }
 
     // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.

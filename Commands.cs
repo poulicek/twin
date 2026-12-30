@@ -172,7 +172,7 @@ internal static class Commands
         return new(Can.Yes);
     }
 
-    public static bool IsText(Entry e) => e is { IsDir: false, IsUp: false, IsDrive: false } && TextFile.IsMarkdown(e.Name);      // opens in Twin Pad
+    public static bool IsText(Entry e) => e is { IsDir: false, IsUp: false, IsDrive: false } && TextFile.IsMarkdown(e.Name);      // opens in Twinpad
     public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);      // files can be added to it
     public static bool IsArchive(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && ArchiveFormats.Named(e.Name);      // opens as a folder
 

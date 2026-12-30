@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// How the windows of Twin and Twin Pad, each a program of its own, find each other: a window is marked with what it is, and is handed a path by WM_COPYDATA. A test build
+// How the windows of Twin and Twinpad, each a program of its own, find each other: a window is marked with what it is, and is handed a path by WM_COPYDATA. A test build
 // only finds windows of the same test build. Tests: tests/PadFormTests.cs.
 internal static class TwinWindows
 {
