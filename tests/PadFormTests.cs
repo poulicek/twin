@@ -73,23 +73,18 @@ public class PadFormTests
         Assert.IsTrue(pad.IsDisposed);
     });
 
-    [TestMethod] public void It_is_always_edited() => InPad("one", (pad, _, _) =>
-    {
-        foreach (var key in new[] { Keys.F2, Keys.Escape, Keys.Control | Keys.F2 }) { pad.Editor.TakesKey(key); Settle(); Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly, key.ToString()); }
-        Type(pad, "two "); Wait(pad.Editor.Save());
-        Assert.IsTrue(pad.Editor.CanDiscard);
-        pad.Editor.Discard(); Settle();
-        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.CanDiscard);
-        Assert.AreEqual("one", pad.Editor.AllText);
-    });
-
-    [TestMethod] public void The_foot_says_how_long_the_text_is_saved_or_not() => InPad("one\ntwo\n", (pad, _, _) =>
+    [TestMethod] public void The_foot_says_what_goes_on_with_the_text_which_is_always_edited() => InPad("one\ntwo\n", (pad, _, _) =>
     {
         Assert.AreEqual("2 lines  ·  6 characters", pad.Editor.StatusLine);
         Type(pad, "x");
         Assert.AreEqual("Not saved yet  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
         Wait(pad.Editor.Save());
         Assert.AreEqual("Saved  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
+        Assert.IsTrue(pad.Editor.CanDiscard);
+        pad.Editor.Discard(); Settle();
+        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.CanDiscard);
+        Assert.AreEqual("one\ntwo\n", pad.Editor.AllText);
+        foreach (var key in new[] { Keys.F2, Keys.Escape, Keys.Control | Keys.F2 }) { pad.Editor.TakesKey(key); Settle(); Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly, key.ToString()); }
     });
 
     [TestMethod] public void Changes_are_marked_only_once_a_new_text_is_opened_again() => InPad(null, (pad, dir, _) =>

@@ -1,9 +1,8 @@
-using System.Text;
 using Twin;
 
 namespace Twin.Tests;
 
-// The page a text is printed from, and the PDF itself, made by the browser of this PC.
+// The page a text is printed from (the PDF itself: TextEditorTests).
 [TestClass]
 public class TextPdfTests
 {
@@ -15,18 +14,5 @@ public class TextPdfTests
         StringAssert.Contains(page, "<p style=\"margin:0\"><o:p>&nbsp;</o:p></p><ul style=\"margin:0\"><li class=\"sign\" style=\"margin:0\">");
         StringAssert.Contains(page, "&lt;b&gt;</li>");
         StringAssert.Contains(TextPdf.Page("a", "a", a4: false), "size: Letter");
-    }
-
-    [TestMethod] public void A_pdf_is_written_over_the_old_one()
-    {
-        var dir = Directory.CreateTempSubdirectory("twin pdf ž").FullName;
-        try
-        {
-            var to = Path.Combine(dir, "poznámky 1.pdf");
-            File.WriteAllText(to, "old");
-            TextPdf.Save("# Žluťoučký\n\ntext", "poznámky", to);
-            Assert.AreEqual("%PDF-", Encoding.ASCII.GetString(File.ReadAllBytes(to), 0, 5));
-        }
-        finally { Directory.Delete(dir, true); }
     }
 }

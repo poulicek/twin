@@ -17,20 +17,26 @@ public class PackedArchiveTests
     private static byte[] Noise(int seed, int size) { var b = new byte[size]; new Random(seed).NextBytes(b); return b; }
 
     // a solid 7z made by Windows' tar.exe
-    private string SevenZip(params (string Name, byte[] Data)[] files)
+    private static byte[] SevenZip(params (string Name, byte[] Data)[] files)
     {
-        var from = Directory.CreateDirectory(Path.Combine(_dir, "from")).FullName;
-        foreach (var (n, d) in files) { var p = Path.Combine(from, n); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllBytes(p, d); }
-        var to = Path.Combine(_dir, "a.7z");
-        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe")) { WorkingDirectory = from };
-        foreach (var a in new[] { "--format", "7zip", "-cf", to }.Concat(files.Select(f => f.Name.Split('/')[0]).Distinct())) start.ArgumentList.Add(a);
-        using var tar = System.Diagnostics.Process.Start(start)!; tar.WaitForExit();
-        Assert.AreEqual(0, tar.ExitCode);
-        return to;
+        var dir = Directory.CreateTempSubdirectory("twin-packed").FullName;
+        try
+        {
+            var from = Directory.CreateDirectory(Path.Combine(dir, "from")).FullName;
+            foreach (var (n, d) in files) { var p = Path.Combine(from, n); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllBytes(p, d); }
+            var to = Path.Combine(dir, "a.7z");
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe")) { WorkingDirectory = from };
+            foreach (var a in new[] { "--format", "7zip", "-cf", to }.Concat(files.Select(f => f.Name.Split('/')[0]).Distinct())) start.ArgumentList.Add(a);
+            using var tar = System.Diagnostics.Process.Start(start)!; tar.WaitForExit();
+            Assert.AreEqual(0, tar.ExitCode);
+            return File.ReadAllBytes(to);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static readonly byte[] A = Noise(1, 300_000), B = Noise(2, 500_000), C = Noise(3, 200_000);
-    private string Three() => SevenZip(("a.bin", A), ("docs/b.bin", B), ("docs/deep/c.bin", C));
+    private static readonly Lazy<byte[]> Packed = new(() => SevenZip(("a.bin", A), ("docs/b.bin", B), ("docs/deep/c.bin", C)));
+    private string Three() => Sample("a.7z", Packed.Value);      // (packed once; a copy for each test)
 
     [TestMethod] public void Lists_a_folder_of_the_archive()
     {

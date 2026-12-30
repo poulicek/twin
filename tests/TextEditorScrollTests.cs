@@ -150,7 +150,7 @@ public partial class TextEditorTests
         int First() => editor.Input.GetCharIndexFromPosition(new Point(1, 1));
         int seen = First();
         Assert.IsTrue(seen > 5000);
-        editor.OpenFind(false); Wait(Task.Delay(100));
+        editor.OpenFind(false); Settle();
         Assert.AreEqual(seen, First());
         Assert.AreEqual((3, 0), (editor.Input.SelectionStart, editor.Input.SelectionLength));
         Assert.AreEqual(TextEditor.HitColor.ToArgb(), Back(editor, editor.Input.TextLength - 5).ToArgb());

@@ -133,20 +133,21 @@ public partial class TextEditorTests
 
     [TestMethod] public void The_text_as_shown_is_saved_as_pdf() => OnItsThread((editor, path) =>
     {
-        var to = Path.ChangeExtension(path, ".pdf");
+        var dir = Directory.CreateTempSubdirectory("twin pdf ž").FullName;
+        var to = Path.Combine(dir, "poznámky 1.pdf"); File.WriteAllText(to, "old");
         var was = TextEditor.AskPdf;
         try
         {
             TextEditor.AskPdf = (_, _) => null;
             Wait(editor.SavePdf());
-            Assert.IsFalse(File.Exists(to));
+            Assert.AreEqual("old", File.ReadAllText(to));
             TextEditor.AskPdf = (_, from) => { Assert.AreEqual(path, from); return to; };
             Wait(editor.SavePdf(), 60);      // (Edge makes it: some seconds, more on a busy PC)
-            Assert.IsTrue(new FileInfo(to).Length > 1000);
+            var made = File.ReadAllBytes(to); Assert.IsTrue(made.Length > 1000); Assert.AreEqual("%PDF-", System.Text.Encoding.ASCII.GetString(made, 0, 5));
             Assert.AreEqual("Saved as " + Path.GetFileName(to), editor.Status);
         }
-        finally { TextEditor.AskPdf = was; File.Delete(to); }
-    }, "# a\n\nb", ".md");
+        finally { TextEditor.AskPdf = was; Directory.Delete(dir, true); }
+    }, "# Žluťoučký\n\ntext", ".md");
 
     // Places beside hidden characters: what is inserted must land where the rule says.
     [TestMethod] public void A_command_beside_hidden_marks_changes_the_right_place() => OnItsThread((editor, _) =>
@@ -486,9 +487,7 @@ public partial class TextEditorTests
         {
             editor.Size = new Size(500, 300);
             Assert.IsTrue(editor.Handle != 0 && editor.Input.Handle != 0);
-            editor.EndEditing(); Wait(Task.Delay(100));
-            Assert.AreEqual(0, editor.Misspelt.Count, "a text only read");
-            editor.BeginEdit();
+            editor.EndEditing(); editor.BeginEdit();
             editor.Input.Select(1, 0); Settle();
             test(editor, path);
         }
@@ -507,6 +506,9 @@ public partial class TextEditorTests
     [TestMethod] public void Misspelt_words_are_underlined_in_any_language() => Spelled((editor, path) =>
     {
         var box = editor.Input;
+        editor.EndEditing(); Wait(Task.Delay(100));
+        Assert.AreEqual(0, editor.Misspelt.Count, "a text only read");
+        editor.BeginEdit(); box.Select(1, 0);
         Expect(editor, "wrod slvo");
         int wrod = box.Text.IndexOf("wrod", StringComparison.Ordinal), slovo = box.Text.IndexOf("slovo", StringComparison.Ordinal);
         Assert.AreEqual(8, LineUnder(editor, wrod)); Assert.AreEqual(8, LineUnder(editor, wrod + 3)); Assert.AreEqual(0, LineUnder(editor, wrod + 4)); Assert.AreEqual(0, LineUnder(editor, slovo));

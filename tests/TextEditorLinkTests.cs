@@ -47,9 +47,8 @@ public partial class TextEditorTests
         Assert.AreEqual(0, editor.ThumbsShown.Count);
         Assert.AreEqual(0, editor.MissingShown.Count);
         Assert.IsFalse(editor.Input.Controls.Cast<Control>().Any(c => c.GetType().Name is "ThumbView" or "MissingMark" && c.Visible));
-        editor.ShowLevel(0); Wait(Task.Delay(100));
-        Assert.AreEqual(1, editor.ThumbsShown.Count(t => !t.Seen.IsEmpty));
-        Assert.AreEqual(1, editor.MissingShown.Count);
+        editor.ShowLevel(0);
+        Until(() => editor.ThumbsShown.Count(t => !t.Seen.IsEmpty) == 1 && editor.MissingShown.Count == 1, "seen again");
     }, $"- a\n  - {Pic}\n  - [gone](no-such-file.md)\nend");
 
     [TestMethod] public void A_folded_item_hides_the_thumbnail_of_its_own_line() => WithMedia((editor, _) =>
@@ -91,7 +90,7 @@ public partial class TextEditorTests
     [TestMethod] public void A_cell_is_as_wide_as_its_thumbnail_and_hides_the_address() => WithMedia((editor, _) =>
     {
         var box = editor.Input;
-        editor.EndEditing(); Wait(Task.Delay(100));
+        editor.EndEditing(); Settle();
         int Cell(string word) => box.GetPositionFromCharIndex(box.Text.IndexOf(word, StringComparison.Ordinal)).X;
         Assert.AreEqual(Cell("right"), Cell("below"));
         var at = editor.ThumbsShown.Single().Seen;
@@ -115,7 +114,7 @@ public partial class TextEditorTests
     }, "- see [words](http://x) or https://y.org");
 
     // A second click so soon after one that opened something would be a double click, which opens nothing.
-    private static void NoDoubleClick() => Wait(Task.Delay(SystemInformation.DoubleClickTime + 50));
+    private static void NoDoubleClick(TextEditor e) => typeof(TextEditor).GetField("_openedAt", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(e, 0L);
 
     [TestMethod] public void A_click_opens_a_link_while_reading_and_a_thumbnail_always() => WithMedia((editor, _) =>
     {
@@ -125,9 +124,10 @@ public partial class TextEditorTests
         Assert.AreEqual("", string.Join(",", opened), "while editing it puts the cursor there");
         var thumb = editor.ThumbsShown.Single().Seen;
         UiThread.Click(editor.Input, new(thumb.X + 20, thumb.Y + 20));
-        Assert.AreEqual("twin-test.png", string.Join(",", opened));
-        editor.EndEditing(); NoDoubleClick();
-        UiThread.Click(editor.Input, On(editor, "words")); NoDoubleClick();
+        UiThread.Click(editor.Input, new(thumb.X + 20, thumb.Y + 20));
+        Assert.AreEqual("twin-test.png", string.Join(",", opened), "a double click opens it once");
+        editor.EndEditing(); NoDoubleClick(editor);
+        UiThread.Click(editor.Input, On(editor, "words")); NoDoubleClick(editor);
         UiThread.Click(editor.Input, On(editor, "plain"));
         thumb = editor.ThumbsShown.Single().Seen;
         UiThread.Click(editor.Input, new(thumb.X + 20, thumb.Y + 20));
@@ -159,7 +159,7 @@ public partial class TextEditorTests
     {
         var box = editor.Input;
         var file = Path.Combine(Path.GetDirectoryName(path)!, "twin-gone.txt");
-        editor.EndEditing(); Wait(Task.Delay(100));
+        editor.EndEditing(); Settle();
         // behind its words, and before those that follow
         void Marked()
         {

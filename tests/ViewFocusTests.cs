@@ -19,7 +19,6 @@ public class ViewFocusTests
 
     private static void Settle() { UiThread.Settle(); KeepKeys(); UiThread.Settle(); }
     private static void Until(Func<bool> done, string what) { UiThread.Until(() => { KeepKeys(); return done(); }, what); Settle(); }
-    private static void Later(int ms) { for (long until = Environment.TickCount64 + ms; Environment.TickCount64 < until; Thread.Sleep(5)) { Application.DoEvents(); KeepKeys(); } }      // (only where nothing may happen later)
 
     // Does the file hold that text? Asked while it may still be under way: not there yet or being written is "no".
     private static bool Holds(string path, string text) { try { return File.ReadAllText(path) == text; } catch (IOException) { return false; } }
@@ -111,12 +110,14 @@ public class ViewFocusTests
     [TestMethod] public void The_day_a_note_was_made_is_changed_in_the_header_and_moves_it_in_the_list() => WithPanels((l, r, dir) =>
     {
         string a = Path.Combine(dir, "a.txt"), b = Path.Combine(dir, "b.txt");
-        File.SetCreationTime(a, new(2024, 5, 6, 7, 8, 9)); File.SetCreationTime(b, new(2024, 6, 1));
+        File.WriteAllText(a, "28. 12. party"); File.SetCreationTime(a, new(2024, 5, 6, 7, 8, 9)); File.SetCreationTime(b, new(2024, 6, 1));
         l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created: { Year: 2024 } }, "listed with its date");
         l.OpenNotes(); Settle(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).StatusLine.StartsWith("1 line"), "shown");
         Rectangle Day() { r.Refresh(); return (Rectangle)typeof(PaneView).GetField("_rCreated", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!; }
         string Texts() => string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name));
         Assert.IsFalse(Day().IsEmpty); Assert.AreEqual("a.txt,b.txt", Texts());
+        var date = Editor(r).Input.GetPositionFromCharIndex(1);
+        Assert.AreEqual(new DateTime(2024, 12, 28), Editor(r).DateAt(new(date.X + 2, date.Y + 8))?.Day, "a date without a year is of the year of the file");
         var was = TextEditor.ShowCalendar; DateTime from = default; Action? close = null; Action<DateTime>? choose = null;
         TextEditor.ShowCalendar = (_, _, day, pick, closed) => (from, choose, close) = (day, pick, closed);
         var old = new DateTime(2025, 1, 1); File.SetLastWriteTime(a, old);
@@ -258,7 +259,7 @@ public class ViewFocusTests
         CollectionAssert.AreEqual(new[] { PanelView.Notes, PanelView.List }, said);
     });
 
-    [TestMethod] public void Notes_entered_on_a_folder_put_the_cursor_on_the_way_up() => WithPanels((l, r, dir) =>
+    [TestMethod] public void Notes_entered_on_a_folder_put_the_cursor_on_the_way_up_and_the_divider_opens_none_without_a_text() => WithPanels((l, r, dir) =>
     {
         Directory.CreateDirectory(Path.Combine(dir, "sub"));
         l.Refresh2(); Until(() => l.Items.Any(x => x.Name == "sub"), "listed again");
@@ -270,16 +271,10 @@ public class ViewFocusTests
             Assert.IsTrue(r.Enlargeable, "the divider may enlarge it");
             l.CloseFull(); Settle();
         }
-    });
-
-    [TestMethod] public void The_divider_opens_the_view_also_on_an_item_with_nothing_to_show() => WithPanels((l, r, dir) =>
-    {
         foreach (var f in Directory.GetFiles(dir)) File.Delete(f);
-        Directory.CreateDirectory(Path.Combine(dir, "sub"));
-        l.Refresh2(); Until(() => l.Current?.Name != "a.txt", "listed again");
-        Press(Keys.End); Assert.AreEqual("sub", l.Current!.Name);
-        l.OpenByDivider(); Settle();
-        Assert.IsFalse(r.ShowsOther, "only a text is enlarged");
+        l.Refresh2(); Until(() => !l.Items.Any(x => x.Name.EndsWith(".txt")), "no text left");
+        l.Focus(); Press(Keys.End); Assert.AreEqual("sub", l.Current!.Name);
+        l.OpenByDivider(); Settle(); Assert.IsFalse(r.ShowsOther);
     });
 
     [TestMethod] public void The_list_is_that_of_Notes_while_the_text_is_enlarged_or_the_list_is_narrow() => WithPanels((l, r, _) =>
@@ -347,7 +342,7 @@ public class ViewFocusTests
         Press(Keys.End); Press(Keys.Up); Assert.IsTrue(l.Current!.IsItem);
         l.Focus(); Press(Keys.Insert); Settle();
         Assert.IsTrue(l.Current!.IsAdd, "marking onto it");
-        Later(200); Assert.IsTrue(l.Focused, "only offered"); Assert.IsFalse(TitleShown(r));
+        Assert.IsTrue(l.Focused, "only offered"); Assert.IsFalse(TitleShown(r));
         Press(Keys.Up); Assert.IsFalse(l.Current!.IsAdd);
         Assert.AreEqual(3, Directory.GetFiles(dir).Length, "nothing was made");
         var rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
@@ -488,7 +483,7 @@ public class ViewFocusTests
         Assert.IsTrue(e.ContainsFocus); Assert.IsTrue(e.Edits);
         Assert.IsFalse(File.Exists(Path.Combine(dir, "a.txt")));
         Until(() => Holds(Path.Combine(dir, "z.txt"), "changed"), "saved under the new name");
-        Later(400);      // (the list was read again)
+        File.WriteAllText(Path.Combine(dir, "other.txt"), ""); Until(() => l.Items.Any(x => x.Name == "other.txt"), "the list was read again");
         Assert.AreEqual("z.txt", l.Current!.Name); Assert.AreEqual("changed", e.Input.Text); Assert.IsTrue(e.Edits); Assert.IsTrue(e.Changed, "it can still be taken back");
 
         title.Input.Focus(); title.Text = "y"; e.Input.Focus();
@@ -509,33 +504,7 @@ public class ViewFocusTests
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
     });
 
-    [TestMethod] public void On_the_row_of_Notes_a_new_text_has_its_title_typed_first() => WithPanels((l, r, dir) =>
-    {
-        File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken");
-        l.OpenNotes(); Settle(); l.Focus(); Press(Keys.End); Assert.IsTrue(l.Current!.IsAdd); Press(Keys.Enter);
-        Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
-        var title = Title(r); Later(400);
-        Assert.IsTrue(title.ContainsFocus, "also a moment later"); Assert.AreEqual("", title.Text); Assert.IsTrue(l.Current!.IsAdd);
-        title.Input.SelectedText = "Ideas"; Press(Keys.Enter);
-        var e = Editor(r); Assert.IsTrue(e.Typing); Assert.AreEqual(4, Directory.GetFiles(dir).Length, "a title alone makes no file");
-        e.Input.SelectedText = "one"; Press(Keys.Escape);
-        Until(() => Holds(Path.Combine(dir, "Ideas.txt"), "one"), "saved");
-        Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt")));
-        Assert.AreEqual(5, Directory.GetFiles(dir).Length);
-        Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
-    });
-
-    [TestMethod] public void A_date_without_a_year_is_of_the_year_its_file_was_made() => WithPanels((l, r, dir) =>
-    {
-        var a = Path.Combine(dir, "a.txt");
-        File.WriteAllText(a, "28. 12. party"); File.SetCreationTime(a, new(2019, 5, 6));
-        l.Navigate(dir, "a.txt"); Until(() => l.Current is { Name: "a.txt", Created.Year: 2019 }, "listed with its date");
-        l.ToggleFull(); Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Input.Text.StartsWith("28."), "shown");
-        var at = Editor(r).Input.GetPositionFromCharIndex(1);
-        Assert.AreEqual(new DateTime(2019, 12, 28), Editor(r).DateAt(new(at.X + 2, at.Y + 8))?.Day);
-    });
-
-    [TestMethod] public void The_day_of_a_new_text_is_picked_before_it_has_a_file_and_places_it_in_Notes_which_have_no_header() => WithPanels((l, r, dir) =>
+    [TestMethod] public void A_new_text_of_Notes_has_its_title_and_its_day_before_it_has_a_file() => WithPanels((l, r, dir) =>
     {
         const System.Reflection.BindingFlags Inner = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
         int Top() => (int)typeof(PaneView).GetProperty("RowsTop", Inner)!.GetValue(l)!;
@@ -545,6 +514,8 @@ public class ViewFocusTests
         l.OpenNotes(); Settle(); Assert.IsTrue(Top() < list, "no header in Notes");
         l.Focus(); Press(Keys.End); Press(Keys.Enter);
         Until(() => TitleShown(r) && Title(r).ContainsFocus, "the title has the keys");
+        File.WriteAllText(Path.Combine(dir, "New text file.txt"), "taken"); Until(() => l.Items.Any(x => x.Name == "New text file.txt"), "the list was read again");
+        Assert.IsTrue(Title(r).ContainsFocus, "it keeps them"); Assert.AreEqual("", Title(r).Text); Assert.IsTrue(l.Current!.IsAdd);
         Title(r).Input.SelectedText = "Ideas"; r.Refresh();
         var day = (Rectangle)typeof(PaneView).GetField("_rCreated", Inner)!.GetValue(r)!; Assert.IsFalse(day.IsEmpty);
         var was = TextEditor.ShowCalendar; DateTime from = default;
@@ -552,20 +523,23 @@ public class ViewFocusTests
         try { r.DebugClick(day.X + 5, day.Y + 5); Settle(); }
         finally { TextEditor.ShowCalendar = was; }
         Assert.AreEqual(DateTime.Today, from.Date); Assert.IsTrue(Title(r).ContainsFocus, "the title is still typed"); Assert.AreEqual("Ideas", Title(r).Text);
-        Assert.AreEqual(3, Directory.GetFiles(dir).Length, "a day alone makes no file");
-        Press(Keys.Enter); Editor(r).Input.SelectedText = "one"; Press(Keys.Escape);
-        Until(() => l.Current!.Name == "Ideas.txt", "made");
+        Press(Keys.Enter); Assert.IsTrue(Editor(r).Typing); Assert.AreEqual(4, Directory.GetFiles(dir).Length, "a title and a day alone make no file");
+        Editor(r).Input.SelectedText = "one"; Press(Keys.Escape);
+        Until(() => Holds(Path.Combine(dir, "Ideas.txt"), "one"), "saved"); Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
+        Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt"))); Assert.AreEqual(5, Directory.GetFiles(dir).Length);
         Assert.AreEqual(new DateTime(2024, 5, 20), File.GetCreationTime(Path.Combine(dir, "Ideas.txt")).Date);
-        Assert.AreEqual("a.txt,Ideas.txt,b.txt", string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name)));
+        Assert.AreEqual("a.txt,Ideas.txt,b.txt,New text file.txt", string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name)));
         l.CloseFull(); Settle(); Assert.AreEqual(list, Top(), "the list has its header again");
     });
 
     [TestMethod] public void A_new_text_left_empty_makes_no_file_and_one_left_at_once_is_still_made() => WithPanels((l, r, dir) =>
     {
-        l.OpenNotes(); Settle(); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered"); l.CloseFull(); Later(300);
+        l.OpenNotes(); Settle(); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered"); l.CloseFull(); Settle();
+        Assert.AreEqual("", TextSaves.Shared.Wait(TimeSpan.FromSeconds(5), dir));
         Assert.AreEqual(3, Directory.GetFiles(dir).Length);
         l.Focus(); l.OpenNotes(); Settle(); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r), "offered again"); Press(Keys.Enter);
         Editor(r).Input.SelectedText = "kept"; l.CloseFull();
         Until(() => Holds(Path.Combine(dir, "New text file.txt"), "kept"), "saved on closing");
+        Assert.AreEqual(4, Directory.GetFiles(dir).Length);
     });
 }
