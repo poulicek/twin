@@ -5,11 +5,10 @@ namespace Twin;
 internal sealed partial class PadForm
 {
     private DateTime? _made, _day;      // of the file; picked for a new text
-    private Rectangle _rDay;
 
     internal DateTime? DayShown => _editor.Untitled ? _day ?? DateTime.Now : _made;
     private bool DaySets => _editor.CanEdit && (_editor.Untitled || CreatedDate.CanSet(_editor.FilePath));
-    private string DayTip => DayShown is not { } day ? "" : (_editor.Untitled ? $"The file will be created with the date {CreatedDate.Day(day)}" : $"Created {day:d MMM yyyy, HH:mm}") + " (click to change the day)";
+    private string DayTip => DayShown is { } day ? CreatedDate.Tip(day, _editor.Untitled, CreatedDate.Click) : "";
 
     private void ReadMade(string path)
     {
@@ -42,11 +41,7 @@ internal sealed partial class PadForm
 
     private async Task SetMade(string path, DateTime made)
     {
-        try
-        {
-            await TextSaves.Shared.After(path);
-            await Task.Run(() => CreatedDate.Set(path, made, DateTime.Now));
-        }
+        try { await CreatedDate.Change(path, made, DateTime.Now); }
         catch (Exception ex) { if (!IsDisposed) _editor.Say("Date not changed: " + ex.Message); }
     }
 }

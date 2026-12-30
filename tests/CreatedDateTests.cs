@@ -7,6 +7,14 @@ public class CreatedDateTests
 
     [TestMethod] public void Another_day_keeps_the_time() => Assert.AreEqual(new DateTime(2024, 2, 29, 13, 5, 7), CreatedDate.On(new(2024, 2, 29), Was));
 
+    [TestMethod] public void The_header_says_it_as_long_as_there_is_room()
+    {
+        static int Wide(string s) => s.Length;
+        Assert.AreEqual(CreatedDate.Long(Was), CreatedDate.Fit(Was, 19, Wide)?.Text);
+        Assert.AreEqual((CreatedDate.Day(Was), 11), CreatedDate.Fit(Was, 18, Wide));
+        Assert.IsNull(CreatedDate.Fit(Was, 10, Wide));
+    }
+
     [TestMethod] public void Google_drive_and_archives_take_no_other_date()
     {
         Assert.IsTrue(CreatedDate.CanSet(@"C:\notes\a.md")); Assert.IsTrue(CreatedDate.CanSet(@"onedrive:\a.md"));

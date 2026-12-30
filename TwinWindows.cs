@@ -18,8 +18,14 @@ internal static class TwinWindows
     private static string Named(string kind) => kind + "." + TestBuild.Name;
     public static void Mark(IntPtr window, string kind) => SetProp(window, Named(kind), 1);
 
-    // The pad that has the file comes to the front, else a new one opens with it. null = a new text.
-    public static void OpenPad(string? path) { if (path == null || !Ask(Pad, path)) Start(path == null ? [PadStart.PadArg] : [PadStart.PadArg, path]); }
+    // The pad that has the file comes to the front, else it opens `here`, else (null) in a new pad. A null path = a new text.
+    public static void OpenPad(string? path, Action<string>? here = null)
+    {
+        if (path == null) Start([PadStart.PadArg]);
+        else if (Ask(Pad, path)) return;
+        else if (here != null) here(path);
+        else Start([PadStart.PadArg, path]);
+    }
 
     // Does a pad stand exactly there? (The next one opens a step further.)
     public static bool PadAt(Point corner) => Marked(Pad).Any(h => GetWindowRect(h, out var r) && (r.L, r.T) == (corner.X, corner.Y));

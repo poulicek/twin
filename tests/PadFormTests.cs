@@ -168,6 +168,15 @@ public class PadFormTests
         TwinWindows.OpenPad(null);
         CollectionAssert.AreEqual(new[] { "--pad", Path.Combine(dir, "other.md") }, started[0]);
         CollectionAssert.AreEqual(new[] { "--pad" }, started[1]);
+        // an empty new text gives its place to a file only when no pad has that
+        using var blank = new PadForm(null, new Settings { KeepFile = true }) { ShowInTaskbar = false, Opacity = 0 };
+        blank.Show(); Settle();
+        blank.OpenFile(Path.Combine(dir, "Plan.md"));
+        Assert.IsTrue(blank.Editor.Untitled);
+        File.WriteAllText(Path.Combine(dir, "other.md"), "two");
+        blank.OpenFile(Path.Combine(dir, "other.md"));
+        Until(() => blank.Editor.AllText == "two", "opened here");
+        Assert.AreEqual(2, started.Count);
     });
 
     private static T GetResult<T>(Task<T> task) { Wait(task); return task.Result; }

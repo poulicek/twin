@@ -105,8 +105,11 @@ internal sealed partial class PadForm : ThemedForm
         using var d = new OpenFileDialog { Title = "Open", Filter = $"Text and Markdown files|{types}|All files|*.*" };
         if (Folder is { } dir) d.InitialDirectory = dir;
         if (d.ShowDialog(this) != DialogResult.OK) return;
-        if (Blank) _ = Open(d.FileName); else Try(() => TwinWindows.OpenPad(d.FileName));
+        OpenFile(d.FileName);
     }
+
+    // An empty new text makes room for it.
+    internal void OpenFile(string path) => Try(() => TwinWindows.OpenPad(path, Blank ? at => _ = Open(at) : null));
 
     private string? Folder => _editor.FilePath is { Length: > 0 } path && !OnlinePath.Is(path) ? Path.GetDirectoryName(path) : null;
 

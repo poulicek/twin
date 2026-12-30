@@ -16,10 +16,11 @@ internal static class PadRegister
     {
         var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, "pad.ico");
         using var from = typeof(PadRegister).Assembly.GetManifestResourceStream("pad.ico")!;
-        if (File.Exists(file) && new FileInfo(file).Length == from.Length) return file;
+        var icon = new byte[from.Length];
+        from.ReadExactly(icon);
+        if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(icon)) return file;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        using var to = File.Create(file);
-        from.CopyTo(to);
+        File.WriteAllBytes(file, icon);
         return file;
     }
 

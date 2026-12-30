@@ -32,6 +32,7 @@ internal static class Program
             catch { }
         };
         _ = Task.Run(Updater.CleanUp);
+        if (start is { Pad: true, File: { } file } && TwinWindows.Ask(TwinWindows.Pad, file)) return;      // (a pad has it already)
         if (start.Pad) { Application.Run(PadForm.Launch(start.File)); return; }
         bool real = !args.Contains("--shot");      // a screenshot run leaves the temporary copies alone
         if (real)
