@@ -51,7 +51,7 @@ internal sealed partial class PaneView
 
     private void DrawBar(Graphics g, Palette p)
     {
-        if (!Covered) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
+        if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button

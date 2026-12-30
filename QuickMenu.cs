@@ -4,8 +4,8 @@ namespace Twin;
 internal enum QuickAct
 {
     Separator,
-    // a drive: Open, Open in File Explorer, Open in Terminal, Eject (a removable one), Properties
-    DriveOpen, DriveExplorer, DriveTerminal, DriveEject, DriveProperties,
+    // a drive: Search here (from a narrow address bar), Open, Open in File Explorer, Open in Terminal, Eject (a removable one), Properties
+    SearchHere, DriveOpen, DriveExplorer, DriveTerminal, DriveEject, DriveProperties,
     // items
     Open, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
@@ -24,8 +24,8 @@ internal enum MenuKind { None, Drive, Quick, Shell }
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
-// CanEject = the drive can be ejected (a USB stick or disk).
-internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false);
+// CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there.
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false);
 
 // Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
 // left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
@@ -72,6 +72,7 @@ internal static class QuickMenu
 
         if (c.Drive)      // a drive is not a file: nothing here may delete, move or pack it
         {
+            if (c.Search) { Row(QuickAct.SearchHere, Commands.Menu("Search here", Cmd.Search)); Line(); }
             Row(QuickAct.DriveOpen, "Open\tEnter");
             Row(QuickAct.DriveExplorer, Commands.Menu("Open in File Explorer", Cmd.OpenWith));
             Row(QuickAct.DriveTerminal, "Open in Terminal");
