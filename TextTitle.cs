@@ -41,9 +41,9 @@ internal static class TextTitle
     // The variables of renaming in a typed title, filled in for the file `name` in `folder`. An untouched title is text: a name may contain "[D]".
     public static string Expand(string typed, string name, string folder, DateTime now)
     {
-        var (title, ending) = Cut(name);
-        if (typed == title || !RenameMask.HasVars(typed)) return typed;
-        var e = new Entry { Name = name, Stem = title, Ext = ending.TrimStart('.'), Time = now };
+        var e = new Entry { Time = now };
+        e.Rename(name);
+        if (typed == e.Stem || !RenameMask.HasVars(typed)) return typed;
         return RenameMask.Expand(typed, e, folder, 0, now);
     }
 

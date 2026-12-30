@@ -75,14 +75,10 @@ internal static class MarkdownTags
     // The tags of the paragraph the one at `start` is in, that one too.
     private static IEnumerable<string> Used(IReadOnlyList<MdLine> lines, int start)
     {
-        int n = MarkdownStyle.LineAt(lines, start), first = n, last = n;
+        int n = MarkdownStyle.LineAt(lines, start);
+        var (first, last) = MarkdownLayout.Paragraph(lines, n) ?? (n, n);
         var l = lines[n];
         var (from, to) = l.InTable ? Cell(l, start - l.Start) : (0, int.MaxValue);      // (a paragraph is more than its line)
-        if (!l.InTable && l.OfItem)
-        {
-            while (first > 0 && lines[first].Block == MdBlock.Continuation) first--;
-            while (last + 1 < lines.Count && lines[last + 1].Block == MdBlock.Continuation) last++;
-        }
         // (read without the word under the cursor: a lone "#" or one half typed keeps the tags before it from counting)
         int a = start - l.Start, b = a;
         while (b < l.Text.Length && !char.IsWhiteSpace(l.Text[b])) b++;

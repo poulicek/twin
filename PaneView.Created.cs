@@ -62,7 +62,7 @@ internal sealed partial class PaneView
         catch (Exception ex) { if (!src.IsDisposed) src.ShowMessage("Date not changed: " + ex.Message); return; }
         if (IsDisposed || src.IsDisposed) return;
         foreach (var e in src._items.Where(e => !e.IsUp && src.PathOf(e) == path)) (e.Created, e.Time) = (made, now);      // (the list may have been read again)
-        if (src._list.Sections) src._list.Sort();
+        if (src._list.Sections || src.SortKey == ColumnSet.SortKey(Col.Date)) { src._list.Sort(); src._view.Keep(); }
         src.Invalidate(); Invalidate();
     }
 }

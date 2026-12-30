@@ -3,7 +3,7 @@ namespace Twin;
 internal readonly record struct MdLink(int From, int To, bool Child);      // two lines of a list; Child: To is the first item under From, else the next of its level
 
 // Which items of a list are joined by a line: each with the next one of its level, and the first one under an item with that item. Whatever ends the list
-// (a text, a heading, code) ends the lines, and bullets and numbers of one level apart by an empty line are two lists. Pure; TextEditor draws them (TextEditor.Look). Tests: tests/MarkdownLinksTests.cs.
+// (a text, a heading, code) ends the lines, and bullets and numbers of one level apart by an empty line are two lists. Pure; TextEditor draws them (TextEditor.Lines). Tests: tests/MarkdownLinksTests.cs.
 internal static class MarkdownLinks
 {
     public static List<MdLink> Of(List<MdLine> lines)

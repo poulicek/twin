@@ -14,6 +14,7 @@ internal sealed class TextDraft(IPlace place, string dir) : ITextStore
     private volatile object? _day, _dayMade;                                   // (boxed: read by the thread that saves)
     public DateTime? Day { get => (DateTime?)_day; set => _day = value; }      // the date of creation picked for the file; null = the day it is made
     public string? Path => _path;           // null = no file yet
+    public string Name => _path is { } made ? OnlinePath.Leaf(made) : TextTitle.Draft(Title, _ => false);      // of the file, or as its title wants it
     public event Action<string>? Made;      // (on the thread that saves)
 
     public bool ReadOnly => false;

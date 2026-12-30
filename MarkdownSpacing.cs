@@ -50,9 +50,7 @@ internal static class MarkdownSpacing
         for (int i = 0; i < lines.Count; i++)
         {
             if (!lines[i].IsItem || hidden(i)) continue;
-            int end = MarkdownFolds.End(lines, i), child = i + 1;
-            while (child <= end && !lines[child].IsItem) child++;
-            if (child <= end && !hidden(child) && !lines[child - 1].InTable && rooms[child - 1] == 0) rooms[child - 1] = Part;
+            if (MarkdownFolds.Child(lines, i) is var child and > 0 && !hidden(child) && !lines[child - 1].InTable && rooms[child - 1] == 0) rooms[child - 1] = Part;
         }
         return rooms;
     }

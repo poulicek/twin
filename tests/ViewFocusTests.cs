@@ -329,9 +329,11 @@ public class ViewFocusTests
         box.Text = "needle"; Until(() => string.Join(",", l.Items.Select(x => x.Name)) == "needle.txt,x.txt", "found by name, and by its text");
         int across = box.Width;
         l.Focus(); Settle(); Assert.IsTrue(box.Visible); Assert.AreEqual(across, box.Width, "the view button stays away while the list has the keys");
-        var exit = (Rectangle)typeof(PaneView).GetField("_rExit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(l)!;
+        Rectangle Exit() => (Rectangle)typeof(PaneView).GetField("_rExit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(l)!;
+        var exit = Exit();
         Assert.IsTrue(exit.Left >= box.Right);
         l.DebugClick(exit.X + exit.Width / 2, exit.Y + exit.Height / 2);
+        Assert.IsTrue(Exit().IsEmpty, "the row is laid out anew at once, not when the folder has been read");
         Until(() => !l.InResults && l.Items.Any(x => x.Name == "a.txt"), "the folder again");
         Assert.IsFalse(box.Visible); Assert.IsTrue(l.OffersSearch);
     });

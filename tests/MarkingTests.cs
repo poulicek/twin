@@ -56,7 +56,9 @@ public class MarkingTests
         Assert.AreEqual("..,a.jpg,b.txt,c.mp4,docs", string.Join(",", l.All.Select(e => e.Name).Order(StringComparer.Ordinal)));
         l.Renew(new() { Up(), F("a.jpg"), F("new.png"), F("b.txt") });      // read again while the tiles are shown
         Assert.AreEqual("a.jpg*,new.png", Shown());
-        l.Pictures = false; Assert.AreEqual("..,a.jpg*,b.txt,new.png", Shown());
+        l.Arrive(x => { x.Add(F("d.txt")); x.Add(F("0.jpg")); });      // hits of a search
+        Assert.AreEqual("0.jpg,a.jpg*,new.png", Shown());
+        l.Pictures = false; Assert.AreEqual("..,0.jpg,a.jpg*,b.txt,d.txt,new.png", Shown());
     }
 
     [TestMethod] public void Files_are_inverted_and_a_rubber_band_adds_to_what_was_marked_before()

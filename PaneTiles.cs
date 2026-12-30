@@ -106,14 +106,13 @@ internal sealed partial class PaneView
         Relayout(); Grid.Center(_cursor); Invalidate();
     }
 
-    // Back to the list: the whole listing at once, then read again.
+    // Back to the list: the whole listing at once, then a folder is read again.
     public void LeaveTiles()
     {
         if (!_tiles) return;
         CancelEdit(false); _list.Pictures = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
-        if (InResults) { StartSearch(true); Relayout(); Invalidate(); return; }      // (the hits that are not pictures come with the search again)
         _view.Keep(); Relayout(); Invalidate();
-        _nav.Refresh();
+        if (!InResults) _nav.Refresh();
     }
 
     // The listing of a place that is read again: in tiles the known shapes are filled in at once, so the tiles do not jump.

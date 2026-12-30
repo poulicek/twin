@@ -48,11 +48,14 @@ internal sealed partial class PaneView
         if (!_retitling && _text.Retitle())
         {
             _title.Input.PlaceholderText = _text.Untitled(_text.Titled) ? TextTitle.Of(TextTitle.New) : "";
-            _title.Text = _text.Untitled(_text.Titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_text.Titled));
+            _title.Text = GivenTitle;
         }
         PlaceTitle();
         if (!_title.Visible) { _title.Visible = true; _title.BringToFront(); }
     }
+
+    // The title as the file has it; a new text has none.
+    private string GivenTitle => _text.Untitled(_text.Titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_text.Titled));
 
     // What the title comes to: the variables filled in for the file it names.
     private string TitleWords()
@@ -67,8 +70,8 @@ internal sealed partial class PaneView
         if (_title == null || _text.Titled.Length == 0) return;
         var src = _of ?? this;
         var path = _text.Titled; var name = OnlinePath.Leaf(path);
-        int dot = name.LastIndexOf('.');
-        var e = new Entry { Name = name, Stem = TextTitle.Of(name), Ext = dot > 0 ? name[(dot + 1)..] : "", Time = DateTime.Now };
+        var e = new Entry { Time = DateTime.Now };
+        e.Rename(name);
         var (folders, files) = src.Patterns?.Invoke() ?? (new List<string>(), new List<string>());
         var folder = path[..^name.Length].TrimEnd('\\', '/');
         _titleField!.Start(EditSession.TitleItem(new(new[] { e }, _ => folder, _ => path, () => null, folders, files), _title.Text));
@@ -137,7 +140,7 @@ internal sealed partial class PaneView
             case Keys.Up when _of is { } src && ViewSession.UpLeavesDraft(src.Current is { IsAdd: true }, _text.Untitled(_text.Titled), _title!.Text.Length == 0):
                 src.LeaveView(); src.HandleKey(Keys.Up); return true;
             case Keys.Up when walks: Offer(EditSession.EditKey.Up); return true;
-            case Keys.Escape: _title!.Text = _text.Untitled(_text.Titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_text.Titled)); ToText(); return true;
+            case Keys.Escape: _title!.Text = GivenTitle; ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;
             case Keys.Control | Keys.F2: Then(() => _of?.EditLarge()); return true;
             default: return false;

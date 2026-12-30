@@ -117,7 +117,7 @@ internal sealed partial class PaneView
         if (!_search) return;
         bool had = InResults;
         LeaveResults(); HideSuggest();
-        _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = ""; CloseBox();
+        _search = false; _fromAddr = false; _sbox.Visible = false; _sbox.Text = ""; _boxOpen = false; Relayout();
         _sDebounce.Stop();      // (an emptied box asks for a search, too)
         if (restore && had) BackToFolder();
         if (restore) Focus();
@@ -186,8 +186,7 @@ internal sealed partial class PaneView
         if (_results is not { } s) { _sPump.Stop(); return; }
         if (_edit.Visible) return;      // a name is being edited: the rows stay where they are until it is done
         int Count() => _again?.Count ?? _list.All.Count(); int had = Count();
-        void Take(List<Entry> l) { s.Take(l); if (_tiles) l.RemoveAll(x => !Media.Is(x)); }      // (tiles show only pictures and videos)
-        if (_again is { } later) Take(later); else _list.Arrive(Take);
+        if (_again is { } later) s.Take(later); else _list.Arrive(s.Take);
         if (s.Running) { if (Count() != had || s.Query.Content) Invalidate(); return; }
         _sPump.Stop();
         if (s.Error != null) ShowMessage(s.Error);

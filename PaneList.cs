@@ -63,12 +63,12 @@ internal sealed class PaneList
         if (Items.Count != had) Changed?.Invoke();
     }
 
-    // More hits of a search have come. In Notes they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
+    // More hits of a search have come. In Notes and in tiles they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
     public void Arrive(Action<List<Entry>> take)
     {
         int had = Items.Count; bool top = _cursor == 0;
         Keep(take);
-        if (!_sections || Items.Count == had) return;
+        if (!_sections && !_pictures || Items.Count == had) return;
         Sort();
         if (top) _cursor = 0;
     }

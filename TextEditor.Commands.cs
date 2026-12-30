@@ -54,7 +54,7 @@ internal sealed partial class TextEditor
         try
         {
             // (a new text without a file is asked about under the name its title gives it)
-            var path = _draft is { Path: null } named ? OnlinePath.Join(named.Dir, TextTitle.Draft(named.Title, _ => false)) : _path;
+            var path = _draft is { Path: null } named ? OnlinePath.Join(named.Dir, named.Name) : _path;
             var asked = path;
             var to = await Task.Run(() => TextConvert.Target(asked));
             if (doc != _doc || AskConvert(FindForm(), TextSaves.Name(path), TextSaves.Name(to)) is not { } overwrite || doc != _doc) return;
