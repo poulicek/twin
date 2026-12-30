@@ -37,8 +37,7 @@ internal sealed partial class TextEditor
         _pluses.HideFrom(_plusAt.Count);
     }
 
-    // (not beside the button of the cursor's item: an empty one gets its words first)
-    private bool Plused => Edits && !_view.Filtered && InStep && !MarkDue();
+    private bool Plused => Edits && !_view.Filtered && InStep;
 
     private Rectangle PlusPlace(MarkdownSpacing.Plus plus)
     {

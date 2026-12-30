@@ -38,8 +38,11 @@ public partial class TextEditorTests
         Settle();
         Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
         Assert.IsNotNull(Button());
-        Assert.AreEqual(0, editor.Pluses.Count, "none beside the button of the empty item");
-        Assert.IsFalse(box.Controls.Cast<Control>().Any(c => c.GetType().Name == "PlusMark" && c.Visible));
+        Assert.AreEqual(1, editor.Pluses.Count, "none where the list ends with an empty item; the other list keeps its own");
+        int empty = box.SelectionStart;
+        box.Select(0, 0); Settle();
+        Assert.AreEqual(1, editor.Pluses.Count, "wherever the cursor is");
+        box.Select(empty, 0); Settle();
         int below = At(box, "text").Y;
         Type(box, 'x');
         Assert.IsNull(Button());
@@ -111,13 +114,8 @@ public partial class TextEditorTests
     // the frame, the dot and the plus round one middle: each button reads the same from either side
     [TestMethod] public void The_buttons_of_a_mark_and_of_a_plus_are_centred() => InWindow((editor, box) =>
     {
-        // (never both at once)
-        List<Control> Now() => editor.Controls.Cast<Control>().Concat(box.Controls.Cast<Control>()).Where(c => c.Visible && c.GetType().Name is "EmojiButton" or "PlusMark").ToList();
-        editor.BeginEdit(); box.Select(box.TextLength, 0); Settle();
-        var buttons = Now().FindAll(c => c.Visible);
-        box.Select(2, 0); Settle();
-        buttons.AddRange(Now().FindAll(c => c.Visible));
-        Assert.AreEqual("EmojiButton", buttons[^1].GetType().Name);
+        editor.BeginEdit(); box.Select(2, 0); Settle();
+        var buttons = editor.Controls.Cast<Control>().Concat(box.Controls.Cast<Control>()).Where(c => c.Visible && c.GetType().Name is "EmojiButton" or "PlusMark").ToList();
         Assert.IsTrue(buttons.Any(b => b.GetType().Name == "EmojiButton") && buttons.Any(b => b.GetType().Name == "PlusMark"), string.Join(",", buttons.Select(b => b.GetType().Name)));
         Assert.AreEqual(1, buttons.Select(b => b.Size).Distinct().Count());
         foreach (var button in buttons)

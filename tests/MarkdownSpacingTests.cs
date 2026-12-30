@@ -70,6 +70,21 @@ public class MarkdownSpacingTests
         CollectionAssert.AreEqual(new[] { 0, 0 }, MarkdownSpacing.Rooms(lines, _ => false, _ => false, editing: false));
     }
 
+    [TestMethod]
+    [DataRow("- a\n- \ntext", "")]
+    [DataRow("- a\n- ✅ \ntext", "")]
+    [DataRow("1. a\n2. ", "")]
+    [DataRow("- a\n- [ ] ", "")]
+    [DataRow("- a\n  - \n- b", "2")]              // only the sub-list ends with one
+    [DataRow("- a\n  - b\n- ", "1")]              // only the list does
+    [DataRow("- \n- b", "1")]                     // an empty item elsewhere
+    [DataRow("- a\n- \n  more\ntext", "1")]       // words in its further line
+    public void A_list_that_ends_with_an_empty_item_has_no_plus_but_keeps_the_room(string text, string items)
+    {
+        Assert.AreEqual(items, string.Join(" ", MarkdownSpacing.Adds(MarkdownStyle.Of(text), _ => false).Select(p => p.Item)));
+        if (items.Length == 0) Assert.AreEqual(End, MarkdownSpacing.Rooms(MarkdownStyle.Of(text), _ => false, _ => false, editing: true)[1]);
+    }
+
     [TestMethod] public void Folded_lines_give_their_room_to_the_item_seen()
     {
         Assert.AreEqual("3", Below("- a\n  - b\n  - c\n- d\ntext", foldedFrom: 1, foldedTo: 2), "a folded item is one with nothing under it");

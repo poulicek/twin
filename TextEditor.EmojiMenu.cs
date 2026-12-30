@@ -19,9 +19,8 @@ internal sealed partial class TextEditor
 
     private void UpdateEmojiButton()
     {
-        // (its button and a "+" are never seen together; not while the box is worked on: this comes again after it)
-        if (MarkDue() != _markDue && !_styling && !_making && InStep) { _markDue = !_markDue; PlaceList(); PlacePluses(); }
-        if (Marker() is not var (at, mark, number) || !_markDue) { _marker?.Hide(); return; }
+        // (an item with words keeps its mark as it is until it is clicked: by the cursor alone no button comes)
+        if (Marker() is not var (at, mark, number) || _box.SelectionStart != _markClicked && !EmojiMarks.Empty(_lines, _box.SelectionStart)) { _marker?.Hide(); return; }
         if (_marker == null) { Controls.Add(_marker = new EmojiButton { Visible = false }); _marker.Click += (_, _) => ShowEmojiMenu(); _marker.MouseLeave += (_, _) => Hover(); DragByButton(_marker); }
         if (_marker.Mark != mark || _marker.Number != number) { (_marker.Mark, _marker.Number) = (mark, number); _marker.Invalidate(); }
         if (_marker.Bounds != at) { _marker.Bounds = at; _marker.Invalidate(); }
@@ -30,17 +29,10 @@ internal sealed partial class TextEditor
         _marker.BringToFront();
     }
 
-    private bool _markDue;      // as the "+" were last placed
-
-    // Is the button to be seen, but for a mouse button being down? (An item with words keeps its mark as it is until it is clicked: by the cursor alone no button comes.)
-    private bool MarkDue() => MarkPlace() != null && (_box.SelectionStart == _markClicked || EmojiMarks.Empty(_lines, _box.SelectionStart));
-
     // Over the item's mark, showing it. Null: no button.
-    private (Rectangle At, string? Mark, bool Number)? Marker() => _styling || _making || Box.Held ? null : MarkPlace();
-
-    private (Rectangle At, string? Mark, bool Number)? MarkPlace()
+    private (Rectangle At, string? Mark, bool Number)? Marker()
     {
-        if (!Writable || Finding || !_box.Focused || _box.SelectionLength > 0 || _drag != null) return null;
+        if (!Writable || Finding || _styling || _making || !_box.Focused || _box.SelectionLength > 0 || Box.Held || _drag != null) return null;
         if (_linesOf != _seen || EmojiMarks.At(_lines, _box.SelectionStart) is not { } item) return null;
         var at = OverMark(item.Words, item.Number);
         if (at.Top < _box.Top || at.Bottom > _box.Top + _box.ClientSize.Height) return null;
