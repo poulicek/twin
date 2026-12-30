@@ -220,13 +220,13 @@ internal sealed partial class PaneView
         g.SetClip(Rectangle.Intersect(area, clip), CombineMode.Intersect);
         if (Tiles) { _previewRect = Rectangle.Empty; DrawTiles(g, p, clip); g.Restore(st); return; }
         bool on = Active && !InBox;
-        var map = _list.Rows;
+        var map = _list.Rows; string pinned = Pinned;
         for (int r = 0; r < VisRows; r++)
         {
             if (_top + r >= map.Count) break;
             int i = map.ItemAt(_top + r), y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
-            if (i < 0 && map.HeadingAt(_top + r) is { Length: > 0 } month)
+            if ((r == 0 && pinned.Length > 0 ? pinned : i < 0 ? map.HeadingAt(_top + r) : "") is { Length: > 0 } month)
             {
                 TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 continue;

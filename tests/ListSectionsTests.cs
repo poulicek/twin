@@ -102,7 +102,22 @@ public class ListSectionsTests
         int cursor = 9; var v = new Viewport(() => 20, () => 5, () => cursor, () => cursor == 4 ? 1 : 0);
         v.Follow(); cursor = 4; v.Follow();
         Assert.AreEqual(3, v.Top);
-        v.ScrollTo(4); v.Follow(); Assert.AreEqual(4, v.Top, "a row that is seen stays where it is");
+        v.ScrollTo(2); v.Follow(); Assert.AreEqual(2, v.Top, "a row that is seen stays where it is");
+        v.ScrollTo(4); v.Keep(); Assert.AreEqual(4, v.Top, "scrolled under the month: a refresh leaves the view alone");
+        v.Follow(); Assert.AreEqual(3, v.Top, "under the month it is not seen");
+    }
+
+    [TestMethod] public void The_month_of_the_first_row_stays_on_top_when_its_own_row_is_out_of_sight()
+    {
+        var l = new PaneList { Sections = true, Adds = true };
+        Entry M(string name, int month, int day) { var e = E(name); e.Created = new DateTime(2026, month, day); return e; }
+        l.Show(new() { E("dir", true), M("a.txt", 11, 1), M("b.txt", 11, 2), M("c.txt", 12, 1) }, null);
+        var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, today);
+        string nov = CreatedDate.Month(new DateTime(2026, 11, 1), today), dec = CreatedDate.Month(today, today);
+        // dir, November, a, b, December, c, empty, the offer
+        CollectionAssert.AreEqual(new[] { "", "", nov, nov, "", dec, "", "" }, Enumerable.Range(0, map.Count).Select(map.PinnedAt).ToArray());
+        CollectionAssert.AreEqual(new[] { 0, 1, 1, 1, 1 }, Enumerable.Range(0, l.Items.Count).Select(map.Above).ToArray());
+        Assert.AreEqual("", new RowMap(l.Items, null).PinnedAt(3));
     }
 
     [TestMethod] public void Outside_Notes_or_with_folders_only_rows_are_items()

@@ -149,7 +149,7 @@ internal sealed partial class PaneView : Control
     public PaneView()
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
-        _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor), () => _list.Rows is var map && map.RowOf(_cursor) is > 0 and var row && map.ItemAt(row - 1) < 0 ? 1 : 0);
+        _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor), () => _list.Rows.Above(_cursor));
         _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
@@ -250,6 +250,7 @@ internal sealed partial class PaneView : Control
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
+    private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row
     private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
     // Notes opened or closed: the list goes into its sections or out of them.
     private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }

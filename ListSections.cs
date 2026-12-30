@@ -57,6 +57,17 @@ internal sealed class RowMap
         return "";
     }
 
+    // The month whose name is above `top`, the first row on the screen, out of sight: the name takes the place of that row ("" = none is hidden).
+    public string PinnedAt(int top)
+    {
+        if (_gaps == null || ItemAt(top) < 0) return "";
+        for (int n = _gaps.Count - 1; n >= 0; n--) if (_gaps[n] + n < top) return _names[n];
+        return "";
+    }
+
+    // How many rows over an item's are to be seen with it: its month (or the empty row of the offer).
+    public int Above(int item) => RowOf(item) is > 0 and var row && (ItemAt(row - 1) < 0 || PinnedAt(row).Length > 0) ? 1 : 0;
+
     // The item a page (`by` rows) away; at least one further, and maybe past the ends.
     public int Paged(int item, int by)
     {

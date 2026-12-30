@@ -4,7 +4,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
+    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
     private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, Crumb, Header, Scrollbar, Props }
@@ -221,22 +221,25 @@ internal sealed partial class PaneView
         _bandKept = keep ? _items.Where(x => x.Sel).Select(PaneList.Key).ToHashSet() : new();
         _bandKeep = keep; _bandMoved = false;
         _band = true; Capture = true;
-        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = e.Y - RowsTop + BandOffset;
+        _bandX0 = _bandX1 = e.X; _bandY0 = _bandY1 = BandY(e.Y);
         Invalidate();
     }
+
+    // (the row under a pinned month is not seen, so the rectangle never reaches it)
+    private int BandY(int y) => (Pinned.Length > 0 ? Math.Max(y - RowsTop, _rowH) : y - RowsTop) + BandOffset;
 
     private void UpdateBand(Point p)
     {
         if (!_bandMoved)
         {
             var ds = SystemInformation.DragSize;
-            if (Math.Abs(p.X - _bandX0) < ds.Width && Math.Abs(p.Y - RowsTop + BandOffset - _bandY0) < ds.Height) return;      // (still a click)
+            if (Math.Abs(p.X - _bandX0) < ds.Width && Math.Abs(BandY(p.Y) - _bandY0) < ds.Height) return;      // (still a click)
             _bandMoved = true;
             if (!_bandKeep) _list.Unmark();
         }
         if (Tiles) { TileBand(p); return; }
         if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
-        _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, p.Y - RowsTop + _top * _rowH);
+        _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, BandY(p.Y));
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
         var map = _list.Rows;
         _list.MarkBand(_bandKept, i => map.RowOf(i) is var row && row >= a && row <= b);
