@@ -241,6 +241,13 @@ public class MarkdownEditTests
         Assert.AreEqual("- a|b", Del("- a|\n  b"));
         Assert.AreEqual("- |b", Del("|\n- b"));
         Assert.AreEqual("a|\nb", Del("a|\nb"));
+        // an emoji in place of the bullet goes with it; one that is a word stays
+        Assert.AreEqual("- a|b\n- c", Del("- a|\n- ✅ b\n- c"));
+        Assert.AreEqual("- ✅ a|b", Del("- ✅ a|\n  - ❌ b"));
+        Assert.AreEqual("- a|", Del("- a|\n- ✅ "));
+        Assert.AreEqual("x|**b**", Del("x|\n- **✅ b**"));
+        Assert.AreEqual("- a|b ✅", Del("- a|\n- b ✅"));
+        Assert.AreEqual("1. a|✅ b", Del("1. a|\n2. ✅ b"));
         Assert.AreEqual("|a", Done("- a|", MdCmd.Outdent));      // out of the list
     }
 

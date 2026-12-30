@@ -570,7 +570,7 @@ internal static class MarkdownEdit
         return m.Groups[1].Length > 0 && Level(text, caret, 0, deeper: false) is { } back ? back : Plain(text, caret);
     }
 
-    // Delete at the end of a line before a list line: its words come up, not its indent and bullet. Null: an ordinary Delete.
+    // Delete at the end of a line before a list line: its words come up, not its indent and bullet, nor the emoji that stood for the bullet. Null: an ordinary Delete.
     public static MdChange? Delete(string text, int caret)
     {
         var lines = text.Split('\n');
@@ -580,7 +580,10 @@ internal static class MarkdownEdit
         if (!m.Success && !(Owner(lines, i + 1) >= 0 && Indent(lines[i + 1]) >= 2)) return null;
         // an empty line goes as a whole: the list line keeps its bullet
         if (lines[i].Trim().Length == 0) return Change(text, text[..line] + text[(caret + 1)..], line + (m.Success ? m.Length : Indent(lines[i + 1])), 0);
-        var all = text[..caret] + text[(caret + 1 + (m.Success ? m.Length : Indent(lines[i + 1])))..];
+        int begin = m.Success ? m.Length : Indent(lines[i + 1]);
+        var words = lines[i + 1][begin..];
+        if (MarkdownStyle.Of(text)[i + 1].Sign is { } sign) words = words.Remove(sign.Start - begin, sign.End - sign.Start);
+        var all = text[..caret] + words + text[(caret + 1 + lines[i + 1].Length)..];
         return Change(text, Renumbered(all, caret), caret, 0);
     }
 }
