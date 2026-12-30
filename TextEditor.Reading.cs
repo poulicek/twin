@@ -11,6 +11,7 @@ internal sealed partial class TextEditor
     public event Action? EditLargeAsked;      // Ctrl+F2: the host gives the text more room and edits it, or takes both back
     public event Action? EditingEnded;        // in whatever way
 
+    public bool AlwaysEdits { get; init; }      // the host has no reading: what can be edited is edited
     public bool Edits => _edits && CanEdit;
     public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
     public bool Typing => ContainsFocus && (_edits && !_box.ReadOnly || Finding);      // the keys are text
@@ -54,7 +55,7 @@ internal sealed partial class TextEditor
     // Back to reading; what was typed is saved and accepted: nothing is marked and nothing left to discard.
     public void EndEditing()
     {
-        if (!_edits || Locked) return;
+        if (!_edits || Locked || AlwaysEdits) return;
         _box.Focus();      // (first: the replacing row goes)
         _edits = false;
         if (!_loading) Lock();

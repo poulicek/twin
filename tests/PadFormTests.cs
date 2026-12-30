@@ -73,6 +73,64 @@ public class PadFormTests
         Assert.IsTrue(pad.IsDisposed);
     });
 
+    [TestMethod] public void It_is_always_edited() => InPad("one", (pad, _, _) =>
+    {
+        foreach (var key in new[] { Keys.F2, Keys.Escape, Keys.Control | Keys.F2 }) { pad.Editor.TakesKey(key); Settle(); Assert.IsTrue(pad.Editor.Edits && !pad.Editor.Input.ReadOnly, key.ToString()); }
+        Type(pad, "two "); Wait(pad.Editor.Save());
+        Assert.IsTrue(pad.Editor.CanDiscard);
+        pad.Editor.Discard(); Settle();
+        Assert.IsTrue(pad.Editor.Edits && !pad.Editor.CanDiscard);
+        Assert.AreEqual("one", pad.Editor.AllText);
+    });
+
+    [TestMethod] public void The_foot_says_how_long_the_text_is_saved_or_not() => InPad("one\ntwo\n", (pad, _, _) =>
+    {
+        Assert.AreEqual("2 lines  ·  6 characters", pad.Editor.StatusLine);
+        Type(pad, "x");
+        Assert.AreEqual("Not saved yet  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
+        Wait(pad.Editor.Save());
+        Assert.AreEqual("Saved  ·  2 lines  ·  7 characters", pad.Editor.StatusLine);
+    });
+
+    [TestMethod] public void Changes_are_marked_only_once_a_new_text_is_opened_again() => InPad(null, (pad, dir, _) =>
+    {
+        var file = Path.Combine(dir, "new.md");
+        pad.AskWhere = _ => file;
+        Type(pad, "one"); Assert.IsTrue(GetResult(pad.SaveAs()));
+        Type(pad, " two"); Wait(pad.Editor.Save());
+        Assert.AreEqual((0, false), (pad.Editor.ChangeMarks().Count, pad.Editor.CanDiscard), "made here");
+        Wait(pad.Open(Path.Combine(dir, "none.md"))); Wait(pad.Open(file));
+        Type(pad, "x");
+        Assert.AreEqual((1, true), (pad.Editor.ChangeMarks().Count, pad.Editor.CanDiscard), "opened again");
+        Wait(pad.Editor.Save());
+    });
+
+    [TestMethod] public void The_day_it_was_made_can_be_changed_also_before_there_is_a_file()
+    {
+        var day = new DateTime(2020, 2, 3);
+        InPad("one", (pad, dir, _) =>
+        {
+            var file = Path.Combine(dir, "Plan.md");
+            var was = File.GetCreationTime(file);
+            Type(pad, "two ");
+            Wait(pad.SetDay(day));
+            Assert.AreEqual(day + was.TimeOfDay, File.GetCreationTime(file));
+            Assert.AreEqual(day, pad.DayShown!.Value.Date);
+            Type(pad, "x"); Wait(pad.Editor.Save());
+            Assert.AreEqual("two xone", File.ReadAllText(file));
+            Assert.AreEqual(day, File.GetCreationTime(file).Date, "saving keeps it");
+        });
+        InPad(null, (pad, dir, _) =>
+        {
+            Assert.AreEqual(DateTime.Today, pad.DayShown!.Value.Date);
+            Wait(pad.SetDay(day));
+            pad.AskWhere = _ => Path.Combine(dir, "n.txt");
+            Type(pad, "x"); Assert.IsTrue(GetResult(pad.SaveAs()));
+            Assert.AreEqual(day, File.GetCreationTime(Path.Combine(dir, "n.txt")).Date);
+            Assert.AreEqual(day, pad.DayShown!.Value.Date);
+        });
+    }
+
     [TestMethod] public void Closing_asks_about_a_new_text_but_not_about_an_empty_one()
     {
         InPad(null, (pad, dir, _) =>

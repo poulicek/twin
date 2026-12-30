@@ -27,7 +27,7 @@ internal sealed partial class TextEditor
         Tell(Finish());
         _load++; Untitled = true; _loading = false;
         ForgetThumbs();
-        _view = new();
+        _view = new(); _new = true;
         AtOnce(() => { Fill(""); _doc = TextDocument.Open(new Nowhere()).Doc; _edits = true; Lock(); Restyle(true); }, 0);
         UpdateTags();
         ModeChanged();
@@ -46,8 +46,7 @@ internal sealed partial class TextEditor
             if (!Untitled) await Saves.After(_path);
             await Saves.Run(path, doc, () => doc.SaveTo(bytes => TextStores.Put(path, bytes)));
             if (doc != _doc) return true;
-            (Untitled, _path) = (false, path);
-            ChangesFromHere();
+            (Untitled, _path, _new) = (false, path, true);
             ForgetThumbs();
             Say("Saved");
             return true;

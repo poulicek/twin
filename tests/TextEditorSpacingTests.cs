@@ -36,9 +36,18 @@ public partial class TextEditorTests
         Assert.AreEqual("1. one\n2. two\n3. \ntext\n- end", box.Text);
         Assert.AreEqual(box.Text.IndexOf("3. ", StringComparison.Ordinal) + 3, box.SelectionStart);
         Settle();
+        Control? Button() => editor.Controls.Cast<Control>().FirstOrDefault(c => c.GetType().Name == "EmojiButton" && c.Visible);
+        Assert.IsNotNull(Button());
+        Assert.AreEqual(0, editor.Pluses.Count, "none beside the button of the empty item");
+        Assert.IsFalse(box.Controls.Cast<Control>().Any(c => c.GetType().Name == "PlusMark" && c.Visible));
+        int below = At(box, "text").Y;
+        Type(box, 'x');
+        Assert.IsNull(Button());
+        Assert.AreEqual(2, editor.Pluses.Count, "back with its first letter");
+        Assert.AreEqual(below, At(box, "text").Y, "and nothing moves");
         last = editor.Pluses[1].At;
         UiThread.Click(box, new(last.X + last.Width / 2, last.Y + last.Height / 2));
-        Assert.AreEqual("1. one\n2. two\n3. \ntext\n- end\n- ", box.Text);
+        Assert.AreEqual("1. one\n2. two\n3. x\ntext\n- end\n- ", box.Text);
         Assert.AreEqual(box.TextLength, box.SelectionStart);
         editor.EndEditing();
         Settle();
@@ -102,8 +111,13 @@ public partial class TextEditorTests
     // the frame, the dot and the plus round one middle: each button reads the same from either side
     [TestMethod] public void The_buttons_of_a_mark_and_of_a_plus_are_centred() => InWindow((editor, box) =>
     {
-        editor.BeginEdit(); box.Select(2, 0); Settle();
-        var buttons = editor.Controls.Cast<Control>().Concat(box.Controls.Cast<Control>()).Where(c => c.Visible && c.GetType().Name is "EmojiButton" or "PlusMark").ToList();
+        // (never both at once)
+        List<Control> Now() => editor.Controls.Cast<Control>().Concat(box.Controls.Cast<Control>()).Where(c => c.Visible && c.GetType().Name is "EmojiButton" or "PlusMark").ToList();
+        editor.BeginEdit(); box.Select(box.TextLength, 0); Settle();
+        var buttons = Now().FindAll(c => c.Visible);
+        box.Select(2, 0); Settle();
+        buttons.AddRange(Now().FindAll(c => c.Visible));
+        Assert.AreEqual("EmojiButton", buttons[^1].GetType().Name);
         Assert.IsTrue(buttons.Any(b => b.GetType().Name == "EmojiButton") && buttons.Any(b => b.GetType().Name == "PlusMark"), string.Join(",", buttons.Select(b => b.GetType().Name)));
         Assert.AreEqual(1, buttons.Select(b => b.Size).Distinct().Count());
         foreach (var button in buttons)

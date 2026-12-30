@@ -1,14 +1,13 @@
 namespace Twin;
 
 // Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start.
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
     private readonly Settings _s;
-    private readonly TextEditor _editor = new();
+    private readonly TextEditor _editor = new() { AlwaysEdits = true };
     private readonly string? _first;
-    private DateTime? _made;      // the day the file was made
     private bool _busy;           // popping in, or closing
 
     internal TextEditor Editor => _editor;
@@ -32,12 +31,11 @@ internal sealed partial class PadForm : ThemedForm
         BackColor = Theme.P.Back;
         KeepPlace();
 
-        _editor.MadeOn = () => _made;
+        _editor.MadeOn = () => DayShown;
         _editor.StatusChanged += Refit;
         _editor.Converted += (_, _) => Named();
         _editor.SaveAsked += () => _ = Save();
         _editor.PopAsked += () => _ = PopIn();
-        _editor.EditLargeAsked += SwitchEditing;
         _editor.LinkOpened += OpenLink;
         _editor.Lost += problem => DarkDialog.Info(this, "Twinpad", problem);
         _editor.NotSeenYet();
@@ -79,7 +77,7 @@ internal sealed partial class PadForm : ThemedForm
     // To be edited at once.
     internal async Task Open(string path, Task<TextEditor.Contents>? ahead = null)
     {
-        var opening = _editor.Open(path, edit: true, ahead);
+        var opening = _editor.Open(path, ahead);
         if (_open) _editor.BeginEdit();      // (else it takes the keys when the window shows)
         Named();
         await opening;
@@ -90,8 +88,7 @@ internal sealed partial class PadForm : ThemedForm
     private void Named()
     {
         var path = _editor.FilePath;
-        _made = null;
-        if (path.Length > 0 && !OnlinePath.Is(path)) try { if (File.Exists(path)) _made = File.GetCreationTime(path); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        ReadMade(path);
         Text = TestBuild.Title(Called, TestBuild.Name, "Twinpad");
         Refit();
     }
@@ -140,14 +137,14 @@ internal sealed partial class PadForm : ThemedForm
     internal async Task<bool> SaveAs()
     {
         if (!_editor.CanEdit || Where(_editor.Untitled ? PadStart.Suggest(_editor.AllText) : Called) is not { } path) return false;
+        var day = _editor.Untitled ? _day : null;
         bool saved = await _editor.SaveAs(path);
+        if (saved && day is { } made) await SetMade(path, made);
         if (IsDisposed) return saved;
         Named();
         if (!saved) DarkDialog.Info(this, "Twinpad", _editor.Status);
         return saved;
     }
-
-    private void SwitchEditing() { if (_editor.Edits) _editor.EndEditing(); else _editor.BeginEdit(); }
 
     // Into Twin's Notes. A new text has to be saved first.
     internal async Task PopIn()

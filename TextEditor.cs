@@ -26,9 +26,11 @@ internal sealed partial class TextEditor : Control
 
     public event Action? StatusChanged;
     public event Action<string>? Lost;                  // what has to be told: of the file that was left (where its text was kept), of files not attached
-    public string Status { get; private set; } = "";
+    public string Status { get; private set; } = "";      // what is going on with the file ("" = nothing to say)
+    // For the host's foot: the status and how long the text is.
+    public string StatusLine => string.Join("  ·  ", new[] { Status, Length() }.Where(s => s.Length > 0));
     public bool Changed => _doc?.Changed == true;       // since it was opened
-    public bool CanDiscard => _doc?.CanDiscard == true;
+    public bool CanDiscard => !_new && _doc?.CanDiscard == true;
     internal RichTextBox Input => _box;
     internal void Wheel(int delta) => _box.Wheel(delta);
 
@@ -95,6 +97,16 @@ internal sealed partial class TextEditor : Control
         CountHits();
     }
 
+    private (string? Text, string Said) _length;
+
+    private string Length()
+    {
+        if (_doc is not { } doc || _loading) return "";
+        if (doc.Text.Length == 0) return _new ? "" : "Empty file";
+        if (!ReferenceEquals(_length.Text, doc.Text)) _length = (doc.Text, TextLength.Say(doc.Text));
+        return _length.Said;
+    }
+
     // What a file holds: a document to edit, or the text to show and why it is not edited. Blocks.
     internal sealed record Contents(TextDocument? Doc, string Why, string Text);
     internal static Contents ContentsOf(string path)
@@ -110,9 +122,9 @@ internal sealed partial class TextEditor : Control
         return new(null, file.Note.Length > 0 ? file.Note : why + (file.Cut ? " · the beginning only" : ""), file.Text.Replace("\r\n", "\n").Replace('\r', '\n'));
     }
 
-    // Shows the file from its top. The task ends when it is there. `edit`: to be edited at once. `ahead`: read already (start-up); when that is done,
+    // Shows the file from its top. The task ends when it is there. `ahead`: read already (start-up); when that is done,
     // the text is there when this returns.
-    public async Task Open(string path, bool edit = false, Task<Contents>? ahead = null)
+    public async Task Open(string path, Task<Contents>? ahead = null)
     {
         bool other = path != _path || _draft != null;      // (a file can have the name a new text stands under)
         if (other)
@@ -120,7 +132,7 @@ internal sealed partial class TextEditor : Control
             CloseFind();
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
-        _edits |= edit;
+        _edits |= AlwaysEdits;
         Tell(Finish());
         var view = other ? new() : _view;
         _view = new();
@@ -136,6 +148,7 @@ internal sealed partial class TextEditor : Control
         // nothing is drawn until the text is in and styled: the box would show it raw, all selected (to space the lines) and scrolled to its end
         AtOnce(() =>
         {
+            _new = shown.Length == 0 || !other && _new;
             Fill(shown);
             if (doc != null && Source(_box.Text) != doc.OriginalText) { doc = null; why = "It cannot be shown exactly: not edited"; }      // (what the box would change is not saved over)
             _doc = doc; _edits &= doc != null; Lock();
@@ -151,8 +164,7 @@ internal sealed partial class TextEditor : Control
         if (_finds) _find!.CanReplace = Writable;
         _worked = _box.Focused && Edits;
         Relook(Anew.Spelling | Anew.Hits);
-        var lines = shown.Length == 0 ? 0 : shown.TrimEnd('\n').Split('\n').Length;
-        Say(doc == null ? why : lines == 0 ? "Empty file" : lines == 1 ? "1 line" : $"{lines} lines");
+        Say(doc == null ? why : "");
         ShowSought();
     }
 
@@ -176,7 +188,7 @@ internal sealed partial class TextEditor : Control
         Tell(Finish());
         _load++; _path = draft.Key; _draft = draft; _loading = false;
         ForgetThumbs();
-        _view = new();
+        _view = new(); _new = true;
         AtOnce(() => { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }, 0);
         UpdateTags();
         ModeChanged();
