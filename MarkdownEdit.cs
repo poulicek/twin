@@ -526,12 +526,14 @@ internal static class MarkdownEdit
         return new(from, to - from, s, from + s.Length, 0);
     }
 
-    // A cursor inside the unseen beginning of a list line goes to its text, or, coming from there (going left), to the end of the line before.
+    // A cursor inside the unseen beginning of a list line, or before the emoji that stands for its bullet, goes to its text, or, coming from there (going left), to the end of the line before.
     public static int Snap(List<MdLine> lines, int caret, int from)
     {
         var l = lines[MarkdownStyle.LineAt(lines, caret)];
         if (l.Block == MdBlock.Table && l.Depth == 2) return caret;      // (the table's business)
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
+        // (not over the box of a task: that can be typed into)
+        if (hidden > 0 && l.Sign is { } sign && MarkdownStyle.Box(l.Text, hidden) == 0) hidden = sign.End;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;
         return from == l.Start + hidden && l.Start > 0 ? l.Start - 1 : l.Start + hidden;
     }

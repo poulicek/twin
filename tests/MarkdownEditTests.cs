@@ -266,5 +266,10 @@ public class MarkdownEditTests
         var lines = MarkdownStyle.Of("x\n- a");
         Assert.AreEqual(4, MarkdownEdit.Snap(lines, 2, 0));       // into the item's text
         Assert.AreEqual(1, MarkdownEdit.Snap(lines, 3, 4));       // going left: to the line before
+        lines = MarkdownStyle.Of("x\n- ✅ a");
+        Assert.AreEqual(6, MarkdownEdit.Snap(lines, 4, 0));       // an emoji in place of the bullet is skipped with it
+        Assert.AreEqual(1, MarkdownEdit.Snap(lines, 5, 6));
+        Assert.AreEqual(5, MarkdownEdit.Snap(MarkdownStyle.Of("x\n1. ✅ a"), 5, 0));       // behind a number it is a word
+        Assert.AreEqual(5, MarkdownEdit.Snap(MarkdownStyle.Of("- [ ] ✅ a"), 5, 0));       // the box of a task can be reached
     }
 }

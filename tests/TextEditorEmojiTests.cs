@@ -69,6 +69,21 @@ public partial class TextEditorTests
         Assert.AreEqual(box.TextLength, box.SelectionStart, "an item with words: on to the next one");
     }, "- one\n- ✅ x\n- ");
 
+    // the emoji is the item's bullet: the cursor never stands before it
+    [TestMethod] public void Up_onto_an_item_further_in_goes_behind_its_emoji() => InWindow((editor, box) =>
+    {
+        int inner = box.Text.IndexOf("✅ \n", StringComparison.Ordinal) + 2, outer = box.TextLength;
+        box.Select(outer, 0); Settle();
+        Key(editor, box, Keys.Up);
+        Assert.AreEqual(inner, box.SelectionStart, "up");
+        Key(editor, box, Keys.Left);
+        Assert.AreEqual(inner - "    - ✅ ".Length - 1, box.SelectionStart, "left: the end of the line before");
+        Key(editor, box, Keys.Right);
+        Assert.AreEqual(inner, box.SelectionStart, "and back");
+        Key(editor, box, Keys.Home);
+        Assert.AreEqual(inner, box.SelectionStart, "home");
+    }, "- a\n  - b\n    - more\n    - ✅ \n  - ✅ ");
+
     [TestMethod] public void The_text_stays_when_the_box_is_made_anew_for_another_scale() => InWindow((editor, box) =>
     {
         int at = box.Text.IndexOf("two", StringComparison.Ordinal);
