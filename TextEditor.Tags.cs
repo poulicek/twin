@@ -9,6 +9,7 @@ internal sealed partial class TextEditor
 
     internal bool Filtered => _view.Filtered;
     public IReadOnlyList<string> FilterTags => _view.Tags;
+    public string TagTip => FilterTags.Count > 0 ? $"Filtered by {string.Join(", ", FilterTags.Select(t => t[1..]))} (Esc clears)" : "Filter by tags";      // (of the button of the host)
     public IReadOnlyList<string> TagNames => _tagNames;
 
     // The host is told when its button is to come, go or look another way.

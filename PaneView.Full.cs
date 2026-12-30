@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, ZoomOut, ZoomReset, ZoomIn, Level }
+    private enum ViewButton { None, Close, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
     private Rectangle _rClose, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
@@ -215,11 +215,10 @@ internal sealed partial class PaneView
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
             if (_editor != null) PlaceText();
-            DrawTextFoot(g, p, DrawLevels(g, p, DrawZoom(g, p, room)), _editor?.StatusLine ?? "", _editor?.CanDiscard == true);
+            DrawState(g, p, DrawLevels(g, p, DrawZoom(g, p, room)));
             return true;
         }
-        _rDiscard = _rZoomOut = _rZoom = _rZoomIn = Rectangle.Empty;
-        Levels.Clear();
+        State.Clear(); ZoomButtons.Clear(); Levels.Clear();
         bool local = !OnlinePath.Is(path), media = it != null && Media.Is(it), sized = local && media && it!.Width > 0;      // (a document has no size in pixels)
         if (sized) TextRenderer.DrawText(g, $"{it!.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         _picFit = Size.Empty;
@@ -350,7 +349,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : _rDiscard.Contains(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtonAt(at);
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -366,10 +365,10 @@ internal sealed partial class PaneView
             case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
             case ViewButton.Tags: Opens(b, () => _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2))))); return true;
             case ViewButton.Created: PickCreated(); return true;
-            case ViewButton.Discard: _editor?.Discard(); _editor?.Focus(); return true;
+            case ViewButton.Discard: State.Press(at); return true;
             case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Open: _of!.Open(_of.Current); return true;
-            case ViewButton.ZoomOut or ViewButton.ZoomIn or ViewButton.ZoomReset: ClickZoom(b); break;
+            case ViewButton.Zoom: ClickZoom(at); break;
             case ViewButton.Level: ClickLevel(at); break;
             default: return false;
         }
@@ -388,18 +387,16 @@ internal sealed partial class PaneView
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
             ViewButton.Pdf => "Save as PDF…",
-            ViewButton.Tags => _editor?.FilterTags is { Count: > 0 } tags ? $"Filtered by {string.Join(", ", tags.Select(t => t[1..]))} (Esc clears)" : "Filter by tags",
+            ViewButton.Tags => _editor?.TagTip ?? "",
             ViewButton.Created => CreatedTip,
-            ViewButton.Discard => "Back to the text as it was opened (Ctrl+Shift+Z)",
+            ViewButton.Discard => StateLine.Tip,
             ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.Open => _of is { _f3.Active: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",
-            ViewButton.ZoomOut => ViewActive ? "Zoom out (Ctrl+−)" : "Zoom out",      // (in the list the keys have other meanings)
-            ViewButton.ZoomIn => ViewActive ? "Zoom in (Ctrl++)" : "Zoom in",
-            ViewButton.ZoomReset => ViewActive ? "Back to 100% (Ctrl+0)" : "Back to 100%",
+            ViewButton.Zoom => ZoomButtons.Tip(at, ViewActive),      // (in the list the keys have other meanings)
             ViewButton.Level => Levels.Tip(at),
             _ => "",
         });      // (also where the mouse stays: what the button does may have changed)
-        if (!Levels.Hover(at) & on == _hoverView) return;
+        if (!HoverFoot(at) & on == _hoverView) return;
         _hoverView = on;
         Invalidate();
     }

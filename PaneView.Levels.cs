@@ -9,7 +9,7 @@ internal sealed partial class PaneView
     // Returns the room left for the rest.
     private Rectangle DrawLevels(Graphics g, Palette p, Rectangle room)
     {
-        var rest = Levels.Place(room, s => TextRenderer.MeasureText(g, s, _small, Size.Empty, TextFormatFlags.NoPadding).Width);
+        var rest = Levels.Place(room, FootWidth);
         Levels.Draw(g, p, _small);
         return rest;
     }

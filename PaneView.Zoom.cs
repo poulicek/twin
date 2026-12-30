@@ -9,7 +9,8 @@ internal sealed partial class PaneView
     private Size _picFit;                // the picture at 100%, as it was last drawn (empty = none)
     private Rectangle _picView;          // where it is seen
     private Point? _push;                // the mouse holds the picture here
-    private Rectangle _rZoomOut, _rZoom, _rZoomIn;      // at the right end of the status line: smaller, the size (a click: 100%), larger
+    private ZoomBar? _zoomBar;
+    private ZoomBar ZoomButtons => _zoomBar ??= new(v => Px(v), () => Zoom);
 
     private bool PictureActive => ListKeysView && _of!.ViewedKind == FullKind.Picture;
     private bool ViewActive => TextShown ? EditorFocused : PictureActive;
@@ -59,40 +60,18 @@ internal sealed partial class PaneView
         else _of!.StepFull(e.Delta > 0 ? -1 : 1);
     }
 
-    private ViewButton ZoomButtonAt(Point at)
+    private void ClickZoom(Point at)
     {
-        int now = Zoom;
-        return _rZoomOut.Contains(at) && now > ViewZoom.Least ? ViewButton.ZoomOut : _rZoomIn.Contains(at) && now < ViewZoom.Most ? ViewButton.ZoomIn
-            : _rZoom.Contains(at) && now != ViewZoom.Normal ? ViewButton.ZoomReset : ViewButton.None;
-    }
-
-    private void ClickZoom(ViewButton b)
-    {
+        if (ZoomButtons.Press(at) is not { } to) return;
         if (!ViewActive) _of!.EnterView();
-        ZoomTo(b == ViewButton.ZoomReset ? ViewZoom.Normal : ViewZoom.Step(Zoom, b == ViewButton.ZoomIn ? 1 : -1));
+        ZoomTo(to);
     }
 
-    // The size at the right end of the status line, dimmed until the view is activated. Returns the room left for the rest.
+    // The size at the right end of the status line. Returns the room left for the rest.
     private Rectangle DrawZoom(Graphics g, Palette p, Rectangle room)
     {
-        const TextFormatFlags middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
-        int now = Zoom;
-        bool active = ViewActive;
-        int top = room.Y + Px(3), h = room.Height - Px(6), wide = TextRenderer.MeasureText(g, $"{ViewZoom.Most}%", _small, Size.Empty, TextFormatFlags.NoPadding).Width + 2 * Px(6);
-        _rZoomIn = new(room.Right - Px(8) - h, top, h, h);
-        _rZoom = new(_rZoomIn.X - wide, top, wide, h);
-        _rZoomOut = new(_rZoom.X - h, top, h, h);
-        var off = Theme.Blend(p.Dim, p.Back, 0.55);      // (as Back with nowhere to go)
-        Color Of(ViewButton b, Rectangle r, bool can, Color idle, Color not)
-        {
-            if (!can) return not;
-            if (_hoverView != b) return active ? idle : p.Dim;
-            Gfx.FillRound(g, p.Hover, r, Px(4));
-            return p.Text;
-        }
-        Gfx.Glyph(g, "\uE738", _iconsSmall, _rZoomOut, Of(ViewButton.ZoomOut, _rZoomOut, now > ViewZoom.Least, p.Text, off));
-        TextRenderer.DrawText(g, $"{now}%", _small, _rZoom, Of(ViewButton.ZoomReset, _rZoom, now != ViewZoom.Normal, p.AccentText, p.Dim), middle);
-        Gfx.Glyph(g, "\uE710", _iconsSmall, _rZoomIn, Of(ViewButton.ZoomIn, _rZoomIn, now < ViewZoom.Most, p.Text, off));
-        return Rectangle.FromLTRB(room.X, room.Y, _rZoomOut.X, room.Bottom);
+        var rest = ZoomButtons.Place(room, FootWidth);
+        ZoomButtons.Draw(g, p, _small, _iconsSmall, ViewActive);
+        return rest;
     }
 }

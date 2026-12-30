@@ -62,7 +62,7 @@ internal sealed partial class PaneView
     // The mouse has gone, or something else covers what it was on: nothing is lit, no tooltip is left behind.
     private void ForgetHover()
     {
-        _hover = default; _tileHover = -1; _hoverView = ViewButton.None; Levels.Hover(new(-1, -1));
+        _hover = default; _tileHover = -1; _hoverView = ViewButton.None; HoverFoot(new(-1, -1));
         _tip.Hide(this); SayTip("");
         Invalidate();
     }

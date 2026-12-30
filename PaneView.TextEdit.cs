@@ -7,7 +7,6 @@ internal sealed partial class PaneView
 {
     private TextEditor? _editor;          // in the panel that shows the view (made at the first text)
     private readonly ViewedText _text = new();      // which file it holds and what becomes of it
-    private Rectangle _rDiscard;          // "Discard changes" behind the state of an edited text that was changed
 
     private bool EditorFocused => _editor?.ContainsFocus == true || TitleFocused;
     private bool TextShown => _editor is { Visible: true };
@@ -138,17 +137,15 @@ internal sealed partial class PaneView
     }
 
     // Under a text: the state of the file, and behind it what takes the changes back.
-    private void DrawTextFoot(Graphics g, Palette p, Rectangle room, string state, bool changed)
+    private StateLine? _stateLine;
+    private StateLine State => _stateLine ??= new(v => Px(v), () => _editor);
+
+    private void DrawState(Graphics g, Palette p, Rectangle room)
     {
-        const string action = "Discard changes", dot = "   ·   ";
-        int Wide(string s) => TextRenderer.MeasureText(g, s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
-        int left = Px(16), right = Math.Min(Width - Px(12), room.Right - Px(4)), pad = Px(6), w = changed ? Wide(action) + 2 * pad : 0, between = changed ? Wide(dot) : 0;
-        int wide = Math.Max(0, Math.Min(Wide(state) + Px(2), right - left - w - between));      // (a long reason is cut, the button stays)
-        TextRenderer.DrawText(g, state, _small, new Rectangle(left, room.Y, wide, room.Height), p.Dim, Gfx.Cell);
-        _rDiscard = changed ? new Rectangle(left + wide + between - pad, room.Y + Px(3), w, room.Height - Px(6)) : Rectangle.Empty;
-        if (!changed) return;
-        TextRenderer.DrawText(g, dot, _small, new Rectangle(left + wide, room.Y, between, room.Height), p.Dim, Gfx.Cell);
-        if (_hoverView == ViewButton.Discard) Gfx.FillRound(g, p.Hover, _rDiscard, Px(4));
-        TextRenderer.DrawText(g, action, _small, _rDiscard, _hoverView == ViewButton.Discard ? p.Text : p.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        State.Place(room, FootWidth);
+        State.Draw(g, p, _small);
     }
+
+    private int FootWidth(string s) => TextRenderer.MeasureText(s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
+    private bool HoverFoot(Point at) => Levels.Hover(at) | ZoomButtons.Hover(at) | State.Hover(at);      // (true: something looks otherwise)
 }
