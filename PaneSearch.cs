@@ -19,7 +19,7 @@ internal sealed partial class PaneView
     public bool InResults => _results != null;
     private string Sought => _results is { Query: { Content: true } q } ? q.Text : "";      // what the view marks in the text of a found file
 
-    public void SetSearchOptions(bool sub, bool content) { _query = _query with { Sub = sub, Content = content }; _keepOptions = true; }      // diagnostics
+    public void SetSearchOptions(bool sub, bool content, bool names = false) { _query = _query with { Sub = sub, Content = content, Names = names }; _keepOptions = true; }      // diagnostics
 
     private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text }, Current is { IsItem: true } c ? PathOf(c) : null) : new(_path);
 
@@ -37,7 +37,7 @@ internal sealed partial class PaneView
     }
 
     // Ctrl+F
-    public void UserSearch() { if (!NoBox()) BeginSearch(); }
+    public void UserSearch() => BeginSearch();
 
     public void BeginSearch()
     {
@@ -45,7 +45,7 @@ internal sealed partial class PaneView
         {
             _search = true;
             _fromAddr = true;      // one box for both: text that is also a place (an alias, a sub-folder) navigates on Enter
-            _query = _keepOptions ? _query with { Root = _path, Text = "" } : new(_path, "");      // every search session starts with the default options
+            _query = _keepOptions ? _query with { Root = _path, Text = "" } : _row.NewSearch(_path);      // every search session starts with the default options
             _keepOptions = false;
         }
         _sbox.Font = Ui.Font(13f * DeviceDpi / 96f);
@@ -72,7 +72,7 @@ internal sealed partial class PaneView
     private void UpdateCue()
     {
         var leaf = PaneLocation.TitleOf(_query.Root);
-        string what = _query.Content ? "Text in files of " : "Search in ";
+        string what = _query.Names ? "Search files of " : _query.Content ? "Text in files of " : "Search in ";
         SendMessage(_sbox.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, what + leaf + (_query.Sub ? "" : " (this folder only)") + (_query.Content ? "" : ", or enter a path"));      // native placeholder: the box is opaque, a drawn hint hid behind it
     }
 
@@ -94,7 +94,7 @@ internal sealed partial class PaneView
 
     private void ToggleSearchOption(int i)
     {
-        _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content };
+        _query = i == 0 ? _query with { Sub = !_query.Sub } : _query with { Content = !_query.Content, Names = false };
         UpdateCue();
         FocusBox(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) RunSearch(_sbox.Text);
@@ -103,8 +103,8 @@ internal sealed partial class PaneView
     private void PlaceSearchBox()
     {
         if (!_search) return;
-        _sbox.Visible = _of == null && (_boxOpen || _rAddr.Width >= Px(70));      // (a child control would lie over a picture shown here)
-        int h = _sbox.LineHeight, left = Px(36), right = _rOpt[0].IsEmpty ? Px(6) : Px(28) * _rOpt.Length + Px(8);
+        _sbox.Visible = _of == null;      // (a child control would lie over a picture shown here)
+        int h = _sbox.LineHeight, left = Px(36), right = Narrow ? Px(32) : Px(28) * _rOpt.Length + Px(8);
         _sbox.SetBounds(_rAddr.X + left, _rAddr.Y + (_rAddr.Height - h) / 2, Math.Max(Px(20), _rAddr.Width - left - right), h);
     }
 
@@ -231,11 +231,17 @@ internal sealed partial class PaneView
         var box = _rAddr;
         bool[] on = { _query.Sub, _query.Content };
         string[] glyph = { "\uE8B7", "\uE8A5" };
-        for (int i = 0; i < _rOpt.Length && !_rOpt[i].IsEmpty; i++)      // (a narrow bar has them only while the box is open and wide enough)
+        for (int i = 0; i < _rOpt.Length && !_rOpt[i].IsEmpty; i++)      // (a narrow bar has none)
         {
             var r = Rectangle.Inflate(_rOpt[i], -Px(1), -Px(4)); bool lit = _hover.Part == Part.Subfolders + i;
             Gfx.Toggle(g, r, Px(4), on[i], lit);
             Gfx.Glyph(g, glyph[i], _icons, _rOpt[i], on[i] ? p.AccentText : lit ? p.Text : p.Dim);
+        }
+        if (!_rExit.IsEmpty)
+        {
+            bool lit = _hover.Part == Part.CloseSearch;
+            if (lit) Gfx.FillRound(g, p.Hover, Rectangle.Inflate(_rExit, -Px(1), -Px(4)), Px(4));
+            Gfx.Glyph(g, "\uE711", _icons, _rExit, lit ? p.Text : p.Dim);
         }
         Gfx.Glyph(g, "\uE721", _icons, new Rectangle(box.X + Px(8), box.Y, Px(24), box.Height), p.AccentText);
     }
@@ -243,7 +249,7 @@ internal sealed partial class PaneView
     private string SearchStatus(Search s)
     {
         var q = s.Query; int n = _items.Count;
-        return (q.Content ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
+        return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")
             + (_f3.Notes && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (the list of Notes shows names only)

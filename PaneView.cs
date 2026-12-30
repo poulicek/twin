@@ -130,6 +130,7 @@ internal sealed partial class PaneView : Control
     private int _gutter;
     private Rectangle _rBack, _rFwd, _rPlaces, _rAddr, _rCopy;
     private readonly Rectangle[] _rOpt = new Rectangle[2];      // search mode: option toggles (subfolders, contents)
+    private Rectangle _rExit;                                   // search mode in a narrow bar: closes the search
     public Func<Keys, bool>? Intercept;                               // lets the main window grab keys first (Ctrl card navigation)
     public event Action<PaneView, string>? OnlineLinkEntered;      // a OneDrive sharing link was typed in the address bar
     public Func<string, bool>? IsFavorite, IsHomePath;
@@ -372,7 +373,7 @@ internal sealed partial class PaneView : Control
         Show(a.Path, a.Items, a.Free, a.Focus);
         if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
-            SetSearchOptions(q.Sub, q.Content);
+            SetSearchOptions(q.Sub, q.Content, q.Names);
             BeginSearch(q.Text);
             _focusHit = v.Focus;
         }

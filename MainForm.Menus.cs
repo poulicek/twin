@@ -26,6 +26,11 @@ internal sealed partial class MainForm
         pane.Focus();
         using var m = new NativeMenu();
         var cur = pane.Path;
+        if (pane.OffersSearch)
+        {
+            m.Add(Commands.Menu("Search here", Cmd.Search), pane.UserSearch, icon: MenuGlyph("\uE721"));
+            m.AddSeparator();
+        }
         var drives = DriveInfo.GetDrives();
         var about = Promptly.Ask(drives, d => d.IsReady ? $"   {d.VolumeLabel}  ({Native.FormatSize(d.AvailableFreeSpace)} free)" : "", late: "", failed: "");
         foreach (var (d, more) in drives.Zip(about))
@@ -122,7 +127,7 @@ internal sealed partial class MainForm
         var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name)));
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -139,6 +144,7 @@ internal sealed partial class MainForm
         var aim = new FileCommands.Aim(pane, targets);
         switch (row.Act)
         {
+            case QuickAct.SearchHere: return pane.UserSearch;
             case QuickAct.DriveOpen: return () => pane.Open(cur);
             case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
             case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }

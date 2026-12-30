@@ -106,6 +106,7 @@ public sealed partial class QuickMenuTests
         var rows = QuickMenu.For(new QuickContext(With("", Other, DriveC), true, false, null, Array.Empty<GitEntry>()));
         Assert.AreEqual("Open | Open in File Explorer | Open in Terminal | ¦ | Properties | ¦ | Show more options", Show(rows));
         Assert.AreEqual("Open | Open in File Explorer | Open in Terminal | ¦ | Eject | Properties | ¦ | Show more options", Show(QuickMenu.For(new QuickContext(With("", Other, DriveC), true, false, null, Array.Empty<GitEntry>(), true))));
+        Assert.AreEqual("Search here | ¦ | Open | Open in File Explorer | Open in Terminal | ¦ | Properties | ¦ | Show more options", Show(QuickMenu.For(new QuickContext(With("", Other, DriveC), true, false, null, Array.Empty<GitEntry>(), Search: true))));
         CollectionAssert.AreEqual(new[] { QuickAct.DriveOpen, QuickAct.DriveExplorer, QuickAct.DriveTerminal, QuickAct.Separator, QuickAct.DriveProperties, QuickAct.Separator, QuickAct.MoreOptions }, rows.Select(r => r.Act).ToArray());
     }
 

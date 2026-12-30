@@ -59,12 +59,13 @@ internal sealed partial class TextEditor
     {
         if (_sought.Length == 0 || _loading) return;      // (Open asks again once the text is in)
         MakeFind();
-        _find!.CanReplace = Writable;
+        _box.Select(0, 0);
+        _find!.What.Text = _sought;      // (Typed: the first hit)
+        _pattern = Search.LinePattern(_sought);
+        if (Hits().Count == 0) { if (!_finds) _pattern = null; else if (!_find.ContainsFocus) CloseFind(); return; }      // found by its name: nothing to mark
+        _find.CanReplace = Writable;
         _find.Visible = _finds = true;
         PerformLayout(); Invalidate();
-        _box.Select(0, 0);
-        _find.What.Text = _sought;      // (Typed: the first hit)
-        _pattern = Search.LinePattern(_sought);
         ShowHit(TextFind.Next(Hits(), 0, false));
         Relook(Anew.Light);
         StatusChanged?.Invoke();

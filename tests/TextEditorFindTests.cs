@@ -64,6 +64,8 @@ public partial class TextEditorTests
         editor.Seek("");
         Assert.IsFalse(editor.Finds);
         Assert.HasCount(0, editor.HitMarks());
+        editor.Seek("elsewhere"); Assert.IsFalse(editor.Finds, "found by its name: nothing to mark");
+        editor.Seek("needle"); Assert.IsTrue(editor.Finds); editor.Seek("elsewhere"); Assert.IsFalse(editor.Finds);
     }, "a\nneedle\n" + string.Concat(Enumerable.Repeat("a line\n", 80)) + "needle\n");
 
     // The box of a text only read is locked: the colours must get in all the same.
