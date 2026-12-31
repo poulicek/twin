@@ -72,10 +72,10 @@ internal sealed partial class TextEditor
         StatusChanged?.Invoke();
     }
 
-    // The tag at a point of the box that a click filters by: only while reading, edited a tag is text like any other.
+    // The tag at a point of the box that a click filters by: only while reading, edited a tag is text like any other. Not in a text the host shows only to be read (OnlyRead).
     internal string? TagAt(Point p)
     {
-        if (Edits || LineOver(p) is not (var n and >= 0)) return null;
+        if (Edits || _onlyRead || LineOver(p) is not (var n and >= 0)) return null;
         var l = _lines[n];
         return MarkdownTags.Of(l).Where(t => Covers(l, l.Start + t.Start, t.Length, p)).Select(t => t.Name).FirstOrDefault();
     }

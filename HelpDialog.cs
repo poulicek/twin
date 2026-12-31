@@ -65,7 +65,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.NewFile), "New file"),
                 (Commands.Key(Cmd.NewPad), "New text in Twinpad, a window of its own"),
                 (Commands.Key(Cmd.PopOut), "The text in Twinpad (there: back in Twin)"),
-                ("Ctrl+T", "In Twinpad: on top, as a sticky note"),
+                ("Ctrl+T", "In Twinpad: as a sticky note, and back"),
                 (Commands.Key(Cmd.Edit), "Edit (a text shown by F3: there)"),
                 (Commands.Key(Cmd.Copy), "Copy to a folder and name below the other panel"),
                 (Commands.Key(Cmd.Move), "Move (the same)"),

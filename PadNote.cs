@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Twinpad on top of the other windows is a sticky note: only read, smaller, with a yellow band. Here its colours, its sizes and where it stands; the window: PadForm.Note.
+// Twinpad as a sticky note: only read (its tasks can be completed), smaller, with a yellow band. Here its colours, its sizes and where it stands; the window: PadForm.Note.
 // Pure. Tests: tests/PadNoteTests.cs.
 internal static class PadNote
 {

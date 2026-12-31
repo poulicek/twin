@@ -191,7 +191,7 @@ public class PadFormTests
     });
 
     // By the program itself or by another one (SetWindowPos): the window's style says it.
-    [TestMethod] public void On_top_it_is_a_note_that_is_only_read_and_then_the_pad_as_it_was() => InPad("# Plan\n\none\n", (pad, dir, _) =>
+    [TestMethod] public void A_note_is_only_read_follows_the_pin_and_is_then_the_pad_as_it_was() => InPad("# Plan\n\none\n", (pad, dir, _) =>
     {
         var file = Path.Combine(dir, "Plan.md");
         pad.Editor.ZoomTo(120); Settle();
@@ -212,10 +212,16 @@ public class PadFormTests
         finally { SetWindowPos(pad.Handle, -2, 0, 0, 0, 0, 0x13); Settle(); }
         Assert.IsTrue(!pad.IsNote && pad.Editor.Edits && !pad.Editor.Input.ReadOnly && !Theme.Note);
         Assert.AreEqual((bounds, client, 120), (pad.Bounds, pad.ClientSize, pad.Editor.Zoom));
-        pad.Pin(true); Assert.IsTrue(pad.IsNote);
+        pad.AsNote(true); Settle();
+        Assert.IsTrue(pad.IsNote && !OnTop(pad), "the note itself is not on top");
+        SetWindowPos(pad.Handle, -1, 0, 0, 0, 0, 0x13); Settle(); Assert.IsTrue(pad.IsNote && OnTop(pad));
+        SetWindowPos(pad.Handle, -2, 0, 0, 0, 0, 0x13); Settle(); Assert.IsFalse(pad.IsNote, "unpinned");
+        SetWindowPos(pad.Handle, -1, 0, 0, 0, 0, 0x13); Settle(); Assert.IsTrue(pad.IsNote);
+        pad.AsNote(false); Settle(); Assert.IsTrue(!pad.IsNote && !OnTop(pad), "the pad is not left on top");
+        pad.AsNote(true); Settle();
         pad.Editor.TakesKey(Keys.F2); Settle();
         Assert.IsTrue(!pad.IsNote && pad.Editor.Edits, "asked to edit it, it is the pad again");
-        pad.Pin(true); Settle();
+        pad.AsNote(true); Settle();
         Click(pad, new(pad.ClientSize.Width - 44 * pad.DeviceDpi / 96, 16 * pad.DeviceDpi / 96));
         Assert.IsFalse(pad.IsNote, "its button");
     });
@@ -223,33 +229,43 @@ public class PadFormTests
     [TestMethod] public void A_note_keeps_what_can_be_undone_and_discarded() => InPad("one\n", (pad, _, _) =>
     {
         Type(pad, "x");
-        pad.Pin(true); Settle();
+        pad.AsNote(true); Settle();
         try { Assert.IsFalse(pad.Editor.CanDiscard); }
-        finally { pad.Pin(false); Settle(); }
+        finally { pad.AsNote(false); Settle(); }
         Assert.IsTrue(pad.Editor.CanDiscard);
         pad.Editor.TakesKey(Keys.Control | Keys.Z); Settle();
         Assert.AreEqual("one\n", pad.Editor.AllText);
         Wait(pad.Editor.Save());
     });
 
-    [TestMethod] public void A_click_on_a_task_changes_nothing_in_a_note() => InPad("- 🔳 milk\n", (pad, _, _) =>
+    [TestMethod] public void In_a_note_a_click_completes_a_task_and_filters_by_no_tag() => InPad("- 🔳 milk #shop\n- bread\n", (pad, dir, _) =>
     {
         int asked = 0;
         pad.Editor.AskComplete = _ => { asked++; return true; };
-        pad.Pin(true); Settle();
+        pad.AsNote(true); Settle();
         try
         {
             var box = pad.Editor.Input;
             var words = box.GetPositionFromCharIndex(box.Text.IndexOf("milk", StringComparison.Ordinal));
+            var tag = box.GetPositionFromCharIndex(box.Text.IndexOf("shop", StringComparison.Ordinal) + 1);
+            Click(box, new(tag.X, tag.Y + 6));
+            Assert.AreEqual(0, pad.Editor.FilterTags.Count);
             for (int x = 2; x < words.X; x += 4) Click(box, new(x, words.Y + 6));
-            Assert.AreEqual((0, "- 🔳 milk\n"), (asked, pad.Editor.AllText));
+            Assert.AreEqual((1, "- ✅ milk #shop\n- bread\n"), (asked, pad.Editor.AllText));
+            Assert.IsTrue(pad.IsNote && box.ReadOnly);
+            Until(() => !pad.Editor.HasUnsaved, "saved");
+            Assert.AreEqual("- ✅ milk #shop\n- bread\n", File.ReadAllText(Path.Combine(dir, "Plan.md")));
         }
-        finally { pad.Pin(false); Settle(); }
+        finally { pad.AsNote(false); Settle(); }
+        Assert.IsTrue(pad.Editor.CanDiscard);
+        pad.Editor.TakesKey(Keys.Control | Keys.Z); Settle();
+        Assert.AreEqual("- 🔳 milk #shop\n- bread\n", pad.Editor.AllText, "undone in the pad");
+        Wait(pad.Editor.Save());
     });
 
     [TestMethod] public void The_note_draws_in_dark_and_light() => InPad("# Plan\n\nSome **bold** words #idea and a [link](https://example.com)\n\n- one\n  - two\n- four\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n`code`\n", (pad, _, _) =>
     {
-        pad.Pin(true); Settle();
+        pad.AsNote(true); Settle();
         try
         {
             foreach (var mode in new[] { "dark", "light" })
@@ -268,8 +284,10 @@ public class PadFormTests
                 Assert.AreEqual(Theme.P.Back.ToArgb(), picture.GetPixel(pad.Width / 2, pad.Height - 20).ToArgb(), mode);
             }
         }
-        finally { Theme.SetMode("auto"); pad.Pin(false); Settle(); }
+        finally { Theme.SetMode("auto"); pad.AsNote(false); Settle(); }
     });
 
+    private static bool OnTop(PadForm pad) => (GetWindowLongW(pad.Handle, -20) & 0x8) != 0;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowLongW(nint h, int index);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(nint h, nint after, int x, int y, int w, int hh, uint flags);
 }

@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, the sticky note it is on top of other windows: PadForm.Note.
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, as a sticky note: PadForm.Note.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
@@ -37,7 +37,7 @@ internal sealed partial class PadForm : ThemedForm
         _editor.SaveAsked += () => _ = Save();
         _editor.PopAsked += () => _ = PopIn();
         _editor.LinkOpened += OpenLink;
-        _editor.EditAsked += () => Pin(false);
+        _editor.EditAsked += () => AsNote(false);
         _editor.Lost += problem => DarkDialog.Info(this, "Twinpad", problem);
         _editor.NotSeenYet();
         Controls.Add(_editor);
@@ -196,7 +196,7 @@ internal sealed partial class PadForm : ThemedForm
         m.Add("Save as PDF…", () => _ = _editor.SavePdf(), _editor.CanSavePdf);
         m.AddSeparator();
         m.Add($"Show in Twin\t{Commands.Key(Cmd.PopOut)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
-        m.Add("On top, as a sticky note\tCtrl+T", () => Pin(true));
+        m.Add("As a sticky note\tCtrl+T", () => AsNote(true));
         m.AddSeparator();
         m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);
         m.Show(Handle, screen);
@@ -212,7 +212,7 @@ internal sealed partial class PadForm : ThemedForm
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.Shift | Keys.S: _ = SaveAs(); return true;
             case Keys.Control | Keys.W: Close(); return true;
-            case PinKey: Pin(!_note); return true;
+            case NoteKey: AsNote(!_note); return true;
             case Keys.Up or Keys.Down when !_editor.Edits && !_editor.Finds: _editor.Wheel(keyData == Keys.Up ? 120 : -120); return true;      // (only read: there is no list to walk)
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -227,7 +227,7 @@ internal sealed partial class PadForm : ThemedForm
         if (_show != null && !_note && Levels.Sideways(this, ref m)) { Invalidate(); return; }
         base.WndProc(ref m);
         _show?.After(ref m);
-        if (m.Msg == 0x47 /* WM_WINDOWPOSCHANGED */ && _open && !_turning && OnTop != _note) BeginInvoke(FollowPin);
+        if (m.Msg == 0x47 /* WM_WINDOWPOSCHANGED */ && _open && !_turning && OnTop != _onTop) BeginInvoke(FollowPin);
     }
 
     // ---- closing ----
