@@ -39,7 +39,7 @@ internal sealed partial class TextEditor
     internal static Bitmap TaskBox(TaskState state, int side)
     {
         var p = Theme.P;
-        var ink = state == TaskState.Done ? Theme.Blend(p.Back, p.Accent, 0.55) : Theme.Blend(p.Back, p.Text, 0.6);
+        var ink = state == TaskState.Done ? Theme.Blend(p.Back, p.Link, 0.55) : Theme.Blend(p.Back, p.Text, 0.6);
         var key = (state, side, ink.ToArgb(), p.Back.ToArgb());
         if (TaskBoxes.TryGetValue(key, out var known)) return known;
         var picture = new Bitmap(side, side);

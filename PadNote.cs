@@ -21,7 +21,7 @@ internal static class PadNote
         p.Hover = dark ? Color.FromArgb(72, 72, 72) : Color.FromArgb(226, 226, 226);
         if (!dark) { (p.Back, p.Text) = (Color.White, Color.FromArgb(27, 27, 27)); return; }
         (p.Back, p.Text, p.Stroke) = (Color.FromArgb(44, 44, 44), Color.FromArgb(240, 240, 240), Color.FromArgb(76, 76, 76));
-        p.Accent = p.AccentText;      // (links: the accent itself is too dark on this paper)
+        p.Link = p.AccentText;      // (the accent itself is too dark on this paper; it stays, for the buttons of dialogs)
     }
 
     // Out of the pad's upper right corner, where its buttons are.

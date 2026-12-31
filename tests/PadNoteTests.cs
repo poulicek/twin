@@ -38,6 +38,16 @@ public class PadNoteTests
         }
     }
 
+    [TestMethod] public void The_accent_under_the_white_words_of_a_button_stays_and_links_are_lighter_on_dark_paper()
+    {
+        foreach (var dark in new[] { true, false })
+        {
+            var p = new Palette { Accent = Color.Navy, Link = Color.Navy, AccentText = Color.SkyBlue };
+            PadNote.Tint(p, dark);
+            Assert.AreEqual((Color.Navy, dark ? Color.SkyBlue : Color.Navy), (p.Accent, p.Link));
+        }
+    }
+
     private static double Contrast(Color a, Color b)
     {
         static double One(byte v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }

@@ -7,7 +7,7 @@ namespace Twin;
 internal sealed class Palette
 {
     public Color Surround, Back, Text, Dim, HeaderText, Stroke, Field, Hover, CursorOn, CursorOff, SelText,
-        Accent, AccentText, Thumb, ThumbHot, Dialog, Danger, Green, Blue, Amber;
+        Accent, AccentText, Link, Thumb, ThumbHot, Dialog, Danger, Green, Blue, Amber;
 }
 
 // Fonts: Segoe UI Variable Text / Segoe Fluent Icons on Windows 11, Segoe UI / Segoe MDL2 Assets elsewhere.
@@ -187,7 +187,7 @@ internal static class Theme
                 Surround = Color.FromArgb(32, 32, 32), Back = back, Text = Color.FromArgb(235, 235, 235), Dim = Color.FromArgb(140, 140, 140),
                 HeaderText = Color.FromArgb(160, 160, 160), Stroke = Color.FromArgb(56, 56, 56), Field = Color.FromArgb(44, 44, 44), Hover = Color.FromArgb(52, 52, 52),
                 CursorOn = Blend(back, acc, 0.30), CursorOff = Color.FromArgb(46, 46, 46), SelText = Color.FromArgb(255, 189, 89),
-                Accent = acc, AccentText = Blend(acc, Color.White, 0.45),
+                Accent = acc, AccentText = Blend(acc, Color.White, 0.45), Link = acc,
                 Thumb = Color.FromArgb(95, 95, 95), ThumbHot = Color.FromArgb(135, 135, 135),
                 Dialog = Color.FromArgb(40, 40, 40), Danger = Color.FromArgb(199, 62, 54),
                 Green = Color.FromArgb(108, 203, 95), Blue = Color.FromArgb(96, 165, 255), Amber = Color.FromArgb(240, 176, 58),
@@ -199,7 +199,7 @@ internal static class Theme
             Surround = Color.FromArgb(243, 243, 243), Back = lb, Text = Color.FromArgb(27, 27, 27), Dim = Color.FromArgb(115, 115, 115),
             HeaderText = Color.FromArgb(95, 95, 95), Stroke = Color.FromArgb(225, 225, 225), Field = Color.FromArgb(250, 250, 250), Hover = Color.FromArgb(235, 235, 235),
             CursorOn = Blend(lb, acc, 0.20), CursorOff = Color.FromArgb(238, 238, 238), SelText = Color.FromArgb(190, 40, 25),
-            Accent = acc, AccentText = Blend(acc, Color.Black, 0.2),
+            Accent = acc, AccentText = Blend(acc, Color.Black, 0.2), Link = acc,
             Thumb = Color.FromArgb(190, 190, 190), ThumbHot = Color.FromArgb(150, 150, 150),
             Dialog = Color.FromArgb(243, 243, 243), Danger = Color.FromArgb(196, 43, 28),
             Green = Color.FromArgb(16, 124, 16), Blue = Color.FromArgb(0, 103, 192), Amber = Color.FromArgb(200, 118, 0),
