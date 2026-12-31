@@ -25,4 +25,26 @@ public class PadRegisterTests
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(at, false); }
     }
+
+    [TestMethod] public void Files_keep_the_icon_of_a_text_also_when_registered_earlier()
+    {
+        const string at = @"Software\TwinPadIconTest", icon = @"Software\Classes\Twinpad.Text\DefaultIcon";
+        Registry.CurrentUser.DeleteSubKeyTree(at, false);
+        try
+        {
+            using var root = Registry.CurrentUser.CreateSubKey(at);
+            Assert.IsFalse(PadRegister.RefreshFileIcon(root));
+            Assert.AreEqual(0, root.SubKeyCount, "not registered: nothing is written");
+
+            PadRegister.Write(root, @"C:\p\Twin.exe", @"C:\d\pad.ico");
+            using var k = root.OpenSubKey(icon, true)!;
+            Assert.AreEqual(PadRegister.FileIcon, k.GetValue(""));
+            Assert.IsFalse(PadRegister.RefreshFileIcon(root));
+
+            k.SetValue("", @"C:\d\pad.ico,0");
+            Assert.IsTrue(PadRegister.RefreshFileIcon(root));
+            Assert.AreEqual(PadRegister.FileIcon, k.GetValue(""));
+        }
+        finally { Registry.CurrentUser.DeleteSubKeyTree(at, false); }
+    }
 }

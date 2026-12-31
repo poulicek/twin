@@ -170,7 +170,7 @@ internal sealed partial class PadForm : ThemedForm
 
     private void MakeEditor()
     {
-        if (DarkDialog.Confirm(this, "Twinpad for text files", "Twinpad is added to Start and to the programs Windows offers for .txt and .md files.\n\nWindows then opens its settings, where you choose it as the default for each of them.", "Continue")) Try(PadRegister.MakeEditor);
+        if (DarkDialog.Confirm(this, "Make Twinpad the default", "Twinpad is added to Start and to the programs Windows offers for .txt and .md files.\n\nWindows then opens its settings, where you choose it as the default for each of them.", "Continue")) Try(PadRegister.MakeEditor);
     }
 
     private void OpenLink(LinkKind kind, string target) => Try(() =>
@@ -192,7 +192,7 @@ internal sealed partial class PadForm : ThemedForm
         m.AddSeparator();
         m.Add($"Show in Twin\t{Commands.Key(Cmd.PopOut)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
         m.AddSeparator();
-        m.Add("Use for .txt and .md files…", MakeEditor, PadRegister.Offered);
+        m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);
         m.Show(Handle, screen);
     }
 

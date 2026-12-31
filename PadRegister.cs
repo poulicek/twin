@@ -9,6 +9,9 @@ namespace Twin;
 internal static class PadRegister
 {
     private const string Name = "Twinpad", ProgId = "Twinpad.Text", Capabilities = @"Software\Twin\Pad\Capabilities", Id = "Twin.Pad";
+    private const string FileType = @"Software\Classes\" + ProgId;
+    // The files keep the look of a text (Windows' own sheet with lines, as with Notepad); the pad's icon is only for the program.
+    internal static string FileIcon => Path.Combine(Environment.SystemDirectory, "imageres.dll") + ",-102";
     private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
 
     // The icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
@@ -53,9 +56,9 @@ internal static class PadRegister
     internal static void Write(RegistryKey root, string exe, string icon)
     {
         void Set(string key, string? name, string value) { using var k = root.CreateSubKey(key); k.SetValue(name, value); }
-        var type = @"Software\Classes\" + ProgId;
+        const string type = FileType;
         Set(type, null, "Text document");
-        Set(type + @"\DefaultIcon", null, $"{icon},0");
+        Set(type + @"\DefaultIcon", null, FileIcon);
         Set(type + @"\Application", "ApplicationName", Name);
         Set(type + @"\Application", "ApplicationIcon", $"{icon},0");
         Set(type + @"\shell\open\command", null, $"\"{exe}\" {PadStart.PadArg} \"%1\"");
@@ -70,6 +73,22 @@ internal static class PadRegister
         Set(@"Software\RegisteredApplications", Name, Capabilities);
     }
 
+    // An entry made when the files still had the pad's icon; true = corrected. Nothing is written where the pad is not registered.
+    internal static bool RefreshFileIcon(RegistryKey root)
+    {
+        using var k = root.OpenSubKey(FileType + @"\DefaultIcon", true);
+        if (k == null || k.GetValue(null) as string == FileIcon) return false;
+        k.SetValue(null, FileIcon);
+        return true;
+    }
+
+    public static void RefreshFileIcon()
+    {
+        try { if (RefreshFileIcon(Registry.CurrentUser)) TypesChanged(); } catch (Exception) { }      // (only the look of the files)
+    }
+
+    private static void TypesChanged() => SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
+
     // Not from a test build: its program is gone one day.
     public static bool Offered => TestBuild.Name is null or "";
 
@@ -78,7 +97,7 @@ internal static class PadRegister
         string exe = Environment.ProcessPath!, icon = IconFile();
         Write(Registry.CurrentUser, exe, icon);
         Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk"), exe, icon);
-        SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
+        TypesChanged();
         Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(Name)) { UseShellExecute = true })?.Dispose();
     }
 
