@@ -216,6 +216,11 @@ internal sealed partial class TextEditor
                 using var font = new Font(Ui.Text, Height * 0.8f, GraphicsUnit.Pixel);      // (as large as the text's)
                 TextRenderer.DrawText(g, Mark, font, ClientRectangle with { Y = -Px(1) }, p.Text, Middle);      // (on the line of the text's own number)
             }
+            else if (Mark != null && TaskMarks.Of(Mark) is var task and not TaskState.None)
+            {
+                var box = TaskBox(task, Height * 2 / 3);
+                g.DrawImageUnscaled(box, (Width - box.Width) / 2, (Height - box.Height) / 2);
+            }
             else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(2), Height - Px(2), p.Text) is { } glyph)
                 g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);
             else

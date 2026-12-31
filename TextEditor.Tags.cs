@@ -138,13 +138,13 @@ internal sealed partial class TextEditor
     // The tags of a painted line. While editing they are text like any other, only in the accent colour. While reading each stands on a chip (TagPills)
     // without its "#": the "#" keeps its place in the paper's colour, which is the chip's padding, and it and a space before it are a little wider, so that
     // chips stand apart. A look only: the text is the same.
-    private void PaintTags(MdLine l)
+    private void PaintTags(MdLine l, bool faint)
     {
         var p = Theme.P;
         foreach (var t in MarkdownTags.Of(l))
         {
             _box.Select(l.Start + t.Start, t.Length);
-            _box.Format(null, 0, Edits ? p.AccentText : p.Text, null, MdLook.None);
+            _box.Format(null, 0, faint ? p.Dim : Edits ? p.AccentText : p.Text, null, MdLook.None);
             if (Edits) continue;
             bool space = MarkdownTags.FollowsWords(l, t);
             _box.Select(l.Start + t.Start - (space ? 1 : 0), space ? 2 : 1);

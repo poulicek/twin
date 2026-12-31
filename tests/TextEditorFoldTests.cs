@@ -250,6 +250,7 @@ public partial class TextEditorTests
     {
         void Fold(Action<MarkdownFolds> change) { editor.Fold(change, 0); Application.DoEvents(); }
         var lines = MarkdownStyle.Of(box.Text);
+        Fold(f => f.All(false));      // (a done task comes folded)
         string Places() => string.Join(" ", lines.Select(l => box.GetPositionFromCharIndex(l.Start + l.Text.Length)));
         foreach (bool editing in new[] { false, true })
         {
