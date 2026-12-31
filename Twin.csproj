@@ -29,7 +29,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <InvariantGlobalization>false</InvariantGlobalization>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
-    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+    <NoWarn>$(NoWarn);WFO1000;WFDEV005</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

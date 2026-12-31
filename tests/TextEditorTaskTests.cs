@@ -20,6 +20,8 @@ public partial class TextEditorTests
         Assert.AreEqual(1, asked.Count);
         StringAssert.Contains(asked[0], "milk now");
         Assert.AreEqual("- 🔳 **milk** now\n  - fresh\n- ✅ bread", box.Text, "not confirmed");
+        Drag(editor, box, "milk", "bread", below: true);
+        Assert.AreEqual(1, asked.Count, "called off by moving away");
         answer = true;
         Click(box, "milk", 13);
         Assert.AreEqual("- ✅ **milk** now\n  - fresh\n- ✅ bread", box.Text);

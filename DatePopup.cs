@@ -113,7 +113,7 @@ internal static class DatePopup
             if (e.Button == MouseButtons.Left) Click(e.Location);
         }
 
-        internal void Click(Point p)
+        internal new void Click(Point p)
         {
             int hit = HitAt(p);
             if (hit is Back or On) Turn(hit == Back ? -1 : 1);

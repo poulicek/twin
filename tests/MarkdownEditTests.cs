@@ -153,6 +153,7 @@ public class MarkdownEditTests
     [TestMethod] public void Enter_repeats_the_emoji_that_stands_for_the_bullet()
     {
         Assert.AreEqual("- 💡 a\n- 💡 |", Enter("- 💡 a|"));
+        Assert.AreEqual("- ✅ a\n- 🔳 |", Enter("- ✅ a|"));      // the next task is still to be done
         Assert.AreEqual("- 💡a\n- 💡|b", Enter("- 💡a|b"));      // no space, as there
         Assert.AreEqual("- 💡 \n- 💡 |", Enter("- 💡 |"));
         Assert.AreEqual("- **💡 a**\n- 💡 |", Enter("- **💡 a**|"));

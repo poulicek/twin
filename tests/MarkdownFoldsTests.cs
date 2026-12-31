@@ -217,7 +217,7 @@ public class MarkdownFoldsTests
     [DataRow("- a\n  - |b", false, "- a\n  - b\n  - |")]
     [DataRow("1. |a\n   further\n2. b", false, "1. a\n   further\n2. |\n3. b")]
     [DataRow("- [x] |a", false, "- [x] a\n- [ ] |")]
-    [DataRow("- ✅ |a", false, "- ✅ a\n- ✅ |")]
+    [DataRow("- ✅ |a", false, "- ✅ a\n- 🔳 |")]
     [DataRow("- |a\n- b", true, "- a\n  - |\n- b")]
     [DataRow("- |a\n  - b\n- c", true, "- a\n  - b\n  - |\n- c")]
     [DataRow("1. |a", true, "1. a\n   1. |")]

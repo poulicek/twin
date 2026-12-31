@@ -150,7 +150,7 @@ public sealed partial class QuickMenuTests
 
     // ---- OneDrive and Google Drive ----
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(@"onedrive:\x")] [DataRow(@"gdrive:\x")]
     public void Items_in_an_online_folder(string path)
     {

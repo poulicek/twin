@@ -6,7 +6,7 @@ internal enum TaskState { None, Open, Done }
 // completes one by a click. Tests: tests/TaskMarksTests.cs.
 internal static class TaskMarks
 {
-    public const string Done = "✅";
+    public const string Open = "🔳", Done = "✅";
 
     public static TaskState Of(string emoji) => emoji.TrimEnd('\uFE0F') switch
     {
@@ -20,6 +20,9 @@ internal static class TaskMarks
     // The open task becomes a done one, the cursor where its words begin. Null: it is none.
     public static MdChange? Complete(MdLine l) =>
         Of(l) == TaskState.Open && l.Sign is { } s ? new(l.Start + s.Start, s.Length, Done, l.Start + s.End - s.Length + Done.Length, 0) : null;
+
+    // The mark (with what of the spaces behind it comes along) of an item begun after one with this mark: a task still to be done after a done one.
+    public static string Next(string mark, int length) => Of(mark[..length]) == TaskState.Done ? Open + mark[length..] : mark;
 
     // The lines shown fainter: those of the done tasks with their own further lines (not the items under them, which may be open still).
     public static HashSet<int> Faint(IReadOnlyList<MdLine> lines)

@@ -335,10 +335,10 @@ internal sealed partial class MainForm : ThemedForm
     }
 
     // F4: share the selected items (or the one under the cursor) through the shell's Share command.
-    private void ShareSelected()
+    private void ShareSelected() => Share(_active, _active.Targets());
+    private void Share(PaneView pane, IEnumerable<Entry> items)
     {
-        var items = _active.Targets();
-        if (!Native.ShareItems(Handle, items.Select(_active.PathOf).ToList())) _active.ShowMessage("Share is not available: " + Native.LastShareError);
+        if (!Native.ShareItems(Handle, items.Select(pane.PathOf).ToList())) pane.ShowMessage("Share is not available: " + Native.LastShareError);
     }
 
     // Home button in the address bar: marks this folder as the one home (Ctrl+;); on the home folder itself it goes back to the user folder.
@@ -479,7 +479,7 @@ internal sealed partial class MainForm : ThemedForm
         base.OnFormClosing(e);
         _ = _l.EndEdit(); _ = _r.EndEdit();
         var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
-        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Confirm(this, "Twin", unsaved, "OK", no: "Close");
+        if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twin", unsaved);
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s =>
         {
@@ -562,7 +562,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.SwapPanels: SwapPanels(); break;
             case Cmd.Compare: CompareDirs(); break;
             case Cmd.DirSizes: _active.CalcDirSizes(true); break;
-            case Cmd.DirSizesMarked: _active.CalcDirSizes(false); break;
+            case Cmd.DirSizesAll: _active.CalcDirSizes(false); break;
             case Cmd.Filter: Filter(); break;
             case Cmd.DriveInfo: DriveInfoDialog(); break;
             case Cmd.Hidden: bool hidden = !_s.ShowHidden; _s.Change(s => s.ShowHidden = hidden); _l.ShowHidden = _r.ShowHidden = hidden; _l.Reload(); _r.Reload(); break;

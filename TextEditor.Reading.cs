@@ -63,12 +63,18 @@ internal sealed partial class TextEditor
         _box.Focus();      // (first: the replacing row goes)
         _edits = false;
         if (!_loading) Lock();
-        _ = Save();
-        _doc?.Accept();
-        ChangesFromHere();
+        SaveAndAccept();
         ModeChanged();
         MoveChanges();
         EditingEnded?.Invoke();
+    }
+
+    // What is there now is the text from here on.
+    private void SaveAndAccept()
+    {
+        _ = Save();
+        _doc?.Accept();
+        ChangesFromHere();
     }
 
     // The host shows the text for a while only to be read, and gives it back to be edited (else it always is: AlwaysEdits). Unlike the end of the editing this accepts nothing:

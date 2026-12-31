@@ -24,8 +24,9 @@ internal sealed partial class TextEditor
         if (_drag == null)
         {
             var slack = SystemInformation.DragSize;
-            if (!_menuDue || !Writable || Math.Abs(p.X - _pressedAt.X) <= slack.Width / 2 && Math.Abs(p.Y - _pressedAt.Y) <= slack.Height / 2) return;
+            if (!_menuDue || Math.Abs(p.X - _pressedAt.X) <= slack.Width / 2 && Math.Abs(p.Y - _pressedAt.Y) <= slack.Height / 2) return;
             _menuDue = false;
+            if (!Writable) return;      // (the press on a task's box is called off)
             var lines = Lines();
             int item = MarkdownStyle.LineAt(lines, _box.SelectionStart);
             var gaps = MarkdownMove.Gaps(lines, item);

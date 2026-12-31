@@ -6,7 +6,7 @@ internal enum Cmd
     Cut, ClipCopy, Paste, Compress, Extract,
     SwitchPanel, PlacesLeft, PlacesRight, Places, ChangeDir, Search, History, OpenInExplorer, Refresh,
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
-    DirSizes, DirSizesMarked, Filter, DriveInfo, Hidden,
+    DirSizes, DirSizesAll, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Previews, Theme, Update,
     Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite, NewPad, PopOut,
 }
@@ -80,7 +80,7 @@ internal static class Commands
         new(Cmd.Compare, new[] { C | Keys.F10 }, Not: Not.Online | Not.NoFolder | Not.Favorites, TwoPanels: true),
 
         new(Cmd.DirSizes, new[] { A | Keys.F10 }, Not: Not.Zip | Not.Online | Not.Drives | Not.Favorites),
-        new(Cmd.DirSizesMarked, new[] { C | S | Keys.F10 }, Not: Not.Zip | Not.Online | Not.Drives | Not.Favorites),
+        new(Cmd.DirSizesAll, new[] { C | S | Keys.F10 }, Not: Not.Zip | Not.Online | Not.Drives | Not.Favorites),
         new(Cmd.Filter, new[] { C | Keys.F12 }),
         new(Cmd.DriveInfo, new[] { C | Keys.L }, Not: Not.Online | Not.NoFolder | Not.Favorites),
         new(Cmd.Hidden, new[] { C | Keys.H }),

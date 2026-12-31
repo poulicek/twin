@@ -59,6 +59,7 @@ public class ItemPropsTests
             var rows = ShellProps.Read(f, false);
             Assert.IsTrue(rows.Any(r => r.Label == "Type" && r.Value.Length > 0), Show(rows));
             Assert.IsTrue(rows.Any(r => r.Label == "Dimensions" && r.Value.Contains("40") && r.Value.Contains("30")), Show(rows));
+            var (w, h, _) = MediaSize.Read(f); Assert.AreEqual((40, 30), (w, h));
         }
         finally { System.IO.File.Delete(f); }
     }

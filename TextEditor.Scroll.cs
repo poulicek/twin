@@ -158,7 +158,7 @@ internal sealed partial class TextEditor
 
         // What stays where it is seen when the look changes the height of lines: the beginning of the cursor's line (it may be broken into several rows),
         // or what is at the top when the cursor is out of sight.
-        private int Anchor()
+        private new int Anchor()
         {
             int at = SelectionStart, y = GetPositionFromCharIndex(at).Y;
             if (y < 0 || y >= ClientSize.Height) return GetCharIndexFromPosition(new Point(1, 1));

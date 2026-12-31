@@ -23,12 +23,7 @@ internal sealed partial class TextEditor
         if (!(AskComplete?.Invoke(question) ?? DarkDialog.Confirm(FindForm()!, "Complete task", question, "Complete"))) return;
         if (IsDisposed || _doc != doc || _box.Text != text || Edits || Locked) return;      // (it has changed meanwhile)
         Make(change);
-        _ = Save();
-        if (!_onlyRead)
-        {
-            _doc?.Accept();
-            ChangesFromHere();
-        }
+        if (_onlyRead) _ = Save(); else SaveAndAccept();
         MoveChanges();
         StatusChanged?.Invoke();
     }

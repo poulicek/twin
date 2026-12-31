@@ -177,7 +177,7 @@ internal sealed partial class TextEditor
     }
 
     // `room`: below it, for thumbnails. `faint`: of a done task.
-    private void Paint(MdLine l, bool reveal, int room, bool faint)
+    private new void Paint(MdLine l, bool reveal, int room, bool faint)
     {
         var p = Theme.P;
         bool table = l.InTable, rule = table && l.Depth == 2;

@@ -334,7 +334,7 @@ internal sealed partial class TextEditor
         AddSelectBranch(m);
         m.Add("Select all\tCtrl+A", _box.SelectAll);
         if (Writable) m.Add("Check spelling", SwitchSpelling, isChecked: CheckSpelling);
-        m.Add("Save as PDF…", () => _ = SavePdf(), CanSavePdf && !_savingPdf);
+        m.Add("Save as PDF…", () => _ = SavePdf(), CanSavePdf && !_savingPdf && !_onlyRead);
         if (CanDiscard) m.Add("Discard changes\tCtrl+Shift+Z", Discard);
     }
 }

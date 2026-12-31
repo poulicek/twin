@@ -30,7 +30,7 @@ internal static class EmojiMarks
         return (words, -1, sign is { } s ? l.Text.Substring(s.Start, s.Length) : null);
     }
 
-    // Is the item of the cursor's line still without words (an emoji in place of its bullet and a task's box are none)? Its mark is then a button by itself.
+    // Is the item of the cursor's line still without words (an emoji in place of its bullet and a "[ ]" box are none)? Its mark is then a button by itself.
     public static bool Empty(IReadOnlyList<MdLine> lines, int caret) =>
         At(lines, caret) != null && Wordless(lines.Last(l => l.Start <= caret));
 
@@ -41,7 +41,7 @@ internal static class EmojiMarks
         return item.Text[(at + MarkdownStyle.Box(item.Text, at))..].Trim().Length == 0;
     }
 
-    // Where the words begin (behind the box of a task) and the emoji there.
+    // Where the words begin (behind a "[ ]" box) and the emoji there.
     private static (int From, MdSign? Sign) Parts(MdLine l)
     {
         int from = MarkdownStyle.Item.Match(l.Text).Length;

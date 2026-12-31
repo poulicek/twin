@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace Twin;
 
 internal sealed record PropFact(string Label, string Value);
@@ -71,37 +69,18 @@ internal static class ShellProps
         var rows = new List<PropFact>();
         try
         {
-            var iid = typeof(IPropertyStore).GUID;
-            int hr = SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, fast ? 8 : 0, ref iid, out var store);
-            if (hr != 0 && !fast) hr = SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 8, ref iid, out store);      // (the full handler of some types fails)
-            if (hr != 0 || store == null) return rows;
-            try
+            using var store = PropertyStore.Open(path, fast) ?? (fast ? null : PropertyStore.Open(path, true));      // (the full handler of some types fails)
+            if (store == null) return rows;
+            foreach (var (label, name) in Wanted)
+                if (store.Text(name) is { Length: > 0 } t) rows.Add(new(label, t));
+            if (!rows.Any(r => r.Label == "Dimensions") && store.Number("System.Video.FrameWidth") is > 0 and var w && store.Number("System.Video.FrameHeight") is > 0 and var h)
             {
-                foreach (var (label, name) in Wanted)
-                    if (Text(store, name) is { Length: > 0 } t) rows.Add(new(label, t));
-                if (!rows.Any(r => r.Label == "Dimensions") && Number(store, "System.Video.FrameWidth") is > 0 and var w && Number(store, "System.Video.FrameHeight") is > 0 and var h)
-                {
-                    int at = rows.FindIndex(r => r.Label == "Length");      // (a video says its frame size, not "dimensions")
-                    rows.Insert(at >= 0 ? at : rows.Count, new("Dimensions", $"{w} x {h}"));
-                }
+                int at = rows.FindIndex(r => r.Label == "Length");      // (a video says its frame size, not "dimensions")
+                rows.Insert(at >= 0 ? at : rows.Count, new("Dimensions", $"{w} x {h}"));
             }
-            finally { Marshal.FinalReleaseComObject(store); }
         }
         catch { }
         return rows;
-    }
-
-    private static string? Text(IPropertyStore store, string name)
-    {
-        var key = default(PROPERTYKEY);
-        if (PSGetPropertyKeyFromName(name, ref key) != 0 || store.GetValue(ref key, out var v) != 0) return null;
-        try
-        {
-            if (v.vt == 0) return null;
-            if (PSFormatForDisplayAlloc(ref key, ref v, 0, out var s) != 0 || s == IntPtr.Zero) return null;
-            try { return Marshal.PtrToStringUni(s)?.Trim(); } finally { Marshal.FreeCoTaskMem(s); }
-        }
-        finally { PropVariantClear(ref v); }
     }
 
     // One number of an item's properties; 0 when it has none.
@@ -109,36 +88,9 @@ internal static class ShellProps
     {
         try
         {
-            var iid = typeof(IPropertyStore).GUID;
-            if (SHGetPropertyStoreFromParsingName(path, IntPtr.Zero, 0, ref iid, out var store) != 0 || store == null) return 0;
-            try { return Number(store, name); }
-            finally { Marshal.FinalReleaseComObject(store); }
+            using var store = PropertyStore.Open(path, false);
+            return store?.Number(name) ?? 0;
         }
         catch { return 0; }
     }
-
-    private static int Number(IPropertyStore store, string name)
-    {
-        var key = default(PROPERTYKEY);
-        if (PSGetPropertyKeyFromName(name, ref key) != 0 || store.GetValue(ref key, out var v) != 0) return 0;
-        try { return v.vt is 19 or 3 or 22 or 23 ? v.i : 0; } finally { PropVariantClear(ref v); }
-    }
-
-    [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct PROPERTYKEY { public Guid fmtid; public uint pid; }
-    [StructLayout(LayoutKind.Explicit, Size = 24)] private struct PROPVARIANT { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public int i; }
-
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPropertyStore
-    {
-        [PreserveSig] int GetCount(out uint c);
-        [PreserveSig] int GetAt(uint i, out PROPERTYKEY k);
-        [PreserveSig] int GetValue(ref PROPERTYKEY k, out PROPVARIANT v);
-        [PreserveSig] int SetValue(ref PROPERTYKEY k, ref PROPVARIANT v);
-        [PreserveSig] int Commit();
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetPropertyStoreFromParsingName(string path, IntPtr bc, int flags, ref Guid iid, out IPropertyStore store);
-    [DllImport("propsys.dll", CharSet = CharSet.Unicode)] private static extern int PSGetPropertyKeyFromName(string name, ref PROPERTYKEY key);
-    [DllImport("propsys.dll")] private static extern int PSFormatForDisplayAlloc(ref PROPERTYKEY key, ref PROPVARIANT v, int flags, out IntPtr text);
-    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PROPVARIANT v);
 }

@@ -1,6 +1,6 @@
 namespace Twin;
 
-// TextEditor: "Save as PDF…" in the right-click menu and the button in the view's header. The whole text as it is shown now, folded and unsaved lines too (made by TextPdf).
+// TextEditor: "Save as PDF…" in the right-click menu and the button in the view's header. The whole text as it is shown now, folded and unsaved lines too (made by TextPdf). Not in a sticky note, which has no foot to say how it went.
 internal sealed partial class TextEditor
 {
     private bool _savingPdf;

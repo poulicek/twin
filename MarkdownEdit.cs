@@ -419,22 +419,22 @@ internal static class MarkdownEdit
         return string.Join("\n", lines);
     }
 
-    // Enter in a list: the next item (a task stays a task, an emoji in place of the bullet comes again), from an empty one too. Null: an ordinary Enter.
+    // Enter in a list: the next item (one with a "[ ]" box gets an empty one, an emoji in place of the bullet comes again, after a done task the square of an open one), from an empty one too. Null: an ordinary Enter.
     public static MdChange? Enter(string text, int caret)
     {
         var lines = text.Split('\n');
         int i = MarkdownStyle.LineIndex(text, caret), owner = Owner(lines, i);
         if (owner < 0 || InCode(text, caret)) return null;
         var m = Item.Match(lines[owner]);
-        int line = MarkdownStyle.Offset(lines, i), task = MarkdownStyle.Box(lines[owner], m.Length);
+        int line = MarkdownStyle.Offset(lines, i), box = MarkdownStyle.Box(lines[owner], m.Length);
         if (owner == i && caret < line + m.Length) return null;
         // (of the spaces behind the emoji only those before the cursor: the others come along)
         int column = owner == i ? caret - line : int.MaxValue;
-        var emoji = MarkdownStyle.Of(text)[owner].Sign is { } sign && column >= sign.Start + sign.Length ? lines[owner][sign.Start..Math.Min(sign.End, column)] : "";
+        var emoji = MarkdownStyle.Of(text)[owner].Sign is { } sign && column >= sign.Start + sign.Length ? TaskMarks.Next(lines[owner][sign.Start..Math.Min(sign.End, column)], sign.Length) : "";
         // behind an item that has sub-items the new one is the first of them
         if (owner == i && caret == line + lines[i].Length && i + 1 < lines.Length && Item.Match(lines[i + 1]) is { Success: true } child && child.Groups[1].Length > m.Groups[1].Length)
-            (m, task) = (child, 0);
-        var begin = m.Groups[1].Value + Next(lines, owner, m) + (task > 0 ? "[ ] " : Ordered(m.Groups[2].Value) ? "" : emoji);
+            (m, box) = (child, 0);
+        var begin = m.Groups[1].Value + Next(lines, owner, m) + (box > 0 ? "[ ] " : Ordered(m.Groups[2].Value) ? "" : emoji);
         var all = text[..caret] + "\n" + begin + text[caret..];
         var done = Renumbered(all, caret + 1);
         int at = caret + 1 + begin.Length;
@@ -463,7 +463,7 @@ internal static class MarkdownEdit
         var kinds = MarkdownStyle.Of(text);
         var m = Item.Match(lines[owner]);
         string indent = m.Groups[1].Value, own = "";
-        if (!under) own = MarkdownStyle.Box(lines[owner], m.Length) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? lines[owner][sign.Start..(sign.Start + sign.Length)] + " " : "";
+        if (!under) own = MarkdownStyle.Box(lines[owner], m.Length) > 0 ? "[ ] " : kinds[owner].Sign is { } sign ? TaskMarks.Next(lines[owner].Substring(sign.Start, sign.Length), sign.Length) + " " : "";
         else if (MarkdownFolds.Child(kinds, owner) is var child and >= 0) (m, owner, indent) = (Item.Match(lines[child]), child, Item.Match(lines[child]).Groups[1].Value);
         else indent += new string(' ', m.Groups[2].Length + Math.Max(1, m.Groups[3].Length));
         int item = Owner(lines, MarkdownStyle.LineIndex(text, caret)), last = MarkdownFolds.End(kinds, item);
@@ -472,7 +472,7 @@ internal static class MarkdownEdit
         return Change(text, Renumbered(text[..at] + "\n" + begin + text[at..], at + 1), at + 1 + begin.Length, 0);
     }
 
-    // The item at the cursor taken out, if it is still empty (but for an emoji or a task box) and nothing is under it: what a new item made, taken back.
+    // The item at the cursor taken out, if it is still empty (but for an emoji or a "[ ]" box) and nothing is under it: what a new item made, taken back.
     // The cursor goes to the end of the line before. Null: not such an item.
     public static MdChange? Remove(string text, int caret)
     {
@@ -532,7 +532,7 @@ internal static class MarkdownEdit
         var l = lines[MarkdownStyle.LineAt(lines, caret)];
         if (l.Block == MdBlock.Table && l.Depth == 2) return caret;      // (the table's business)
         int hidden = l.Runs.FirstOrDefault(r => r.Start == 0 && (r.Look & MdLook.Stays) != 0).Length;
-        // (not over the box of a task: that can be typed into)
+        // (not over a "[ ]" box: that can be typed into)
         if (hidden > 0 && l.Sign is { } sign && MarkdownStyle.Box(l.Text, hidden) == 0) hidden = sign.End;
         if (hidden == 0 || caret >= l.Start + hidden) return caret;
         return from == l.Start + hidden && l.Start > 0 ? l.Start - 1 : l.Start + hidden;

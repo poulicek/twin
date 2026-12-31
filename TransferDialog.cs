@@ -103,7 +103,7 @@ internal sealed class TransferDialog : ThemedForm
     }
 
     // The session changed the text or the selection (a key, a pick, the ZIP choice): the box shows it.
-    private void Show()
+    private new void Show()
     {
         var v = _s.View; var t = _box.Input;
         _writing = true;

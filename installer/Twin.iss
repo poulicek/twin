@@ -65,8 +65,10 @@ Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: non
 Filename: "{app}\{#AppExe}"; Flags: nowait
 
 [UninstallDelete]
-; settings.json, log files and leftovers of self-updates (.old / .new)
-Type: filesandordirs; Name: "{app}"
+; settings.json, log files and leftovers of self-updates (.old / .new). Not what is in recovered: it may be all there is of somebody's text.
+Type: files; Name: "{app}\*"
+Type: dirifempty; Name: "{app}\recovered"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 

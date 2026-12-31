@@ -169,7 +169,7 @@ internal sealed partial class TextEditor
             return _rows * RowHeight + 2 * Px(MenuLook.Pad);
         }
 
-        public void Move(int by)
+        public new void Move(int by)
         {
             Selected = _byKeys = (Selected + by + Items.Count) % Items.Count;
             _first = Math.Clamp(_first, Math.Max(0, Selected - _rows + 1), Selected);
