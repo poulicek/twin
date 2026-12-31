@@ -12,6 +12,8 @@ internal sealed partial class TextEditor
     public event Action? EditingEnded;        // in whatever way
 
     public bool AlwaysEdits { get; init; }      // the host has no reading: what can be edited is edited
+    private bool _onlyRead;
+    public event Action? EditAsked;      // while it is only read: the host may end that
     public bool Edits => _edits && CanEdit;
     public bool CanEdit => _doc != null || _loading;       // (while it opens nobody knows yet)
     public bool Typing => ContainsFocus && (_edits && !_box.ReadOnly || Finding);      // the keys are text
@@ -44,6 +46,8 @@ internal sealed partial class TextEditor
     public void BeginEdit(bool toEnd = false)
     {
         if (!CanEdit) { Activate(false); return; }
+        if (_onlyRead) EditAsked?.Invoke();
+        if (_onlyRead) return;
         bool was = Edits;
         _edits = true;
         if (!_loading) Lock();
@@ -65,6 +69,20 @@ internal sealed partial class TextEditor
         ModeChanged();
         MoveChanges();
         EditingEnded?.Invoke();
+    }
+
+    // The host shows the text for a while only to be read, and gives it back to be edited (else it always is: AlwaysEdits). Unlike the end of the editing this accepts nothing:
+    // undo, the marks of changes and "Discard changes" are there again afterwards.
+    public void OnlyRead(bool on)
+    {
+        if (on == _onlyRead) return;
+        _onlyRead = on;
+        CloseFind();
+        _edits = !on;
+        if (!_loading) Lock();
+        if (on) _ = Save();
+        ModeChanged();
+        MoveChanges();
     }
 
     private void ModeChanged()

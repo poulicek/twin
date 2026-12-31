@@ -56,6 +56,10 @@ _Avoid_: preview pane, viewer window (the **preview card** is the small one besi
 The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
 _Avoid_: editor window, notepad
 
+**Sticky note** (the note):
+What Twinpad looks like while it is on top of other windows: small, on coloured paper, only read.
+_Avoid_: pinned mode, compact view (**Notes** is the view beside a list)
+
 **Notes**:
 The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only. The list always has its simple look then, that of search results too.
 _Avoid_: notes mode, editor view

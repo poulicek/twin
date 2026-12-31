@@ -126,6 +126,7 @@ internal static class Theme
     public static bool Dark { get; private set; }
     public static Palette P { get; private set; } = Build(true);
     public static event Action? Changed;
+    private static bool _note;
     private static SynchronizationContext? _ui;
 
     public static void Init(SynchronizationContext? ui)
@@ -141,10 +142,15 @@ internal static class Theme
 
     public static void SetMode(string mode) { Mode = mode; Update(true); }
 
+    // This program's window is a sticky note (PadNote).
+    public static bool Note { get => _note; set { if (value == _note) return; _note = value; Update(true); } }
+
     private static void Update(bool notify)
     {
         Dark = Mode == "dark" || (Mode == "auto" && SystemDark());
-        P = Build(Dark);
+        var p = Build(Dark);
+        if (_note) PadNote.Tint(p, Dark);
+        P = p;
         SetPreferredAppMode(Dark ? 2 : 3);   // 2 = ForceDark, 3 = ForceLight (native popup menus)
         FlushMenuThemes();
         if (notify) Changed?.Invoke();
@@ -221,6 +227,13 @@ internal static class Theme
             int txt = P.Text.R | (P.Text.G << 8) | (P.Text.B << 16);
             DwmSetWindowAttribute(hwnd, 36, ref txt, 4);
         }
+    }
+
+    // The thin line Windows 11 draws around a window; null = its own.
+    public static void EdgeOf(IntPtr hwnd, Color? color)
+    {
+        int c = color is { } line ? ColorTranslator.ToWin32(line) : unchecked((int)0xFFFFFFFF);
+        DwmSetWindowAttribute(hwnd, 34 /* DWMWA_BORDER_COLOR */, ref c, 4);
     }
 
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);

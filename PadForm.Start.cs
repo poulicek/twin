@@ -39,6 +39,7 @@ internal sealed partial class PadForm
         base.OnShown(e);
         _open = true;
         _editor.Shown();
+        FollowPin();
         if (!_s.KeepFile) BeginInvoke(() => PadRegister.OnWindow(Handle));
     }
 

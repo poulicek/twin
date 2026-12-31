@@ -160,7 +160,7 @@ internal sealed partial class TextEditor
     // Is there anything to mark, and is the box where it can be asked for the places?
     private bool HasChanges()
     {
-        if (!Changed || _new || !_box.IsHandleCreated || _seen.Length != _box.TextLength || !InStep) return false;
+        if (!Changed || _new || _onlyRead || !_box.IsHandleCreated || _seen.Length != _box.TextLength || !InStep) return false;
         if (!ReferenceEquals(_changesOf, _seen))
         {
             var lines = _seen.Split('\n');

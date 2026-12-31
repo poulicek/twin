@@ -8,7 +8,12 @@ internal sealed partial class TextEditor
 
     public int Zoom { get; private set; } = ViewZoom.Normal;
 
-    public void ZoomBy(int steps) => ZoomTo(ViewZoom.Step(Zoom, steps));
+    private int _normal = ViewZoom.Normal, _least = ViewZoom.Least;
+
+    // What Ctrl+0 and the smallest step make of it, where the host shows the text smaller.
+    public void Sizes(int normal, int least) => (_normal, _least) = (normal, least);
+
+    public void ZoomBy(int steps) => ZoomTo(ViewZoom.Step(Zoom, steps, _least));
 
     public void ZoomTo(int percent)
     {
@@ -33,7 +38,7 @@ internal sealed partial class TextEditor
 
     private bool ZoomKey(Keys key)
     {
-        if (ViewZoom.Press(key, Zoom) is not { } to) return false;
+        if (ViewZoom.Press(key, Zoom, _normal, _least) is not { } to) return false;
         ZoomTo(to);
         return true;
     }
