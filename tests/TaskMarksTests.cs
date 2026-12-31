@@ -35,8 +35,8 @@ public class TaskMarksTests
         Assert.IsNull(TaskMarks.Complete(MarkdownStyle.Of("- a")[0]));
     }
 
-    [TestMethod] public void A_done_task_is_faint_with_all_that_is_under_it() =>
-        Assert.AreEqual("0 1 2 3 5", string.Join(" ", TaskMarks.Faint(MarkdownStyle.Of("- ✅ a\n  more\n  - 🔳 b\n    more\n- c\n- ✅ d\n- 🔳 e\n  - f")).Order()));
+    [TestMethod] public void A_done_task_is_faint_with_its_further_lines_but_not_what_is_under_it() =>
+        Assert.AreEqual("0 1", string.Join(" ", TaskMarks.Faint(MarkdownStyle.Of("- ✅ a\n  more\n  - 🔳 b\n    more\n- c")).Order()));
 
     [TestMethod] public void A_done_task_is_folded_by_itself()
     {
