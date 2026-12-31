@@ -6,6 +6,22 @@ namespace Twin.Tests;
 [TestClass]
 public class PadRegisterTests
 {
+    [TestMethod] public void The_window_and_the_shortcut_say_they_are_the_pad_so_the_taskbar_keeps_them_apart_from_Twin() => UiThread.Run(() =>
+    {
+        using var window = new Form();
+        Assert.AreEqual("", PadRegister.IdOf(window.Handle));
+        PadRegister.OnWindow(window.Handle);
+        Assert.AreEqual("Twin.Pad", PadRegister.IdOf(window.Handle));
+
+        var file = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".lnk");
+        try
+        {
+            PadRegister.Shortcut(file, Environment.ProcessPath!, Environment.ProcessPath!);
+            Assert.AreEqual("Twin.Pad", PadRegister.IdOf(file));
+        }
+        finally { File.Delete(file); }
+    });
+
     [TestMethod] public void Windows_is_told_which_files_the_pad_opens_and_how()
     {
         const string at = @"Software\TwinPadTest";

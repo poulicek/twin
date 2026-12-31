@@ -27,6 +27,7 @@ internal static class PadRegister
     // Before the first window: a taskbar button apart from Twin's.
     public static void OwnButton() { try { SetCurrentProcessExplicitAppUserModelID(AppId); } catch (Exception) { } }
 
+    // Before the window shows: other programs see only what the window says, not OwnButton, and one that sorts the taskbar's buttons by program would take the pad for a window of Twin.
     // Pinned to the taskbar, the button starts the pad, not Twin.
     public static void OnWindow(IntPtr window)
     {
@@ -34,12 +35,7 @@ internal static class PadRegister
         {
             var kind = typeof(IPropertyStore).GUID;
             if (SHGetPropertyStoreForWindow(window, ref kind, out var store) != 0) return;
-            void Set(int id, string value)
-            {
-                var key = new PropertyKey { Set = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = id };
-                var v = new PropVariant { Type = 31 /* VT_LPWSTR */, Text = Marshal.StringToCoTaskMemUni(value) };
-                try { store.SetValue(ref key, ref v); } finally { Marshal.FreeCoTaskMem(v.Text); }
-            }
+            void Set(int id, string value) => Say(store, id, value);
             Set(2, $"\"{Environment.ProcessPath}\" {PadStart.PadArg}");      // RelaunchCommand
             Set(4, Name);                                                   // RelaunchDisplayNameResource
             Set(3, IconFile() + ",0");                                      // RelaunchIconResource
@@ -47,6 +43,37 @@ internal static class PadRegister
             Marshal.ReleaseComObject(store);
         }
         catch (Exception) { }      // (only the pinning would be less good)
+    }
+
+    private static PropertyKey Key(int id) => new() { Set = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = id };      // System.AppUserModel
+
+    private static void Say(IPropertyStore store, int id, string value)
+    {
+        var key = Key(id);
+        var v = new PropVariant { Type = 31 /* VT_LPWSTR */, Text = Marshal.StringToCoTaskMemUni(value) };
+        try { store.SetValue(ref key, ref v); } finally { Marshal.FreeCoTaskMem(v.Text); }
+    }
+
+    // What the window, or the shortcut, says it is; "" = nothing (for tests).
+    internal static string IdOf(IntPtr window)
+    {
+        var kind = typeof(IPropertyStore).GUID;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreForWindow(window, ref kind, out var store));
+        return Read(store);
+    }
+
+    internal static string IdOf(string shortcut)
+    {
+        var kind = typeof(IPropertyStore).GUID;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreFromParsingName(shortcut, 0, 0, ref kind, out var store));
+        return Read(store);
+    }
+
+    private static string Read(IPropertyStore store)
+    {
+        var key = Key(5);
+        store.GetValue(ref key, out var v);
+        try { return v.Type == 31 ? Marshal.PtrToStringUni(v.Text) ?? "" : ""; } finally { PropVariantClear(ref v); Marshal.ReleaseComObject(store); }
     }
 
     // The entries under HKEY_CURRENT_USER (`root` for tests).
@@ -82,12 +109,16 @@ internal static class PadRegister
         Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(Name)) { UseShellExecute = true })?.Dispose();
     }
 
-    private static void Shortcut(string file, string exe, string icon)
+    // With the pad's ID: pinned from Start without it, it would be a second button of Twin.
+    internal static void Shortcut(string file, string exe, string icon)
     {
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
         var link = shell.CreateShortcut(file);
         (link.TargetPath, link.Arguments, link.IconLocation, link.Description) = (exe, PadStart.PadArg, icon + ",0", "Text and Markdown editor");
         link.Save();
+        var kind = typeof(IPropertyStore).GUID;
+        Marshal.ThrowExceptionForHR(SHGetPropertyStoreFromParsingName(file, 0, 2 /* GPS_READWRITE */, ref kind, out var store));
+        try { Say(store, 5, AppId); store.Commit(); } finally { Marshal.ReleaseComObject(store); }
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -102,6 +133,8 @@ internal static class PadRegister
     [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct PropertyKey { public Guid Set; public int Id; }
     [StructLayout(LayoutKind.Sequential)] private struct PropVariant { public ushort Type, A, B, C; public IntPtr Text, More; }
     [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid kind, out IPropertyStore store);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetPropertyStoreFromParsingName(string path, nint context, int flags, ref Guid kind, out IPropertyStore store);
+    [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropVariant v);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
     [DllImport("shell32.dll")] private static extern void SHChangeNotify(int what, uint flags, nint a, nint b);
 }

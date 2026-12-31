@@ -61,6 +61,7 @@ internal sealed partial class PadForm : ThemedForm
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        if (!_s.KeepFile) PadRegister.OnWindow(Handle);      // (a test leaves Windows alone)
         MinimumSize = new(Px(380), Px(260));
         DialogCenter.Install(this);
         TwinWindows.Mark(Handle, TwinWindows.Pad);
