@@ -245,7 +245,8 @@ public class PadFormTests
                 using (var header = new Bitmap(pad.ClientSize.Width, pad.ClientSize.Height))      // (Windows prints a title bar over it)
                 {
                     using (var g = Graphics.FromImage(header)) pad.DrawNote(g);
-                    Assert.AreEqual(PadNote.Strip(Theme.Dark).ToArgb(), header.GetPixel(pad.ClientSize.Width / 2, 3).ToArgb(), mode);
+                    Assert.AreEqual(PadNote.Strip(Theme.Dark).ToArgb(), header.GetPixel(pad.ClientSize.Width / 2, (PadNote.Head - 2) * pad.DeviceDpi / 96).ToArgb(), mode);
+                    Assert.AreEqual(PadNote.Band.ToArgb(), header.GetPixel(pad.ClientSize.Width / 2, 0).ToArgb(), mode);
                     if (Environment.GetEnvironmentVariable("TWIN_PAD_SHOT") is { } folder) header.Save(Path.Combine(folder, $"header-{mode}.png"));
                 }
                 if (Environment.GetEnvironmentVariable("TWIN_PAD_SHOT") is { } to) picture.Save(Path.Combine(to, $"note-{mode}.png"));

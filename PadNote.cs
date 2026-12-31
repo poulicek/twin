@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Twinpad on top of the other windows is a sticky note: only read, smaller, on coloured paper. Here its colours, its sizes and where it stands; the window: PadForm.Note.
+// Twinpad on top of the other windows is a sticky note: only read, smaller, with a yellow band. Here its colours, its sizes and where it stands; the window: PadForm.Note.
 // Pure. Tests: tests/PadNoteTests.cs.
 internal static class PadNote
 {
@@ -8,17 +8,20 @@ internal static class PadNote
     public const int Head = 32, Side = 320;          // at 96 DPI: the height of its header; how wide and high it is at first
     public static readonly Size Least = new(200, 120);
 
-    // The strip its name and buttons stand on, and the thin line Windows draws around it. Light: a tint of the paper; dark: grey paper, as the notes of Windows.
-    public static Color Strip(bool dark) => dark ? Color.FromArgb(70, 64, 42) : Color.FromArgb(255, 238, 158);
-    public static Color Edge(bool dark) => dark ? Color.FromArgb(96, 87, 54) : Color.FromArgb(226, 208, 126);
+    // Neutral, as the windows of Windows 11: only the band along its upper edge has the yellow of a sticky note. The strip: under its name and buttons; the edge: the thin line Windows draws around it.
+    public const int BandHeight = 3;      // at 96 DPI
+    public static readonly Color Band = Color.FromArgb(255, 205, 40);
+    public static Color Strip(bool dark) => dark ? Color.FromArgb(54, 54, 54) : Color.FromArgb(243, 243, 243);
+    public static Color Edge(bool dark) => dark ? Color.FromArgb(76, 76, 76) : Color.FromArgb(204, 204, 204);
 
-    // The colours of the text and what is around it, over those of the window. Dialogs keep theirs.
+    // The colours of the text and what is around it, over those of the window: dark paper is lighter than the pad's, to stand out from windows under it. Dialogs keep theirs.
     public static void Tint(Palette p, bool dark)
     {
-        (p.Back, p.Text, p.Dim, p.Stroke, p.Hover, p.Thumb, p.ThumbHot) = dark
-            ? (Color.FromArgb(45, 44, 40), Color.FromArgb(240, 238, 230), Color.FromArgb(182, 177, 158), Color.FromArgb(78, 74, 60), Color.FromArgb(94, 86, 58), Color.FromArgb(112, 106, 84), Color.FromArgb(150, 142, 112))
-            : (Color.FromArgb(255, 247, 209), Color.FromArgb(32, 31, 26), Color.FromArgb(106, 98, 62), Color.FromArgb(234, 220, 160), Color.FromArgb(245, 224, 128), Color.FromArgb(205, 190, 125), Color.FromArgb(170, 154, 90));
-        if (dark) p.Accent = p.AccentText;      // (links: the accent itself is too dark on this paper)
+        p.Dim = dark ? Color.FromArgb(170, 170, 170) : Color.FromArgb(100, 100, 100);
+        p.Hover = dark ? Color.FromArgb(72, 72, 72) : Color.FromArgb(226, 226, 226);
+        if (!dark) { (p.Back, p.Text) = (Color.White, Color.FromArgb(27, 27, 27)); return; }
+        (p.Back, p.Text, p.Stroke) = (Color.FromArgb(44, 44, 44), Color.FromArgb(240, 240, 240), Color.FromArgb(76, 76, 76));
+        p.Accent = p.AccentText;      // (links: the accent itself is too dark on this paper)
     }
 
     // Out of the pad's upper right corner, where its buttons are.

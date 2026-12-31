@@ -131,6 +131,7 @@ internal sealed partial class PadForm
         bool active = ContainsFocus;
         g.Clear(p.Back);
         using (var strip = new SolidBrush(PadNote.Strip(Theme.Dark))) g.FillRectangle(strip, 0, 0, ClientSize.Width, Bar);
+        using (var band = new SolidBrush(PadNote.Band)) g.FillRectangle(band, 0, 0, ClientSize.Width, Px(PadNote.BandHeight));
         // (there is no foot: only that the text is not in its file is said)
         var name = TextTitle.Of(Called) + (_editor.HasUnsaved ? "  ·  " + _editor.Status : "");
         TextRenderer.DrawText(g, name, _small, _rName, active ? p.Text : p.Dim, Gfx.Cell);
