@@ -56,6 +56,10 @@ _Avoid_: preview pane, viewer window (the **preview card** is the small one besi
 The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
 _Avoid_: editor window, notepad
 
+**Task**:
+A bulleted item of a text with a square (**open**) or a check mark (**done**) emoji in place of its bullet, shown with a check box. **Completing** it exchanges the one for the other.
+_Avoid_: to-do, checkbox item; `[ ]` / `[x]` stay as written and are none
+
 **Notes**:
 The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only. The list always has its simple look then, that of search results too.
 _Avoid_: notes mode, editor view

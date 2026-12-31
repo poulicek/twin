@@ -53,7 +53,8 @@ internal sealed partial class TextEditor
             var l = lines[reveal];
             opened = l.Block == MdBlock.Table ? Array.FindIndex(l.Hrefs, h => at >= l.Start + h.Start && at <= l.Start + h.End) : -1;
         }
-        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) + Space(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
+        var faint = TaskMarks.Faint(lines);
+        var keys = lines.Select((l, i) => Hidden(i) ? "-" + l.Key : (faint.Contains(i) ? "^" : "") + (i == reveal ? $"*{opened}" : "") + l.Key + (Room(i) + Space(i) is > 0 and var room ? $"+{room}" : "") + (Edits && l.Text.Contains('#') ? "~" : "") + string.Concat(l.Hrefs.Select(h => Missing(h.Address) ? "!" : "."))).ToList();
         // the lines between the same beginning and the same end as before have changed
         int head = 0, tail = 0;
         if (!all && !_view.Filtered) (head, tail) = SameEnds.Of<string>(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_looks), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(keys));      // (unseen lines are anywhere: all is painted)
@@ -78,7 +79,7 @@ internal sealed partial class TextEditor
         {
             var folded = Enumerable.Range(head, keys.Count - tail - head).Where(Hidden).ToList();
             foreach (int i in folded) { Whole(lines[i]); _box.ShowAll(); }
-            for (int i = head; i < keys.Count - tail; i++) if (!Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i) + Space(i));
+            for (int i = head; i < keys.Count - tail; i++) if (!Hidden(i)) Paint(lines[i], i == reveal && !(lines[i].Block == MdBlock.Table && lines[i].Depth == 2), Room(i) + Space(i), faint.Contains(i));
             WidenEmoji(_linesOf, from, to);
             Wave(_marks.Marked.Where(m => m.Start < to && m.End > from));
             foreach (int i in folded) Hide(lines[i]);
@@ -175,15 +176,15 @@ internal sealed partial class TextEditor
         _box.Format(null, 0, null, null, MdLook.Mark);
     }
 
-    // `room`: below it, for thumbnails.
-    private void Paint(MdLine l, bool reveal, int room)
+    // `room`: below it, for thumbnails. `faint`: of a done task.
+    private void Paint(MdLine l, bool reveal, int room, bool faint)
     {
         var p = Theme.P;
         bool table = l.InTable, rule = table && l.Depth == 2;
         float size = rule ? 1f : l.Block switch { MdBlock.Heading1 => 20f, MdBlock.Heading2 => 17f, MdBlock.Heading3 => 14f, _ => 13f };
         bool heading = l.Block is MdBlock.Heading1 or MdBlock.Heading2 or MdBlock.Heading3;
         bool mono = l.Block is MdBlock.Code or MdBlock.Fence || l.Block == MdBlock.Table && !table;
-        var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment ? p.Dim : p.Text;
+        var color = rule || l.Block == MdBlock.Rule && !reveal ? p.Back : l.Block is MdBlock.Quote or MdBlock.Rule or MdBlock.Comment || faint ? p.Dim : p.Text;
         var back = l.Block == MdBlock.Code ? CodeBack : p.Back;
 
         Whole(l);
@@ -230,9 +231,9 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
-            else _box.Format(null, 0, r.Look == MdLook.Link ? p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
+            else _box.Format(null, 0, r.Look == MdLook.Link ? faint ? Theme.Blend(p.Back, p.Accent, 0.6) : p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
-        PaintTags(l);
+        PaintTags(l, faint);
         UnderlineDates(l, l.Start, l.Start + l.Text.Length);
     }
 

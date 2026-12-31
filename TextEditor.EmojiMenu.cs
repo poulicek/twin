@@ -96,12 +96,10 @@ internal sealed partial class TextEditor
         using var one = Sign(Px(16), MdCmd.Number);
         using var add = Glyph(Px(16), "\uE710");
         using var under = Sign(Px(16), MdCmd.Indent);
-        using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
         using var remove = Glyph(Px(16), "\uE74D");
         menu.Add("New item", () => NewItem(under: false), icon: add);
         menu.Add("New sub-item", () => NewItem(under: true), icon: under);
-        AddSelectBranch(menu, select);
         if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone), icon: remove);
         AddMarks(menu, bullet, one, none);
         _box.Focus();
@@ -215,6 +213,11 @@ internal sealed partial class TextEditor
             {
                 using var font = new Font(Ui.Text, Height * 0.8f, GraphicsUnit.Pixel);      // (as large as the text's)
                 TextRenderer.DrawText(g, Mark, font, ClientRectangle with { Y = -Px(1) }, p.Text, Middle);      // (on the line of the text's own number)
+            }
+            else if (Mark != null && TaskMarks.Of(Mark) is var task and not TaskState.None)
+            {
+                var box = TaskBox(task, Height * 2 / 3);
+                g.DrawImageUnscaled(box, (Width - box.Width) / 2, (Height - box.Height) / 2);
             }
             else if (Mark != null && ColorEmoji.Get(Mark, Width - Px(2), Height - Px(2), p.Text) is { } glyph)
                 g.DrawImageUnscaled(glyph.Picture, (Width - glyph.Picture.Width) / 2, (Height - glyph.Picture.Height) / 2);

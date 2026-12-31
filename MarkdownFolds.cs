@@ -3,15 +3,15 @@ namespace Twin;
 // Which list items of a text are folded, and so which lines are not seen: all from under a folded item's first line to the last line of its branch (its further
 // lines, sub-items, tables, blocks). An item can be folded when there is such a line, or when its first line links to a picture or video, whose thumbnail a
 // fold takes away (TextEditor.Thumbs). An item all of whose words are struck through (~~done~~) is folded by itself when the text comes and when it becomes struck; unfolded
-// by hand it stays so, and no longer struck it is unfolded again if nobody has touched its fold. It is a state of the view, never of the file; it goes with its item when the text changes. Pure; TextEditor hides the lines
+// by hand it stays so, and no longer struck it is unfolded again if nobody has touched its fold. The same goes for a done task (TaskMarks), with whatever is under it. It is a state of the view, never of the file; it goes with its item when the text changes. Pure; TextEditor hides the lines
 // (TextEditor.Folds). Tests: tests/MarkdownFoldsTests.cs.
 internal sealed class MarkdownFolds
 {
     private IReadOnlyList<MdLine> _lines = Array.Empty<MdLine>();
     private SortedSet<int> _folded = new();
     private int[] _by = Array.Empty<int>();      // of each line: the outermost folded item that hides it (-1: it is seen)
-    private SortedSet<int> _struck = new();      // the items struck through, with others under them or not (what is new here becomes folded)
-    private SortedSet<int> _auto = new();        // folded because they are struck
+    private SortedSet<int> _struck = new();      // the items struck through or done, with others under them or not (what is new here becomes folded)
+    private SortedSet<int> _auto = new();        // folded because of that
 
     public bool Any => _folded.Count > 0;
     public bool Folded(int line) => _folded.Contains(line);
@@ -160,8 +160,9 @@ internal sealed class MarkdownFolds
             (_folded, _auto, _struck) = (Moved(_folded), Moved(_auto), Moved(_struck));
             _folded.RemoveWhere(i => Under(lines, i) == null);
         }
-        var struck = new SortedSet<int>(Enumerable.Range(0, lines.Count).Where(i => Struck(lines, i)));
-        foreach (int i in struck.Where(i => !_struck.Contains(i) && !_folded.Contains(i) && Nested(lines, i)))
+        var struck = new SortedSet<int>(Enumerable.Range(0, lines.Count).Where(i => Done(i) || Struck(lines, i)));
+        bool Done(int i) => TaskMarks.Of(lines[i]) == TaskState.Done;
+        foreach (int i in struck.Where(i => !_struck.Contains(i) && !_folded.Contains(i) && (Done(i) ? Under(lines, i) != null : Nested(lines, i))))
             if (!(cursor > i && cursor <= End(lines, i))) { _folded.Add(i); _auto.Add(i); }
         foreach (int i in _auto.Where(i => !struck.Contains(i))) _folded.Remove(i);
         _auto.IntersectWith(_folded);

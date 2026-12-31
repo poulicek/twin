@@ -51,6 +51,8 @@ internal sealed partial class TextEditor
 
         public const float BulletMiddle = 13.3f;      // of the drawn bullet, before the item's words
 
+        public const float TaskSide = 14;            // of the drawn box of a task
+
         // One emoji in the window: its place, the middle and the line its picture stands on, and the picture.
         private readonly record struct Emoji(int Start, Point From, Rectangle At, int Middle, int Baseline, ColorEmoji.Glyph Glyph);
 
@@ -196,7 +198,15 @@ internal sealed partial class TextEditor
                         int by = first.X - (int)Math.Round(BulletMiddle * DeviceDpi / 96 * ZoomFactor) - middle;
                         middle += by; at = Rectangle.Union(at, at with { X = at.X + by });      // (the outline is covered, too)
                     }
-                    places.Add(new(start, from, at, middle, baseline, glyph));
+                    // (a task's is drawn as a box, its middle where that of a bullet is)
+                    var shown = glyph;
+                    if (words >= 0 && TaskMarks.Of(text) is var task and not TaskState.None)
+                    {
+                        float scale = DeviceDpi / 96f * ZoomFactor;
+                        var box = TaskBox(task, Math.Max(6, (int)Math.Round(TaskSide * scale)));
+                        shown = new(box, box.Height / 2 + (int)(0.36f * 13 * scale));
+                    }
+                    places.Add(new(start, from, at, middle, baseline, shown));
                 }
             }
             finally { Marshal.ReleaseComObject(doc); }

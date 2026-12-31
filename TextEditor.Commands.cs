@@ -331,6 +331,7 @@ internal sealed partial class TextEditor
         m.AddSeparator();
         m.Add("Find\tCtrl+F", () => OpenFind(false));
         if (Writable) m.Add("Replace\tCtrl+H", () => OpenFind(true));
+        AddSelectBranch(m);
         m.Add("Select all\tCtrl+A", _box.SelectAll);
         if (Writable) m.Add("Check spelling", SwitchSpelling, isChecked: CheckSpelling);
         m.Add("Save as PDF…", () => _ = SavePdf(), CanSavePdf && !_savingPdf);
