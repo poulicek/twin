@@ -30,7 +30,7 @@ internal sealed partial class TextEditor : Control
     // For the host's foot: the status and how long the text is.
     public string StatusLine => string.Join("  ·  ", new[] { Status, Length() }.Where(s => s.Length > 0));
     public bool Changed => _doc?.Changed == true;       // since it was opened
-    public bool CanDiscard => !_new && _doc?.CanDiscard == true;
+    public bool CanDiscard => !_onlyRead && !_new && _doc?.CanDiscard == true;
     internal RichTextBox Input => _box;
     internal void Wheel(int delta) => _box.Wheel(delta);
 
@@ -132,7 +132,7 @@ internal sealed partial class TextEditor : Control
             CloseFind();
             if (_edits) { _edits = false; EditingEnded?.Invoke(); }
         }      // (read again, the same file keeps it)
-        _edits |= AlwaysEdits;
+        _edits |= AlwaysEdits && !_onlyRead;
         Tell(Finish());
         var view = other ? new() : _view;
         _view = new();

@@ -56,6 +56,10 @@ _Avoid_: preview pane, viewer window (the **preview card** is the small one besi
 The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
 _Avoid_: editor window, notepad
 
+**Sticky note** (the note):
+What Twinpad looks like while it is on top of other windows: small, with a yellow band along its upper edge, only read.
+_Avoid_: pinned mode, compact view (**Notes** is the view beside a list)
+
 **Task**:
 A bulleted item of a text with a square (**open**) or a check mark (**done**) emoji in place of its bullet, shown with a check box. **Completing** it exchanges the one for the other.
 _Avoid_: to-do, checkbox item; `[ ]` / `[x]` stay as written and are none

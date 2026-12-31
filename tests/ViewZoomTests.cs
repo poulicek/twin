@@ -32,6 +32,8 @@ public class ViewZoomTests
         Assert.AreEqual(140, ViewZoom.Press(Keys.Control | Keys.Subtract, 150));
         Assert.AreEqual(100, ViewZoom.Press(Keys.Control | Keys.D0, 150));
         Assert.AreEqual(100, ViewZoom.Press(Keys.Control | Keys.OemMinus, 100));
+        Assert.AreEqual(85, ViewZoom.Press(Keys.Control | Keys.D0, 120, 85, 60));
+        Assert.AreEqual(60, ViewZoom.Press(Keys.Control | Keys.Subtract, 65, 85, 60));
         Assert.IsNull(ViewZoom.Press(Keys.Oemplus, 150));
         Assert.IsNull(ViewZoom.Press(Keys.Control | Keys.D1, 150));
     }

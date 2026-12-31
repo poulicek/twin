@@ -21,7 +21,7 @@ internal sealed partial class PadForm
     private ZoomBar ZoomButtons => _zoomBar ??= new(v => Px(v), () => _editor.Zoom);
     private StateLine State => _stateLine ??= new(v => Px(v), () => _editor);
 
-    private int Bar => Px(44);
+    private int Bar => Px(_note ? PadNote.Head : 44);
     private int Foot => Px(28);
 
     private void StyleTips() => Gfx.StyleTip(_tip, () => _small ?? Font, Px);
@@ -37,12 +37,14 @@ internal sealed partial class PadForm
     {
         if (!IsHandleCreated || IsDisposed || _editor.IsDisposed) return;
         Fonts();
+        if (_note) { FitNote(); Hover(PointToClient(MousePosition)); Invalidate(); return; }
         int Wide(string s) => TextRenderer.MeasureText(s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
         var list = new List<Button>();
         int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(6);
         void Head(bool there, string glyph, string tip, Action<int, Point> run, bool on = false) { if (there) list.Add(new(new(x -= size + Px(2), top, size, size), glyph, tip, run, On: on)); }
         Head(true, "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below)));
         Head(_editor.FilePath.Length > 0, TwinWindows.InGlyph, $"Show in Twin, in its Notes ({Commands.Key(Cmd.PopOut)})", (_, _) => _ = PopIn());
+        Head(true, "\uE718", "On top of other windows, as a sticky note (Ctrl+T)", (_, _) => Pin(true));
         Head(_editor.Untitled, "\uE74E", "Save (Ctrl+S)", (_, _) => _ = Save());
         Head(true, "\uE721", _editor.Finds ? "Close find (Esc)" : "Find (Ctrl+F)", (_, _) => _editor.ToggleFind(), _editor.Finds);
         Head(_editor.TagNames.Count > 0, "\uE8EC", _editor.TagTip, (i, below) => Lit(i, () => _editor.ShowTagMenu(below)), _editor.FilterTags.Count > 0);
@@ -60,13 +62,14 @@ internal sealed partial class PadForm
     }
 
     protected override void OnLayout(LayoutEventArgs e) { base.OnLayout(e); if (_editor != null && IsHandleCreated && WindowState != FormWindowState.Minimized) Refit(); }
-    protected override void OnTheme() { base.OnTheme(); BackColor = Theme.P.Back; Refit(); }
+    protected override void OnTheme() { base.OnTheme(); BackColor = Theme.P.Back; if (_note && IsHandleCreated) Theme.EdgeOf(Handle, PadNote.Edge(Theme.Dark)); Refit(); }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         const TextFormatFlags middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
         var (g, p) = (e.Graphics, Theme.P);
         Fonts();
+        if (_note) { DrawNote(g); return; }
         g.Clear(p.Back);
         Gfx.Line(g, p.Stroke, Px(8), Bar - 1, ClientSize.Width - Px(8), Bar - 1);
         Gfx.Line(g, p.Stroke, Px(8), ClientSize.Height - Foot, ClientSize.Width - Px(8), ClientSize.Height - Foot);
@@ -86,9 +89,9 @@ internal sealed partial class PadForm
     private void Hover(Point at)
     {
         int on = At(at);
-        var tip = on >= 0 ? _buttons[on].Tip : State.Over(at) ? StateLine.Tip : Levels.Tip(at) + ZoomButtons.Tip(at, keys: true);
+        var tip = on >= 0 ? _buttons[on].Tip : _note ? "" : State.Over(at) ? StateLine.Tip : Levels.Tip(at) + ZoomButtons.Tip(at, keys: true);
         if (tip != _tipped) _tip.SetToolTip(this, (_tipped = tip).Length > 0 ? tip : null);
-        if (!(Levels.Hover(at) | ZoomButtons.Hover(at) | State.Hover(at)) & on == _hot) return;
+        if (!(!_note && Levels.Hover(at) | ZoomButtons.Hover(at) | State.Hover(at)) & on == _hot) return;
         _hot = on;
         Invalidate();
     }
@@ -96,11 +99,11 @@ internal sealed partial class PadForm
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        if (Levels.Dragged && e.Button == MouseButtons.Left) { Levels.Drag(e.Location); Invalidate(); }
+        if (!_note && Levels.Dragged && e.Button == MouseButtons.Left) { Levels.Drag(e.Location); Invalidate(); }
         else { Levels.Release(); Hover(e.Location); }
     }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); Levels.Release(); Hover(e.Location); }
-    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (Levels.Wheel(e.Location, e.Delta)) Invalidate(); }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); if (!_note && Levels.Wheel(e.Location, e.Delta)) Invalidate(); }
     protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Hover(new(-1, -1)); }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -108,6 +111,7 @@ internal sealed partial class PadForm
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left) return;
         if (At(e.Location) is var i and >= 0) Press(i);
+        else if (_note) return;
         else if (ZoomButtons.Press(e.Location) is { } to) { _tip.Hide(this); _editor.ZoomTo(to); Refit(); }
         else if (State.Press(e.Location)) { _tip.Hide(this); Refit(); }
         else if (Levels.Press(e.Location)) { _tip.Hide(this); Invalidate(); }

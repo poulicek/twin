@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created.
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, the sticky note it is on top of other windows: PadForm.Note.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
@@ -37,6 +37,7 @@ internal sealed partial class PadForm : ThemedForm
         _editor.SaveAsked += () => _ = Save();
         _editor.PopAsked += () => _ = PopIn();
         _editor.LinkOpened += OpenLink;
+        _editor.EditAsked += () => Pin(false);
         _editor.Lost += problem => DarkDialog.Info(this, "Twinpad", problem);
         _editor.NotSeenYet();
         Controls.Add(_editor);
@@ -62,7 +63,7 @@ internal sealed partial class PadForm : ThemedForm
     {
         base.OnHandleCreated(e);
         if (!_s.KeepFile) PadRegister.OnWindow(Handle);      // (a test leaves Windows alone)
-        MinimumSize = new(Px(380), Px(260));
+        MinimumSize = PadLeast;
         DialogCenter.Install(this);
         TwinWindows.Mark(Handle, TwinWindows.Pad);
     }
@@ -70,16 +71,19 @@ internal sealed partial class PadForm : ThemedForm
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
+        if (_note) Invalidate();
         if (!_open) return;      // (all has just been read)
         _s.Refresh();
         if (_editor.CanEdit && !OnlinePath.Is(_editor.FilePath)) _ = _editor.Recheck();      // (it may have been changed elsewhere)
     }
 
+    protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (_note) Invalidate(); }
+
     // To be edited at once.
     internal async Task Open(string path, Task<TextEditor.Contents>? ahead = null)
     {
         var opening = _editor.Open(path, ahead);
-        if (_open) _editor.BeginEdit();      // (else it takes the keys when the window shows)
+        if (_open && !_note) _editor.BeginEdit();      // (else it takes the keys when the window shows)
         Named();
         await opening;
         Refit();
@@ -153,7 +157,7 @@ internal sealed partial class PadForm : ThemedForm
     // Into Twin's Notes. A new text has to be saved first.
     internal async Task PopIn()
     {
-        if (_busy || _editor.FilePath.Length == 0) { if (_editor.Untitled) _editor.Say("Save the text first, then it can go into Twin"); return; }
+        if (_busy || _editor.FilePath.Length == 0) { if (_editor.Untitled) Tell("Save the text first, then it can go into Twin"); return; }
         _busy = true;
         try
         {
@@ -177,8 +181,8 @@ internal sealed partial class PadForm : ThemedForm
     private void OpenLink(LinkKind kind, string target) => Try(() =>
     {
         if (PaneView.OpenAddress(this, kind, target)) return;
-        if (OnlinePath.Is(target)) { _editor.Say("A file of an online drive: open the link in Twin"); return; }
-        if (!File.Exists(target) && !Directory.Exists(target)) { _editor.Say("Not found: " + target); return; }
+        if (OnlinePath.Is(target)) { Tell("A file of an online drive: open the link in Twin"); return; }
+        if (!File.Exists(target) && !Directory.Exists(target)) { Tell("Not found: " + target); return; }
         if (PaneView.MayRun(this, target)) Native.Open(target, Path.GetDirectoryName(target));
     });
 
@@ -192,6 +196,7 @@ internal sealed partial class PadForm : ThemedForm
         m.Add("Save as PDF…", () => _ = _editor.SavePdf(), _editor.CanSavePdf);
         m.AddSeparator();
         m.Add($"Show in Twin\t{Commands.Key(Cmd.PopOut)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
+        m.Add("On top, as a sticky note\tCtrl+T", () => Pin(true));
         m.AddSeparator();
         m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);
         m.Show(Handle, screen);
@@ -207,6 +212,7 @@ internal sealed partial class PadForm : ThemedForm
             case Keys.Control | Keys.S: _ = Save(); return true;
             case Keys.Control | Keys.Shift | Keys.S: _ = SaveAs(); return true;
             case Keys.Control | Keys.W: Close(); return true;
+            case PinKey: Pin(!_note); return true;
             case Keys.Up or Keys.Down when !_editor.Edits && !_editor.Finds: _editor.Wheel(keyData == Keys.Up ? 120 : -120); return true;      // (only read: there is no list to walk)
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -217,9 +223,11 @@ internal sealed partial class PadForm : ThemedForm
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } path) { m.Result = !_busy && path.Equals(_editor.FilePath, StringComparison.OrdinalIgnoreCase) ? 1 : 0; return; }
         if (_show?.Before(ref m) == true) return;
-        if (_show != null && Levels.Sideways(this, ref m)) { Invalidate(); return; }
+        if (NoteFrame(ref m)) return;
+        if (_show != null && !_note && Levels.Sideways(this, ref m)) { Invalidate(); return; }
         base.WndProc(ref m);
         _show?.After(ref m);
+        if (m.Msg == 0x47 /* WM_WINDOWPOSCHANGED */ && _open && !_turning && OnTop != _note) BeginInvoke(FollowPin);
     }
 
     // ---- closing ----
@@ -244,7 +252,8 @@ internal sealed partial class PadForm : ThemedForm
         _ = _editor.Finish();
         var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
         if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twinpad", unsaved);
-        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
+        if (_note) KeepNoteSize();
+        var b = _note ? PadBounds() : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = _note ? _before.Maximized : WindowState == FormWindowState.Maximized;
         _s.Change(s => (s.PadX, s.PadY, s.PadW, s.PadH, s.PadMaximized) = (b.X, b.Y, b.Width, b.Height, max));
     }
 

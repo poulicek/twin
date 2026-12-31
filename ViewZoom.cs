@@ -7,7 +7,7 @@ internal static class ViewZoom
     public const int Normal = 100, Least = Normal, Most = 500;
     private const int By = 10, Notch = 120;
 
-    public static int Step(int now, int steps) => Math.Clamp(now + steps * By, Least, Most);
+    public static int Step(int now, int steps, int least = Least) => Math.Clamp(now + steps * By, least, Most);
 
     // Whole steps out of the wheel's turning; `rest` keeps what is not one yet (a touchpad turns it in small ones).
     public static int Turned(ref int rest, int delta)
@@ -20,11 +20,11 @@ internal static class ViewZoom
     }
 
     // What a key makes of the size; null = it is no key of the zoom.
-    public static int? Press(Keys key, int now) => key switch
+    public static int? Press(Keys key, int now, int normal = Normal, int least = Least) => key switch
     {
-        Keys.Control | Keys.Oemplus or Keys.Control | Keys.Shift | Keys.Oemplus or Keys.Control | Keys.Add => Step(now, 1),
-        Keys.Control | Keys.OemMinus or Keys.Control | Keys.Subtract => Step(now, -1),
-        Keys.Control | Keys.D0 or Keys.Control | Keys.NumPad0 => Normal,
+        Keys.Control | Keys.Oemplus or Keys.Control | Keys.Shift | Keys.Oemplus or Keys.Control | Keys.Add => Step(now, 1, least),
+        Keys.Control | Keys.OemMinus or Keys.Control | Keys.Subtract => Step(now, -1, least),
+        Keys.Control | Keys.D0 or Keys.Control | Keys.NumPad0 => normal,
         _ => null,
     };
 
