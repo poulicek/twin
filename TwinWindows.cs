@@ -15,7 +15,8 @@ internal static class TwinWindows
     // Starts this program again, with these arguments.
     internal static Action<string[]> Start = args => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false })?.Dispose();
 
-    private static string Named(string kind) => kind + "." + TestBuild.Name;
+    internal static string? Among = TestBuild.Name;      // only windows of the same name find each other (tests: one of their own, never the Twin of the user)
+    private static string Named(string kind) => kind + "." + Among;
     public static void Mark(IntPtr window, string kind) => SetProp(window, Named(kind), 1);
 
     // The pad that has the file comes to the front, else it opens `here`, else (null) in a new pad. A null path = a new text.

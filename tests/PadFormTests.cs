@@ -10,10 +10,10 @@ public class PadFormTests
     private static void InPad(string? content, Action<PadForm, string, List<string[]>> test) => Run(() =>
     {
         var dir = Directory.CreateTempSubdirectory().FullName;
-        var (start, started) = (TwinWindows.Start, new List<string[]>());
+        var (start, among, started) = (TwinWindows.Start, TwinWindows.Among, new List<string[]>());
         try
         {
-            TwinWindows.Start = started.Add;
+            (TwinWindows.Start, TwinWindows.Among) = (started.Add, "tests" + Environment.ProcessId);
             var file = Path.Combine(dir, "Plan.md");
             if (content != null) File.WriteAllText(file, content);
             using var pad = new PadForm(content == null ? null : file, new Settings { KeepFile = true }) { ShowInTaskbar = false, Opacity = 0 };
@@ -24,7 +24,7 @@ public class PadFormTests
             if (!pad.IsDisposed) pad.Close();
             Settle();
         }
-        finally { TwinWindows.Start = start; Directory.Delete(dir, true); }
+        finally { (TwinWindows.Start, TwinWindows.Among) = (start, among); Directory.Delete(dir, true); }
     });
 
     private static void Type(PadForm pad, string text) { pad.Editor.Input.SelectedText = text; Settle(); }

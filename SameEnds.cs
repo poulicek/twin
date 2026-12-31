@@ -11,5 +11,12 @@ internal readonly record struct SameEnds(int Head, int Tail)
         return new(head, tail);
     }
 
-    public static SameEnds Of(string old, string now) => Of(old.AsSpan(), now.AsSpan());
+    // A character of two halves (an emoji: 🔳 and 👉 begin with the same one) is the same whole or not at all: half of one in the edit box is a text that no file takes.
+    public static SameEnds Of(string old, string now)
+    {
+        var (head, tail) = Of(old.AsSpan(), now.AsSpan());
+        if (head > 0 && char.IsHighSurrogate(old[head - 1])) head--;
+        if (tail > 0 && char.IsLowSurrogate(old[^tail])) tail--;
+        return new(head, tail);
+    }
 }

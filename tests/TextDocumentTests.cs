@@ -35,6 +35,15 @@ public class TextDocumentTests
         }
     }
 
+    [TestMethod] public void Half_a_character_does_not_keep_the_rest_from_being_saved()
+    {
+        var (s, d) = Open(U("a"));
+        d.Edit("a \uDC49 b");
+        Assert.AreEqual(SaveResult.Saved, d.Save().Result);
+        CollectionAssert.AreEqual(U("a \uFFFD b"), s.Bytes);
+        d.Accept();
+    }
+
     [TestMethod] public void Untouched_text_is_not_written_and_going_back_restores_the_very_bytes()
     {
         var bytes = U("a\r\nb\nc");      // mixed line ends

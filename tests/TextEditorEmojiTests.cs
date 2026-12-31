@@ -44,6 +44,11 @@ public partial class TextEditorTests
         Press(editor, Keys.Control | Keys.D2);
         Assert.AreEqual("- one\n- ✅ \nplain", box.Text);
         Assert.IsNotNull(Button(), "behind the emoji");
+        // (these two begin with the same half of a character: exchanged whole)
+        Press(editor, Keys.Control | Keys.D1); Press(editor, Keys.Control | Keys.D9);
+        Assert.AreEqual("- one\n- 👉 \nplain", box.Text);
+        editor.EndEditing(); editor.BeginEdit(); Settle();
+        Press(editor, Keys.Control | Keys.D2);
         Press(editor, Keys.Control | Keys.D2);
         Assert.AreEqual("- one\n- \nplain", box.Text);
         box.Select(box.TextLength, 0); Settle();

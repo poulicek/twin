@@ -42,6 +42,20 @@ public class EmojiMarksTests
         Assert.AreEqual("- a|", Put("- ✅a|", "✅"));
     }
 
+    // (many begin or end with the same half of a character: a change of half of one leaves a broken text in the edit box)
+    [TestMethod] public void Each_emoji_is_exchanged_for_each_other_as_a_whole()
+    {
+        foreach (var (from, _) in EmojiMarks.All)
+            foreach (var (to, _) in EmojiMarks.All)
+            {
+                if (from == to) continue;
+                var text = $"- {from} a";
+                var c = EmojiMarks.Put(text, text.Length, 0, to);
+                Assert.AreEqual((from, to), (text.Substring(c.Start, c.Length), c.Text));
+                Assert.AreEqual($"- {to} a", c.On(text));
+            }
+    }
+
     [TestMethod] public void The_bullet_takes_the_emoji_away()
     {
         Assert.AreEqual("- |a", Put("- ✅ |a", EmojiMarks.Bullet));

@@ -80,6 +80,7 @@ internal sealed class TextDocument
         var start = _start;
         if (text == start.Text) return start.Bytes;
         var full = _newline == "\n" ? text : text.Replace("\n", _newline);
+        full = Encoding.Unicode.GetString(Encoding.Unicode.GetBytes(full));      // (half a character becomes U+FFFD: no encoding takes it, and the rest of the text must be saved)
         var enc = _encoding;
         if (enc.GetString(enc.GetBytes(full)) != full) enc = new UTF8Encoding(true);      // (a character the ANSI code page does not have)
         return enc.GetPreamble().Concat(enc.GetBytes(full)).ToArray();

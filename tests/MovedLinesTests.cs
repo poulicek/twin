@@ -24,5 +24,7 @@ public class MovedLinesTests
     [DataRow("aa", "aaa", 2, 0)]      // none is counted at both ends
     [DataRow("abc", "axbc", 1, 2)]
     [DataRow("", "a", 0, 0)]
+    [DataRow("a🔳b", "a👉b", 1, 1)]      // (they begin with the same half)
+    [DataRow("a👉b", "a👉🔳b", 3, 1)]
     public void The_same_ends(string old, string now, int head, int tail) => Assert.AreEqual(new SameEnds(head, tail), SameEnds.Of(old, now));
 }
