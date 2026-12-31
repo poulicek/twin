@@ -22,8 +22,8 @@ function Draw-Icon([int]$size) {
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.Clear([System.Drawing.Color]::Transparent)
     $s = [float]$size; $u = $s / 256.0
-    $pad = 8 * $u
-    $bg = New-RoundedPath $pad $pad ($s - 2 * $pad) ($s - 2 * $pad) (52 * $u)
+    $margin = 8 * $u      # (not $pad: names ignore case, it would be the switch)
+    $bg = New-RoundedPath $margin $margin ($s - 2 * $margin) ($s - 2 * $margin) (52 * $u)
     $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush((PF 0 0), (PF $s $s), (C $(if ($Pad) { '#CA64EA' } else { '#FFC12E' })), (C $(if ($Pad) { '#7719AA' } else { '#F5690B' })))
     $g.FillPath($grad, $bg)
     if ($Pad) {

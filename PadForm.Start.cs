@@ -39,6 +39,7 @@ internal sealed partial class PadForm
         base.OnShown(e);
         _open = true;
         _editor.Shown();
+        if (!_s.KeepFile) BeginInvoke(() => PadRegister.RefreshFileIcon());      // (a test leaves Windows alone)
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint LoadLibrary(string name);
