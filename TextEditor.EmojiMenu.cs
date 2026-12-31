@@ -96,12 +96,10 @@ internal sealed partial class TextEditor
         using var one = Sign(Px(16), MdCmd.Number);
         using var add = Glyph(Px(16), "\uE710");
         using var under = Sign(Px(16), MdCmd.Indent);
-        using var select = Glyph(Px(16), "\uE8B3");
         using var none = Letters(Px(16), Theme.P.Text, "\u00D7");
         using var remove = Glyph(Px(16), "\uE74D");
         menu.Add("New item", () => NewItem(under: false), icon: add);
         menu.Add("New sub-item", () => NewItem(under: true), icon: under);
-        AddSelectBranch(menu, select);
         if (Writable && MarkdownEdit.Remove(_box.Text, _box.SelectionStart) is { } gone) menu.Add("Remove", () => Make(gone), icon: remove);
         AddMarks(menu, bullet, one, none);
         _box.Focus();

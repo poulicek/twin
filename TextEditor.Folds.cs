@@ -4,7 +4,7 @@ namespace Twin;
 // always has it, an unfolded one while the mouse is over its line. What is
 // folded says MarkdownFolds, what is seen MarkdownSeen; here its lines are hidden (a look like any other, TextEditor.Look), the cursor is kept out of them, and nothing the box would
 // delete by itself reaches into them. A click on an item's mark opens its menu (TextEditor.EmojiMenu; while
-// reading only of an item with others under it, and an open task is completed instead: TextEditor.Tasks); dragged, the item moves (TextEditor.Drag). The lines under the item the cursor is on are coloured (TextEditor.Look).
+// reading it does nothing, but for that of an open task, which is completed: TextEditor.Tasks); dragged, the item moves (TextEditor.Drag). The lines under the item the cursor is on are coloured (TextEditor.Look).
 internal sealed partial class TextEditor
 {
     private MarkdownSeen _view = new();      // goes with _lines (Lines)
@@ -55,7 +55,7 @@ internal sealed partial class TextEditor
         if (arrow.Contains(p) && _view.CanFold(n)) return (n, true);
         var (x, y, room) = Marked(_lines[n]);
         int words = _box.PlaceOf(_lines[n].Start + MarkdownLayout.WordsAt(_lines[n])).X;
-        return (Writable || CanComplete(n) || MarkdownFolds.Nested(_lines, n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
+        return (Writable || CanComplete(n)) && p.X >= x - room && p.X < words - Zoomed(2) && Math.Abs(p.Y - y) <= Zoomed(10) ? (n, false) : null;
     }
 
     // The menu comes when the button goes up, unless the item is dragged.
@@ -75,7 +75,7 @@ internal sealed partial class TextEditor
         if (EmojiMarks.At(Lines(), _box.SelectionStart) == null) return;
         if (!Writable)
         {
-            if (MarkdownStyle.LineAt(_lines, _box.SelectionStart) is var n && CanComplete(n)) CompleteTask(n); else ShowReadMenu();
+            if (MarkdownStyle.LineAt(_lines, _box.SelectionStart) is var n && CanComplete(n)) CompleteTask(n);
             return;
         }
         _markClicked = _box.SelectionStart;
@@ -85,18 +85,9 @@ internal sealed partial class TextEditor
         if (_markClicked >= 0 && EmojiMarks.At(Lines(), _box.SelectionStart) != null) { _markClicked = _box.SelectionStart; UpdateEmojiButton(); }
     }
 
-    // While reading: only what changes nothing.
-    private void ShowReadMenu()
+    private void AddSelectBranch(NativeMenu menu)
     {
-        using var menu = new NativeMenu();
-        AddSelectBranch(menu);
-        var (x, y, _) = Marked(_lines[MarkdownStyle.LineAt(_lines, _box.SelectionStart)]);
-        menu.Show(FindForm()?.Handle ?? Handle, _box.PointToScreen(new Point(x - Zoomed(10), y + Zoomed(12))));
-    }
-
-    private void AddSelectBranch(NativeMenu menu, Bitmap? icon = null)
-    {
-        if (MarkdownFolds.Nested(Lines(), MarkdownStyle.LineAt(Lines(), _box.SelectionStart))) menu.Add("Select with sub-items", SelectBranch, icon: icon);
+        if (MarkdownFolds.Nested(Lines(), MarkdownStyle.LineAt(Lines(), _box.SelectionStart))) menu.Add("Select with sub-items", SelectBranch);
     }
 
     private int _active = -1;     // the item the cursor is on, the lines under which are coloured (-1: none)

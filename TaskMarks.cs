@@ -21,12 +21,16 @@ internal static class TaskMarks
     public static MdChange? Complete(MdLine l) =>
         Of(l) == TaskState.Open && l.Sign is { } s ? new(l.Start + s.Start, s.Length, Done, l.Start + s.End - s.Length + Done.Length, 0) : null;
 
-    // The lines shown fainter: those of the done tasks with their own further lines (not the items under them, which may be open still).
+    // The lines shown fainter: those of the done tasks with all that is under them.
     public static HashSet<int> Faint(IReadOnlyList<MdLine> lines)
     {
         var faint = new HashSet<int>();
         for (int i = 0; i < lines.Count; i++)
-            if (Of(lines[i]) == TaskState.Done || lines[i].Block == MdBlock.Continuation && faint.Contains(i - 1)) faint.Add(i);
+        {
+            if (Of(lines[i]) != TaskState.Done) continue;
+            for (int last = MarkdownFolds.End(lines, i); i < last; i++) faint.Add(i);
+            faint.Add(i);
+        }
         return faint;
     }
 }

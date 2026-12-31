@@ -18,7 +18,7 @@ public partial class TextEditorTests
         var plus = editor.Pluses[0];
         Assert.AreEqual((Plus, plus.Item), (editor.SpotAt(Middle(plus.At)).What, editor.SpotAt(Middle(plus.At)).Line));
         editor.EndEditing(); Settle();
-        Assert.AreEqual($"{Text} {Tag} {Link} {Text} {Arrow_} {Mark} {Margin} {Text}", Seen(), "read");
+        Assert.AreEqual($"{Text} {Tag} {Link} {Text} {Arrow_} {Text} {Margin} {Text}", Seen(), "read");
         Assert.AreEqual("#tag", editor.SpotAt(new(At(box, "tag").X + 3, At(box, "tag").Y + 9)).Name);
         // of a folded item's lines nothing is there, though the box still has them
         var under = At(box, "under");
