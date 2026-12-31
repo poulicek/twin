@@ -2,30 +2,41 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// PadForm: on top of the other windows the pad is a sticky note (PadNote), and the pad again when it is not. Windows is asked which it is after every change of the window's place, so it
-// follows also a tool that pins windows. The note has no title bar: its header is part of the client area and moves the window; the frame, its shadow and round corners stay Windows'.
+// PadForm: the pad as a sticky note (PadNote), switched on and off by the user. The note itself is not on top of other windows; a tool that pins windows there switches it on, unpinning switches
+// it off: Windows is asked after every change of the window's place. The note has no title bar: its header is part of the client area and moves the window; the frame, its shadow and round corners stay Windows'.
 internal sealed partial class PadForm
 {
-    public const Keys PinKey = Keys.Control | Keys.T;
+    public const Keys NoteKey = Keys.Control | Keys.T;
 
-    private bool _note, _turning;
+    private bool _note, _turning, _onTop;      // _onTop: as last followed
     private (Rectangle Pad, Rectangle Start, bool Maximized, int Zoom, int Dpi) _before;      // the pad as it was, and where the note began
     private int _noteZoom = PadNote.Zoom;
 
     internal bool IsNote => _note;
     private bool OnTop => (GetWindowLong(Handle, -20 /* GWL_EXSTYLE */) & 0x8 /* WS_EX_TOPMOST */) != 0;
 
-    internal void Pin(bool on)
+    private bool CanTurn => _open && !_busy && !_turning && !IsDisposed && IsHandleCreated && WindowState != FormWindowState.Minimized;
+
+    // The pad again is not left on top, whoever put it there.
+    internal void AsNote(bool on)
     {
-        SetWindowPos(Handle, on ? -1 : -2 /* HWND_TOPMOST, HWND_NOTOPMOST */, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 /* no size, no move, not activated */);
-        FollowPin();
+        if (!CanTurn || on == _note) return;
+        if (!on && OnTop) SetWindowPos(Handle, -2 /* HWND_NOTOPMOST */, 0, 0, 0, 0, 0x1 | 0x2 | 0x10 /* no size, no move, not activated */);
+        _onTop = OnTop;
+        Turn(on);
     }
 
     private void FollowPin()
     {
-        if (!_open || _busy || _turning || IsDisposed || !IsHandleCreated || WindowState == FormWindowState.Minimized || OnTop == _note) return;
+        if (!CanTurn || OnTop == _onTop) return;
+        _onTop = OnTop;
+        if (_onTop != _note) Turn(_onTop);
+    }
+
+    private void Turn(bool note)
+    {
         _turning = true;
-        try { if (_note) ToPad(); else ToNote(); }
+        try { if (note) ToNote(); else ToPad(); }
         finally { _turning = false; }
         Refit();
     }
@@ -119,7 +130,7 @@ internal sealed partial class PadForm
         _buttons = [];
         void Head(string glyph, string tip, Action run) => _buttons.Add(new(new(x -= size + Px(2), top, size, size), glyph, tip, (_, _) => run()));
         Head("\uE8BB", "Close (Ctrl+W)", Close);
-        Head("\uE77A", "Unpin and edit (Ctrl+T)", () => Pin(false));
+        Head("\uE70F", "Edit (Ctrl+T)", () => AsNote(false));
         _rName = Rectangle.FromLTRB(Px(12), top, Math.Max(Px(12), x - Px(6)), top + size);
         _editor.Head(Bar - top, new(ClientSize.Width - Px(4) - x + Px(4), size));
         _editor.Bounds = new(Px(4), top, Math.Max(0, ClientSize.Width - Px(8)), Math.Max(0, ClientSize.Height - top));

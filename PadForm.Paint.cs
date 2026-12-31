@@ -44,7 +44,7 @@ internal sealed partial class PadForm
         void Head(bool there, string glyph, string tip, Action<int, Point> run, bool on = false) { if (there) list.Add(new(new(x -= size + Px(2), top, size, size), glyph, tip, run, On: on)); }
         Head(true, "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below)));
         Head(_editor.FilePath.Length > 0, TwinWindows.InGlyph, $"Show in Twin, in its Notes ({Commands.Key(Cmd.PopOut)})", (_, _) => _ = PopIn());
-        Head(true, "\uE718", "On top of other windows, as a sticky note (Ctrl+T)", (_, _) => Pin(true));
+        Head(true, "\uE70B", "As a sticky note (Ctrl+T)", (_, _) => AsNote(true));
         Head(_editor.Untitled, "\uE74E", "Save (Ctrl+S)", (_, _) => _ = Save());
         Head(true, "\uE721", _editor.Finds ? "Close find (Esc)" : "Find (Ctrl+F)", (_, _) => _editor.ToggleFind(), _editor.Finds);
         Head(_editor.TagNames.Count > 0, "\uE8EC", _editor.TagTip, (i, below) => Lit(i, () => _editor.ShowTagMenu(below)), _editor.FilterTags.Count > 0);

@@ -57,7 +57,7 @@ The text editor in a window of its own. A text is **popped out** of the view int
 _Avoid_: editor window, notepad
 
 **Sticky note** (the note):
-What Twinpad looks like while it is on top of other windows: small, with a yellow band along its upper edge, only read.
+Twinpad made small, with a yellow band along its upper edge, only read but for completing tasks. Being on top of other windows is not part of it, but switches it on and off.
 _Avoid_: pinned mode, compact view (**Notes** is the view beside a list)
 
 **Task**:

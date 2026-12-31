@@ -231,7 +231,7 @@ internal sealed partial class TextEditor
             else if (r.Look == MdLook.Bar || table && (r.Look & MdLook.Mark) != 0 && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, r.Look != MdLook.Bar && reveal ? p.Dim : p.Back, null, MdLook.None);
             else if ((r.Look & MdLook.Mark) != 0) { if (reveal && (r.Look & MdLook.Stays) == 0) _box.Format(null, 0, p.Dim, null, MdLook.None); else _box.Format(null, 0, null, null, MdLook.Mark); }
             else if (r.Look == MdLook.Code) _box.Format("Consolas", 0, null, CodeBack, MdLook.None);
-            else _box.Format(null, 0, r.Look == MdLook.Link ? faint ? Theme.Blend(p.Back, p.Accent, 0.6) : p.Accent : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
+            else _box.Format(null, 0, r.Look == MdLook.Link ? faint ? Theme.Blend(p.Back, p.Link, 0.6) : p.Link : null, null, r.Look | (heading ? MdLook.Bold : MdLook.None));
         }
         PaintTags(l, faint);
         UnderlineDates(l, l.Start, l.Start + l.Text.Length);
