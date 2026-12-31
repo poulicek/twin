@@ -21,12 +21,13 @@ Instruction manual for agents working on Twin, a minimal dual-pane file manager 
 - **A worktree session that has finished its merge into `main` offers to archive itself**, once, as the last step: the merge is done, the branch deleted, nothing is left uncommitted or running (a test build it started is closed first, or named). Archive only on the user's yes.
 - **All tests run locally before a release is published**, on the commit that gets the tag, and before the tag is pushed (GitHub only builds and uploads); one that fails stops the release. Otherwise all of them run only when the user asks, not before a commit, a test build or a merge: run just the tests of what you changed and of the functionality it directly affects (`--filter`). A new test is run with them; do not widen the run to be sure, say what was not run.
 - A test with a window runs on `UiThread` (`tests/UiThread.cs`: `Run`, `Settle` = all that was posted is done, `Until` = for a timer or the background; no fixed waits), one of the text view through `InWindow` (`tests/TextEditorWindow.cs`). Look for a test that can take the new case before adding a window.
+- **A release** follows [docs/agents/release.md](docs/agents/release.md), from merging what is left to the published version, and only when asked.
 - Commit after each round; push and release only when asked. Nothing personal in the repo (names, employer, local paths).
 
 ## Stack and commands
 
-- .NET 10 WinForms, no packages in the app. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 is suppressed (no designer).
-- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); that is all of them, before a release or on request. Otherwise add `--filter "FullyQualifiedName~TextEditorTests|FullyQualifiedName~Variables_are_filled_in"` (classes or single tests). There is no linter.
+- .NET 10 WinForms, no packages in the app. TFM `net10.0-windows10.0.17763.0`, single-file framework-dependent win-x64. WFO1000 is suppressed (no designer), WFDEV005 too (`GetData` of the shell's own formats). A build has no warnings: keep it so.
+- Build: `dotnet build Twin.csproj -c Release`. Tests: `dotnet test tests/Twin.Tests.csproj -c Release` (give test programs their own TEMP / TMP); that is all of them, before a release or on request (faster: `tools\Test-All.ps1`). Otherwise add `--filter "FullyQualifiedName~TextEditorTests|FullyQualifiedName~Variables_are_filled_in"` (classes or single tests). There is no linter.
 - A Twin started from `bin\Release` locks that folder: build and test into another one (`-p:OutDir=<other folder>\`, trailing backslash) instead of stopping it.
 - Sources are CRLF in a Windows checkout and LF in the repo (git converts); keep each file's line endings when editing.
 - Build to try: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\Test-Build.ps1 -Name <short session name> -Launch`. It goes to `bin\test\<name>\` and shows `[<name>]` in the window title; the installed Twin stays as it is.
