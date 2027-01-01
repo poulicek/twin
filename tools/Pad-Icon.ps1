@@ -44,7 +44,7 @@ function Get-PadPng([int]$size, [string]$look) {
 
     $dark = '#7719AA'; $edge = '#A64FD0'
     $purple = Brush '#CA64EA' $dark
-    $paper = Brush '#FFFFFF' '#EBD3F8' 0 0 0.6 1
+    $paper = Brush '#FFFFFF' '#F8EFFD' 0 0 0.6 1
     $visual = New-Object Windows.Media.DrawingVisual
     $dc = $visual.RenderOpen()
     $dc.PushTransform((New-Object Windows.Media.ScaleTransform ($size / 256.0), ($size / 256.0)))

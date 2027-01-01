@@ -15,15 +15,18 @@ internal static class PadRegister
     private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
 
     // An icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
-    internal static string IconFile(string name = "pad.ico")
+    internal static string IconFile(string name = "pad.ico") => IconFile(name, out _);
+
+    private static string IconFile(string name, out bool changed)
     {
         var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, name);
         using var from = typeof(PadRegister).Assembly.GetManifestResourceStream(name)!;
         var icon = new byte[from.Length];
         from.ReadExactly(icon);
-        if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(icon)) return file;
+        if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(icon)) { changed = false; return file; }
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllBytes(file, icon);
+        changed = true;
         return file;
     }
 
@@ -110,7 +113,12 @@ internal static class PadRegister
 
     public static void RefreshFileIcon()
     {
-        try { if (RefreshFileIcon(Registry.CurrentUser, IconFile(FileIcon))) TypesChanged(); } catch (Exception) { }      // (only the look of the files)
+        try
+        {
+            var file = IconFile(FileIcon, out var changed);      // (another picture under the same name: Windows would go on showing the one it remembers)
+            if (RefreshFileIcon(Registry.CurrentUser, file) || changed) TypesChanged();
+        }
+        catch (Exception) { }      // (only the look of the files)
     }
 
     private static void TypesChanged() => SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
