@@ -95,7 +95,7 @@ internal sealed partial class PadForm
     // What the note answers instead of Windows. True: the message is dealt with.
     private bool NoteFrame(ref Message m)
     {
-        if (!_note || WindowState == FormWindowState.Minimized) return false;
+        if (!_note || IsIconic(Handle)) return false;      // (WindowState still says minimized while Windows restores it)
         switch (m.Msg)
         {
             case 0x83 /* WM_NCCALCSIZE */ when m.WParam != 0:      // no title bar: the client area goes up to the window's edge
@@ -147,6 +147,7 @@ internal sealed partial class PadForm
     // What the foot says of the pad; the note has none.
     private void Tell(string what) { if (_note) DarkDialog.Info(this, "Twinpad", what); else _editor.Say(what); }
 
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 }
