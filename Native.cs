@@ -268,6 +268,11 @@ internal static class ShellIcons
         _ui ??= SynchronizationContext.Current;
         string key;
         bool perFile = false;
+        if (Commands.IsDevice(e))
+        {
+            if (!Cache.TryGetValue("device:", out var d)) using (var camera = SystemIcons.GetStockIcon(StockIconId.DeviceCamera, StockIconOptions.SmallIcon)) Cache["device:"] = d = camera.ToBitmap();
+            return d;
+        }
         if (e.IsDrive) { key = "drive:" + e.Name; perFile = new DriveInfo(e.Name).DriveType != DriveType.Fixed; }      // (a network drive may not answer: not while painting)
         else if (e.IsDir)
         {

@@ -3,6 +3,9 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
+// What a window is handed: a text to preview (or for the pad), a favorite to go to (from the jump list), or word to open the import (from AutoPlay).
+internal enum Handed { Text, Favorite, Import }
+
 // How the windows of Twin and Twinpad, each a program of its own, find each other: a window is marked with what it is, and is handed a path by WM_COPYDATA. A test build
 // only finds windows of the same test build. Tests: tests/PadFormTests.cs.
 internal static class TwinWindows
@@ -10,7 +13,7 @@ internal static class TwinWindows
     public const string Main = "Twin.Main", Pad = "Twin.Pad";
     public const string OutGlyph = "\uE8A7", InGlyph = "\uE90C";
     public const int Asked = 0x4A;      // WM_COPYDATA
-    private const nint Ours = 0x5457494E, OursFavorite = Ours + 1;
+    private const nint Ours = 0x5457494E;      // (+ Handed)
 
     // Starts this program again, with these arguments.
     internal static Action<string[]> Start = args => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false })?.Dispose();
@@ -46,12 +49,12 @@ internal static class TwinWindows
     public static void ShowInTwin(string path) { if (!Ask(Main, path)) Start([PadStart.ShowArg, path]); }
 
     // Hands the path to the windows of the kind, from the topmost down, until one takes it; that one comes to the front.
-    internal static bool Ask(string kind, string path, bool favorite = false)
+    internal static bool Ask(string kind, string path, Handed what = Handed.Text)
     {
         var text = Marshal.StringToHGlobalUni(path);
         try
         {
-            var data = new CopyData { What = favorite ? OursFavorite : Ours, Size = (path.Length + 1) * 2, Data = text };
+            var data = new CopyData { What = Ours + (int)what, Size = (path.Length + 1) * 2, Data = text };
             foreach (var h in Marked(kind))
             {
                 if (SendMessageTimeout(h, Asked, 0, ref data, 0x2 /* SMTO_ABORTIFHUNG */, 3000, out var took) == 0 || took != 1) continue;
@@ -64,12 +67,12 @@ internal static class TwinWindows
         return false;
     }
 
-    // The path a message hands over (`favorite`: one to go to, from the jump list); null = it is not one of ours. The window answers by m.Result: 1 = taken.
-    public static string? Read(ref Message m, bool favorite = false)
+    // The path a message hands over; null = it is not one of ours, or of another kind. The window answers by m.Result: 1 = taken.
+    public static string? Read(ref Message m, Handed what = Handed.Text)
     {
         if (m.Msg != Asked || m.LParam == 0) return null;
         var data = Marshal.PtrToStructure<CopyData>(m.LParam);
-        return data.What == (favorite ? OursFavorite : Ours) && data.Size is > 2 and < 1 << 16 ? Marshal.PtrToStringUni(data.Data, data.Size / 2 - 1) : null;
+        return data.What == Ours + (int)what && data.Size is > 2 and < 1 << 16 ? Marshal.PtrToStringUni(data.Data, data.Size / 2 - 1) : null;
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct CopyData { public nint What; public int Size; public IntPtr Data; }

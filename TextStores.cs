@@ -50,7 +50,7 @@ internal static class TextStores
     {
         private IOnlineService Service => OnlineServices.Require(path);
 
-        public bool ReadOnly => false;      // (a folder that may not be written to says so at the first save)
+        public bool ReadOnly => OnlinePath.IsDevice(path);      // (an online folder that may not be written to says so at the first save)
 
         public byte[] Read(int limit) { using var s = Service.OpenRead(path); return Beginning(s, limit); }
 

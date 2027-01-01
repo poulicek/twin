@@ -45,6 +45,7 @@ internal sealed class Search
     private volatile int _skipped;
     private volatile string? _error;
     private int _found;
+    private bool _device => OnlinePath.IsDevice(Query.Root);      // has no search of its own and answers one question at a time
     private bool _all;      // no limit of hits, and an online drive is read folder by folder: its own search may not tell everything
 
     public SearchQuery Query { get; }
@@ -100,7 +101,7 @@ internal sealed class Search
             else if (_finder != null) CompareFiles(showHidden);
             else if (OnlinePath.Is(Query.Root))
             {
-                if (!Query.Content && (_all || SearchPattern.Is(Query.Text))) WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
+                if (_device && (!Query.Content || Query.Names) || !Query.Content && (_all || SearchPattern.Is(Query.Text))) WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
                 else
                 {
                     AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
@@ -214,7 +215,7 @@ internal sealed class Search
         while (waiting.Count > 0 || reading.Count > 0)
         {
             _stop.Token.ThrowIfCancellationRequested();
-            while (reading.Count < ReadsAtOnce && waiting.TryDequeue(out var next))
+            while (reading.Count < (_device ? 1 : ReadsAtOnce) && waiting.TryDequeue(out var next))
             {
                 var dir = next.Length == 0 ? Query.Root : OnlinePath.Join(Query.Root, next);
                 reading.Add((Task.Run(() => list(dir)), next));
@@ -227,7 +228,7 @@ internal sealed class Search
             foreach (var e in items)
             {
                 e.Folder = folder;
-                if (Query.Sub && e.IsDir && !e.IsShortcut) waiting.Enqueue(Path.Combine(folder, e.Name));
+                if (Query.Sub && e.IsDir && !e.IsShortcut && (!_device || DeviceMedia.Enters(e))) waiting.Enqueue(Path.Combine(folder, e.Name));
                 if (_match(e.Name) && !(Query.Content && e.IsDir) && _seen.Add(PathOf(e)) && !Found(e)) return;
             }
         }

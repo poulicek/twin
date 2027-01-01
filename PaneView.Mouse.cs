@@ -279,7 +279,7 @@ internal sealed partial class PaneView
             var ents = marked ? Targets() : _items.Where(x => PathOf(x) == path).Take(1).ToList();
             if (ents.Count == 0) return;
             Capture = false;
-            DoDragDrop(new OnlineData(ents.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList()), DragDropEffects.Copy | DragDropEffects.Move);
+            DoDragDrop(new OnlineData(ents.Select(e => new OnlineData.Src(PathOf(e), e.IsDir, e.Time, e.Size)).ToList()), _loc.ReadOnly ? DragDropEffects.Copy : DragDropEffects.Copy | DragDropEffects.Move);
             return;
         }
         if (InZip)      // files of an archive: virtual files, each one is extracted when the target asks for it

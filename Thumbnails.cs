@@ -76,6 +76,7 @@ internal sealed class Thumbnails
     private static readonly HashSet<string> OnlineKinds = new(StringComparer.OrdinalIgnoreCase)
     {
         "jpg", "jpeg", "jpe", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif", "svg", "ico", "raw", "dng", "cr2", "nef", "arw",
+        "cr3", "hif", "nrw", "orf", "pef", "raf", "rw2", "srw",
         "mp4", "mov", "m4v", "avi", "mkv", "wmv", "webm", "mpg", "mpeg", "3gp", "pdf", "docx", "xlsx", "pptx", "doc", "xls", "ppt", "odt", "ods", "odp",
     };
 

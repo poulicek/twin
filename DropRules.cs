@@ -46,7 +46,7 @@ internal static class DropRules
     // a row of anything else is the panel's own place. This PC and search results are no place of their own.
     public static DropPlace PlaceAt(PanelFacts p, DropRow? row)
     {
-        if (p.ReadOnly) return DropPlace.None;      // (7z, RAR: nothing goes in)
+        if (p.ReadOnly) return DropPlace.None;      // (7z, RAR, a device: nothing goes in)
         if (row is { } r)
         {
             string? dir = r.Kind switch
@@ -55,7 +55,7 @@ internal static class DropRules
                 RowKind.Folder or RowKind.ArchiveFile => r.Path,
                 _ => null,
             };
-            if (!string.IsNullOrEmpty(dir)) return r.ReadOnly ? DropPlace.None : new(dir, KindOf(p, dir, r.Kind == RowKind.ArchiveFile, r.Archived), true);
+            if (!string.IsNullOrEmpty(dir)) return r.ReadOnly || OnlinePath.IsDevice(dir) ? DropPlace.None : new(dir, KindOf(p, dir, r.Kind == RowKind.ArchiveFile, r.Archived), true);
         }
         if (p.Path.Length == 0 || p.InResults) return DropPlace.None;
         return new(p.Path, KindOf(p, p.Path, false, false), false);

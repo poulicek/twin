@@ -14,7 +14,7 @@ internal sealed partial class PaneView
             if (OpenAddress(FindForm()!, kind, target)) return;
             if (OnlinePath.Is(target))
             {
-                if (!OnlineServices.Of(target).Ready(target)) { list.ShowMessage("Not signed in"); return; }
+                if (!OnlineServices.Of(target).Ready(target)) { list.ShowMessage(OnlineServices.NotReady(target)); return; }
                 List<Entry> listed;
                 using (list.Busy("Opening " + OnlinePath.Leaf(target) + "…")) listed = await Task.Run(() => OnlineServices.Of(target).Read(OnlinePath.Parent(target), null));
                 var e = listed.Find(x => x.Name.Equals(OnlinePath.Leaf(target), StringComparison.OrdinalIgnoreCase));

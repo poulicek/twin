@@ -141,7 +141,7 @@ internal sealed partial class PaneView
                 : ShellIcons.Get(new Entry { IsDir = true, IsDrive = path.TrimEnd('\\').Length <= 2,
                 Name = path, Stem = path, Attr = FileAttributes.System }, path);     // System: always load this folder's own icon
             if (ic != null) g.DrawImage(ic, new Rectangle(iconX, box.Y + (box.Height - _icon) / 2, _icon, _icon));
-            else if (path.Length == 0 || online || favs) TextRenderer.DrawText(g, online ? "\uE753" : favs ? "\uE735" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
+            else if (path.Length == 0 || online || favs) TextRenderer.DrawText(g, OnlinePath.IsDevice(path) ? "\uE722" : online ? "\uE753" : favs ? "\uE735" : "\uE7F4", _icons, new Rectangle(iconX, box.Y, _icon, box.Height), p.Dim, glyphF | keepClip);
             g.Restore(sti);
         }
         if (Narrow && limit - left < Px(24)) return;      // (beside the view button in the narrowest panel: no room for a letter)

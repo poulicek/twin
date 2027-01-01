@@ -6,6 +6,7 @@ internal static class Media
     private static readonly HashSet<string> Pictures = new(StringComparer.OrdinalIgnoreCase)
     {
         "jpg", "jpeg", "jpe", "jfif", "png", "gif", "bmp", "tif", "tiff", "webp", "heic", "heif", "avif", "ico", "svg", "raw", "dng", "cr2", "nef", "arw",
+        "cr3", "hif", "nrw", "orf", "pef", "raf", "rw2", "srw",
     };
     private static readonly HashSet<string> Videos = new(StringComparer.OrdinalIgnoreCase)
     {

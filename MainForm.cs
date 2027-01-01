@@ -103,9 +103,9 @@ internal sealed partial class MainForm : ThemedForm
         if (_maxPane != was) PerformLayout();
     }
 
-    public MainForm(string[] args, string? text = null, string? favorite = null)
+    public MainForm(string[] args, string? text = null, string? favorite = null, bool import = false)
     {
-        (_text, _favorite) = (text, favorite);
+        (_text, _favorite, _importFirst) = (text, favorite, import);
         _first = new(this, Ground);
         _saved = new(_s);
         _panels = new(_s.SinglePane);
@@ -260,6 +260,8 @@ internal sealed partial class MainForm : ThemedForm
         Task.Run(Native.LoadForShare);
         if (_text != null) PopIn(_text);
         if (_favorite != null) OpenFavorite(_active, _favorite);
+        if (_importFirst) BeginInvoke(() => Import());
+        Task.Run(AutoPlay.Offer);
         StartJumpList();
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
@@ -284,7 +286,7 @@ internal sealed partial class MainForm : ThemedForm
 
     // Per-monitor DPI: the system moves/resizes the window; fonts and metrics are rebuilt by the controls, layout here.
     private void ApplyMinSize() => MinimumSize = new Size(Px(360), Px(400));
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyMinSize(); DialogCenter.Install(this); TwinWindows.Mark(Handle, TwinWindows.Main); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ApplyMinSize(); DialogCenter.Install(this); TwinWindows.Mark(Handle, TwinWindows.Main); DeviceNotice.Ask(Handle); }
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
@@ -496,8 +498,10 @@ internal sealed partial class MainForm : ThemedForm
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
-        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, favorite: true) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, Handed.Favorite) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, Handed.Import) != null) { if (Enabled) { m.Result = 1; BeginInvoke(() => Import()); } return; }
         if (MediaCard.Read(m) is { } drives) DrivesChanged(drives.Came, drives.Roots);
+        if (DeviceNotice.Read(m) is { } device) BeginInvoke(() => DeviceChanged(device.Came, device.Id));      // (Windows waits for the answer to this message: no COM in it)
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
         if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
         if (_first?.Before(ref m) == true) return;
