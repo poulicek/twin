@@ -9,6 +9,7 @@ internal sealed partial class MainForm
     private TransferDialog? _import;
     private string _importCard = "";
     private bool _askingImport;
+    private readonly bool _importFirst;      // started by Windows' AutoPlay
 
     private async void DrivesChanged(bool came, List<string> roots)
     {

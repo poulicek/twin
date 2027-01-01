@@ -101,9 +101,9 @@ internal sealed partial class MainForm : ThemedForm
         if (_maxPane != was) PerformLayout();
     }
 
-    public MainForm(string[] args, string? notes = null, string? favorite = null)
+    public MainForm(string[] args, string? notes = null, string? favorite = null, bool import = false)
     {
-        (_notes, _favorite) = (notes, favorite);
+        (_notes, _favorite, _importFirst) = (notes, favorite, import);
         _first = new(this, Ground);
         _saved = new(_s);
         _panels = new(_s.SinglePane);
@@ -259,6 +259,8 @@ internal sealed partial class MainForm : ThemedForm
         Task.Run(Native.LoadForShare);
         if (_notes != null) PopIn(_notes);
         if (_favorite != null) OpenFavorite(_active, _favorite);
+        if (_importFirst) BeginInvoke(() => Import());
+        Task.Run(AutoPlay.Offer);
         StartJumpList();
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
@@ -496,7 +498,8 @@ internal sealed partial class MainForm : ThemedForm
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
-        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, favorite: true) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, Handed.Favorite) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, Handed.Import) != null) { if (Enabled) { m.Result = 1; BeginInvoke(() => Import()); } return; }
         if (MediaCard.Read(m) is { } drives) DrivesChanged(drives.Came, drives.Roots);
         if (DeviceNotice.Read(m) is { } device) BeginInvoke(() => DeviceChanged(device.Came, device.Id));      // (Windows waits for the answer to this message: no COM in it)
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
