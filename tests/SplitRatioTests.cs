@@ -27,33 +27,31 @@ public class SplitRatioTests
     [TestMethod] [DataRow(null)] [DataRow(true)] [DataRow(false)] public void A_double_click_makes_unequal_widths_equal_and_does_no_more(bool? view)
     {
         var s = new SplitRatio(0.3);
-        s.DoubleClick(view, () => throw new InvalidOperationException("nothing is opened"), () => Assert.Fail("a view that is not enlarged stays"));
+        s.DoubleClick(view, () => throw new InvalidOperationException("nothing is opened"));
         Assert.AreEqual(0.5, s.Own); Assert.AreEqual(0.5, s.Now);
     }
 
-    [TestMethod] [DataRow(true, 0.85)] [DataRow(false, 0.15)] public void With_a_view_it_is_enlarged_as_far_as_dragging_goes_and_back_closing_it(bool left, double most)
+    [TestMethod] [DataRow(true, 0.85)] [DataRow(false, 0.15)] public void With_a_view_it_is_enlarged_as_far_as_dragging_goes_and_back(bool left, double most)
     {
         var s = new SplitRatio(0.5);
-        int closed = 0;
-        s.DoubleClick(left, () => left, () => closed++);
+        s.DoubleClick(left, () => left);
         Assert.AreEqual(most, s.Now, 1e-9); Assert.IsTrue(s.Enlarged(left)); Assert.IsFalse(s.Enlarged(!left));
         Assert.AreEqual(0.5, s.Own, "what is saved");
-        Assert.AreEqual(0, closed);
-        s.DoubleClick(left, () => true, () => closed++);
-        Assert.AreEqual(0.5, s.Now); Assert.IsFalse(s.Enlarged(left)); Assert.AreEqual(1, closed);
+        s.DoubleClick(left, () => throw new InvalidOperationException("it is open"));
+        Assert.AreEqual(0.5, s.Now); Assert.IsFalse(s.Enlarged(left));
     }
 
     [TestMethod] public void A_double_click_without_a_view_opens_one_and_enlarges_it()
     {
         var s = new SplitRatio(0.5);
-        s.DoubleClick(null, () => true, () => Assert.Fail("it has just been opened"));
+        s.DoubleClick(null, () => true);
         Assert.IsTrue(s.Enlarged(true)); Assert.AreEqual(0.5, s.Own);
     }
 
     [TestMethod] public void Where_nothing_may_be_enlarged_the_widths_stay()
     {
         var s = new SplitRatio(0.5);
-        s.DoubleClick(null, () => null, () => Assert.Fail("nothing to close"));
+        s.DoubleClick(null, () => null);
         Assert.AreEqual(0.5, s.Now);
     }
 
@@ -65,12 +63,12 @@ public class SplitRatioTests
     }
 
     // Enlarged by command from a division of the user's own.
-    [TestMethod] public void A_double_click_on_an_enlarged_view_ends_in_equal_widths()
+    [TestMethod] public void A_double_click_on_an_enlarged_view_brings_the_size_before_back()
     {
         var s = new SplitRatio(0.4);
-        int closed = 0;
-        s.Toggle(true); s.DoubleClick(true, () => true, () => closed++);
-        Assert.AreEqual(0.5, s.Now); Assert.AreEqual(1, closed);
+        s.Toggle(true); s.DoubleClick(true, () => null); Assert.AreEqual(0.4, s.Now);
+        s.DoubleClick(true, () => null); Assert.AreEqual(0.5, s.Now, "then equal widths");
+        s.Drag(1); s.DoubleClick(true, () => null); Assert.AreEqual(0.5, s.Now, "dragged there");
     }
 
     [TestMethod] public void Closing_the_view_brings_the_own_division_back()

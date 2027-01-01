@@ -94,7 +94,7 @@ internal sealed partial class PaneView
         {
             Part.Back => "Back (Alt+Left)", Part.Forward => "Forward (Alt+Right)", Part.Places => "Places (Alt+F1 / Alt+F2)", Part.View => ViewTip(),
             Part.Copy => "Copy folder path", Part.Subfolders => "Include subfolders", Part.Contents => "Search in file contents",
-            Part.CloseSearch => "Close search (Esc)", Part.ClosePair => "Close preview (Esc)", Part.Preview => "Preview (F3)", Part.Filter => FilterTips[spot.Crumb], Part.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before (Ctrl+F3)" : "Enlarge tiles (Ctrl+F3)", Part.Props => _propsTip, _ => "",
+            Part.CloseSearch => "Close search (Esc)", Part.ClosePair => CloseTip, Part.Preview => "Preview (F3)", Part.Filter => FilterTips[spot.Crumb], Part.Enlarge => IsEnlarged?.Invoke(this) == true ? ShrinkTip : "Enlarge tiles (Ctrl+F3)", Part.Props => _propsTip, _ => "",
         };
         if (spot.Address && Narrow && !_search && _path.Length > 0) return _path + (spot.Part == Part.Places ? "\n" + t : "");      // the bar shows only a part of it
         return spot.Part == Part.Crumb ? _crumbs[spot.Crumb].Tip : t;      // "...": the path left out; a shortened name: the whole of it

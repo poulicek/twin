@@ -101,6 +101,14 @@ public class ViewSessionTests
         Assert.AreEqual(LargeStep.Close, ViewSession.Large(true, overOther: false, false));
     }
 
+    [TestMethod]
+    [DataRow(true, true, false, true)]
+    [DataRow(true, false, false, false)]
+    [DataRow(false, true, false, false)]      // (one panel: there is no size before)
+    [DataRow(true, true, true, false)]        // (back to the tiles it was opened on, as large)
+    public void Esc_shrinks_an_enlarged_view_before_it_closes_it(bool overOther, bool enlarged, bool toTiles, bool shrinks)
+        => Assert.AreEqual(shrinks, ViewSession.EscShrinks(overOther, enlarged, toTiles));
+
     [TestMethod] public void The_end_of_a_large_edit_takes_the_enlarging_back()
     {
         var v = new ViewSession();

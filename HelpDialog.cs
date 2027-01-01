@@ -94,7 +94,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("", "Editing: the name above it is its title"),
                 ("Ctrl+F2 · Ctrl+F3", "Edit · view, tiles enlarged; again ends"),
                 ("", "On “..”: the folder's pictures and videos"),
-                ("Double-click divider", "Equal widths, enlarged, closed"),
+                ("Double-click divider", "Equal widths, enlarged and back"),
                 ("Ctrl + wheel", "Zoom"),
                 ("Ctrl+0 · Ctrl++ · Ctrl+−", "Back to 100% · larger · smaller"),
                 ("Ctrl+1 … 9", "Editing: emoji (in place of a bullet)"),
