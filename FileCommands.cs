@@ -277,7 +277,7 @@ internal sealed partial class FileCommands
         var (src, items) = Of(given);
         var paths = items.Select(src.PathOf).ToList();
         if (await Pack(src, paths, p => ZipOps.Compress(paths, p), "Compressing…") is not { } made) return;
-        if (items.Any(i => i.Target == null)) src.ClearSelection();      // (the folder that is shown, from "..": the marks in it stay)
+        src.ClearSelection();
         Refresh();
         src.Arrived(made, rename: true);
     }

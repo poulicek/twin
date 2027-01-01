@@ -142,7 +142,7 @@ internal static class QuickMenu
 
         void Git() { Line(); foreach (var g in c.Git) rows.Add(new(QuickAct.Git, g.Text, g.Enabled, g)); }
         void Cloud() { if (c.InCloud) { Line(); Row(QuickAct.KeepOnDevice, "Always keep on this device"); Row(QuickAct.FreeUpSpace, "Free up space"); } }
-        if (c.Up)      // the folder that is shown, as a folder in a list; not cut, renamed or deleted from within. No keys on what they do only for an item
+        if (c.Up)      // the folder that is shown, as a folder in a list; not cut, renamed or deleted from within, nor packed (the ZIP would be made out of sight, beside it). No keys on what they do only for an item
         {
             Add(QuickAct.ExplorerHere, "Open in File Explorer", Cmd.OpenInExplorer);
             Add(QuickAct.TerminalHere, "Open in Terminal", Cmd.Terminal);
@@ -153,8 +153,6 @@ internal static class QuickMenu
             {
                 Row(QuickAct.CopyPath, "Copy as path");
                 Row(QuickAct.Share, "Share");
-                Line();
-                Row(QuickAct.Compress, "Compress to ZIP");
             }
             Git();
             if (single) Cloud();

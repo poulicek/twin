@@ -104,16 +104,16 @@ public sealed partial class QuickMenuTests
     }
 
     [TestMethod]
-    public void Up_is_the_folder_shown_with_the_rows_of_a_folder_but_what_moves_or_removes_it()
+    public void Up_is_the_folder_shown_with_the_rows_of_a_folder_but_what_moves_removes_or_packs_it()
     {
         string Up(string path, bool clip = true, bool cloud = false, params GitEntry[] git)
         {
             var itself = PaneLocation.Of(path).Itself();
             return Show(QuickMenu.For(new QuickContext(S(path, clip: clip, other: Other, items: itself == null ? [] : [itself]), false, cloud, null, git, Up: true)));
         }
-        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(Win));
-        StringAssert.Contains(Up(Win, false, true, Pull), "Copy | Paste - | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | ¦ | Always keep on this device | Free up space | ¦ | New");
-        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Paste | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(@"C:\"), "a drive is not copied or packed");
+        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Copy | Paste | Copy as path | Share | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(Win));
+        StringAssert.Contains(Up(Win, false, true, Pull), "Copy | Paste - | Copy as path | Share | ¦ | Git pull (main) | ¦ | Always keep on this device | Free up space | ¦ | New");
+        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Paste | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(@"C:\"), "a drive is not copied");
     }
 
     [TestMethod]

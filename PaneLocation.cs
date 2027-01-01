@@ -71,7 +71,7 @@ internal sealed class PaneLocation
         return Kind is LocationKind.Folder or LocationKind.ThisPc ? Native.Exact(p) : p;
     }
 
-    // The folder itself as an item, for the menu of ".."; null for what is no folder of the disk and for the root of a drive or share (that is not copied or packed).
+    // The folder itself as an item, for the menu of ".."; null for what is no folder of the disk and for the root of a drive or share (that is not copied).
     public Entry? Itself()
     {
         if (Kind != LocationKind.Folder || System.IO.Path.GetDirectoryName(Path.TrimEnd('\\')) == null) return null;
