@@ -53,6 +53,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("Shift+Num + · −", "Same extension"),
                 ("Ctrl+A · Ctrl+Shift+A", "Select all · none"),
                 ("Ctrl+W", "Restore selection"),
+                (Commands.Key(Cmd.MarkCopies), "Duplicate files: all copies but the oldest"),
                 ("Shift+arrows", "Select while moving"),
                 ("Type a name", "Quick search (Backspace edits it)"),
             }),

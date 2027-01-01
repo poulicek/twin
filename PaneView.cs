@@ -22,6 +22,7 @@ internal sealed class Entry
     public bool IsItem => !IsUp && !IsAdd;      // something that is there: not the way up, not the offer of a new text
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
+    public int Group;       // search for duplicates: files with the same contents have the same number (0 = none)
     public string? Folder;  // search results: folder of the item relative to the search root ("" = directly in it)
     public string? Target;      // favorites: the folder or file the row points to
     public int Number;          // favorites: its place among them (1 = the first)

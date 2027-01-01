@@ -17,7 +17,9 @@ internal sealed partial class PaneView
     private string? _focusHit;                       // put the cursor on this item when the search is finished
     private bool _keepOptions;                       // the next search starts with the options as they are
     public bool InResults => _results != null;
-    private string Sought => _results is { Query: { Content: true } q } ? q.Text : "";      // what the view marks in the text of a found file
+    public bool InDuplicates => _results is { Query.Duplicates: true };
+    private bool _ownTiles;                          // the tiles were switched on for duplicates: they go with them
+    private string Sought => _results is { Query: { Content: true, Duplicates: false } q } ? q.Text : "";      // what the view marks in the text of a found file
 
     public void SetSearchOptions(bool sub, bool content, bool names = false) { _query = _query with { Sub = sub, Content = content, Names = names }; _keepOptions = true; }      // diagnostics
 
@@ -85,6 +87,7 @@ internal sealed partial class PaneView
         var t = _sbox.Text.Trim().Trim('"');
         if (t.Length == 0) return false;
         if (OnlinePath.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
+        if (Duplicates.Is(t)) return false;
         bool pathy = IsPathText(t);
         if (!pathy && !(_fromAddr && !_query.Content)) return false;
         if (Places.Resolve(t, _query.Root) is { } pr) { Navigate(pr.Dir, pr.Focus); return true; }
@@ -144,7 +147,11 @@ internal sealed partial class PaneView
         }
     }
 
-    private void LeaveResults() { _sPump.Stop(); _results?.Stop(); _results = null; OrderList(); _again = null; _focusHit = null; }
+    private void LeaveResults(bool keepTiles = false)
+    {
+        _sPump.Stop(); _results?.Stop(); _results = null; OrderList(); _again = null; _focusHit = null;
+        if (!keepTiles && _ownTiles) { _ownTiles = false; _list.Pictures = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []); Relayout(); }
+    }
 
     // The list's own order ("by name"), as what it shows wants it: the best hits first, the favorites by their keys. Asked whenever that changes.
     private void OrderList() => _list.Best = _results is { } r ? r.Compare : InFavorites ? (a, b) => a.Number - b.Number : null;
@@ -168,11 +175,17 @@ internal sealed partial class PaneView
     // again = the same search once more: the hits shown now stay until the new ones are complete, the cursor and the marks are kept
     private void StartSearch(bool again = false)
     {
-        LeaveResults();
+        bool newly = _query.Duplicates && !InDuplicates;      // (searched again, or for other names: the view the user has chosen since stays)
+        LeaveResults(keepTiles: _query.Duplicates);
         if (!again && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
         _nav.Cancel();                            // a folder still being read must not overwrite the results
         _results = Search.Start(_query, ShowHidden); OrderList();
         if (again) _again = new(); else { _list.Clear(); _view.Center(); }
+        if (newly && !_tiles)
+        {
+            if (_f3.Notes) CloseFull();
+            _ownTiles = true; _list.Pictures = true; _tileHover = -1; Relayout();
+        }
         _sPump.Start();
         Invalidate();
     }
@@ -187,7 +200,7 @@ internal sealed partial class PaneView
         if (_edit.Visible) return;      // a name is being edited: the rows stay where they are until it is done
         int Count() => _again?.Count ?? _list.All.Count(); int had = Count();
         if (_again is { } later) s.Take(later); else _list.Arrive(s.Take);
-        if (s.Running) { if (Count() != had || s.Query.Content) Invalidate(); return; }
+        if (s.Running) { if (Count() != had || s.Query.Content || InDuplicates) Invalidate(); return; }
         _sPump.Stop();
         if (s.Error != null) ShowMessage(s.Error);
         var at = _focusHit ?? (Current is { IsUp: false } c && (_again != null || _cursor > 0) ? PathOf(c) : null); _focusHit = null;      // a cursor nobody moved goes to the best hit
@@ -197,6 +210,7 @@ internal sealed partial class PaneView
             if (s.Error == null) _list.Renew(hits);      // offline: better the old hits than none
         }
         else _list.Sort();
+        DropLone();
         if (at == null) _list.FocusBest(); else _list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
         _view.Keep(); Invalidate();
     }
@@ -222,7 +236,34 @@ internal sealed partial class PaneView
             gone.RemoveWhere(x => PathOf(x) != was[x]);      // renamed meanwhile
             if (gone.Count > 0) { _list.Drop(l => l.RemoveAll(gone.Contains)); _again?.RemoveAll(gone.Contains); }
         }
+        DropLone();
         _view.Keep(); Invalidate();
+    }
+
+    // Duplicates: a file whose copies are gone is none any more. Not while the first hits still come: the rest of a group may be on its way.
+    private void DropLone()
+    {
+        if (_results is not { Query.Duplicates: true } s || s.Running && _again == null) return;
+        if (Duplicates.Lone(_list.All) is { Count: > 0 } lone) _list.Drop(l => l.RemoveAll(lone.Contains));
+    }
+
+    // Duplicates: every copy but the oldest of its group is marked. The disk is asked first, so that the one that stays is there and is still the same file.
+    public async void MarkExtraCopies()
+    {
+        if (!InDuplicates || _results is not { } results) return;
+        var files = _list.All.Where(e => e.Group != 0).ToDictionary(e => e, PathOf);
+        HashSet<Entry> extra;
+        using (Busy("Looking at the files…")) extra = await Task.Run(() => Duplicates.Extra(files.Keys, e => Unchanged(e, files[e])));
+        if (_results != results || IsDisposed) return;
+        _list.MarkExtra(extra);
+        if (extra.Count == 0) ShowMessage("No extra copies to mark");
+        Invalidate();
+    }
+
+    private static bool Unchanged(Entry e, string path)
+    {
+        try { var f = new FileInfo(path); return f.Exists && f.Length == e.Size && f.LastWriteTime == e.Time; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private void DrawSearchBar(Graphics g, Palette p)
@@ -248,6 +289,7 @@ internal sealed partial class PaneView
     private string SearchStatus(Search s)
     {
         var q = s.Query; int n = _items.Count;
+        if (q.Duplicates) return (q.Sub ? "" : "[this folder] ") + Duplicates.Status(_items, s.Running ? s.Progress : null, s.Skipped, s.Unread);
         return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")

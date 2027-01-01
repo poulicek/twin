@@ -27,7 +27,7 @@ internal sealed partial class PaneView
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     private void UpdateCanTiles()
     {
-        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(Media.Is);
+        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(e => e.Group != 0 || Media.Is(e));
         bool notes = !InZip && _items.Any(Note);
         if (now == _canTiles && notes == _canNotes) return;
         _canTiles = now; _canNotes = notes; SyncFwd();
@@ -49,11 +49,11 @@ internal sealed partial class PaneView
 
     private string ViewGlyph => ViewDoes switch { ViewAction.Tiles => "\uE80A", ViewAction.Notes => "\uE70B", ViewAction.Choose => "\uE8A9", _ => "\uE8FD" };
 
-    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i])); return _grid; } }
+    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i]), Px(20), InDuplicates ? i => _items[i].Group : null); return _grid; } }
 
     private string ViewTip() => ViewDoes switch
     {
-        ViewAction.Tiles => "Tiles: only the pictures and videos (Ctrl + wheel changes their size)",
+        ViewAction.Tiles => InDuplicates ? "Tiles (Ctrl + wheel changes their size)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)",
         ViewAction.LeaveTiles => "Back to the list (Backspace)",
         ViewAction.Notes => "Notes",
         ViewAction.CloseNotes => "Close notes (Esc)",
@@ -110,7 +110,7 @@ internal sealed partial class PaneView
     public void LeaveTiles()
     {
         if (!_tiles) return;
-        CancelEdit(false); _list.Pictures = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
+        CancelEdit(false); _ownTiles = false; _list.Pictures = false; _tileHover = -1; Thumbnails.Shared.OnScreen(this, []);
         _view.Keep(); Relayout(); Invalidate();
         if (!InResults) _nav.Refresh();
     }
@@ -270,6 +270,11 @@ internal sealed partial class PaneView
         bool on = Active && !InBox;
         var oldSm = g.SmoothingMode; var oldIp = g.InterpolationMode;
         g.SmoothingMode = SmoothingMode.AntiAlias; g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        foreach (var (a, b) in grid.Runs(first, last))      // the files of one group lie on one card
+        {
+            var card = Rectangle.Inflate(Rectangle.Union(TileRect(grid, a), TileRect(grid, b)), Px(6), Px(6));
+            if (card.IntersectsWith(area) && card.IntersectsWith(clip)) Gfx.FillRound(g, Theme.Blend(p.Back, p.Text, 0.14), card, Px(14));
+        }
         for (int i = first; i <= last; i++)
         {
             var r = TileRect(grid, i);
@@ -281,12 +286,12 @@ internal sealed partial class PaneView
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
-        if (_items.Count == 0) TextRenderer.DrawText(g, "No pictures or videos", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        if (_items.Count == 0) TextRenderer.DrawText(g, !InDuplicates ? "No pictures or videos" : _results!.Running ? "Looking for duplicate files…" : _results.Error ?? "No duplicate files", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
     private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Picture? pic, bool cursor, bool hover, bool on)
     {
-        int rad = Px(10);
+        int rad = Px(10); bool copy = it.Group != 0;      // (a duplicate always says its name and folder)
         using var path = Gfx.Round(r, rad);
         using (var b = new SolidBrush(Theme.Blend(p.Field, p.Text, 0.03))) g.FillPath(b, path);
         if (pic != null)
@@ -296,8 +301,9 @@ internal sealed partial class PaneView
         else
         {
             var glyph = new Rectangle(r.X, r.Y + r.Height / 2 - Px(34), r.Width, Px(40)); var label = new Rectangle(r.X + Px(10), r.Y + r.Height / 2 + Px(8), r.Width - Px(20), Px(20));
-            if (_tileArea.Contains(glyph)) Gfx.Glyph(g, Media.IsVideo(it) ? "\uE714" : "\uE91B", _iconsBig, glyph, p.Dim);
-            if (_tileArea.Contains(label)) TextRenderer.DrawText(g, it.Name, _small, label, p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+            if (copy) glyph.Y = r.Y + Math.Max(0, r.Height - Px(8) - Px(40) - glyph.Height) / 2;
+            if (_tileArea.Contains(glyph)) Gfx.Glyph(g, Media.IsVideo(it) ? "\uE714" : Media.Is(it) ? "\uE91B" : "\uE7C3", _iconsBig, glyph, p.Dim);
+            if (!copy && _tileArea.Contains(label)) TextRenderer.DrawText(g, it.Name, _small, label, p.Dim, Gfx.Cell | TextFormatFlags.HorizontalCenter);
         }
         if (it.Sel) using (var b = new SolidBrush(Color.FromArgb(48, p.Accent))) g.FillPath(b, path);
         else if (hover) using (var b = new SolidBrush(Color.FromArgb(Theme.Dark ? 22 : 16, Theme.Dark ? Color.White : Color.Black))) g.FillPath(b, path);
@@ -326,11 +332,21 @@ internal sealed partial class PaneView
         // a video: a small play mark in the corner
         if (pic != null && Media.IsVideo(it))
         {
-            var pm = new Rectangle(r.Right - Px(8) - Px(24), r.Bottom - Px(8) - Px(24), Px(24), Px(24));
+            var pm = new Rectangle(r.Right - Px(8) - Px(24), copy ? r.Y + Px(8) : r.Bottom - Px(8) - Px(24), Px(24), Px(24));
             using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(b, pm);
             if (_tileArea.Contains(pm)) Gfx.Glyph(g, "\uE768", _icons, new Rectangle(pm.X + Px(1), pm.Y, pm.Width, pm.Height), Color.White);
         }
 
+        if (copy)
+        {
+            var box = new Rectangle(r.X + Px(6), r.Bottom - Px(6) - Px(38), r.Width - Px(12), Px(38)); var line = new Rectangle(box.X + Px(8), box.Y + Px(2), box.Width - Px(16), Px(17));
+            Gfx.FillRound(g, Color.FromArgb(165, 0, 0, 0), box, Px(7));
+            if (!_tileArea.Contains(box)) return;
+            TextRenderer.DrawText(g, it.Name, _small, line, Color.White, Gfx.Cell | TextFormatFlags.HorizontalCenter);
+            line.Y += Px(17);
+            TextRenderer.DrawText(g, it.Folder is { Length: > 0 } f ? f : PaneLocation.TitleOf(_path), _small, line, Color.FromArgb(200, 200, 200), Gfx.Cell | TextFormatFlags.HorizontalCenter | TextFormatFlags.PathEllipsis);
+            return;
+        }
         // the name, on a small dark pill (a tile without a picture shows it in the middle already)
         if (pic != null && (hover || cursor && on))
         {

@@ -507,7 +507,7 @@ internal sealed partial class MainForm : ThemedForm
     // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.
     private Situation At(PaneView pane, IReadOnlyList<Entry>? items = null, bool none = false, bool clip = false)
     {
-        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other);
+        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems };
     }
@@ -557,6 +557,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Places: _active.AskPlaces(); break;
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.UserSearch(); break;
+            case Cmd.MarkCopies: _active.MarkExtraCopies(); break;
             case Cmd.History: ShowHistory(); break;
             case Cmd.OpenInExplorer: OpenInExplorer(_active.Path); break;
             case Cmd.Refresh: _active.Reload(); break;

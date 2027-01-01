@@ -46,6 +46,14 @@ public sealed partial class QuickMenuTests
 
     private static readonly GitEntry Pull = new(GitVerb.Pull, "Git pull (main)", true, new("d", new[] { "." }, "r")), Push = new(GitVerb.Push, "Git push…", false, new("d", new[] { "." }, "r"));
 
+    [TestMethod]
+    public void Duplicates_have_a_row_that_marks_the_extra_copies()
+    {
+        var at = S(Win, results: true, other: Other) with { Duplicates = true };
+        StringAssert.Contains(Menu(at), "Mark extra copies"); StringAssert.Contains(Menu(at with { Items = new[] { File1 }, Cursor = File1 }), "Delete | Mark extra copies");
+        Assert.IsFalse(Menu(at with { Duplicates = false }).Contains("extra"));
+    }
+
     // ---- a folder ----
 
     [TestMethod]

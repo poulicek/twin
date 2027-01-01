@@ -1,6 +1,6 @@
 namespace Twin;
 
-// Under the address / search box while nothing is typed in it (or only the folder's own path, as the box opens): the preset "Media files" and the last
+// Under the address / search box while nothing is typed in it (or only the folder's own path, as the box opens): the presets and the last
 // searches. A click or Enter on a row fills the box and searches at once; × or Shift+Del forgets a recent search. What the rows are is SearchSuggestions.cs;
 // the list is kept in the settings by MainForm. Only name searches are offered and remembered (not with the contents option).
 internal sealed partial class PaneView
@@ -24,7 +24,7 @@ internal sealed partial class PaneView
     private void UpdateSuggest()
     {
         if (_sugOff || !SuggestWanted()) { HideSuggest(); return; }
-        _sugRows = SearchSuggestions.For(RecentSearches?.Invoke() ?? Array.Empty<string>());
+        _sugRows = SearchSuggestions.For(RecentSearches?.Invoke() ?? Array.Empty<string>(), _loc.Kind == LocationKind.Folder);
         if (_sugRows.Count == 0) { HideSuggest(); return; }
         if (_sugPop == null)
         {
@@ -34,7 +34,7 @@ internal sealed partial class PaneView
             if (FindForm() is { } form) { form.Deactivate += (_, _) => HideSuggest(); form.LocationChanged += (_, _) => HideSuggest(); }
         }
         _sugSel = Math.Min(_sugSel, _sugRows.Count - 1);
-        _sugPop.Glyphs = _sugRows.Select(r => r.Recent ? "\uE81C" : "\uEB9F").ToList();
+        _sugPop.Glyphs = _sugRows.Select(r => r.Recent ? "\uE81C" : r.Query == Duplicates.Query ? "\uE8C8" : "\uEB9F").ToList();
         _sugPop.Fixed = _sugRows.Count(r => !r.Recent);
         _sugPop.SetState(new(), -1, new(), 0, _sugRows.Any(r => r.Recent) ? "Shift+Del forgets a search" : "", _sugRows.Select(r => r.Label).ToList(), _sugSel);
         _sugPop.PlaceAt(RectangleToScreen(_rAddr), _rAddr.Width);

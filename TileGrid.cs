@@ -44,16 +44,21 @@ internal sealed class TileGrid
     private int[] _x = Array.Empty<int>(), _w = Array.Empty<int>(), _row = Array.Empty<int>();
     private readonly List<(int First, int Y, int H)> _rows = new();
     private double[] _ratios = Array.Empty<double>();
-    private int _width, _wish, _gap, _pad;
+    private int[] _group = Array.Empty<int>();      // tiles of one number (not 0) belong together
+    private int _width, _wish, _gap, _pad, _groupGap;
 
-    // ratio(i) = width / height of what tile i shows (any number: it is limited here)
-    public void Set(int width, int height, int wish, int gap, int pad, int count, Func<int, double> ratio)
+    // ratio(i) = width / height of what tile i shows (any number: it is limited here). group(i) = the group it belongs to (0 = none), groupGap = the space between two groups.
+    public void Set(int width, int height, int wish, int gap, int pad, int count, Func<int, double> ratio, int groupGap = 0, Func<int, int>? group = null)
     {
         (Width, Height, Wish, Gap, Pad, Count) = (width, height, Math.Max(1, wish), gap, pad, Math.Max(0, count));
-        bool same = _width == Width && _wish == Wish && _gap == Gap && _pad == Pad && _ratios.Length == Count && _row.Length == Count;
-        if (_ratios.Length != Count) _ratios = new double[Count];
+        if (group == null) groupGap = gap;
+        bool same = _width == Width && _wish == Wish && _gap == Gap && _pad == Pad && _groupGap == groupGap && _ratios.Length == Count && _row.Length == Count;
+        _groupGap = groupGap;
+        if (_ratios.Length != Count) { _ratios = new double[Count]; _group = new int[Count]; }
         for (int i = 0; i < Count; i++)
         {
+            int of = group?.Invoke(i) ?? 0; if (_group[i] != of) same = false;
+            _group[i] = of;
             double r = ratio(i); r = double.IsFinite(r) && r > 0 ? Math.Clamp(r, MinRatio, MaxRatio) : 1.0;
             if (_ratios[i] != r) same = false;
             _ratios[i] = r;
@@ -66,33 +71,72 @@ internal sealed class TileGrid
     {
         (_width, _wish, _gap, _pad) = (Width, Wish, Gap, Pad);
         _x = new int[Count]; _w = new int[Count]; _row = new int[Count]; _rows.Clear();
-        int avail = Math.Max(1, Width - 2 * Pad), y = Pad, i = 0;
+        int y = Pad, i = 0;
         while (i < Count)
         {
-            // tiles are added until the row, stretched to the full width, is not higher than wanted
-            int j = i; double sum = 0;
-            while (j < Count) { sum += _ratios[j]; j++; if ((avail - (j - i - 1) * Gap) / sum <= Wish) break; }
-            int n = j - i; double h = (avail - (n - 1) * Gap) / sum;
-            if (n > 1 && h < Wish * 0.8)      // too low: perhaps better without the last tile (a taller row)
-            {
-                double sumLess = sum - _ratios[j - 1], hLess = (avail - (n - 2) * Gap) / sumLess;
-                if (Math.Abs(hLess - Wish) < Math.Abs(h - Wish)) { j--; n--; sum = sumLess; h = hLess; }
-            }
-            bool flush = true;
-            if (j >= Count && h > Wish * 1.25) { h = Wish; flush = false; }      // the last row, far from full: the tiles keep the wanted height and the row ends early
-            else if (n == 1 && h > Wish * 1.6) { h = Wish; flush = false; }       // a lone tile is not made huge
-            int rowH = Math.Max(1, (int)Math.Round(h));
-            double x = Pad;
-            for (int k = i; k < j; k++)
-            {
-                double w = _ratios[k] * (flush ? h : rowH);
-                int x0 = (int)Math.Round(x), x1 = flush && k == j - 1 ? Pad + avail : (int)Math.Round(x + w);      // (flush: the last tile takes what the rounding left)
-                _x[k] = x0; _w[k] = Math.Clamp(x1 - x0, 1, avail); _row[k] = _rows.Count;
-                x += w + Gap;
-            }
-            _rows.Add((i, y, rowH));
-            y += rowH + Gap; i = j;
+            int end = UnitEnd(i);
+            if (!TooLarge(i, end)) { i = AddRow(i, Count, false, ref y); continue; }
+            while (i < end) i = AddRow(i, end, true, ref y);      // rows of its own, filled like those of ordinary tiles
         }
+    }
+
+    // What is never split over two rows: a group, or a tile that belongs to none.
+    private int UnitEnd(int i) { int j = i + 1; while (j < Count && _group[i] != 0 && _group[j] == _group[i]) j++; return j; }
+
+    // A group whose row would be too low to see anything. A pair is always kept side by side.
+    private bool TooLarge(int i, int end)
+    {
+        if (end - i <= 2) return false;
+        double sum = 0; for (int k = i; k < end; k++) sum += _ratios[k];
+        return (Width - 2 * Pad - (end - i - 1) * Gap) / sum < Wish * 0.6;
+    }
+
+    // One row from tile i on, of whole units (split: of single tiles of one group), at most up to `limit`. Returns where the next row begins.
+    private int AddRow(int i, int limit, bool split, ref int y)
+    {
+        int avail = Math.Max(1, Width - 2 * Pad), extra = split ? 0 : _groupGap - Gap;
+        double Height(double sum, int tiles, int units) => (avail - (tiles - 1) * Gap - (units - 1) * extra) / sum;
+        // units are added until the row, stretched to the full width, is not higher than wanted
+        int j = i, last = i, units = 0; double sum = 0; bool closed = false;
+        while (j < limit)
+        {
+            int end = split ? j + 1 : UnitEnd(j);
+            if (units > 0 && TooLarge(j, end) && !split) { closed = true; break; }
+            last = j; units++;
+            while (j < end) sum += _ratios[j++];
+            if (Height(sum, j - i, units) <= Wish) break;
+        }
+        double h = Height(sum, j - i, units);
+        if (units > 1 && h < Wish * 0.8)      // too low: perhaps better without the last one (a taller row)
+        {
+            double sumLess = sum; for (int k = j - 1; k >= last; k--) sumLess -= _ratios[k];
+            double hLess = Height(sumLess, last - i, units - 1);
+            if (Math.Abs(hLess - Wish) < Math.Abs(h - Wish)) { j = last; units--; h = hLess; closed = false; }
+        }
+        bool flush = true;
+        if ((j >= limit || closed) && h > Wish * 1.25) { h = Wish; flush = false; }      // the last row, far from full: the tiles keep the wanted height and the row ends early
+        else if (units == 1 && h > Wish * 1.6) { h = Wish; flush = false; }       // a lone tile (or group) is not made huge
+        int rowH = Math.Max(1, (int)Math.Round(h));
+        double x = Pad;
+        for (int k = i; k < j; k++)
+        {
+            double w = _ratios[k] * (flush ? h : rowH);
+            int x0 = (int)Math.Round(x), x1 = flush && k == j - 1 ? Pad + avail : (int)Math.Round(x + w);      // (flush: the last tile takes what the rounding left)
+            _x[k] = x0; _w[k] = Math.Clamp(x1 - x0, 1, avail); _row[k] = _rows.Count;
+            x += w + Gap + (k + 1 < j && Apart(k) ? extra : 0);
+        }
+        _rows.Add((i, y, rowH));
+        y += rowH + (j < Count && Apart(j - 1) ? _groupGap : Gap);
+        return j;
+    }
+
+    private bool Apart(int i) => _group[i] == 0 || _group[i] != _group[i + 1];      // is the next tile of another group?
+
+    // The groups from tile `first` to `last`, each cut where its row ends: what has one background.
+    public IEnumerable<(int First, int Last)> Runs(int first, int last)
+    {
+        for (int i = first, k = first; k <= last; k++)
+            if (k == last || _row[k + 1] != _row[k] || Apart(k)) { if (_group[i] != 0) yield return (i, k); i = k + 1; }
     }
 
     public int Rows => _rows.Count;

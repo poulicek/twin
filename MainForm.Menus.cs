@@ -173,6 +173,7 @@ internal sealed partial class MainForm
             case QuickAct.Rename: return () => pane.BeginRename(targets.Count > 1);
             case QuickAct.Delete: case QuickAct.DeleteFromArchive: return () => _files.DeleteItems(false, aim);
             case QuickAct.Properties: { var f = Full(); return () => Native.Properties(Handle, f); }
+            case QuickAct.MarkCopies: return pane.MarkExtraCopies;
             case QuickAct.OpenFolderInBrowser: return () => OpenInBrowser(pane.Path);
             case QuickAct.New: return () => MakeDir(pane);
             case QuickAct.Refresh: return pane.Reload;

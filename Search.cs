@@ -11,10 +11,12 @@ namespace Twin;
 //   Names:    (with Content) also the files whose name a name search would find; they come first.
 internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false, bool Names = false)
 {
+    // "duplicates:" (Duplicates.Query): files with the same contents instead of a text. The contents option looks for the word itself.
+    public bool Duplicates => (!Content || Names) && Twin.Duplicates.Is(Text);
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
     public string[] Alternatives => (Content ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
-    public string Title => $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
+    public string Title => Duplicates ? $"{Twin.Duplicates.Label} in {Root}" : $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
 
 // One search, running on a pool thread from Start until everything was taken or Stop. The owner takes the hits whenever it likes (Take), sorts
@@ -47,7 +49,10 @@ internal sealed class Search
     public bool Running { get; private set; } = true;      // false once Take has handed over everything
     public string? Error => _error;                        // it ended early: folder not readable, signed out, offline
     public bool BadPattern { get; }                        // reads as a regular expression but is none: only its letters are searched for
-    public int Skipped => _skipped;                        // Content: online-only files, which are never read (that would download them)
+    public int Skipped => _skipped;                        // Content, duplicates: online-only files, which are never read (that would download them)
+    public int Unread => _finder?.Unread ?? 0;             // duplicates: files that could not be read
+    public string Progress => _finder?.Progress ?? "";     // duplicates: how far the comparing is
+    private readonly DuplicateFinder? _finder;
 
     private Search(SearchQuery q)
     {
@@ -55,9 +60,10 @@ internal sealed class Search
         _root = new(() => PaneLocation.Of(q.Root));
         _old = new(() => System.Text.Encoding.GetEncoding("utf-8", System.Text.EncoderFallback.ReplacementFallback, new Ansi(PageFor(q.Text))));
         var t = q.Text.Trim();
+        if (q.Duplicates) { _finder = new(PathOf, _stop.Token); q = q with { Text = t = Duplicates.Names(t) }; }      // (from here on: the names they are looked for among)
         var regex = Expression(t, out bool bad); BadPattern = bad;
         var names = q.Content && q.Names ? q with { Content = false } : q;      // (";" separates alternatives in names only)
-        _match = Matcher(names, regex);
+        _match = _finder != null && t.Length == 0 ? _ => true : Matcher(names, regex);
         _line = q.Content ? LinePattern(t) : null;
         _first = names.Content ? new[] { "" } : names.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
@@ -70,7 +76,8 @@ internal sealed class Search
             try
             {
                 if (!s.Query.CanRun) return;
-                if (OnlinePath.Is(s.Query.Root))
+                if (s._finder != null) s.CompareFiles(showHidden);
+                else if (OnlinePath.Is(s.Query.Root))
                 {
                     if (!s.Query.Content && SearchPattern.Is(s.Query.Text)) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
                     else
@@ -202,7 +209,33 @@ internal sealed class Search
         }
     }
 
+    // All files are compared, however many: the limit is one of hits that nobody would look through, and a group cut in two would be wrong.
+    private void CompareFiles(bool showHidden)
+    {
+        if (_root.Value.Kind != LocationKind.Folder) throw new IOException(Duplicates.Refusal);
+        _finder!.Find(Files(Query.Root, showHidden, (ref FileSystemEntry fe) =>
+        {
+            _stop.Token.ThrowIfCancellationRequested();
+            if (fe.IsDirectory || fe.Length == 0 || !_match(fe.FileName.ToString())) return false;
+            if (CloudRule.OnlineOnly(fe.Attributes) || CloudRule.SlowStorage(fe.Attributes)) { _skipped++; return false; }
+            return true;
+        }), group => { foreach (var e in group) _queue.Enqueue(e); });
+    }
+
     private void Crawl(string root, bool showHidden)
+    {
+        foreach (var e in Files(root, showHidden, (ref FileSystemEntry fe) =>
+        {
+            _stop.Token.ThrowIfCancellationRequested();      // here, not only on a hit: a stopped search must not go on through the whole drive
+            if (!Query.Content) return _match(fe.FileName.ToString());
+            if (fe.IsDirectory) return false;
+            if (Query.Names && _match(fe.FileName.ToString())) return true;      // (not read then)
+            if (CloudRule.OnlineOnly(fe.Attributes)) { _skipped++; return false; }
+            return Contains(fe.ToFullPath());
+        })) if (!Found(e)) return;
+    }
+
+    private FileSystemEnumerable<Entry> Files(string root, bool showHidden, FileSystemEnumerable<Entry>.FindPredicate include)
     {
         int skip = Query.Root.Length == 0 ? 0 : root.TrimEnd('\\').Length;      // on all drives the folder is shown in full
         var opt = new EnumerationOptions
@@ -210,26 +243,17 @@ internal sealed class Search
             RecurseSubdirectories = Query.Sub, IgnoreInaccessible = true, ReturnSpecialDirectories = false,
             AttributesToSkip = showHidden ? 0 : FileAttributes.Hidden | FileAttributes.System,
         };
-        var en = new FileSystemEnumerable<Entry>(root, (ref FileSystemEntry fe) =>
+        return new FileSystemEnumerable<Entry>(root, (ref FileSystemEntry fe) =>
         {
             var e = PaneLocation.Make(ref fe);
             e.Folder = skip == 0 ? fe.Directory.ToString() : fe.Directory.Length > skip ? fe.Directory[skip..].TrimStart('\\').ToString() : "";
             return e;
         }, opt)
         {
-            ShouldIncludePredicate = (ref FileSystemEntry fe) =>
-            {
-                _stop.Token.ThrowIfCancellationRequested();      // here, not only on a hit: a stopped search must not go on through the whole drive
-                if (!Query.Content) return _match(fe.FileName.ToString());
-                if (fe.IsDirectory) return false;
-                if (Query.Names && _match(fe.FileName.ToString())) return true;      // (not read then)
-                if (CloudRule.OnlineOnly(fe.Attributes)) { _skipped++; return false; }
-                return Contains(fe.ToFullPath());
-            },
+            ShouldIncludePredicate = include,
             // symlinks / junctions are not followed (AppData loops); cloud placeholders are not links
             ShouldRecursePredicate = FolderSize.Enters,
         };
-        foreach (var e in en) if (!Found(e)) return;
     }
 
     // Files of an archive: names and, for a text, the contents of every file (each is unpacked in memory, so large ones are skipped).

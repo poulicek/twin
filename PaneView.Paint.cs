@@ -233,6 +233,7 @@ internal sealed partial class PaneView
             }
             if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
             DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
+            if (i > 0 && !_list.Sections && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
         }
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
