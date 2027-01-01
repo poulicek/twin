@@ -1,7 +1,7 @@
 namespace Twin;
 
-// PaneView: the day pictures and videos were taken (rules: TakenDate), read in the background for what needs it - the shown file, the list by month, a renaming - and the command that
-// gives the chosen files that day as their date of creation. Tests: tests/PairPanelTests.cs.
+// PaneView: the day pictures and videos were taken (rules: TakenDate), read in the background for what needs it - the shown file, the list by month,
+// a renaming. Tests: tests/PairPanelTests.cs.
 internal sealed partial class PaneView
 {
     private readonly HashSet<Entry> _takenAsked = new();
@@ -55,32 +55,5 @@ internal sealed partial class PaneView
     {
         if (!PlainList.ByCreation(_list.Filter) && SortKey != ColumnSet.SortKey(Col.Date)) return;
         _list.Sort(); _view.Keep(); Invalidate();
-    }
-
-    internal static Func<IWin32Window?, string, bool> AskTaken = (owner, question) => DarkDialog.Confirm(owner!, "Date created", question, "Change");
-
-    public async Task CreatedByTaken(List<Entry> targets)
-    {
-        var paths = targets.Select(PathOf).ToList();
-        try
-        {
-            TakenDate.Plan plan;
-            using (Busy("Reading the dates…")) plan = await Task.Run(() => TakenDate.Look(paths));
-            if (IsDisposed) return;
-            if (plan.Nothing is { } why) { ShowMessage(why); return; }
-            if (!AskTaken(FindForm(), plan.Question)) return;
-            List<(string Path, DateTime Taken)> done; string? problem;
-            using (Busy("Changing the dates…")) (done, problem) = await Task.Run(() => TakenDate.Carry(plan));
-            if (IsDisposed) return;
-            var now = done.ToDictionary(d => d.Path, d => d.Taken, StringComparer.OrdinalIgnoreCase);
-            foreach (var pane in new[] { this, Across?.Invoke() }.OfType<PaneView>().Distinct())
-            {
-                if (pane.InOnline || pane.InZip) continue;
-                foreach (var e in pane._list.All.Where(e => e.IsItem)) if (now.TryGetValue(pane.PathOf(e), out var t)) e.Created = t;
-                pane.Resort(); pane.Invalidate();
-            }
-            ShowMessage(TakenDate.Said(done.Count, plan.Files.Count, problem));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { if (!IsDisposed) ShowMessage("Dates not changed: " + ex.Message); }
     }
 }

@@ -64,19 +64,6 @@ public class TakenDateTests
         r.Typed("[DT].[E]", 0, 0); Assert.AreEqual("2020-01-06.jpg", ((EditSession.RenameOne)r.Commit()).NewName);
     });
 
-    [TestMethod] public void Many_files_get_it_as_their_date_of_creation() => In(dir =>
-    {
-        string P(string n) => Path.Combine(dir, n); var last = new DateTime(2022, 2, 3, 4, 5, 6);
-        Picture(P("a.jpg"), ImageFormat.Jpeg, Winter); Picture(P("b.png"), ImageFormat.Png, Summer); Picture(P("c.png"), ImageFormat.Png); Picture(P("d.jpg"), ImageFormat.Jpeg, Summer);
-        File.SetCreationTime(P("d.jpg"), Summer); File.SetLastWriteTime(P("a.jpg"), last); var bytes = File.ReadAllBytes(P("a.jpg"));
-        var plan = TakenDate.Look(new[] { "a.jpg", "b.png", "c.png", "d.jpg" }.Select(P));
-        Assert.AreEqual((2, 1, 1), (plan.Files.Count, plan.None, plan.Same)); StringAssert.Contains(plan.Question, "2 files"); StringAssert.Contains(plan.Question, "1 file has no date taken"); Assert.IsNull(plan.Nothing);
-        var (done, problem) = TakenDate.Carry(plan); Assert.IsNull(problem); Assert.HasCount(2, done);
-        Assert.AreEqual((Winter, Summer, last), (File.GetCreationTime(P("a.jpg")), File.GetCreationTime(P("b.png")), File.GetLastWriteTime(P("a.jpg")))); CollectionAssert.AreEqual(bytes, File.ReadAllBytes(P("a.jpg")));
-        StringAssert.StartsWith(TakenDate.Look([P("a.jpg")]).Nothing, "Already"); Assert.AreEqual("No date taken in this file", TakenDate.Look([P("c.png")]).Nothing);
-        File.Delete(P("a.jpg")); (done, problem) = TakenDate.Carry(plan); Assert.HasCount(1, done, "the others go on"); StringAssert.StartsWith(problem, "a.jpg: ");
-    });
-
     [TestMethod] public void The_list_read_again_keeps_what_is_known_of_unchanged_files()
     {
         var l = new PaneList(); var old = E("a.jpg", Summer, Winter, Summer); old.TakenKnown = true; l.Show([old], null);

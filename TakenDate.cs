@@ -54,43 +54,4 @@ internal static class TakenDate
     private static string Key(string path) => Video(path) ? "System.Media.DateEncoded" : "System.Photo.DateTaken";
     // A video without a date often says the first day of its format's calendar (1904, 1970).
     private static bool Sane(DateTime t, string path) => !Video(path) || t.Year > 1970;
-
-    // ---- the date of creation set to it, for many files -------------------------------------------------------------
-    // Files: what is to be changed, and to which date. None: how many say no such date; Same: how many have it already.
-    public sealed record Plan(List<(string Path, DateTime Taken)> Files, int None, int Same)
-    {
-        public string? Nothing => Files.Count > 0 ? null : Same > 0 ? "Already created on the date taken" + (None > 0 ? $" ({None:N0} without one)" : "") : "No date taken in " + (None == 1 ? "this file" : "these files");
-        public string Question
-        {
-            get
-            {
-                var q = Files.Count == 1 ? $"Set the date of creation of “{Path.GetFileName(Files[0].Path)}” to the date it was taken, {CreatedDate.Day(Files[0].Taken)}?" : $"Set the date of creation of {Files.Count:N0} files to the date each was taken?";
-                return None == 0 ? q : q + $"\n\n{(None == 1 ? "1 file has no date taken and stays as it is." : $"{None:N0} files have no date taken and stay as they are.")}";
-            }
-        }
-    }
-
-    // Blocks: pool thread.
-    public static Plan Look(IEnumerable<string> paths)
-    {
-        var files = new List<(string, DateTime)>(); int none = 0, same = 0;
-        foreach (var p in paths)
-            if (Read(p) is var t && t == default) none++;
-            else if (Math.Abs((File.GetCreationTime(p) - t).TotalSeconds) < 1) same++;
-            else files.Add((p, t));
-        return new(files, none, same);
-    }
-
-    // Every file on its own: one that fails does not stop the others. Only the date of creation changes, nothing in the file. Blocks: pool thread.
-    public static (List<(string Path, DateTime Taken)> Done, string? Problem) Carry(Plan plan)
-    {
-        var done = new List<(string, DateTime)>(); string? problem = null;
-        foreach (var (path, taken) in plan.Files)
-            try { File.SetCreationTime(path, taken); done.Add((path, taken)); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { problem ??= Path.GetFileName(path) + ": " + ex.Message; }
-        return (done, problem);
-    }
-
-    public static string Said(int done, int asked, string? problem) =>
-        problem == null ? $"Date of creation set for {(done == 1 ? "1 file" : $"{done:N0} files")}" : $"Date of creation set for {done:N0} of {asked:N0} files · {problem}";
 }

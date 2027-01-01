@@ -235,21 +235,12 @@ public class PairPanelTests
         finally { (TextEditor.ShowCalendar, PaneView.AskDay) = (calendar, ask); }
     });
 
-    [TestMethod] public void Pictures_are_listed_by_the_day_they_were_taken_which_can_become_their_date_of_creation() => With((l, r, dir, own) =>
+    [TestMethod] public void Pictures_are_listed_by_the_day_they_were_taken() => With((l, r, dir, own) =>
     {
         string a = Path.Combine(dir, "a.png"), b = Path.Combine(dir, "b.png"); DateTime first = new(2024, 1, 2, 3, 4, 5), later = new(2024, 5, 6, 7, 8, 9);
         TakenDate.Write(a, later); TakenDate.Write(b, first); File.SetCreationTime(a, first.AddYears(1)); File.SetCreationTime(b, later.AddYears(1));
         r.ToggleTiles(); r.Refresh2(); UiThread.Settle();
         r.Focus(); Select(r, "a.png"); r.OpenByDivider(); l.Reshared(byCommand: true);
         UiThread.Until(() => Names(r) == ".. empty sub b.png a.png", "by the day taken"); Assert.AreEqual("a.png", r.Current!.Name, "the cursor stays on its file");
-        var ask = PaneView.AskTaken; var asked = new List<string>(); bool yes = false; PaneView.AskTaken = (_, q) => { asked.Add(q); return yes; };
-        try
-        {
-            void Run() { var t = r.CreatedByTaken(r.Items.Where(x => Media.Is(x)).ToList()); UiThread.Until(() => t.IsCompleted, "done"); }
-            Run(); StringAssert.Contains(asked.Single(), "2 files"); Assert.AreEqual(first.AddYears(1), File.GetCreationTime(a), "refused");
-            yes = true; Run(); Assert.AreEqual((later, first), (File.GetCreationTime(a), File.GetCreationTime(b))); Assert.AreEqual(later, r.Items.First(x => x.Name == "a.png").Created);
-            Run(); Assert.HasCount(2, asked, "nothing left to ask about");
-        }
-        finally { PaneView.AskTaken = ask; }
     });
 }

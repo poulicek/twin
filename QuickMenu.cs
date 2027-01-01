@@ -9,7 +9,7 @@ internal enum QuickAct
     // items
     Open, Preview, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
-    KeepOnDevice, FreeUpSpace, Rename, CreatedByTaken, Delete, MarkCopies, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
+    KeepOnDevice, FreeUpSpace, Rename, Delete, MarkCopies, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
     // the place itself
     OpenFolderInBrowser, New, Refresh, TerminalHere, PropertiesHere, SignOut,
     Git, MoreOptions,
@@ -173,7 +173,6 @@ internal static class QuickMenu
             }
             Line();
             Add(QuickAct.Rename, "Rename", Cmd.Rename);      // several marked items: one mask for all
-            if (targets.All(Media.Is)) Row(QuickAct.CreatedByTaken, "Set date created to date taken");
             Add(QuickAct.Delete, "Delete", Cmd.Delete);
             Add(QuickAct.MarkCopies, "Mark extra copies", Cmd.MarkCopies);
             Line();
