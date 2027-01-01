@@ -156,7 +156,7 @@ internal sealed partial class MainForm : ThemedForm
         foreach (var sp in new[] { _l, _r }) if (_argNoSub || _argContent) sp.SetSearchOptions(!_argNoSub, _argContent);
         _files = new FileCommands(this, () => _active, p => _maxPane ? null : p == _l ? _r : _l, RefreshBoth, _work)
         {
-            Patterns = NamesUsed, PatternUsed = NameUsed, PatternForgotten = NameForgotten,
+            Patterns = NamesUsed, PatternUsed = NameUsed, PatternForgotten = NameForgotten, Kept = _s,
         };
         _hintTimer.Tick += (_, _) => HintTick();
         _hint.Chosen += row =>
@@ -509,7 +509,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
-        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems };
+        return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems, Up = items == null && pane.Current is { IsUp: true } && pane.Targets().Count == 0 };
     }
 
     // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.

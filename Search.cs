@@ -42,6 +42,7 @@ internal sealed class Search
     private volatile int _skipped;
     private volatile string? _error;
     private int _found;
+    private bool _all;      // no limit of hits, and an online drive is read folder by folder: its own search may not tell everything
 
     public SearchQuery Query { get; }
     private readonly Lazy<PaneLocation> _root;             // (looks at the disk: asked on the search's threads)
@@ -68,18 +69,35 @@ internal sealed class Search
         _first = names.Content ? new[] { "" } : names.Alternatives.Select(a => a.Split(' ')[0]).ToArray();
     }
 
+    // Every file the query finds, however many (the files of an F5 / F6 with a filter): blocking, no folders among them. Throws when the place cannot be read, or when stopped.
+    public static List<(Entry File, string Path)> Files(SearchQuery query, bool showHidden, CancellationToken stop, OnlineList? list = null)
+    {
+        if (!query.CanRun || query.Duplicates) return new();
+        var s = new Search(query) { _all = true };
+        using var _ = stop.Register(s.Stop);
+        s.Work(showHidden, null, list);
+        stop.ThrowIfCancellationRequested();
+        if (s.Error != null) throw new IOException(s.Error);
+        return s._queue.Where(e => !e.IsDir).Select(e => (e, s.PathOf(e))).ToList();
+    }
+
     public static Search Start(SearchQuery query, bool showHidden, OnlineHits? online = null, OnlineList? list = null)
     {
         var s = new Search(query);
-        Task.Run(() =>
-        {
+        Task.Run(() => s.Work(showHidden, online, list));
+        return s;
+    }
+
+    private void Work(bool showHidden, OnlineHits? online, OnlineList? list)
+    {
+            var s = this;
             try
             {
                 if (!s.Query.CanRun) return;
                 if (s._finder != null) s.CompareFiles(showHidden);
                 else if (OnlinePath.Is(s.Query.Root))
                 {
-                    if (!s.Query.Content && SearchPattern.Is(s.Query.Text)) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
+                    if (!s.Query.Content && (s._all || SearchPattern.Is(s.Query.Text))) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
                     else
                     {
                         s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
@@ -97,8 +115,6 @@ internal sealed class Search
             catch (OperationCanceledException) { }
             catch (Exception ex) { s._error = ex.Message; }
             finally { s._done = true; }
-        });
-        return s;
     }
 
     public void Stop() => _stop.Cancel();
@@ -162,7 +178,7 @@ internal sealed class Search
     {
         _stop.Token.ThrowIfCancellationRequested();
         _queue.Enqueue(e);
-        return ++_found < MaxHits;
+        return ++_found < MaxHits || _all;
     }
 
     private readonly HashSet<string> _seen = new(StringComparer.OrdinalIgnoreCase);      // online: found already

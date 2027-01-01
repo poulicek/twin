@@ -46,6 +46,31 @@ public sealed class TransferTests
     // ---- files that exist there already ----
 
     [TestMethod]
+    public void Skip_existing_leaves_out_the_same_size_and_numbers_the_rest_on_every_route()
+    {
+        var local = Make("local", "a.txt=mine", "b.txt=longer", "c.txt=new"); Make("cloud", "a.txt=same", "b.txt=x"); var zip = Zip("z", "a.txt=same", "b.txt=x");
+        string[] names = { "a.txt", "b.txt", "c.txt" };
+        IReadOnlyDictionary<string, long> Sizes(List<OnlineItem> l) => l.ToDictionary(i => i.Path, i => new FileInfo(i.Path).Length);
+        foreach (var (to, shown) in new[] { ("onedrive:\\", _dir + "\\cloud"), (zip, zip) })
+        {
+            var items = Items(local, names); var t = Transfer.Plan(items, to, true, _cloud, sizes: Sizes(items)); Assert.HasCount(0, t.Clashes);
+            var r = t.Run(false);
+            Assert.AreEqual((2, 1, 1), (r.Done, r.Skipped, r.Renamed)); Assert.AreEqual("a.txt=same b (2).txt=longer b.txt=x c.txt=new", Show(shown));
+            CollectionAssert.AreEqual(new[] { "b.txt", "c.txt" }, r.Originals.Select(Path.GetFileName).ToArray(), "what was skipped stays");
+            r = Transfer.Plan(items, to, true, _cloud, sizes: Sizes(items)).Run(false); Assert.AreEqual((0, 3, 0), (r.Done, r.Skipped, r.Renamed)); Assert.HasCount(0, r.Originals);
+        }
+    }
+
+    [TestMethod]
+    public void Skip_existing_keeps_two_items_of_one_name_and_looks_into_folders()
+    {
+        var local = Make("local", @"x\a.txt=11", @"y\a.txt=22", @"d\b.txt=1", @"d\c.txt=2"); Make("cloud", @"d\b.txt=1");
+        var items = Items(local, @"x\a.txt", @"y\a.txt", "d"); var sizes = items.Where(i => !i.IsDir).ToDictionary(i => i.Path, _ => 2L);
+        var r = Transfer.Plan(items, "onedrive:\\", false, _cloud, sizes: sizes).Run(false);
+        Assert.AreEqual((3, 1, 1), (r.Done, r.Skipped, r.Renamed)); Assert.AreEqual(@"a (2).txt=22 a.txt=11 d\b.txt=1 d\c.txt=2", Show(_dir + "\\cloud"));
+    }
+
+    [TestMethod]
     public void OverwritingIsAskedOnEveryRoute()
     {
         var local = Make("local", "a.txt=mine", "b.txt=mine"); Make("cloud", "a.txt=cloud"); var zip = Zip("z", "a.txt=zip");

@@ -20,6 +20,13 @@ _Avoid_: bookmark, preset
 A text to look for with its options, in a place and what lies below it. Its results fill the panel but are not a place of their own.
 _Avoid_: find, query, filter (a filter only hides items of the open folder)
 
+**Filter**:
+Which files of a folder and its subfolders a transfer is about, written like the text of a search. (The filter of a panel, Ctrl+F12, only hides items.)
+
+**Skip existing**:
+A transfer that asks nothing: a file that is there already with the same content is skipped, one that only shares the name arrives under a number.
+_Avoid_: sync, merge
+
 **Hit**:
 An item a search found. It stays where it is; renaming, moving or deleting it acts on the item in its own folder.
 _Avoid_: match, result row

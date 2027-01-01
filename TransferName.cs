@@ -17,7 +17,7 @@ internal static class TransferName
     }
 
     private static readonly char[] Seps = { '\\', '/' };
-    private const string Many = "[Name].[E]";
+    public const string Many = "[Name].[E]";
 
     // What the field starts with: the name of the one item, or a mask that keeps the names of several.
     public static string Default(IReadOnlyList<Entry> items) => items.Count == 1 ? items[0].Name : Many;
@@ -33,8 +33,9 @@ internal static class TransferName
         return (start, end, end == text.Length);
     }
 
+    // twice = items may come to the same path ("Skip existing" numbers the second one, or leaves it out).
     // `root` is the fixed folder (its name is [F] while there is no folder of its own below it). Problem = what is wrong, Result is then null.
-    public static (Result? Result, string? Problem) Resolve(string text, IReadOnlyList<Entry> items, string root, DateTime? now = null)
+    public static (Result? Result, string? Problem) Resolve(string text, IReadOnlyList<Entry> items, string root, DateTime? now = null, bool twice = false)
     {
         var parts = text.Split(Seps);
         var mask = parts[^1];
@@ -49,7 +50,7 @@ internal static class TransferName
             dirs.Add(string.Join("\\", dir)); names.Add(n);
         }
         var r = new Result(dirs, names);
-        if (Enumerable.Range(0, items.Count).GroupBy(r.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } twice) return (null, $"\"{twice.Key}\" would be used twice");
+        if (!twice && Enumerable.Range(0, items.Count).GroupBy(r.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1) is { } two) return (null, $"\"{two.Key}\" would be used twice");
         return (r, null);
     }
 

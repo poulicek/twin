@@ -70,6 +70,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.Edit), "Edit (a text shown by F3: there)"),
                 (Commands.Key(Cmd.Copy), "Copy to a folder and name below the other panel"),
                 (Commands.Key(Cmd.Move), "Move (the same)"),
+                ("", "On “..”: the files a filter finds, e.g. media"),
                 (Commands.AllKeys(Cmd.Delete), "Recycle"),
                 (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
                 ($"{Commands.Key(Cmd.ClipCopy)} · {Commands.Letter(Cmd.Cut)} · {Commands.Letter(Cmd.Paste)}", "Clipboard (paste in place makes a copy)"),

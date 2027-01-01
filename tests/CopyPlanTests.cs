@@ -10,6 +10,12 @@ public sealed class CopyPlanTests
     private static Entry F(string name, bool dir = false) { var e = new Entry(); e.Rename(name); e.IsDir = dir; return e; }
     private static OnlineItem Net(string path) => new(path, false, default);
 
+    [TestMethod] public void What_came_of_it_is_said_with_what_was_skipped_and_numbered()
+    {
+        Assert.AreEqual("3 copied, 2 skipped (already there)", CopyPlan.Summary(false, 3, 2, 0));
+        Assert.AreEqual("Cancelled: 3 moved, 0 skipped (already there), 1 under a numbered name, 2 failed, 4 left", CopyPlan.Summary(true, 3, 0, 1, 2, 4, true));
+    }
+
     // ---- groups, names, engines ----
 
     [TestMethod] public void Items_with_no_folder_and_their_own_names_are_one_plain_group_for_the_shell()

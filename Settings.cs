@@ -52,6 +52,7 @@ internal sealed class Settings
     public List<string> FavoriteFiles { get; set; } = new();                   // favourites that are files (the rest are folders)
     public List<NamePattern> FolderPatterns { get; set; } = new();             // names with variables used for new folders (F7)
     public List<NamePattern> FilePatterns { get; set; } = new();               // ... and for new files
+    public bool SkipInFilter { get; set; } = true;                             // "Skip existing" of an F5 / F6 with a filter (an ordinary one always starts without it)
     public List<string> RecentSearches { get; set; } = new();                  // the last typed searches (not paths), newest first, offered by the address bar
 
     [JsonIgnore] public bool KeepFile;                            // diagnostics: changes stay in memory

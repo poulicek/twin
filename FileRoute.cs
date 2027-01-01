@@ -15,6 +15,10 @@ internal static class FileRoute
         return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a + "\\", StringComparison.OrdinalIgnoreCase);
     }
 
+    // Is one of these places the other one, or below it? What is looked for in the one would then be found in the other, too.
+    public static bool Nested(string a, string b) => IntoItself(a, true, b) || IntoItself(b, true, a);
+    public const string NestedWhy = "One of the two folders is inside the other. Open another folder in the other panel";
+
     // Pasting or copying into the folder an item is already in makes a copy of it ("name - Copy.ext"), never asks to overwrite it; moving there does nothing.
     // Here: those that are copied next to themselves; Others: those that go there as usual.
     public static (List<T> Here, List<T> Others) Split<T>(IEnumerable<T> items, Func<T, string> path, string folder, bool move)
