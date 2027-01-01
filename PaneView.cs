@@ -249,7 +249,7 @@ internal sealed partial class PaneView : Control
 
     private int RowsTop => _barH + _hdrH;
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH - AddH);
-    private int AddH => _list.Offers ? Px(46) : 0;      // the button of a new text, below the rows (PaneView.Filter)
+    private int AddH => _list.Offers ? Px(38) : 0;      // the button of a new text, below the rows (PaneView.Filter)
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
     private int RowY(int item) => _list.Offers && item == _items.Count - 1 ? AddRect.Y : RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are months)
     private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row

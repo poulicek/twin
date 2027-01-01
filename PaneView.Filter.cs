@@ -21,13 +21,18 @@ internal sealed partial class PaneView
         DrawSegments(g, p, chips.Select((c, i) => (c.Text, c.R, (int?)_list.Filter == i, _hover == new Spot(Part.Filter, i))).ToList(), arrow: false);
     }
 
-    // The button of a new text, always in sight below the rows. It is the last item of the list, so the cursor comes to it, too.
-    private Rectangle AddRect => new(Px(8), Height - _statH - Px(6) - Px(34), Math.Max(0, Width - Px(16)), Px(34));
+    // The button of a new text, always in sight below the rows. It is the last item of the list, so the cursor comes to it, too. A quiet one: it has the size of a row, in line
+    // with the icons and names above, and a ground only under the mouse or the cursor.
+    private Rectangle AddRect => new(Px(6), Height - _statH - Px(4) - Px(30), Math.Max(0, Width - Px(12)), Px(30));
 
     private void DrawAdd(Graphics g, Palette p, bool on)
     {
-        bool here = _cursor == _items.Count - 1;
-        DrawButton(g, p, AddRect, here ? on ? p.CursorOn : p.CursorOff : _rowHover == _items.Count - 1 ? p.Hover : p.Field, here && on ? p.Accent : p.Stroke, "\uE710", _items[^1].Stem);
+        var r = AddRect; bool here = _cursor == _items.Count - 1;
+        Gfx.Line(g, p.Stroke, Px(8), r.Y - Px(4), Width - Px(8), r.Y - Px(4));
+        if (here) DrawCursor(g, p, r, on);
+        else if (_rowHover == _items.Count - 1) Gfx.FillRound(g, p.Hover, r, Px(5));
+        Gfx.Glyph(g, "\uE710", _icons, new(Px(12), r.Y + (r.Height - _icon) / 2, _icon, _icon), p.Accent);
+        TextRenderer.DrawText(g, _items[^1].Stem, _font, Rectangle.FromLTRB(Px(12) + _icon + Px(8), r.Y, r.Right, r.Bottom), p.Text, Gfx.Cell);
     }
 
     // A file that is no longer shown gives the cursor to the newest one that is.

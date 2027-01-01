@@ -244,16 +244,18 @@ internal sealed partial class PaneView
         if (_list.Offers) DrawAdd(g, p, on);
     }
 
+    private void DrawCursor(Graphics g, Palette p, Rectangle r, bool on)
+    {
+        if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, r, Px(5));
+        // hairline (always one device pixel, whatever the DPI) in a soft tone: crisp, not heavy
+        Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : InBox ? Theme.Blend(p.CursorOn, p.Accent, 0.5) : Theme.Blend(p.CursorOff, p.Text, 0.07), r, Px(5), 1f);
+    }
+
     private void DrawRow(Graphics g, Palette p, Entry it, int i, int y, bool on)
     {
         bool cur = i == _cursor;
         var rowR = new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
-        if (cur)
-        {
-            if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));
-            // hairline (always one device pixel, whatever the DPI) in a soft tone: crisp, not heavy
-            Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : InBox ? Theme.Blend(p.CursorOn, p.Accent, 0.5) : Theme.Blend(p.CursorOff, p.Text, 0.07), rowR, Px(5), 1f);
-        }
+        if (cur) DrawCursor(g, p, rowR, on);
         else if (it.Sel) Gfx.FillRound(g, Theme.Blend(p.Back, p.SelText, 0.10), rowR, Px(5));
 
         var fg = it.Sel ? p.SelText : it.Hidden ? p.Dim : p.Text;
