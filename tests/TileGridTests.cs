@@ -31,6 +31,46 @@ public class TileGridTests
         }
     }
 
+    // Every tile of an ordinary gallery, added up in a way that notices any move: the rows of groups must not change it.
+    [TestMethod] public void Ordinary_tiles_lie_where_they_always_did()
+    {
+        static long Sum(TileGrid g) { long h = 17; for (int i = 0; i < g.Count; i++) { var r = g.RectOf(i); foreach (int v in new[] { r.X, r.Y, r.Width, r.Height }) h = unchecked(h * 1000003 + v); } return h; }
+        Assert.AreEqual("2403030888159900358 -1936126599912366144 -7570688080103311637 8545930261588973577 -2235490139857571239 -6874428456030393516", string.Join(" ", new[] { Grid(), Grid(width: 430), Grid(width: 1700, count: 200), Grid(width: 260, count: 13, gap: 9), Grid(count: 8, ratio: _ => 1.0), Grid(width: 900, wish: 350) }.Select(Sum)));
+    }
+
+    // ---- groups (duplicates) ----
+    private static TileGrid Groups(int width, int[] sizes, Func<int, double> ratio)      // (the tiles of a group have one shape)
+    {
+        var of = sizes.SelectMany((n, k) => Enumerable.Repeat(k + 1, n)).ToArray();
+        var g = new TileGrid(); g.Set(width, 500, 150, 6, 12, of.Length, i => ratio(of[i]), 20, i => of[i]); return g;
+    }
+
+    [TestMethod] public void Pairs_are_never_split_so_every_row_has_an_even_number_of_tiles()
+    {
+        for (int width = 220; width < 2400; width += 37)
+            foreach (double flat in new[] { 0.0, 0.6, 1.0, 2.2 })
+            {
+                var g = Groups(width, Enumerable.Repeat(2, 30).ToArray(), k => flat > 0 ? flat : Shapes[k % Shapes.Length]);
+                foreach (var row in Enumerable.Range(0, 60).GroupBy(g.RowOf)) Assert.AreEqual(0, row.Count() % 2, $"width {width}, row {row.Key}");
+                for (int i = 0; i < 60; i += 2)
+                {
+                    Assert.AreEqual(g.RowOf(i), g.RowOf(i + 1)); Assert.IsTrue(g.RectOf(i + 1).Right <= width - 12);
+                    if (i > 0 && g.RowOf(i) == g.RowOf(i - 1)) Assert.AreEqual(20, g.RectOf(i).X - g.RectOf(i - 1).Right, 1.0);      // (between two groups)
+                    Assert.AreEqual(6, g.RectOf(i + 1).X - g.RectOf(i).Right, 1.0);      // (rounded)
+                }
+            }
+    }
+
+    [TestMethod] public void A_larger_group_stays_in_one_row_where_it_fits_and_else_has_rows_of_its_own()
+    {
+        var g = Groups(1000, [2, 3, 2, 25, 2, 4], _ => 1.0);      // tiles: 0-1, 2-4, 5-6, 7-31, 32-33, 34-37
+        foreach (var (a, b) in new[] { (0, 1), (2, 4), (5, 6), (32, 33), (34, 37) }) Assert.AreEqual(g.RowOf(a), g.RowOf(b), a.ToString());
+        Assert.IsTrue(g.RowOf(31) > g.RowOf(7)); Assert.AreNotEqual(g.RowOf(6), g.RowOf(7), "begins a row"); Assert.AreNotEqual(g.RowOf(31), g.RowOf(32), "and nothing follows it");
+        Assert.AreEqual(6, g.RectOf(31).Y - g.RectOf(g.Up(31)).Bottom, "its rows are close"); Assert.AreEqual(20, g.RectOf(32).Y - g.RectOf(31).Bottom);
+        Assert.AreEqual("7-31", string.Join(" ", g.Runs(7, 31).Select(r => r.First).Take(1)) + "-" + g.Runs(7, 31).Last().Last);
+        Assert.IsTrue(g.Runs(0, 37).All(r => g.RowOf(r.First) == g.RowOf(r.Last)));
+    }
+
     [TestMethod] public void The_last_row_that_is_far_from_full_keeps_the_wanted_height_and_ends_early()
     {
         var g = Grid(count: 1, ratio: _ => 1.0);

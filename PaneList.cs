@@ -16,7 +16,7 @@ internal sealed class PaneList
     private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
     public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts (not below search results)
-    private bool _pictures;                                                           // tiles: only pictures and videos
+    private bool _pictures;                                                           // tiles: only pictures and videos (and duplicates of every kind)
     public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
     private readonly List<Entry> _aside = new();                                      // what Notes or the tiles do not show
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
@@ -122,6 +122,13 @@ internal sealed class PaneList
     public void MarkAll(bool on) { foreach (var e in Items) if (Selectable(e)) e.Sel = on; }
     public void Invert() { foreach (var e in Items) if (Selectable(e)) e.Sel = !e.Sel; }
 
+    // The extra copies among duplicates are marked, nothing else; a group of which nothing would be left stays as it is, unmarked.
+    public void MarkExtra(ICollection<Entry> extra)
+    {
+        var stays = All.Where(e => !extra.Contains(e)).Select(e => e.Group).ToHashSet();
+        foreach (var e in Items) e.Sel = Selectable(e) && extra.Contains(e) && stays.Contains(e.Group);
+    }
+
     public void InvertFiles() { foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = !e.Sel; }
 
     // A rubber band: marked is what it covers now and what was marked before it began (with Ctrl), by key.
@@ -218,7 +225,7 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _pictures ? e => !Media.Is(e) : _sections ? ListSections.PutAside : null;
+        Predicate<Entry>? hidden = _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : null;
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));
@@ -234,6 +241,7 @@ internal sealed class PaneList
             if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
             return ListSections.TextRow(a, _sections) ? Older(a, b) : order(a, b);
         });
+        if (!_sections) Duplicates.Arrange(l, own: Best != null && SortKey == "name");
     });
 
     // The texts of Notes: as they were made, the newest at the bottom.

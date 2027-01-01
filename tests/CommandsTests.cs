@@ -64,6 +64,13 @@ public sealed class CommandsTests
     }
 
     [TestMethod]
+    public void Extra_copies_are_marked_only_among_duplicates()
+    {
+        foreach (var p in Places(File1)) Assert.AreEqual(new Answer(Can.Never, Duplicates.OnlyThere), Commands.For(Cmd.MarkCopies, p));
+        Assert.IsTrue(Commands.For(Cmd.MarkCopies, S(@"C:\x", true) with { Duplicates = true }).Ok); Assert.AreEqual(Cmd.MarkCopies, Commands.Find(Keys.Control | Keys.Shift | Keys.D));
+    }
+
+    [TestMethod]
     public void Extract_needs_an_archive()
     {
         string In(Situation s) => Commands.For(Cmd.Extract, s) is var a && a.Ok ? "yes" : a.Can + ": " + a.Why;

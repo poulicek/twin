@@ -9,7 +9,7 @@ internal enum QuickAct
     // items
     Open, OpenInPad, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
-    KeepOnDevice, FreeUpSpace, Rename, Delete, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
+    KeepOnDevice, FreeUpSpace, Rename, Delete, MarkCopies, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
     // the place itself
     OpenFolderInBrowser, New, Refresh, TerminalHere, PropertiesHere, SignOut,
     Git, MoreOptions,
@@ -172,11 +172,14 @@ internal static class QuickMenu
             Line();
             Add(QuickAct.Rename, "Rename", Cmd.Rename);      // several marked items: one mask for all
             Add(QuickAct.Delete, "Delete", Cmd.Delete);
+            Add(QuickAct.MarkCopies, "Mark extra copies", Cmd.MarkCopies);
             Line();
             Add(QuickAct.Properties, "Properties", Cmd.Properties, single);
         }
         else
         {
+            Add(QuickAct.MarkCopies, "Mark extra copies", Cmd.MarkCopies);
+            Line();
             Add(QuickAct.New, "New", Cmd.New);
             Add(QuickAct.Paste, "Paste", Cmd.Paste);
             Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);

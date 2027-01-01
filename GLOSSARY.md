@@ -24,6 +24,10 @@ _Avoid_: find, query, filter (a filter only hides items of the open folder)
 An item a search found. It stays where it is; renaming, moving or deleting it acts on the item in its own folder.
 _Avoid_: match, result row
 
+**Duplicates**:
+Files with the same contents, whatever their names; those that are the same form a **group**. The oldest of a group is the one that stays, the others are the **extra copies**.
+_Avoid_: twins, originals
+
 **Transfer**:
 Copying or moving items from one place to another.
 _Avoid_: sync, upload / download (those are only ways a transfer happens)
@@ -45,7 +49,7 @@ The small picture of one file, as it is shown (turned upright), from Windows or 
 _Avoid_: preview (that is the card beside the cursor row), image
 
 **Tiles view**:
-A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on, and any other place shows the list again.
+A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
 **View** (F3 view):

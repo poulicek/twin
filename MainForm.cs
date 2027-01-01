@@ -507,7 +507,7 @@ internal sealed partial class MainForm : ThemedForm
     // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.
     private Situation At(PaneView pane, IReadOnlyList<Entry>? items = null, bool none = false, bool clip = false)
     {
-        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other);
+        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var s = Place(pane, _maxPane ? null : Place(pane == _l ? _r : _l));
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems };
     }
@@ -542,8 +542,8 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Move: _files.CopyMove(true); break;
             case Cmd.New: MakeDir(_active); break;
             case Cmd.NewFile: NewFile(); break;
-            case Cmd.Delete: _files.DeleteItems(false); break;
-            case Cmd.DeleteForever: _files.DeleteItems(true); break;
+            case Cmd.Delete: Delete(new(_active, _active.Targets()), false); break;
+            case Cmd.DeleteForever: Delete(new(_active, _active.Targets()), true); break;
             case Cmd.Edit: if (!_active.EditText()) EditFile(); break;      // (a text that is shown is edited there)
             case Cmd.Reveal: RevealInExplorer(_active); break;
             case Cmd.Cut: _files.Copy(true); break;
@@ -557,6 +557,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Places: _active.AskPlaces(); break;
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.UserSearch(); break;
+            case Cmd.MarkCopies: _active.MarkExtraCopies(); break;
             case Cmd.History: ShowHistory(); break;
             case Cmd.OpenInExplorer: OpenInExplorer(_active.Path); break;
             case Cmd.Refresh: _active.Reload(); break;

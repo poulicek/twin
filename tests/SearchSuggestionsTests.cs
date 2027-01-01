@@ -18,6 +18,14 @@ public sealed class SearchSuggestionsTests
     }
 
     [TestMethod]
+    public void Duplicate_files_are_offered_where_they_can_be_looked_for()
+    {
+        Assert.AreEqual("Media files|Duplicate files|x", string.Join("|", SearchSuggestions.For(["x"], duplicates: true).Select(r => r.Label)));
+        Assert.IsFalse(SearchSuggestions.For([], duplicates: true)[1].Recent);
+        Assert.IsFalse(SearchSuggestions.Worth("duplicates: ")); Assert.IsTrue(SearchSuggestions.Worth("duplicates: *.jpg"));
+    }
+
+    [TestMethod]
     public void The_preset_finds_pictures_and_videos_and_nothing_else()
     {
         var dir = Path.Combine(Path.GetTempPath(), "Twin.Tests", Guid.NewGuid().ToString("N"));
