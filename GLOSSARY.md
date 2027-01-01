@@ -68,7 +68,7 @@ The narrow list beside an enlarged view: each item with its icon and its name wi
 _Avoid_: simplified list, compact list, mode
 
 **Browsing**:
-Going through a plain list with the other panel showing what its cursor is on: the preview of a file, the tiles of the folder itself for "..", nothing for a folder. Not a mode: it is there while a view is open.
+Going through a plain list with the other panel showing what its cursor is on: the preview of a file, the tiles of the folder itself for ".." (under the filter Media), nothing for a folder. Not a mode: it is there while a view is open.
 _Avoid_: notes, media mode, gallery mode
 
 **View** (F3 view):

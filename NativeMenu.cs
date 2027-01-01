@@ -23,6 +23,19 @@ internal sealed class NativeMenu : IDisposable
     public void AddSeparator() => _line = _any;
     private void Line() { if (_line) AppendMenuW(_menu, MF_SEPARATOR, IntPtr.Zero, null); _line = false; _any = true; }
 
+    // A small Segoe Fluent glyph as the icon of an entry.
+    public static Bitmap Glyph(string glyph, int dpi)
+    {
+        int s = (int)Math.Round(16 * dpi / 96.0);
+        var bm = new Bitmap(s, s, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        using var g = Graphics.FromImage(bm);
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var f = Ui.IconFont(s * 0.85f); using var b = new SolidBrush(Theme.P.Text);
+        using var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(glyph, f, b, new RectangleF(0, 0, s, s), sf);
+        return bm;
+    }
+
     public void Add(string text, Action action, bool enabled = true, bool isChecked = false, Bitmap? icon = null)
     {
         var id = AllocId();

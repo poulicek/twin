@@ -62,16 +62,21 @@ public class ViewFocusTests
 
     private static TextEditor Editor(PaneView p) => p.Controls.OfType<TextEditor>().Single();
 
-    [TestMethod] public void The_button_over_a_text_saves_it_as_pdf_and_is_not_over_a_picture() => WithPanels((l, r, dir) =>
+    [TestMethod] public void The_menu_over_a_text_saves_it_as_pdf_and_is_not_over_a_picture() => WithPanels((l, r, dir) =>
     {
-        Rectangle Button() => (Rectangle)typeof(PaneView).GetField("_rPdf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!;
+        Rectangle Button() => (Rectangle)typeof(PaneView).GetField("_rMore", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(r)!;
         Assert.IsTrue(l.ToggleFull());
         Until(() => r.Controls.OfType<TextEditor>().Any() && Editor(r).Input.Text == "first", "shown");
         r.Refresh();
         Assert.IsFalse(Button().IsEmpty);
         string asked = ""; var was = TextEditor.AskPdf;
         TextEditor.AskPdf = (_, path) => { asked = path; return null; };
-        try { r.DebugClick(Button().X + Button().Width / 2, Button().Y + Button().Height / 2); Settle(); }
+        try
+        {
+            var items = (List<(string Text, string, Action Do)>)typeof(PaneView).GetMethod("MoreItems", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, null)!;
+            CollectionAssert.AreEqual(new[] { "Find\tCtrl+F", "Save as PDF…", "Open in Twinpad" }, items.Select(x => x.Text).ToArray());
+            items[1].Do(); Settle();
+        }
         finally { TextEditor.AskPdf = was; }
         Assert.AreEqual(Path.Combine(dir, "a.txt"), asked);
         l.Navigate(dir, "c.png");
@@ -180,6 +185,14 @@ public class ViewFocusTests
             r.DebugClick(tags.X + 5, tags.Y + 5);
         }
         Assert.AreEqual("Tags", during); Assert.AreEqual("", r.LitForMenu);
+        var more = At(r, "_rMore"); during = "";
+        using (var close = new System.Windows.Forms.Timer { Interval = 50 })
+        {
+            close.Tick += (_, _) => { Leave(r); if (during == "") during = r.LitForMenu; EndMenu(); };
+            close.Start();
+            r.DebugClick(more.X + 5, more.Y + 5);
+        }
+        Assert.AreEqual("More", during); Assert.AreEqual("", r.LitForMenu);
     });
 
     [TestMethod] public void The_title_offers_the_remembered_names_and_takes_a_typed_ending() => WithPanels((l, r, dir) =>

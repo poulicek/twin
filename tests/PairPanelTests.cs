@@ -38,21 +38,21 @@ public class PairPanelTests
 
     private const string All = ".. empty sub a.png b.png c.txt", Pics = ".. empty sub a.png b.png";
     private static void Filter(PaneView p, int i) { p.Refresh(); var chip = ((List<(string, Rectangle R)>)typeof(PaneView).GetMethod("FilterChips", Inside)!.Invoke(p, null)!)[i].R; p.DebugClick(chip.X + 5, chip.Y + 5); UiThread.Settle(); }
-    private static void Begin(PaneView l, PaneView r, string dir) { r.ToggleLarge(); UiThread.Until(() => l.Path == dir, "the folders of the tiles"); UiThread.Settle(); Assert.AreEqual(Pics, Names(l), "the filter of the tiles"); Filter(l, 0); }
+    private static void Begin(PaneView l, PaneView r, string dir) { r.ToggleLarge(); UiThread.Until(() => l.Path == dir, "the folders of the tiles"); UiThread.Settle(); Assert.AreEqual(Pics, Names(l), "the filter of the tiles"); }
 
     [TestMethod] public void Folders_beside_tiles_go_places_together_and_the_list_has_its_own_place_back() => With((l, r, dir, own) =>
     {
         Begin(l, r, dir);
-        Assert.AreEqual(All, Names(l)); Assert.AreEqual("..", l.Current!.Name); Assert.AreEqual("a.png b.png", Names(r));
+        Assert.AreEqual(Pics, Names(l)); Assert.AreEqual("..", l.Current!.Name); Assert.AreEqual("a.png b.png", Names(r));
         Assert.AreEqual(own, l.Saved.Path); Assert.IsTrue(l.Simplified); Assert.IsFalse(r.Simplified);
-        r.UserSearch(); UiThread.Settle(); Assert.IsTrue(l.Editing); Assert.IsFalse(r.Editing, "the list has the search"); l.EndSearch(true); UiThread.Until(() => !l.InResults && Names(l) == All, "the folder again");
+        r.UserSearch(); UiThread.Settle(); Assert.IsTrue(l.Editing); Assert.IsFalse(r.Editing, "the list has the search"); l.EndSearch(true); UiThread.Until(() => !l.InResults && Names(l) == Pics, "the folder again");
         l.Open(l.Items[2]); UiThread.Until(() => l.Path == Path.Combine(dir, "sub") && r.Path == l.Path, "both in it");
         Assert.AreEqual("d.png", Names(r)); Assert.IsTrue(r.Tiles); Assert.AreEqual(".. d.png", Names(l));
         void Early(PaneView p) => typeof(PaneView).GetMethod("SyncPreview", Inside)!.Invoke(l, null); r.Navigated += Early;      // the list is drawn before it has followed: the tiles are not sent back
         l.GoBack(); UiThread.Until(() => l.Path == dir && r.Path == dir, "back, both"); r.Navigated -= Early; Assert.IsTrue(r.Tiles);
         l.Navigate(Path.Combine(dir, "empty")); UiThread.Until(() => l.Path.EndsWith("empty"), "a folder without pictures"); Assert.IsTrue(r.InPair);
         Press(r, Keys.Back); UiThread.Until(() => l.Path == dir, "up from the tiles"); UiThread.Settle();
-        r.SetSort("name", true); Assert.AreEqual("b.png a.png", Names(r)); Assert.AreEqual(".. sub empty c.txt b.png a.png", Names(l));
+        r.SetSort("name", true); Assert.AreEqual("b.png a.png", Names(r)); Assert.AreEqual(".. sub empty a.png b.png", Names(l), "by creation");
         Press(l, Keys.Escape);
         Assert.IsFalse(r.InPair); Assert.IsTrue(r.Tiles, "the tiles stay"); Assert.AreEqual(dir, r.Path);
         UiThread.Until(() => l.Path == own && l.Current?.Name == "x.txt", "its own place"); Assert.IsFalse(l.SortDesc);
@@ -62,7 +62,7 @@ public class PairPanelTests
     {
         Begin(l, r, dir);
         Assert.IsTrue(r.ToggleFull()); UiThread.Settle();
-        Assert.IsTrue(r.ShowsOther); Assert.AreEqual(All, Names(l)); Assert.AreEqual("b.png", l.Current!.Name);
+        Assert.IsTrue(r.ShowsOther); Assert.AreEqual(Pics, Names(l)); Assert.AreEqual("b.png", l.Current!.Name);
         Press(l, Keys.Up); Assert.AreEqual("a.png", l.Current!.Name); l.Current.Sel = true;
         Press(l, Keys.Escape);
         Assert.IsFalse(r.ShowsOther); Assert.IsTrue(r.InPair); Assert.AreEqual("..", l.Current!.Name);
@@ -126,11 +126,12 @@ public class PairPanelTests
         r.Focus(); Press(r, Keys.Home); Assert.AreEqual("..", r.Current!.Name);
         r.OpenByDivider(); l.Reshared(byCommand: true);
         UiThread.Until(() => l.Tiles && !l.ShowsOther && Names(l) == "a.png b.png", "the tiles of its folder");
-        Assert.AreEqual(All, Names(r)); Assert.IsTrue(r.InPair); Assert.IsTrue(r.Simplified); Assert.AreEqual(own, l.Saved.Path);
+        Assert.AreEqual(Pics, Names(r)); Assert.IsTrue(r.InPair); Assert.IsTrue(r.Simplified); Assert.AreEqual(own, l.Saved.Path);
         void Go(string name) { r.Focus(); Select(r, name); r.Refresh(); UiThread.Settle(); }
         Go("empty"); Assert.IsTrue(l.ShowsOther, "no preview"); Assert.IsTrue(r.Focused, "the list keeps the keys");
-        Go("c.txt"); UiThread.Until(() => l.Controls.OfType<TextEditor>().Any(x => x.Visible), "the text");
-        Go(".."); UiThread.Until(() => !l.ShowsOther && l.Tiles, "the tiles again"); Assert.IsTrue(r.Simplified);
+        Filter(r, 0); Go("c.txt"); UiThread.Until(() => l.Controls.OfType<TextEditor>().Any(x => x.Visible), "the text");
+        foreach (int f in new[] { 0, 1 }) { Filter(r, f); Go(".."); Go("empty"); Go(".."); Assert.IsTrue(l.ShowsOther, "a folder as any other"); }
+        Filter(r, 2); r.Refresh(); UiThread.Until(() => !l.ShowsOther && l.Tiles, "the tiles again"); Assert.IsTrue(r.Simplified);
         // a tile is viewed, and left to the tiles
         l.ToggleFull(); UiThread.Settle(); Assert.IsTrue(l.ShowsOther); Assert.AreNotEqual("..", r.Current!.Name);
         Press(r, Keys.Escape); UiThread.Settle(); Assert.IsFalse(l.ShowsOther); Assert.IsTrue(r.InPair); Assert.AreEqual("..", r.Current!.Name);
@@ -138,6 +139,14 @@ public class PairPanelTests
         r.Navigate(Path.Combine(dir, "sub")); UiThread.Until(() => { r.Refresh(); return r.Path.EndsWith("sub") && Names(l) == "d.png" && !l.ShowsOther; }, "the tiles of sub");
         r.CloseFull(); Assert.IsFalse(r.InPair); Assert.IsFalse(r.Simplified);
         UiThread.Until(() => l.Path == own && !l.Tiles && l.Current?.Name == "x.txt", "its own place");
+    });
+
+    [TestMethod] public void The_list_beside_enlarged_tiles_has_them_for_the_way_up_under_Media_only() => With((l, r, dir, own) =>
+    {
+        Begin(l, r, dir);
+        Filter(l, 0); l.Refresh(); UiThread.Settle(); Assert.AreEqual("..", l.Current!.Name); Assert.IsTrue(r.ShowsOther, "no preview");
+        l.Navigate(Path.Combine(dir, "sub")); UiThread.Until(() => l.Path.EndsWith("sub") && r.Path == l.Path, "both in it"); l.Refresh(); UiThread.Settle(); Assert.IsTrue(r.ShowsOther);
+        Filter(l, 2); l.Refresh(); UiThread.Until(() => !r.ShowsOther && Names(r) == "d.png", "its tiles");
     });
 
     // Beside an ordinary list the other panel has its place back as soon as a file is shown: F5 goes there.
@@ -182,7 +191,9 @@ public class PairPanelTests
         Assert.AreEqual(".. empty sub c.txt <new>", Names(r), "the texts, and the offer of a new one");
         Filter(r, 2); Assert.AreEqual(".. empty sub b.png a.png", Names(r), "by creation"); Assert.AreEqual("a.png", r.Current!.Name, "the newest");
         Filter(r, 0); Assert.AreEqual(All, Names(r)); Assert.AreEqual("a.png", r.Current!.Name, "it stays");
-        Filter(r, 1); Press(r, Keys.Home); r.Refresh(); UiThread.Until(() => l.Tiles && !l.ShowsOther && Names(l) == "b.png a.png" || Names(l) == "a.png b.png", "the tiles of the folder, whatever the filter");
+        Filter(r, 2); Press(r, Keys.Home); r.Refresh(); UiThread.Until(() => l.Tiles && !l.ShowsOther && Names(l) == "a.png b.png", "the tiles of the folder");
+        // a tile left under another filter leads back to the tiles
+        l.ToggleFull(); UiThread.Settle(); Filter(r, 0); Assert.IsTrue(l.ShowsOther); Press(r, Keys.Escape); UiThread.Settle(); Assert.IsFalse(l.ShowsOther); Assert.AreEqual(".. empty sub b.png a.png", Names(r));
         l.ToggleFull(); UiThread.Settle(); Assert.IsTrue(l.ShowsOther); Assert.AreEqual(".. empty sub b.png a.png", Names(r), "a tile is a picture");
         l.Reshared(byCommand: false); r.CloseFull(); r.CloseFull(); UiThread.Settle(); Assert.AreEqual(All, Names(r));
         // it is not remembered

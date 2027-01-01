@@ -1,7 +1,7 @@
 namespace Twin;
 
 // PaneView: browsing (rules: TilePair, ViewSession.PlainAfter). The narrow list shows everything in its folder; the other panel what its cursor is on: a file's preview
-// (the F3 view), nothing for a folder, and for ".." the tiles of the folder itself. Those tiles are the other panel's own list of the same place, so the two are a pair
+// (the F3 view), nothing for a folder, and for ".." the tiles of the folder itself (in the narrow list under Media only). Those tiles are the other panel's own list of the same place, so the two are a pair
 // (_lister in the one with the tiles, _gallery in the one with the list). One of them leads: it goes places and has the history; the other follows it (Follow), hands on where it is told
 // to go (Navigate) and has its own place (_own) back when the pair ends. A preview begun from a list: that list leads. Tiles that were enlarged: they lead.
 internal sealed partial class PaneView
@@ -29,17 +29,18 @@ internal sealed partial class PaneView
     // What is saved, and what the other panel's folder is to a command: of the one that follows, the place it goes back to.
     public (string Path, string SortKey, bool SortDesc) Saved => _own is { } own ? (own.Path, own.SortKey, own.SortDesc) : (_path, SortKey, SortDesc);
 
-    // It begins with the filter that the item under the cursor belongs to, or the one given.
+    // It begins with the filter that the item under the cursor belongs to (the tiles for "..": pictures and videos), or the one given.
     private void SetPlain(bool on, PlainFilter? filter = null)
     {
         if (on == _plain) return;
-        _list.Filter = on ? filter ?? PlainList.For(Current) : null;
+        _list.Filter = on ? filter ?? (TilesWanted ? PlainFilter.Media : PlainList.For(Current)) : null;
         SizeRows(); SyncFwd(); Relayout(); EnsureVisible(); Invalidate();
     }
 
     // ---- what the other panel shows of the list's cursor ----
 
-    private bool TilesWanted => Current is { IsUp: true } && !InResults && _canTiles;
+    // For ".." the tiles of the folder; not where the plain list is to show everything or texts: there it is a folder as any other.
+    private bool TilesWanted => Current is { IsUp: true } && !InResults && _canTiles && (_list.Filter is null or PlainFilter.Media);
 
     // Asked whenever the list is drawn: does the other panel show something else than it should?
     private bool PreviewStale => _viewer != this && (_viewer != null || _gallery != null) && (Current != null || InResults)
@@ -191,6 +192,7 @@ internal sealed partial class PaneView
     {
         var g = _gallery!; bool keys = ContainsFocus || g.ContainsFocus;
         if (_search) { _lastFocus[_path] = ".."; EndSearch(true); } else g._list.TakeMarks(_list);      // (the search was one in the list: it ends with the preview)
+        if (_plain) _list.Filter = PlainFilter.Media;      // (with another one ".." has no tiles)
         ToUp();
         if (seen is { IsDir: false } && g._list.Focus(PaneList.Key(seen))) g.EnsureVisible();
         if (keys) g.Focus();

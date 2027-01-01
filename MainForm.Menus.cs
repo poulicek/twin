@@ -9,17 +9,7 @@ internal sealed partial class MainForm
 {
     // ---- places (system folders, hot paths, drives) --------------------------------------------------------------
     // A small Segoe Fluent glyph as a menu icon (only a few significant entries get one).
-    private Bitmap MenuGlyph(string glyph)
-    {
-        int s = (int)Math.Round(16 * DeviceDpi / 96.0);
-        var bm = new Bitmap(s, s, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        using var g = Graphics.FromImage(bm);
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var f = Ui.IconFont(s * 0.85f); using var b = new SolidBrush(Theme.P.Text);
-        using var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(glyph, f, b, new RectangleF(0, 0, s, s), sf);
-        return bm;
-    }
+    private Bitmap MenuGlyph(string glyph) => NativeMenu.Glyph(glyph, DeviceDpi);
 
     private void ShowPlaces(PaneView pane, Point screen)
     {

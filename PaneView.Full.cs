@@ -12,8 +12,8 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Enlarge, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
-    private Rectangle _rClose, _rEnlarge, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
+    private enum ViewButton { None, Close, Enlarge, More, Created, Edit, Tags, Discard, New, Open, Zoom, Level }
+    private Rectangle _rClose, _rEnlarge, _rMore, _rEdit, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
     public event Action<PaneView>? EnlargeToggled;
@@ -304,23 +304,21 @@ internal sealed partial class PaneView
 
     private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";
 
-    // From the right: the ×, enlarge, over a text find and, where it can be edited, edit and save as PDF.
+    // From the right: the ×, enlarge, over a text the menu with the rest of what can be done with it and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(true);
         _rEnlarge = Next(Wide);
-        _rPop = Next(text && CanPop);
-        _rFind = Next(text);
+        _rMore = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
-        _rPdf = Next(text && _editor?.CanSavePdf == true);
         // (wider while filtered: the number of chosen tags stands beside the mark)
         int chosen = _editor?.FilterTags.Count ?? 0, wide = chosen > 0 ? _btn + Px(14) : _btn;
         _rTags = text && _editor?.TagNames.Count > 0 ? new(x -= wide + Px(2), top, wide, _btn) : Rectangle.Empty;
         PlaceCreated(text, x, top);
     }
-    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
+    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rMore, _rEdit, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
     // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
@@ -333,10 +331,9 @@ internal sealed partial class PaneView
         {
             if (r.IsEmpty) return;
             Gfx.Toggle(g, r, Px(5), on, Lit(b) || _hover.Part == (b == ViewButton.Close ? Part.ClosePair : b == ViewButton.Enlarge ? Part.Enlarge : Part.Scrollbar));
-            Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
+            if (b == ViewButton.More) Gfx.Dots(g, r, Px(2), p.Text); else Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
         DrawCreated(g, p);
-        Button(_rPdf, ViewButton.Pdf, "\uEA90", _icons);
         if (!_rTags.IsEmpty && _editor!.FilterTags.Count is var chosen)
         {
             var mark = _rTags with { Width = _btn };
@@ -345,13 +342,30 @@ internal sealed partial class PaneView
                 TextRenderer.DrawText(g, chosen.ToString(), _small, Rectangle.FromLTRB(mark.Right - Px(4), _rTags.Top, _rTags.Right, _rTags.Bottom), p.AccentText, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         Button(_rEdit, ViewButton.Edit, "\uE70F", _icons, _editor?.Edits == true);
-        Button(_rFind, ViewButton.Find, "\uE721", _icons, _editor?.Finds == true);
-        Button(_rPop, ViewButton.Pop, TwinWindows.OutGlyph, _icons);
+        Button(_rMore, ViewButton.More, "", _icons);
         Button(_rEnlarge, ViewButton.Enlarge, EnlargeGlyph, _icons);
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rMore.Contains(at) ? ViewButton.More : _rEdit.Contains(at) ? ViewButton.Edit : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+
+    // What the menu button over a text offers.
+    private List<(string Text, string Glyph, Action Do)> MoreItems()
+    {
+        var items = new List<(string, string, Action)>();
+        if (_editor is not { } e || _of is not { } src) return items;
+        items.Add((e.Finds ? "Close find\tEsc" : "Find\tCtrl+F", "\uE721", e.ToggleFind));
+        if (e.CanSavePdf) items.Add(("Save as PDF…", "\uEA90", () => _ = e.SavePdf()));
+        if (CanPop) items.Add(("Open in Twinpad", TwinWindows.OutGlyph, src.PopOut));
+        return items;
+    }
+
+    private void ShowMore()
+    {
+        using var menu = new NativeMenu();
+        foreach (var (text, glyph, act) in MoreItems()) menu.Add(text, act, icon: NativeMenu.Glyph(glyph, DeviceDpi));
+        menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(_rMore.Left, _rMore.Bottom + Px(2))));
+    }
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -363,10 +377,8 @@ internal sealed partial class PaneView
             case ViewButton.Close: _of!.CloseFull(); return true;
             case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Enlarge: PressEnlarge(); HoverView(PointToClient(MousePosition)); return true;
-            case ViewButton.Pop: _of!.PopOut(); return true;
+            case ViewButton.More: Opens(b, ShowMore); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
-            case ViewButton.Find: _editor?.ToggleFind(); return true;
-            case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
             case ViewButton.Tags: Opens(b, () => _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2))))); return true;
             case ViewButton.Created: PickCreated(); return true;
             case ViewButton.Discard: State.Press(at); return true;
@@ -387,10 +399,8 @@ internal sealed partial class PaneView
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
             ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview (Ctrl+F3)",
-            ViewButton.Pop => "Open in Twinpad, a window of its own",
+            ViewButton.More => "More",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
-            ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
-            ViewButton.Pdf => "Save as PDF…",
             ViewButton.Tags => _editor?.TagTip ?? "",
             ViewButton.Created => CreatedTip,
             ViewButton.Discard => StateLine.Tip,
