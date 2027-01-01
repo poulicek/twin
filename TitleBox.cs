@@ -105,7 +105,7 @@ internal sealed class TitleBox : FieldBox
     }
 
     // The file `from`, shown in `editor`, gets the name `name`. `taken`: the names a server has (null: asked of the disk). Throws what stands in the way.
-    public static async Task Move(TextEditor editor, string from, string name, ICollection<string>? taken = null)
+    public static async Task RenameFile(TextEditor editor, string from, string name, ICollection<string>? taken = null)
     {
         if (Renaming.Problem([new(from, false, name)], taken == null ? null : taken.Contains) is { } problem) throw new IOException(problem);
         IPlace place = OnlinePath.Is(from) ? new OnlinePlace(_ => false) : new DiskPlace();

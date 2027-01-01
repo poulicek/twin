@@ -106,7 +106,7 @@ internal sealed partial class PaneView
             var taken = online ? src.TakenPaths() : null;
             using var busy = online ? src.Busy("Renaming…") : null;
             if (!_opening.IsCompleted) await _opening;
-            await TitleBox.Move(_editor!, from, name, taken);
+            await TitleBox.RenameFile(_editor!, from, name, taken);
             _title.Remember(typed);
             if (_text.Renamed(from, to)) _title.Text = TextTitle.Of(name);
             if (Listed(from) is { } e) src.Renamed([(e, name)]);

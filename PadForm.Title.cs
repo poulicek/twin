@@ -76,7 +76,7 @@ internal sealed partial class PadForm
         _retitling = true; _title.Input.ReadOnly = true;
         try
         {
-            await TitleBox.Move(_editor, from, name);
+            await TitleBox.RenameFile(_editor, from, name);
             _title.Remember(typed);
             _titled = false;
             return true;
