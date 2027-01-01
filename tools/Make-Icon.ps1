@@ -1,5 +1,14 @@
-# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twinpad): the same tile in purple with one sheet of text.
-param([switch]$Pad, [string]$Out = (Join-Path $PSScriptRoot $(if ($Pad) { "..\pad.ico" } else { "..\app.ico" })))
+# Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twinpad), in the look Pad-Icon.ps1 names or the one given
+# with -Look; with -AllPads every look of it, as icons\pad-<look>.ico (kept to switch to or use elsewhere; not part of the app).
+param([switch]$Pad, [string]$Look, [switch]$AllPads, [string]$Out)
+. (Join-Path $PSScriptRoot 'Pad-Icon.ps1')
+if (-not $Look) { $Look = $PadLook }
+if (-not $Out) { $Out = Join-Path $PSScriptRoot $(if ($Pad) { "..\pad.ico" } else { "..\app.ico" }) }
+if ($AllPads) {
+    $dir = New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot '..\icons')
+    foreach ($l in $PadLooks) { & $PSCommandPath -Pad -Look $l -Out (Join-Path $dir.FullName "pad-$($l.ToLower()).ico") }
+    return
+}
 Add-Type -AssemblyName System.Drawing
 
 function C([string]$hex, [int]$a = 255) {
@@ -22,23 +31,10 @@ function Draw-Icon([int]$size) {
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.Clear([System.Drawing.Color]::Transparent)
     $s = [float]$size; $u = $s / 256.0
-    $margin = 8 * $u      # (not $pad: names ignore case, it would be the switch)
+    $margin = 8 * $u     
     $bg = New-RoundedPath $margin $margin ($s - 2 * $margin) ($s - 2 * $margin) (52 * $u)
-    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush((PF 0 0), (PF $s $s), (C $(if ($Pad) { '#CA64EA' } else { '#FFC12E' })), (C $(if ($Pad) { '#7719AA' } else { '#F5690B' })))
+    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush((PF 0 0), (PF $s $s), (C '#FFC12E'), (C '#F5690B'))
     $g.FillPath($grad, $bg)
-    if ($Pad) {
-        # one sheet: a heading and lines of text
-        $x = 62 * $u; $top = 44 * $u
-        $g.FillPath((New-Object System.Drawing.SolidBrush (C '#FCF7FF')), (New-RoundedPath $x $top (132 * $u) (168 * $u) (14 * $u)))
-        $g.FillPath((New-Object System.Drawing.SolidBrush (C '#7719AA')), (New-RoundedPath ($x + 20 * $u) ($top + 24 * $u) (62 * $u) (18 * $u) (6 * $u)))
-        $i = 0
-        foreach ($rw in 92, 74, 88, 50) {
-            $g.FillPath((New-Object System.Drawing.SolidBrush (C '#B978DB')), (New-RoundedPath ($x + 20 * $u) ($top + (62 + $i * 25) * $u) ($rw * $u) (12 * $u) (5 * $u)))
-            $i++
-        }
-        $g.Dispose()
-        return $bmp
-    }
     # two panes
     $top = 58 * $u; $h = 140 * $u; $w = 78 * $u; $gap = 12 * $u; $x0 = (256 * $u - 2 * $w - $gap) / 2
     foreach ($i in 0, 1) {
@@ -61,6 +57,7 @@ function Draw-Icon([int]$size) {
 
 $sizes = 256, 64, 48, 32, 24, 16
 $pngs = foreach ($sz in $sizes) {
+    if ($Pad) { , (Get-PadPng $sz $Look); continue }
     $b = Draw-Icon $sz
     $ms = New-Object System.IO.MemoryStream
     $b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
