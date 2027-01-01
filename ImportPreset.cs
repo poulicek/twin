@@ -1,7 +1,7 @@
 namespace Twin;
 
 // The import of photos and videos from a card: where they go (the folders used last, the first one again), what is wrong with a folder, and what is kept of the last import.
-// Pure; the values are in Settings (ImportTo, ImportName, ImportSkip, ImportOffer). Tests: tests/ImportPresetTests.cs.
+// Pure but for There; the values are in Settings (ImportTo, ImportName, ImportSkip, ImportOffer). Tests: tests/ImportPresetTests.cs.
 internal static class ImportPreset
 {
     public const int Most = 8;
@@ -31,6 +31,18 @@ internal static class ImportPreset
         if (FileRoute.Nested(card, to)) return "On the card itself";
         return exists(to) ? null : "Folder not found";
     }
+
+    // Which panel shows what was imported: one that is in that folder already, else the other one as for any copy, unless it shows the card.
+    public static bool InOther(string active, string other, string card, string to)
+    {
+        if (Within(active, to)) return false;
+        return Within(other, to) || Within(active, card) || !Within(other, card);
+    }
+    private static bool Within(string path, string dir) => (Plain(path).TrimEnd('\\') + "\\").StartsWith(Plain(dir).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    // Copied by Windows, which does not tell what arrived: the files that are there in full. Reads the disk.
+    public static List<string> There(IEnumerable<(string Path, long Size)> meant) =>
+        meant.Where(m => new FileInfo(m.Path) is { Exists: true } f && f.Length == m.Size).Select(m => m.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     public static string Plain(string path) { path = path.Trim().Trim('"').Replace('/', '\\'); return path.Length > 3 ? path.TrimEnd('\\') : path; }
     private static bool Same(string a, string b) => Plain(a).TrimEnd('\\').Equals(Plain(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);

@@ -18,7 +18,8 @@ public class SkipCopyTests
     {
         Put(@"from\100\a.jpg=one", @"from\101\a.jpg=two", @"from\102\a.jpg=one");
         var items = new[] { I(@"100\a.jpg", @"2024\a.jpg"), I(@"101\a.jpg", @"2024\a.jpg"), I(@"102\a.jpg", @"2024\a.jpg") };
-        Assert.AreEqual("2 1 1 0 0", Counts(SkipCopy.Run(items, false)));
+        var r = SkipCopy.Run(items, false); Assert.AreEqual("2 1 1 0 0", Counts(r));
+        CollectionAssert.AreEqual(new[] { Path.Combine(To, @"2024\a.jpg"), Path.Combine(To, @"2024\a (2).jpg") }, r.Arrived);
         Assert.AreEqual(@"2024\a (2).jpg=two 2024\a.jpg=one", TestFiles.Show(To));
         Assert.AreEqual("0 3 0 0 0", Counts(SkipCopy.Run(items, false)), "the second time there is nothing to do");
         Assert.AreEqual(@"2024\a (2).jpg=two 2024\a.jpg=one", TestFiles.Show(To));

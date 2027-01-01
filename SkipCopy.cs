@@ -16,6 +16,7 @@ internal static class SkipCopy
     {
         public bool Cancelled;
         public int Done, Skipped, Renamed, Left;      // files: arrived (Renamed of them under a numbered name), there already, not begun because it ended early
+        public List<string> Arrived = new();      // the full paths they got
         public List<(string Name, string Problem)> Failed = new();
     }
 
@@ -75,7 +76,7 @@ internal static class SkipCopy
             try { Copy(f.From, part, n => progress?.Report(done + n, total), () => progress?.Cancelled == true); File.Move(part, to); }
             catch { try { if (File.Exists(part)) { File.SetAttributes(part, FileAttributes.Normal); File.Delete(part); } } catch (Exception ex) when (Ordinary(ex)) { } throw; }
         }
-        r.Done++; if (fate.Renamed) r.Renamed++;
+        r.Done++; r.Arrived.Add(to); if (fate.Renamed) r.Renamed++;
         if (!move || !File.Exists(f.From)) return;
         try { File.SetAttributes(f.From, FileAttributes.Normal); File.Delete(f.From); }      // (a picture protected in the camera is read-only)
         catch (Exception ex) when (Ordinary(ex)) { r.Failed.Add((Path.GetFileName(f.From), "copied, but the original is still there: " + ex.Message)); }

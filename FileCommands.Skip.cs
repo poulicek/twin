@@ -24,27 +24,33 @@ internal sealed partial class FileCommands
         await CarryFound(work, src, dst, found, answer, root, move, places);
     }
 
-    // The files a filter found, with or without questions as the dialog was answered.
-    private async Task CarryFound(RunningWork.Token work, PaneView src, PaneView dst, List<(Entry File, string Path)> found, TransferDialog.Answer answer, string root, bool move, ItemPlaces places)
+    // The files a filter found, with or without questions as the dialog was answered. Returns what CarrySkipping does, null when Windows did the copying (it does not tell).
+    private async Task<List<string>?> CarryFound(RunningWork.Token work, PaneView src, PaneView dst, List<(Entry File, string Path)> found, TransferDialog.Answer answer, string root, bool move, ItemPlaces places)
     {
         var from = found.Select(f => new OnlineItem(f.Path, false, f.File.Time)).ToList();
-        if (answer.Skip) await CarrySkipping(work, src, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, move, places);
-        else await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
+        if (answer.Skip) return await CarrySkipping(work, src, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, move, places);
+        await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
+        return null;
     }
 
-    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away.
+    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away. What has arrived is shown (PaneView.ShowImported).
     public async void Import(string card, TransferDialog.Answer answer)
     {
         using var work = _work.Start("importing");
         var (pane, root, found) = (_active(), answer.Root, answer.Found!);
         if (!await Task.Run(() => Directory.Exists(root))) { pane.ShowMessage("The folder is no longer there: " + root); work.Failed("The folder is no longer there: " + root); return; }
-        await CarryFound(work, pane, pane, found, answer, root, false, new ItemPlaces());
+        var arrived = await CarryFound(work, pane, pane, found, answer, root, false, new ItemPlaces())
+            ?? await Task.Run(() => ImportPreset.There(found.Select((f, i) => (Path.Combine(root, answer.Where.Path(i)), f.File.Size))));
+        if (arrived.Count == 0 || _owner.IsDisposed) return;
+        var now = _active(); var other = _other(now);      // (the panels as they are now: it may have taken long)
+        (other != null && ImportPreset.InOther(now.Path, other.Path, card, root) ? other : now).ShowImported(root, arrived);
     }
 
     // The whole transfer without a question: folder to folder in one go (SkipCopy), else one Transfer for each folder. What came of it is said once, for all of it.
-    private async Task CarrySkipping(RunningWork.Token work, PaneView pane, List<OnlineItem> from, List<long> sizes, TransferName.Result where, string root, bool move, ItemPlaces places)
+    // Returns the full paths of the files that arrived (folder to folder only).
+    private async Task<List<string>> CarrySkipping(RunningWork.Token work, PaneView pane, List<OnlineItem> from, List<long> sizes, TransferName.Result where, string root, bool move, ItemPlaces places)
     {
-        var gone = new List<string>(); string? said = null; List<(string Name, string Problem)> failed = new();
+        var gone = new List<string>(); var arrived = new List<string>(); string? said = null; List<(string Name, string Problem)> failed = new();
         try
         {
             var toKind = places.Place(root).Kind; var kinds = places.KindsOf(from);
@@ -56,7 +62,7 @@ internal sealed partial class FileCommands
                 if (move) { var outer = CopyPlan.Outermost(from.Select(f => f.Path).ToList()).ToHashSet(StringComparer.OrdinalIgnoreCase); items.RemoveAll(i => !outer.Contains(i.From)); }      // (results can hold a folder and things inside it)
                 using var free = move ? FolderWatch.LetGo(from.Select(f => f.Path).ToList()) : null;
                 var r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(from[0].Path) ?? "", root, items.Count, p => SkipCopy.Run(items, move, p));
-                failed = r.Failed; said = CopyPlan.Summary(move, r.Done, r.Skipped, r.Renamed, failed.Count, r.Left, r.Cancelled);
+                arrived = r.Arrived; failed = r.Failed; said = CopyPlan.Summary(move, r.Done, r.Skipped, r.Renamed, failed.Count, r.Left, r.Cancelled);
             }
             else
             {
@@ -83,5 +89,6 @@ internal sealed partial class FileCommands
         Refresh(gone);
         if (said != null) _owner.BeginInvoke(() => pane.ShowMessage(said));      // (after the progress texts)
         if (failed.Count > 0) { work.Failed(CopyPlan.Problems(failed)); DarkDialog.Info(_owner, move ? "Move" : "Copy", CopyPlan.Problems(failed)); }
+        return arrived;
     }
 }
