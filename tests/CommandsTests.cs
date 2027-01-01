@@ -104,6 +104,19 @@ public sealed class CommandsTests
     }
 
     [TestMethod]
+    public void On_the_row_that_goes_up_F5_and_F6_ask_for_the_files()
+    {
+        var s = S(@"C:\x", false) with { Other = Other, Up = true };
+        foreach (var c in new[] { Cmd.Copy, Cmd.Move })
+        {
+            Assert.IsTrue(Commands.For(c, s).Ok); Assert.AreEqual(Can.NotNow, Commands.For(c, s with { Other = S("", false) }).Can);
+            Assert.AreEqual(Can.NotNow, Commands.For(c, s with { Results = true }).Can);
+        }
+        Assert.AreEqual(new Answer(Can.NotNow, "Select an item first"), Commands.For(Cmd.Copy, s with { Other = null }));
+        Assert.AreEqual(new Answer(Can.NotNow, "Select an item first"), Commands.For(Cmd.Delete, s));
+    }
+
+    [TestMethod]
     public void The_other_panel_counts()
     {
         var s = S(@"C:\x", false, File1);
@@ -132,6 +145,8 @@ public sealed class CommandsTests
     }
 
     // 1920 x 1080 at 150 %: the room is smaller than the table, and nothing of it may be cut.
+    [TestMethod] public void An_import_can_be_asked_for_anywhere() { Assert.AreEqual(Cmd.Import, Commands.Find(Keys.Control | Keys.Shift | Keys.I)); foreach (var at in new[] { "", @"C:\a", @"onedrive:\x", FavoritesFolder.Root }) Assert.IsTrue(Commands.For(Cmd.Import, new(PaneLocation.Of(at), true, [], null)).Ok, at); }
+
     [TestMethod] public void F1_is_scaled_to_fit_the_screen()
     {
         var room = new Size(1860, 940);

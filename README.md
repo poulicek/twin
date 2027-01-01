@@ -19,6 +19,9 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
   renaming (with one panel `F5` duplicates the item and opens its name for editing). The *As ZIP archive* choice in
   the dialog (made before *Copy* / *Move*) packs the items into one new archive of the typed name, from any place (also OneDrive, Google Drive, other archives)
   to any place; a move takes the originals away once the archive has arrived.
+- *Skip existing* in the same dialog copies or moves without questions: a file that is there already (same name and content) is skipped, one that only has the same name gets a free number, so nothing is overwritten.
+- `F5` / `F6` on `..` with nothing marked copies or moves the files a filter finds in the folder and its subfolders, for instance all *Media files*, sorted into folders by year and month (`[DC:yyyy]\[DC:yyyy-MM]\[Name].[E]`, `[DC]` is the date a file was created).
+- Insert a memory card with photos or videos and Twin offers to import them: into the folder used last (or another one), sorted by year and month, only what is not there yet. `Enter` or one click runs it; the card stays as it is. By hand: `Ctrl+Shift+I`, or right-click the drive. A check box turns the offer off.
 - Rounded cards, Mica window, OneDrive state badges and an optional Status column inside OneDrive folders.
 - One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).

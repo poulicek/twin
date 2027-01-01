@@ -18,6 +18,7 @@ internal sealed class Transfer
     public sealed class Result
     {
         public bool Cancelled;                                  // the user stopped it: what did not arrive is in Left
+        public int Renamed;                                     // files that arrived under a numbered name, because another file has theirs (Plan with `sizes`)
         public int Done, Skipped;                               // chosen items of which something arrived; files left out because they exist
         public List<string> Originals = new();                  // local items to put into the Recycle Bin (a move), when Run was given no ILocal to do it
         public List<string> Gone = new();                       // OneDrive items that are not there any more
@@ -39,7 +40,7 @@ internal sealed class Transfer
     // One step: a file, or a folder that does not exist there yet. A folder that does is merged: its Children are the steps.
     private sealed class Node
     {
-        public OnlineItem Item; public string Dir = "", Name = ""; public bool Clash; public State State; public string Problem = ""; public List<Node>? Children;
+        public OnlineItem Item; public string Dir = "", Name = ""; public bool Clash, Renamed; public State State; public string Problem = ""; public List<Node>? Children;
         public bool Complete => Children?.All(c => c.Complete) ?? State == State.Arrived;
         public IEnumerable<Node> Steps => Children?.SelectMany(c => c.Steps) ?? new[] { this };
         public IEnumerable<Node> Arrived => Complete ? new[] { this } : Children?.SelectMany(c => c.Arrived) ?? Array.Empty<Node>();      // the largest complete parts
@@ -51,15 +52,18 @@ internal sealed class Transfer
     private readonly Func<OnlineItem, string>? _names;      // the name an item gets there (copying under another name); null = its own
     private string NameOf(OnlineItem i) => _names?.Invoke(i) ?? OnlinePath.Leaf(i.Path);
 
-    private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names, ItemPlaces places)
+    private Transfer(List<OnlineItem> items, string dest, bool move, ICloud cloud, Func<OnlineItem, string>? names, ItemPlaces places, IReadOnlyDictionary<string, long>? sizes)
     {
-        _dest = dest; _move = move; _cloud = cloud; _places = places; _to = places.Place(dest); _names = names;
+        _sizes = sizes == null ? null : new(sizes, StringComparer.OrdinalIgnoreCase); _dest = dest; _move = move; _cloud = cloud; _places = places; _to = places.Place(dest); _names = names;
         if (FileRoute.MayGo(places.KindsOf(items), _to.Kind) is { Ok: false } no) throw new IOException(no.Why);      // (the caller asks it before it asks the user for a name)
         _top = Group(items.Where(i => !(FileRoute.AlreadyIn(i.Path, dest) && NameOf(i).Equals(OnlinePath.Leaf(i.Path), StringComparison.OrdinalIgnoreCase))).ToList(), dest, true);      // what is already there stays as it is
     }
 
+    // sizes: "Skip existing" - a file of the same name and size there is left out, one of another size (or of an unknown one) arrives under a numbered name: no clashes. The contents are not
+    // compared, reading them would download them. The sizes of the chosen files by their path; null = off.
     // places: what the caller already knows of the items and the destination (one per operation); none = a new one.
-    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null, ItemPlaces? places = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names, places ?? new());
+    public static Transfer Plan(IEnumerable<OnlineItem> items, string dest, bool move, ICloud? cloud = null, Func<OnlineItem, string>? names = null, ItemPlaces? places = null, IReadOnlyDictionary<string, long>? sizes = null) => new(items.ToList(), dest, move, cloud ?? OnlineServices.Cloud, names, places ?? new(), sizes);
+    private readonly Dictionary<string, long>? _sizes;
 
     // "Copy as ZIP" from any place: what is not a plain item of a folder on the disk (OneDrive, Google Drive, an archive) is first copied into `stage`, a
     // temporary folder the caller owns, then everything becomes one archive at `zip` (never overwriting). Nothing is made when anything did not arrive:
@@ -128,6 +132,14 @@ internal sealed class Transfer
         foreach (var item in items)
         {
             var name = Wanted(item);
+            if (_sizes != null && !item.IsDir)
+            {
+                long size = _sizes.GetValueOrDefault(item.Path, -1);
+                var fate = SkipExisting.Of(name, n => there.ContainsKey(n) || used.Contains(n), n => size >= 0 && !used.Contains(n) && there.TryGetValue(n, out var e) && !e.IsDir && e.Size == size);
+                if (!fate.Skip) used.Add(fate.Name);      // (one that is skipped leaves the name to the file that is there)
+                nodes.Add(new Node { Item = item, Dir = dir, Name = fate.Name, Renamed = fate.Renamed, State = fate.Skip ? State.Skipped : State.Waiting });
+                continue;
+            }
             if (used.Contains(name)) name = FreeName(name, item.IsDir, n => there.ContainsKey(n) || wanted.Contains(n) || used.Contains(n));      // two items of one name: both arrive
             used.Add(name);
             var node = new Node { Item = item, Dir = dir, Name = name }; nodes.Add(node);
@@ -139,7 +151,7 @@ internal sealed class Transfer
             else
             {
                 node.Name = old.Name;
-                node.Children = Group(List(item.Path).Select(e => new OnlineItem(Join(item.Path, e.Name), e.IsDir, e.Time)).ToList(), Join(dir, old.Name));
+                node.Children = Group(List(item.Path).Select(e => { var p = Join(item.Path, e.Name); if (_sizes != null) _sizes[p] = e.Size; return new OnlineItem(p, e.IsDir, e.Time); }).ToList(), Join(dir, old.Name));
             }
         }
         return nodes;
@@ -157,7 +169,7 @@ internal sealed class Transfer
             foreach (var zip in steps.Where(n => KindOf(n.Item) == LocationKind.Zip).GroupBy(n => Inside(n.Item)!.Value.Zip, StringComparer.OrdinalIgnoreCase)) Unpack(zip.Key, zip.ToList(), progress);
             Online(steps.Where(n => n.State == State.Waiting).ToList(), say, progress);
         }
-        var r = new Result { Cancelled = progress?.Cancelled == true, Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)) };
+        var r = new Result { Cancelled = progress?.Cancelled == true, Skipped = _top.Sum(n => n.Steps.Count(s => s.State == State.Skipped)), Renamed = _top.Sum(n => n.Steps.Count(s => s.Renamed && s.State == State.Arrived)) };
         foreach (var n in _top)
         {
             if (n.Complete || n.Steps.Any(s => s.State == State.Arrived)) { r.Done++; r.Targets.Add(Join(n.Dir, n.Name)); }

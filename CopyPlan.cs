@@ -117,6 +117,14 @@ internal static class CopyPlan
     public static string Problems(IReadOnlyList<(string Name, string Problem)> failed) =>
         $"{failed.Count} item(s) had a problem:\n\n" + string.Join("\n", failed.Take(8).Select(x => $"   {x.Name}: {x.Problem}")) + (failed.Count > 8 ? $"\n… and {failed.Count - 8} more" : "");
 
+    // What came of a transfer with "Skip existing".
+    public static string Summary(bool move, int done, int skipped, int renamed, int failed = 0, int left = 0, bool cancelled = false)
+    {
+        static string N(int n) => n.ToString("N0");
+        return (cancelled ? "Cancelled: " : "") + $"{N(done)} {(move ? "moved" : "copied")}, {N(skipped)} skipped (already there)" + (renamed > 0 ? $", {N(renamed)} under a numbered name" : "")
+            + (failed > 0 ? $", {N(failed)} failed" : "") + (left > 0 ? $", {N(left)} left" : "");
+    }
+
     public static string Question(bool move, IReadOnlyList<Entry> items) => $"{(move ? "Move" : "Copy")} {Count(items)} to the other panel:";
     public static string Copied(int n) => $"{n} item(s) copied";
     public static string OnClipboard(bool cut, int n, string? fromOnline) => $"{(cut ? "Cut" : "Copied")} {n} item(s)" + (fromOnline == null ? "" : " from " + fromOnline);

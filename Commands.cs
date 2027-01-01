@@ -8,7 +8,7 @@ internal enum Cmd
     OpenInOther, LocateRight, LocateLeft, SwapPanels, Compare,
     DirSizes, DirSizesAll, Filter, DriveInfo, Hidden,
     TogglePanels, Maximize, Minimize, KeyBar, Previews, Theme, Update,
-    Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite, NewPad, PopOut, MarkCopies,
+    Properties, CopyPath, CopyName, Terminal, Favorites, ToggleFavorite, NewPad, PopOut, MarkCopies, Import,
 }
 
 // The keys that go to a folder by a digit or by the character a key types on the current layout (Czech: ; is not Oem1); not in the table above.
@@ -20,8 +20,9 @@ internal enum Jump { None, HotGo, HotOther, HotSet, Favorite, OtherFolder, Home,
 // What a command works on: nothing but the place, the marked items (else the one under the cursor), or only the one under the cursor.
 internal enum On { Place, Items, Cursor }
 
+// Up = the cursor is on ".." and nothing is marked: F5 / F6 then ask which files of the folder are meant.
 // Where a command would run: the place a panel shows, what it would work on (".." is no item), and the other panel (null = one panel is shown).
-internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true, bool TextShown = false, bool PathCopied = false, bool Duplicates = false);
+internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true, bool TextShown = false, bool PathCopied = false, bool Duplicates = false, bool Up = false);
 
 // Yes; not now (the menu shows it greyed); never in this place (the menu leaves it out, the key bar dims it). Why is said when a key is pressed anyway.
 internal enum Can { Yes, NotNow, Never }
@@ -70,6 +71,7 @@ internal static class Commands
         new(Cmd.Favorites, new[] { C | S | Keys.O }),
         new(Cmd.ToggleFavorite, new[] { C | Keys.D }, Not: Not.Favorites),      // (Salamander's deselect moved to Ctrl+Shift+A)
         new(Cmd.MarkCopies, new[] { C | S | Keys.D }),      // (among the results of Duplicate files)
+        new(Cmd.Import, new[] { C | S | Keys.I }),      // (from a card, wherever the panels are)
         new(Cmd.History, new[] { A | Keys.F12 }),
         new(Cmd.OpenInExplorer, new[] { S | Keys.F3 }, Not: Not.Online | Not.NoFolder | Not.Favorites),
         new(Cmd.Refresh, new[] { C | Keys.R, C | Keys.F9 }),
@@ -161,7 +163,8 @@ internal static class Commands
         // into the favorites only a pointer goes
         if (c == Cmd.Move && s.Other is { At.Kind: LocationKind.Favorites }) return new(Can.Never, "Copy (F5) adds a favorite; nothing is moved there");
 
-        if (d.On == On.Items && s.Items.Count == 0 || d.On == On.Cursor && s.Cursor == null) return new(Can.NotNow, "Select an item first");
+        bool filter = c is Cmd.Copy or Cmd.Move && s is { Up: true, Results: false, Items.Count: 0, Other.At.Kind: not LocationKind.Favorites };
+        if (d.On == On.Items && s.Items.Count == 0 && !filter || d.On == On.Cursor && s.Cursor == null) return new(Can.NotNow, "Select an item first");
         if (c is Cmd.Copy or Cmd.Move && s.Other is { } to)
         {
             if (to.Results) return new(Can.NotNow, "The other panel shows search results");

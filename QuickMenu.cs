@@ -4,8 +4,8 @@ namespace Twin;
 internal enum QuickAct
 {
     Separator,
-    // a drive: Search here (from a narrow address bar), Open, Open in File Explorer, Open in Terminal, Eject (a removable one), Properties
-    SearchHere, DriveOpen, DriveExplorer, DriveTerminal, DriveEject, DriveProperties,
+    // a drive: Search here (from a narrow address bar), Open, Open in File Explorer, Open in Terminal, Import and Eject (a removable one), Properties
+    SearchHere, DriveOpen, DriveExplorer, DriveTerminal, DriveImport, DriveEject, DriveProperties,
     // items
     Open, OpenInPad, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
@@ -79,7 +79,7 @@ internal static class QuickMenu
             Row(QuickAct.DriveExplorer, Commands.Menu("Open in File Explorer", Cmd.OpenWith));
             Row(QuickAct.DriveTerminal, "Open in Terminal");
             Line();
-            if (c.CanEject) Row(QuickAct.DriveEject, "Eject");
+            if (c.CanEject) { Row(QuickAct.DriveImport, "Import photos and videos…"); Row(QuickAct.DriveEject, "Eject"); }
             Row(QuickAct.DriveProperties, Commands.Menu("Properties", Cmd.Properties));
             Line();
             Row(QuickAct.MoreOptions, "Show more options\tShift+F10");

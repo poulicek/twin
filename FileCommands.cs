@@ -2,7 +2,7 @@ namespace Twin;
 
 // Copy, move, delete, pack and paste between the panels, whatever kind of place they show: local folders (the shell does the work), ZIP
 // archives (ZipOps) and OneDrive (OnlineDrive). The commands act on the active panel, or on what a menu was opened for (`Aim`: items never go without their panel); `other` is null while only one panel is shown.
-internal sealed class FileCommands
+internal sealed partial class FileCommands
 {
     private readonly Form _owner;
     private readonly Func<PaneView> _active;
@@ -14,6 +14,7 @@ internal sealed class FileCommands
 
     public Func<(List<string> Folders, List<string> Files)>? Patterns;      // the remembered names (as for new items and renaming)
     public Action<string, bool>? PatternUsed, PatternForgotten;
+    public required Settings Kept;      // the searches used last, "Skip existing" of a transfer with a filter
     // ---- favorites (FavoritesFolder): the list is edited, the folders stay where they are --------------------------------
     public Action<PaneView, IReadOnlyList<(string Path, bool IsDir)>>? AddFavorites;
     public Action<IReadOnlyList<string>>? RemoveFavorites;
@@ -119,25 +120,37 @@ internal sealed class FileCommands
         using var work = _work.Start(move ? "moving" : "copying");
         var (src, items) = Of(given);
         if (_other(src) is not { } dst) { if (!move) DuplicateSelected(src, items); return; }
-        if (items.Count == 0) return;
+        if (items.Count == 0) { if (given == null) await CopyMoveFiltered(work, move, src, dst); return; }
         if (dst.InFavorites) { AddFavorites?.Invoke(src, items.Select(i => (src.PathOf(i), i.IsDir)).ToList()); src.ClearSelection(); return; }
         string verb = move ? "Move" : "Copy", root = dst.Path, question = CopyPlan.Question(move, items);
-        bool online = src.InOnline || dst.InOnline, zip = src.InZip || dst.InZip;
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
         // a pair of places that takes no plain copy (archive to archive, archive <-> OneDrive) is said before the dialog, which then only offers the archive
         var places = new ItemPlaces(); var kinds = places.KindsOf(from); var toKind = places.Place(root).Kind;      // (asked once: the rules, the dialog and the transfer below share the answers)
         string? zipOnly = FileRoute.MayGo(kinds, toKind) is { Ok: false } plain && FileRoute.MayGo(kinds, toKind, asZip: true).Ok ? plain.Why : null;
-        if (TransferDialog.Ask(_owner, verb, question, items, root, dst.InOnline ? OnlineServices.Of(root).DisplayName(root) : root, Patterns, PatternUsed, PatternForgotten,
-                zipBase: Path.GetFileName(src.Path.TrimEnd('\\')), zipOnly: zipOnly) is not { } where) return;
+        if (TransferDialog.Show(_owner, new(verb, question, items, root, Shown(root))
+            {
+                Patterns = Patterns, Used = PatternUsed, Forgotten = PatternForgotten, ZipBase = Path.GetFileName(src.Path.TrimEnd('\\')), ZipOnly = zipOnly,
+            }) is not { } answer) return;
+        var where = answer.Where;
         if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move, places); return; }
+        if (answer.Skip) { await CarrySkipping(work, src, from, items.Select(i => i.Size).ToList(), where, root, move, places); src.ClearSelection(); return; }
+        await CarryOut(work, src, dst, items, from, where, root, move, places);
+        src.ClearSelection();
+    }
+
+    // The ordinary transfer: one for each folder the items go to, Windows asks about what is there already.
+    private async Task CarryOut(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, TransferName.Result where, string root, bool move, ItemPlaces places)
+    {
+        var kinds = places.KindsOf(from); var toKind = places.Place(root).Kind; string verb = move ? "Move" : "Copy";
+        bool toOnline = toKind == LocationKind.Online, online = toOnline || kinds.Contains(LocationKind.Online), zip = toKind == LocationKind.Zip || kinds.Contains(LocationKind.Zip);
         var gone = new List<string>();
         try
         {
             if (FileRoute.MayGo(kinds, toKind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
             using var busy1 = online || zip ? src.Busy(move ? "Moving…" : "Copying…") : null; using var busy2 = online ? dst.Busy(move ? "Moving…" : "Copying…") : null;
             // the folders can differ from item to item ([D] is each one's date): one transfer for each folder
-            foreach (var g in CopyPlan.Groups(from.Select(f => f.Path).ToList(), items.Select(i => i.Name).ToList(), where.Dirs, where.Names, root, dst.InOnline, online || zip))
+            foreach (var g in CopyPlan.Groups(from.Select(f => f.Path).ToList(), items.Select(i => i.Name).ToList(), where.Dirs, where.Names, root, toOnline, online || zip))
             {
                 await MakeFolder(g.Make);
                 switch (g.Engine)
@@ -155,7 +168,6 @@ internal sealed class FileCommands
             done:;
         }
         catch (Exception ex) { Failed(work, src, ex); }
-        src.ClearSelection();
         Refresh(gone);
     }
 

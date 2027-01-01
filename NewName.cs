@@ -86,7 +86,7 @@ internal static class NamePatterns
 
     // Whether the text has a real variable ("[live]" is only text).
     public static bool HasVars(string text) =>
-        System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\]\[]*)\]").Any(m => m.Groups[1].Value.Split(':')[0].ToUpperInvariant() is "NAME" or "N" or "E" or "F" or "C" or "D" or "T" or "NOW");
+        System.Text.RegularExpressions.Regex.Matches(text, @"\[([^\]\[]*)\]").Any(m => m.Groups[1].Value.Split(':')[0].ToUpperInvariant() is "NAME" or "N" or "E" or "F" or "C" or "D" or "DC" or "T" or "NOW");
 
     // What the typed name was as a pattern (spaces count, also at the ends): the picked one while what stands around its [Name] is still there (an own name was typed
     // over it), else the text itself when it has variables; null = nothing to remember.
