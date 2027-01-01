@@ -1,11 +1,11 @@
 namespace Twin;
 
-// PadForm: what is around the text: the name and the menu button above it, the state of the file (StateLine), the outline levels (LevelBar) and the zoom (ZoomBar) below it. The buttons are one list, made anew
+// PadForm: what is around the text: the name, the day and the menu button above it, the state of the file (StateLine), the outline levels (LevelBar) and the zoom (ZoomBar) below it. The buttons are one list, made anew
 // whenever something changes (Refit), so that drawing, mouse and tooltips ask the same one.
 internal sealed partial class PadForm
 {
-    // Do: with its place in the list and the point below it, for what opens there.
-    private sealed record Button(Rectangle At, string Face, string Tip, Action<int, Point> Do);
+    // Do: with its place in the list and the point below it, for what opens there. Text: words instead of an icon. Not Enabled: seen, but no button.
+    private sealed record Button(Rectangle At, string Face, string Tip, Action<int, Point> Do, bool Text = false, bool Enabled = true);
 
     private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
     private List<Button> _buttons = new();
@@ -40,7 +40,9 @@ internal sealed partial class PadForm
         if (_note) { FitNote(); Hover(PointToClient(MousePosition)); Invalidate(); return; }
         int Wide(string s) => TextRenderer.MeasureText(s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
         int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(8) - size;
-        var list = new List<Button> { new(new(x, top, size, size), "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(i, below))) };
+        var list = new List<Button> { new(new(x, top, size, size), "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below))) };
+        if (!_editor.Finds && DayShown is { } made && CreatedDate.Fit(made, x - Px(4) - Px(16) - Px(140), s => Wide(s) + Px(16)) is var (said, room))      // (the name keeps the room of some words)
+            list.Add(new(new(x -= room + Px(4), top, room, size), said, DayTip, PickDay, Text: true, Enabled: DaySets));
         _rName = Rectangle.FromLTRB(Px(16), top, Math.Max(Px(16), x - Px(6)), top + size);
         _editor.Head(Bar - top, new(ClientSize.Width - Px(8) - x + Px(6), size));
         _editor.Bounds = new(Px(8), top, Math.Max(0, ClientSize.Width - Px(16)), Math.Max(0, ClientSize.Height - Foot - top - Px(4)));
@@ -57,6 +59,7 @@ internal sealed partial class PadForm
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        const TextFormatFlags middle = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding;
         var (g, p) = (e.Graphics, Theme.P);
         Fonts();
         if (_note) { DrawNote(g); return; }
@@ -69,11 +72,12 @@ internal sealed partial class PadForm
         {
             var b = _buttons[i]; bool lit = i == _hot || i == _held;
             Gfx.Toggle(g, b.At, Px(5), false, lit);
-            Gfx.Glyph(g, b.Face, _icons!, b.At, p.Text);
+            if (b.Text) TextRenderer.DrawText(g, b.Face, _small, b.At, lit ? p.Text : p.Dim, middle);
+            else Gfx.Glyph(g, b.Face, _icons!, b.At, p.Text);
         }
     }
 
-    private int At(Point at) => _buttons.FindIndex(b => b.At.Contains(at));
+    private int At(Point at) => _buttons.FindIndex(b => b.Enabled && b.At.Contains(at));
 
     private void Hover(Point at)
     {

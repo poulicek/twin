@@ -186,8 +186,7 @@ internal sealed partial class PadForm : ThemedForm
         if (PaneView.MayRun(this, target)) Native.Open(target, Path.GetDirectoryName(target));
     });
 
-    // The header's only button. button, below: where the calendar opens.
-    private void ShowMenu(int button, Point below)
+    private void ShowMenu(Point screen)
     {
         using var m = new NativeMenu();
         m.Add("New\tCtrl+N", New);
@@ -198,13 +197,12 @@ internal sealed partial class PadForm : ThemedForm
         m.AddSeparator();
         m.Add("Find\tCtrl+F", _editor.ToggleFind, isChecked: _editor.Finds);
         if (_editor.TagNames.Count > 0) _editor.FillTagMenu(m.AddSubmenu("Filter by tags"));
-        if (DayShown is { } made) m.Add($"Created {made:d}…", () => PickDay(button, below), DaySets);
         m.AddSeparator();
         m.Add($"Show in Twin\t{Commands.Text(TextEditor.PopKey)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
         m.Add("Show as sticky note\tCtrl+T", () => AsNote(true));
         m.AddSeparator();
         m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);
-        m.Show(Handle, below);
+        m.Show(Handle, screen);
     }
 
     // (the editor takes its own keys first)

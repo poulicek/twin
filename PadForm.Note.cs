@@ -46,7 +46,7 @@ internal sealed partial class PadForm
         bool max = WindowState == FormWindowState.Maximized;
         if (max) WindowState = FormWindowState.Normal;
         var pad = Bounds;
-        var start = PadNote.Start(pad, new(Px(_s.NoteWidth), Px(_s.NoteHeight)), Screen.FromControl(this).WorkingArea);
+        var start = PadNote.Start(pad, new(Px(_s.StickyWidth), Px(_s.StickyHeight)), Screen.FromControl(this).WorkingArea);
         _before = (pad, start, max, _editor.Zoom, DeviceDpi);
         _note = true;
         _editor.OnlyRead(true);
@@ -91,7 +91,7 @@ internal sealed partial class PadForm
     {
         var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         int w = size.Width * 96 / DeviceDpi, h = size.Height * 96 / DeviceDpi;
-        _s.Change(s => (s.NoteWidth, s.NoteHeight) = (w, h));
+        _s.Change(s => (s.StickyWidth, s.StickyHeight) = (w, h));
     }
 
     private void Reframe()
