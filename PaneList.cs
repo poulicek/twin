@@ -142,6 +142,9 @@ internal sealed class PaneList
     // What a command works on: the marked items, else the one under the cursor.
     public List<Entry> Targets() => Marked is { Count: > 0 } m ? m : Current is { } c && Selectable(c) ? new() { c } : new();
 
+    // What Properties shows: the targets; a drive cannot be marked, but under the cursor it has properties too.
+    public List<Entry> Inspected() => Targets() is { Count: > 0 } t ? t : Current is { IsItem: true } c ? new() { c } : new();
+
     public void Unmark()
     {
         if (Marked is { Count: > 0 } m) _unmarked = m.Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);

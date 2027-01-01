@@ -112,6 +112,17 @@ internal static class Native
         ShellExecuteExW(ref sei);
     }
 
+    // Several items: one sheet for all of them, as in File Explorer, also for items of different folders. False: one is not there any more.
+    public static bool Properties(IntPtr owner, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 1) { Properties(owner, paths[0]); return true; }
+        var data = ShellDrag.CreateData(paths);
+        if (data == IntPtr.Zero) return false;
+        try { return SHMultiFileProperties(data, 0) == 0; }
+        finally { Marshal.Release(data); }
+    }
+
+    [DllImport("shell32.dll")] private static extern int SHMultiFileProperties(IntPtr data, uint flags);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool SHObjectProperties(IntPtr hwnd, uint type, string obj, string? page);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] private struct OPENASINFO { public string File; public string? Class; public uint Flags; }

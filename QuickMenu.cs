@@ -192,7 +192,7 @@ internal static class QuickMenu
             Add(QuickAct.Delete, "Delete", Cmd.Delete);
             Add(QuickAct.MarkCopies, "Mark extra copies", Cmd.MarkCopies);
             Line();
-            Add(QuickAct.Properties, "Properties", Cmd.Properties, single);
+            Add(QuickAct.Properties, "Properties", Cmd.Properties);
         }
         else
         {

@@ -157,7 +157,7 @@ internal sealed partial class MainForm
             case QuickAct.FreeUpSpace: { var paths = targets.Select(pane.PathOf).ToList(); return () => { Native.CloudPin(paths, false); pane.ShowMessage("Freeing up space…"); }; }
             case QuickAct.Rename: return () => pane.BeginRename(targets.Count > 1);
             case QuickAct.Delete: case QuickAct.DeleteFromArchive: return () => Delete(aim, false);
-            case QuickAct.Properties: { var f = Full(); return () => Native.Properties(Handle, f); }
+            case QuickAct.Properties: { var paths = targets.Select(pane.PathOf).ToList(); return () => { if (!Native.Properties(Handle, paths)) pane.ShowMessage("Properties cannot be shown: something is no longer there"); }; }
             case QuickAct.MarkCopies: return pane.MarkExtraCopies;
             case QuickAct.OpenFolderInBrowser: return () => OpenInBrowser(pane.Path);
             case QuickAct.New: return () => MakeDir(pane);

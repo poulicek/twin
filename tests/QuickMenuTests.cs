@@ -91,7 +91,7 @@ public sealed partial class QuickMenuTests
     [TestMethod]
     public void Several_items_have_no_single_item_rows()
     {
-        Assert.AreEqual("Open - | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Rename | Delete | ¦ | Properties - | ¦ | Show more options",
+        Assert.AreEqual("Open - | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
             Menu(With(Win, Other, File1, Folder)));
     }
 

@@ -136,8 +136,9 @@ internal sealed partial class PaneView
 
     public void ShowProps()
     {
-        var c = Current; var h = FindForm()!.Handle;
-        if (c is { IsItem: true }) Native.Properties(h, PathOf(c)); else if (_path.Length > 0) Native.Properties(h, _path);
+        var items = _list.Inspected();
+        var paths = items.Count > 0 ? items.Select(PathOf).ToList() : _path.Length > 0 ? new List<string> { _path } : new();
+        if (paths.Count > 0 && !Native.Properties(FindForm()!.Handle, paths)) ShowMessage("Properties cannot be shown: something is no longer there");
     }
 
     public void CopyNames(bool full)

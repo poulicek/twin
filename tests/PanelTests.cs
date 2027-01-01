@@ -148,6 +148,15 @@ public class PaneListTests
 
     [TestMethod] public void Names_that_differ_in_case_are_two_items() { var l = Of(F("a"), F("A")); l.Focus("A"); Assert.AreEqual("A", l.Current!.Name); l.Focus("a"); Assert.AreEqual("a", l.Current!.Name); }
 
+    [TestMethod]
+    public void Properties_are_of_the_marked_items_else_of_the_one_under_the_cursor()
+    {
+        var l = Of(F("a"), F("b"), F("c"));
+        l.Cursor = 2; CollectionAssert.AreEqual(new[] { l.Items[2] }, l.Inspected());
+        l.Items[0].Sel = l.Items[1].Sel = true; CollectionAssert.AreEqual(new[] { l.Items[0], l.Items[1] }, l.Inspected());
+        var drives = Of(new Entry { Name = @"C:\", IsDir = true, IsDrive = true }); CollectionAssert.AreEqual(new[] { drives.Items[0] }, drives.Inspected(), "a drive has properties, though it cannot be marked");
+    }
+
     [TestMethod] public void An_empty_list_has_no_current_item() { var l = Of(); l.Cursor = 5; Assert.IsNull(l.Current); Assert.IsEmpty(l.Targets()); }
 }
 
