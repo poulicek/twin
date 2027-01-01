@@ -12,7 +12,9 @@ internal static class ImportPreset
     // What an import that was started leaves behind. A name only the filter asked for is not one for the next card.
     public static void Keep(Settings s, string to, string name, bool skip) { Record(s.ImportTo, to); s.ImportName = name; s.ImportSkip = skip; }
 
-    public static string Name(Settings s) => s.ImportName.Trim() is { Length: > 0 } n ? n : TransferFilter.MediaName;
+    // The name suggested before there was [DT]: nobody typed it, so the one suggested now stands for it.
+    private const string Before = @"[DC:yyyy]\[DC:yyyy-MM]\[Name].[E]";
+    public static string Name(Settings s) => s.ImportName.Trim() is { Length: > 0 } n && n != Before ? n : TransferFilter.MediaName;
 
     // Offered below the field: the folders used last and Pictures, without the one that is in it; what is typed narrows them (nothing typed yet, or one of them: all).
     public static List<string> Rows(IReadOnlyList<string> used, string? pictures, string text)

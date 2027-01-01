@@ -4,8 +4,8 @@ namespace Twin;
 // stands for, the name its files start with, what is said about them. Tests: tests/TransferFilterTests.cs.
 internal static class TransferFilter
 {
-    // Pictures and videos go into a folder for their year, below it one for their month, by the day they were made.
-    public const string MediaName = @"[DC:yyyy]\[DC:yyyy-MM]\[Name].[E]";
+    // Pictures and videos go into a folder for their year, below it one for their month, by the day they were taken.
+    public const string MediaName = @"[DT:yyyy]\[DT:yyyy-MM]\[Name].[E]";
 
     // The field shows "Media files" for the long list of endings behind it.
     public static bool IsMedia(string text) => text.Trim().Equals(SearchSuggestions.MediaLabel, StringComparison.OrdinalIgnoreCase) || text.Trim().Equals(Media.Query, StringComparison.OrdinalIgnoreCase);

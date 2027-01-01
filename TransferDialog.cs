@@ -27,6 +27,7 @@ internal sealed partial class TransferDialog : ThemedForm
         public Func<(List<string> Folders, List<string> Files)>? Patterns; public Action<string, bool>? Used, Forgotten;
         public string ZipBase = ""; public string? ZipOnly;
         public bool Skip; public FileChoice? Files; public ToChoice? To;
+        public Func<Entry, string>? PathOf;      // where the chosen items are
     }
 
     // Root: where they go (an import chooses it). Items and their Paths: null where they were given (the files the filter found otherwise).
@@ -40,7 +41,7 @@ internal sealed partial class TransferDialog : ThemedForm
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _used = used; _forgotten = forgotten;
         var (folders, files) = patterns?.Invoke() ?? (new List<string>(), new List<string>());
-        _s = new(new(items, rootPath, question, a.ZipBase, folders, files, ZipOnly: zipOnly, Skip: a.Skip, Files: _files != null));
+        _s = new(new(items, rootPath, question, a.ZipBase, folders, files, ZipOnly: zipOnly, Skip: a.Skip, Files: _files != null, PathOf: a.PathOf));
         _label.Text = _s.View.Label; _zip.On = _s.AsZip; _zip.Enabled = zipOnly == null;      // (a plain copy cannot go there: the box is checked and stays so)
          _rootShown = rootShown.TrimEnd('\\') + "\\";
         _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zip.Click += (_, _) => SetZip(!_s.AsZip);
@@ -136,7 +137,7 @@ internal sealed partial class TransferDialog : ThemedForm
         if (_writing || !IsHandleCreated) return;
         bool other = _s.Text != _box.Input.Text;
         _s.Typed(_box.Input.Text, _box.Input.SelectionStart, _box.Input.SelectionLength);
-        if (other) Recount();
+        if (other) { if (_found != null && !_takenRead && TakenDate.In(_s.Text)) _found = null; Recount(); }      // (a name that asks when they were taken: they are read for it)
         Draw();
     }
 

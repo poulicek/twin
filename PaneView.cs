@@ -19,6 +19,8 @@ internal sealed class Entry
     public bool IsNew;      // placeholder row while a new folder is being named
     public bool InSync;     // OneDrive has it in sync (SyncStates; false = not known)
     public DateTime Created;      // (default = not known: Time stands for it)
+    public DateTime Taken;        // of a picture or video: the day it was taken, as the file says (default = none); see TakenDate
+    public bool TakenKnown;       // false = a file nobody has asked yet
     public bool IsItem => !IsUp && !IsAdd;      // something that is there: not the way up, not the offer of a new text
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
     public byte Orient;            // its EXIF orientation (0 = not known)
@@ -165,7 +167,7 @@ internal sealed partial class PaneView : Control
         InitSearch();
         _fwdTimer.Tick += (_, _) => FwdTick();
         _field = new(_edit, ShowSession);
-        _list.Changed += UpdateCanTiles;
+        _list.Changed += UpdateCanTiles; _list.Changed += TakenForList;
         InitTips();
         _edit.KeyDown += EditKey;
         _edit.GotFocus += (_, _) => Activated?.Invoke(this);

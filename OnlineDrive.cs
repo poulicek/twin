@@ -185,7 +185,7 @@ internal static class OnlineDrive
     public static List<Entry> Read(string path, Regex? filter)
     {
         var list = new List<Entry>();
-        foreach (var j in Pages(Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,createdDateTime,fileSystemInfo,folder,file,package,remoteItem,image,video"))
+        foreach (var j in Pages(Url(path, "/children") + "?$top=500&$select=id,name,size,lastModifiedDateTime,createdDateTime,fileSystemInfo,folder,file,package,remoteItem,image,video,photo"))
             foreach (var v in j.GetProperty("value").EnumerateArray())
             {
                 var e = Parse(v);
@@ -284,6 +284,9 @@ internal static class OnlineDrive
         if (v.TryGetProperty("lastModifiedDateTime", out var t) && t.TryGetDateTime(out var dt)) e.Time = dt.ToLocalTime();
         // the file's own date (the one that can be set), else when it came to OneDrive
         if ((v.TryGetProperty("fileSystemInfo", out var own) && own.TryGetProperty("createdDateTime", out var c) || v.TryGetProperty("createdDateTime", out c)) && c.TryGetDateTime(out var made)) e.Created = made.ToLocalTime();
+        // (the clock of the camera, which knows no zone: taken as it stands)
+        if (v.TryGetProperty("photo", out var ph) && ph.ValueKind == JsonValueKind.Object && ph.TryGetProperty("takenDateTime", out var tk) && tk.ValueKind == JsonValueKind.String && tk.TryGetDateTimeOffset(out var taken)) e.Taken = taken.DateTime;
+        e.TakenKnown = true;
         if (!dir) e.Size = v.TryGetProperty("size", out var sz) && sz.TryGetInt64(out var n) ? n : 0;
         foreach (var kind in new[] { "image", "video" })      // (the size of a picture or video, said by the listing itself)
             if (v.TryGetProperty(kind, out var m) && m.ValueKind == JsonValueKind.Object && m.TryGetProperty("width", out var mw) && m.TryGetProperty("height", out var mh) && mw.TryGetInt32(out var w) && mh.TryGetInt32(out var h) && w > 0 && h > 0) { e.Width = w; e.Height = h; break; }

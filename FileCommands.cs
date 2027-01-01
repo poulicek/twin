@@ -130,7 +130,7 @@ internal sealed partial class FileCommands
         string? zipOnly = FileRoute.MayGo(kinds, toKind) is { Ok: false } plain && FileRoute.MayGo(kinds, toKind, asZip: true).Ok ? plain.Why : null;
         if (TransferDialog.Show(_owner, new(verb, question, items, root, Shown(root))
             {
-                Patterns = Patterns, Used = PatternUsed, Forgotten = PatternForgotten, ZipBase = Path.GetFileName(src.Path.TrimEnd('\\')), ZipOnly = zipOnly,
+                Patterns = Patterns, Used = PatternUsed, Forgotten = PatternForgotten, ZipBase = Path.GetFileName(src.Path.TrimEnd('\\')), ZipOnly = zipOnly, PathOf = src.PathOf,
             }) is not { } answer) return;
         if (dst.InBrought) dst.EndSearch(true);      // (the folder itself again: what comes now would not be among what came before)
         var where = answer.Where;

@@ -11,7 +11,7 @@ public class TransferFilterTests
         var rows = TransferFilter.Rows(["duplicates: *.jpg", "*.cs"]);
         CollectionAssert.AreEqual(new[] { "Media files", "*.cs" }, rows.Select(TransferFilter.Shown).ToArray());
         Assert.AreEqual(Media.Query, TransferFilter.Query("media files ")); Assert.AreEqual("*.cs", TransferFilter.Query(" *.cs"));
-        Assert.AreEqual(@"[DC:yyyy]\[DC:yyyy-MM]\[Name].[E]", TransferFilter.NameFor("Media files")); Assert.AreEqual("[Name].[E]", TransferFilter.NameFor("*.cs"));
+        Assert.AreEqual(@"[DT:yyyy]\[DT:yyyy-MM]\[Name].[E]", TransferFilter.NameFor("Media files")); Assert.AreEqual("[Name].[E]", TransferFilter.NameFor("*.cs"));
         Assert.IsNotNull(TransferFilter.Problem(" ")); Assert.IsNotNull(TransferFilter.Problem("duplicates:")); Assert.IsNotNull(TransferFilter.Problem(";")); Assert.IsNull(TransferFilter.Problem("a"));
     }
 

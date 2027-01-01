@@ -5,7 +5,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     private static readonly string[] Filters = ["All", "Text", "Media"];      // (as PlainFilter)
-    private static readonly string[] FilterTips = ["All files, in the order of the list", "Text files by the day they were created", "Pictures and videos by the day they were created"];
+    private static readonly string[] FilterTips = ["All files, in the order of the list", "Text files by the day they were created", "Pictures and videos by the day they were taken (or created)"];
 
     // They share the width of a narrow list; in a wider one they are as wide as the options of the tiles.
     private List<(string Text, Rectangle R)> FilterChips()

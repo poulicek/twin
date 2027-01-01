@@ -1,6 +1,6 @@
 namespace Twin;
 
-// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation under the
+// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation (a picture or video by the day it was taken, TakenDate) under the
 // name of each month. The folders are always there, first, in the chosen order. With the texts a new one is offered, by an item of the list that is no row: a button below the rows, which do not scroll it away. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
 internal enum PlainFilter { All, Text, Media }
 
@@ -14,15 +14,12 @@ internal static class PlainList
 
     public static bool ByCreation(PlainFilter? filter) => filter is PlainFilter.Text or PlainFilter.Media;
 
-    // When a file was made, for its place in the list (a service may not know: then its last change).
-    public static DateTime Made(Entry e) => e.Created == default ? e.Time : e.Created;
-
     // Files as they were made, the newest at the bottom, under them the offer of a new text; folders: 0 = the chosen order.
     public static int Order(Entry a, Entry b)
     {
         if (Folder(a) != Folder(b)) return Folder(a) ? -1 : 1;
         if (Folder(a)) return 0;
-        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : Made(a).CompareTo(Made(b));
+        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : TakenDate.Made(a).CompareTo(TakenDate.Made(b));
     }
 
     private static bool Folder(Entry e) => e.IsUp || e.IsDir || e.IsDrive;
@@ -46,7 +43,7 @@ internal sealed class RowMap
         {
             if (items[i].IsNew) continue;      // (an item being named stays in the section it was put in)
             if (items[i].IsUp || items[i].IsDir || items[i].IsDrive) continue;      // (nothing parts the folders from what follows)
-            var made = PlainList.Made(items[i]);
+            var made = TakenDate.Made(items[i]);
             int its = made == default ? 0 : made.Year * 12 + made.Month;
             if (its != month) { _gaps.Add(i); _names.Add(its == 0 ? "" : CreatedDate.Month(made, day)); }
             month = its;

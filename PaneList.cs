@@ -67,7 +67,7 @@ internal sealed class PaneList
     {
         var old = new Dictionary<string, Entry>(StringComparer.Ordinal); foreach (var e in Items.Concat(_aside)) old.TryAdd(Key(e), e);
         foreach (var e in items)
-            if (old.TryGetValue(Key(e), out var o)) { e.Sel = o.Sel && Selectable(e); if (e.IsDir && o.IsDir && e.Time == o.Time) e.DirSize = o.DirSize; }
+            if (old.TryGetValue(Key(e), out var o)) { e.Sel = o.Sel && Selectable(e); if (e.IsDir && o.IsDir && e.Time == o.Time) e.DirSize = o.DirSize; if (o.TakenKnown && !e.TakenKnown && (e.Time, e.Size, e.Attr) == (o.Time, o.Size, o.Attr)) (e.Taken, e.TakenKnown) = (o.Taken, true); }
         var at = Current is { } c ? Key(c) : null; int row = _cursor;
         Items = items; _aside.Clear(); _cursor = 0; Order();
         if (!Focus(at)) Cursor = row;
