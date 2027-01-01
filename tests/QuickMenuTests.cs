@@ -104,6 +104,27 @@ public sealed partial class QuickMenuTests
     }
 
     [TestMethod]
+    public void Up_is_the_folder_shown_with_the_rows_of_a_folder_but_what_moves_or_removes_it()
+    {
+        string Up(string path, bool clip = true, bool cloud = false, params GitEntry[] git)
+        {
+            var itself = PaneLocation.Of(path).Itself();
+            return Show(QuickMenu.For(new QuickContext(S(path, clip: clip, other: Other, items: itself == null ? [] : [itself]), false, cloud, null, git, Up: true)));
+        }
+        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(Win));
+        StringAssert.Contains(Up(Win, false, true, Pull), "Copy | Paste - | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | ¦ | Always keep on this device | Free up space | ¦ | New");
+        Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Paste | ¦ | New | Refresh | ¦ | Properties | ¦ | Show more options", Up(@"C:\"), "a drive is not copied or packed");
+    }
+
+    [TestMethod]
+    public void A_folder_of_the_disk_is_an_item_itself_by_its_own_path()
+    {
+        var at = PaneLocation.Of(@"C:\x\a.b"); var e = at.Itself()!;
+        Assert.AreEqual(@"C:\x\a.b", at.PathOf(e)); Assert.AreEqual("a.b", e.Name); Assert.IsTrue(e.IsDir);
+        foreach (var path in new[] { "", @"C:\", @"\\server\share", Cloud, In(Zip) }) Assert.IsNull(PaneLocation.Of(path).Itself(), path);
+    }
+
+    [TestMethod]
     public void This_PC_has_no_folder_rows()
     {
         Assert.AreEqual("Refresh | ¦ | Show more options", Menu(S("", other: Other)));      // no Properties of "" either

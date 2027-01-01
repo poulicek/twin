@@ -100,17 +100,18 @@ internal sealed partial class MainForm
         bool onItem = driveEntry != null || pane.ContextOnItem && cur is { IsItem: true };
         bool onUp = driveEntry == null && pane.ContextOnItem && cur != null && cur.IsUp;      // "..": the folder that is shown, as an item
         var targets = QuickMenu.Aim(cur, onItem, driveEntry != null ? () => new List<Entry>() : pane.Targets);
-        bool single = targets.Count == 1;
+        bool upMenu = onUp && !pane.InResults && pane.Where.Kind == LocationKind.Folder;
         using var m = new NativeMenu();
         // a folder that was still opening may have arrived meanwhile: the items of the menu are not those on the screen then
         var (path, results) = (pane.Path, pane.InResults);
         m.StillValid = () => { if (pane.Path == path && pane.InResults == results) return true; pane.ShowMessage("The panel shows something else now"); return false; };
         // which rows there are is QuickMenu's rule; here they are only drawn and run
         bool drive = onItem && cur!.IsDrive;
-        var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && !Commands.IsDevice(cur!) && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, driveEntry == null ? pane.PreviewRow : null, drive && Commands.IsDevice(cur!)));
+        if (upMenu && pane.Where.Itself() is { } itself) targets.Add(itself);      // (after Git, which tells this folder by no items)
+        var at = At(pane, targets, clip: true);
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && !Commands.IsDevice(cur!) && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, driveEntry == null ? pane.PreviewRow : null, drive && Commands.IsDevice(cur!), upMenu));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -161,6 +162,7 @@ internal sealed partial class MainForm
             case QuickAct.OpenFolderInBrowser: return () => OpenInBrowser(pane.Path);
             case QuickAct.New: return () => MakeDir(pane);
             case QuickAct.Refresh: return pane.Reload;
+            case QuickAct.ExplorerHere: return () => OpenInExplorer(pane.Path);
             case QuickAct.TerminalHere: return () => Native.Terminal(pane.Path);
             case QuickAct.PropertiesHere: return () => Native.Properties(Handle, pane.Path);
             case QuickAct.SignOut: return () => SignOut(account!);
