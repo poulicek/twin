@@ -41,14 +41,20 @@ internal sealed class JumpList(Action<List<string>> removed)
             list.BeginList(out _, ref kind, out var off);
             var gone = Links((IObjectArray)off).SelectMany(l => rows.Where(r => r.Is(l.File, l.Arguments))).Select(r => r.Path).ToList();
 
+            void Fill(IObjectCollection into)
+            {
+                foreach (var r in rows.Where(r => !gone.Contains(r.Path)))
+                    try { into.AddObject(Link(r.Title, r.File ?? program, r.Arguments, r.Icon, r.Path)); } catch (Exception) { }      // (a path a link cannot hold)
+            }
             var group = New();
-            foreach (var r in rows.Where(r => !gone.Contains(r.Path)))
-                try { group.AddObject(Link(r.Title, r.File ?? program, r.Arguments, r.Icon, r.Path)); } catch (Exception) { }      // (a path a link cannot hold)
+            Fill(group);
             group.GetCount(out var n);
-            if (n > 0) try { list.AppendCategory(JumpRow.Group, (IObjectArray)group); } catch (Exception) { }      // (refused when Windows is set to show no recent items; the task stays)
+            bool refused = false;      // Windows is set to show no recent items: it takes no group then, only tasks
+            if (n > 0) try { list.AppendCategory(JumpRow.Group, (IObjectArray)group); } catch (Exception) { refused = true; }
 
             var tasks = New();
             tasks.AddObject(Link(JumpRow.NewText, program, PadStart.PadArg, padIcon + ",0", "Opens an empty Twinpad"));
+            if (refused) Fill(tasks);
             list.AddUserTasks((IObjectArray)tasks);
             list.CommitList();
             return gone;

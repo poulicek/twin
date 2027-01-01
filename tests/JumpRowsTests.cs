@@ -30,8 +30,16 @@ public class JumpRowsTests
     [TestMethod] public void Windows_takes_the_list() => UiThread.Run(() =>
     {
         var id = "Twin.Tests." + Guid.NewGuid().ToString("N");
-        var rows = JumpRow.Of([new(1, @"C:\Windows", "Windows", true), new(2, @"Q:\gone\note.txt", "Note", false, true), new(3, @"onedrive:\" + new string('x', 400), "Long", true)]);
-        try { Assert.IsEmpty(JumpList.Write(rows, Environment.ProcessPath!, Environment.ProcessPath!, id)); }
+        var title = Guid.NewGuid().ToString("N");
+        var rows = JumpRow.Of([new(1, @"C:\Windows", title, true), new(2, @"Q:\gone\note.txt", "Note", false, true), new(3, @"onedrive:\" + new string('x', 400), "Long", true)]);
+        try
+        {
+            Assert.IsEmpty(JumpList.Write(rows, Environment.ProcessPath!, Environment.ProcessPath!, id));
+            // kept by Windows, whether it takes a group or (set to show no recent items) only tasks
+            var kept = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations"));
+            Assert.IsTrue(kept.GetFiles().Where(f => f.LastWriteTime > DateTime.Now.AddMinutes(-1)).Any(f => System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(f.FullName)) is var even && even.Contains(title)
+                || System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(f.FullName)[1..]).Contains(title)));
+        }
         finally { JumpList.Delete(id); }
     });
 
