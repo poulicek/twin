@@ -16,13 +16,10 @@ internal static class Duplicates
     // The bytes that are free again when one file of each group stays.
     private static long Waste(IReadOnlyCollection<Entry> group) => group.First().Size * (group.Count - 1);
 
-    // When a copy came to be: a copied file keeps the time of its change and gets a new time of creation, other tools do the opposite.
-    private static DateTime Made(Entry e) => e.Created == default || e.Time < e.Created ? e.Time : e.Created;
-
     // The first one is the one that stays: the oldest; of the same age the shorter name ("photo.jpg" before "photo (1).jpg"), then the shorter path.
     public static int ByAge(Entry a, Entry b)
     {
-        int r = Made(a).CompareTo(Made(b));
+        int r = CreatedDate.Oldest(a).CompareTo(CreatedDate.Oldest(b));
         if (r == 0) r = a.Name.Length.CompareTo(b.Name.Length);
         if (r == 0) r = (a.Folder?.Length ?? 0).CompareTo(b.Folder?.Length ?? 0);
         if (r == 0) r = string.Compare(a.Folder, b.Folder, StringComparison.OrdinalIgnoreCase);

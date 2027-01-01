@@ -72,7 +72,7 @@ internal sealed partial class TransferDialog
                 {
                     var all = Search.Files(q, hidden, t);
                     if (taken) foreach (var f in all) { t.ThrowIfCancellationRequested(); TakenDate.Ready(f.File, f.Path); }
-                    return all.OrderBy(f => TakenDate.Made(f.File)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                    return all.OrderBy(f => TakenDate.Order(f.File)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
                 });
                 if (t.IsCancellationRequested || IsDisposed) return;
                 _found = found; _takenRead = taken; _s.SetItems(found.Select(f => f.File).ToList()); Note(); Draw();

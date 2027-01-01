@@ -1,6 +1,6 @@
 namespace Twin;
 
-// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation (a picture or video by the day it was taken, TakenDate) under the
+// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation (a picture or video by the day it was taken, TakenDate.Order) under the
 // name of each month. The folders are always there, first, in the chosen order. With the texts a new one is offered, by an item of the list that is no row: a button below the rows, which do not scroll it away. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
 internal enum PlainFilter { All, Text, Media }
 
@@ -19,7 +19,7 @@ internal static class PlainList
     {
         if (Folder(a) != Folder(b)) return Folder(a) ? -1 : 1;
         if (Folder(a)) return 0;
-        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : TakenDate.Made(a).CompareTo(TakenDate.Made(b));
+        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : TakenDate.Order(a).CompareTo(TakenDate.Order(b));
     }
 
     private static bool Folder(Entry e) => e.IsUp || e.IsDir || e.IsDrive;
@@ -32,7 +32,7 @@ internal static class PlainList
         for (int i = 0; i < count; i++)
         {
             if (items[i].IsNew || Folder(items[i])) continue;      // (an item being named stays in the section it was put in; nothing parts the folders from what follows)
-            var made = TakenDate.Made(items[i]);
+            var made = TakenDate.Order(items[i]);
             int its = made == default ? 0 : made.Year * 12 + made.Month;
             if (its != month) months.Add((i, its == 0 ? "" : CreatedDate.Month(made, today)));
             month = its;

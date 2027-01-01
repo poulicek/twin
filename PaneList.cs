@@ -287,7 +287,7 @@ internal sealed class PaneList
         {
             case "ext": if (!a.IsDir) r = StringComparer.CurrentCultureIgnoreCase.Compare(a.Ext, b.Ext); break;
             case "size": if (!a.IsDir || a.IsDrive) r = a.Size.CompareTo(b.Size); break;
-            case "date": r = ByTaken ? TakenDate.Made(a).CompareTo(TakenDate.Made(b)) : a.Time.CompareTo(b.Time); break;
+            case "date": r = ByTaken ? TakenDate.Order(a).CompareTo(TakenDate.Order(b)) : a.Time.CompareTo(b.Time); break;
         }
         if (SortDesc) r = -r;
         return r != 0 ? r : ByName(a, b) * (SortDesc && SortKey == "name" ? -1 : 1);

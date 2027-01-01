@@ -56,6 +56,19 @@ public class TakenDateTests
         Assert.IsTrue(TakenDate.In("x [dt:yyyy]")); Assert.IsFalse(TakenDate.In("[DC] [D]")); Assert.IsFalse(RenameMask.NewVars.Any(v => v.Token == "[DT]"));
     }
 
+    [TestMethod] public void Media_without_it_is_ordered_by_the_older_of_its_dates()
+    {
+        foreach (var (e, want) in new[] { (E("a.jpg", Summer, default, Winter), Winter), (E("a.mp4", Winter, default, Summer), Winter), (E("a.jpg", Summer), Summer), (E("a.jpg", time: Summer), Summer), (E("a.jpg", Winter, Summer, Winter), Summer), (E("a.txt", Summer, default, Winter), Summer) })
+            Assert.AreEqual(want, TakenDate.Order(e), e.Name);
+        Assert.AreEqual(Summer, TakenDate.Made(E("a.jpg", Summer, default, Winter)), "the header and [DT]: as created");
+        Entry copied = E("copied.jpg", Summer, default, Winter), other = E("other.jpg", Winter.AddMonths(2), default, Summer);
+        foreach (var l in new[] { new PaneList { SortKey = "date", Pictures = true }, new PaneList { Filter = PlainFilter.Media } })
+        {
+            l.Show([other, copied], null); Assert.AreSame(copied, l.Items[0]);
+            Assert.AreEqual(CreatedDate.Month(Winter, DateTime.Today), l.Months is { } m ? m[0].Name : l.Rows.HeadingAt(0));
+        }
+    }
+
     [TestMethod] public void A_name_that_asks_for_it_reads_the_files() => In(dir =>
     {
         Picture(Path.Combine(dir, "a.jpg"), ImageFormat.Jpeg, Winter);
