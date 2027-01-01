@@ -1,7 +1,7 @@
 namespace Twin;
 
 // The F3 view (GLOSSARY: View) of one panel's item: its state and every rule about it: what the view button does, what the keys do while it is open, when the list
-// beside it is plain, how Ctrl+F2 and Ctrl+F3 enlarge it. Pure; the panel (PaneView.Full / TextEdit / Tiles / Pair) carries it out. What is shown of an item: FullView.
+// beside it is plain, how Ctrl+F2 and Ctrl+F3 enlarge it and Esc takes that back. Pure; the panel (PaneView.Full / TextEdit / Tiles / Pair) carries it out. What is shown of an item: FullView.
 // Tests: tests/ViewSessionTests.cs.
 
 // What the button right of the address bar does: pictures and videos as tiles, and back. Nothing = there is no button.
@@ -59,6 +59,10 @@ internal sealed class ViewSession
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>
         !open ? LargeStep.Open : overOther && !enlarged ? LargeStep.Enlarge : LargeStep.Close;
+
+    // Esc goes one step back: true = an enlarged view gets the size before and stays open, false = it closes. toTiles: closing it leads back to the tiles it was opened on, which
+    // are as large; that step comes first.
+    public static bool EscShrinks(bool overOther, bool enlarged, bool toTiles) => overOther && enlarged && !toTiles;
 
     public EditStep EditLarge(bool editing, bool canEdit, bool overOther, bool enlarged)
     {

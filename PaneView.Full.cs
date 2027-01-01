@@ -92,11 +92,16 @@ internal sealed partial class PaneView
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
+    // Esc, asked in the list or in the tiles beside it: a view that is enlarged goes back to the size before, else it closes.
+    private PaneView? Shrinks => (PairTiles ?? _viewer) is { } v && ViewSession.EscShrinks(v.Wide, v.IsEnlarged?.Invoke(v) == true, ToTiles) ? v : null;
+    private bool ToTiles => _viewer != null && _gallery != null && (_own != null || _fromTile);      // closing the preview leads back to the tiles
+    private void StepBack() { if (Shrinks is { } v) v.PressEnlarge(); else if (_viewer != null) CloseFull(); else EndPair(); }
+
     // Closes the preview of this panel, whatever the other one shows of it: what was opened on a tile leads back to the tiles.
     public void CloseFull()
     {
         if (_viewer == null && (_gallery == null || _own != null)) return;
-        if (_viewer != null && _gallery != null && (_own != null || _fromTile))
+        if (ToTiles)
         {
             var seen = Current;
             HideView(); BackToTiles(seen);
@@ -184,7 +189,7 @@ internal sealed partial class PaneView
         {
             case ViewKey.NewText: return NewText();
             case ViewKey.EditLarge: return EditLarge();
-            case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) CloseFull(); return true;
+            case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) StepBack(); return true;
             case ViewKey.Previous: StepFull(-1); return true;
             case ViewKey.Next: StepFull(1); return true;
             case ViewKey.PageUp: v._editor!.Page(-1); return true;
@@ -391,14 +396,19 @@ internal sealed partial class PaneView
         return true;
     }
 
+    // Esc is named at the button that does the same.
+    private bool EscShrinks => (_of ?? this).Shrinks != null;
+    private string CloseTip => EscShrinks ? "Close preview" : "Close preview (Esc)";
+    private string ShrinkTip => EscShrinks ? "Back to the size before (Esc)" : "Back to the size before";
+
     // The mouse over a panel that shows a view.
     private void HoverView(Point at)
     {
         var on = ViewButtonAt(at);
         SayTip(on switch
         {
-            ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
-            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview (Ctrl+F3)",
+            ViewButton.Close => _editor?.Typing == true ? "Close preview" : CloseTip,      // (there Esc ends the editing first)
+            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? _editor?.Typing == true ? "Back to the size before" : ShrinkTip : "Enlarge preview (Ctrl+F3)",
             ViewButton.More => "More",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Tags => _editor?.TagTip ?? "",
