@@ -35,18 +35,14 @@ internal sealed partial class PaneView
         TextRenderer.DrawText(g, _items[^1].Stem, _font, Rectangle.FromLTRB(Px(12) + _icon + Px(8), r.Y, r.Right, r.Bottom), p.Text, Gfx.Cell);
     }
 
-    // A file that is no longer shown gives the cursor to the newest one that is.
+    // A file that is no longer shown gives the cursor to the way up (without one, to the first item), not to another file.
     private void Choose(PlainFilter filter)
     {
         if (!_plain || _list.Filter == filter) return;
         CancelEdit(false); _qs = "";
         var was = Current;
         _list.Filter = filter;
-        if (Current != was)
-        {
-            int newest = PlainList.ByCreation(filter) ? _items.FindLastIndex(x => x.IsItem && !x.IsDir) : -1;
-            _cursor = Math.Max(0, newest);
-        }
+        if (Current != was) _cursor = Math.Max(0, _items.FindIndex(x => x.IsUp));
         Relayout(); EnsureVisible(); Invalidate();
     }
 }

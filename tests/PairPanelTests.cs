@@ -189,8 +189,10 @@ public class PairPanelTests
         r.Refresh2(); UiThread.Until(() => r.Items.Any(x => x.Name == "c.txt" && x.Created.Year == 2024), "read again");
         r.Focus(); Select(r, "c.txt"); r.OpenByDivider(); l.Reshared(byCommand: true); UiThread.Settle();
         Assert.AreEqual(".. empty sub c.txt <new>", Names(r), "the texts, and the offer of a new one");
-        Filter(r, 2); Assert.AreEqual(".. empty sub b.png a.png", Names(r), "by creation"); Assert.AreEqual("a.png", r.Current!.Name, "the newest");
+        Filter(r, 2); Assert.AreEqual(".. empty sub b.png a.png", Names(r), "by creation"); Assert.AreEqual("..", r.Current!.Name, "the text is not among them");
+        r.Refresh(); UiThread.Until(() => l.Tiles && !l.ShowsOther, "so the tiles are shown"); Select(r, "a.png"); r.Refresh(); UiThread.Settle();
         Filter(r, 0); Assert.AreEqual(All, Names(r)); Assert.AreEqual("a.png", r.Current!.Name, "it stays");
+        Filter(r, 1); Assert.AreEqual("..", r.Current!.Name); r.Refresh(); UiThread.Settle(); Assert.IsTrue(l.ShowsOther, "no preview");
         Filter(r, 2); Press(r, Keys.Home); r.Refresh(); UiThread.Until(() => l.Tiles && !l.ShowsOther && Names(l) == "a.png b.png", "the tiles of the folder");
         // a tile left under another filter leads back to the tiles
         l.ToggleFull(); UiThread.Settle(); Filter(r, 0); Assert.IsTrue(l.ShowsOther); Press(r, Keys.Escape); UiThread.Settle(); Assert.IsFalse(l.ShowsOther); Assert.AreEqual(".. empty sub b.png a.png", Names(r));
