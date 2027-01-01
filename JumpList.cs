@@ -3,8 +3,8 @@ using System.Text;
 
 namespace Twin;
 
-// Tells Windows the jump list of Twin's taskbar button: the task "New text file", then the favorites (JumpRow). All are tasks: a group of their own would stand above "New text file",
-// and Windows refuses it when it is set to show no recent items. On a thread of its own, the newest rows win. Windows keeps the list when Twin is closed.
+// Tells Windows the jump list of Twin's taskbar button: the favorites (JumpRow), then "New text file", at the bottom: nearest to the button. All are tasks: Windows refuses
+// a group of favorites when it is set to show no recent items. On a thread of its own, the newest rows win. Windows keeps the list when Twin is closed.
 internal sealed class JumpList
 {
     private readonly object _gate = new();
@@ -40,9 +40,9 @@ internal sealed class JumpList
             var kind = typeof(IObjectArray).GUID;
             list.BeginList(out _, ref kind, out _);
             var tasks = New();
-            tasks.AddObject(Link(JumpRow.NewText, program, PadStart.PadArg, padIcon + ",0", "Opens an empty Twinpad"));
             foreach (var r in rows)
                 try { tasks.AddObject(Link(r.Title, r.File ?? program, r.Arguments, r.Icon, r.Path)); } catch (Exception) { }      // (a path a link cannot hold)
+            tasks.AddObject(Link(JumpRow.NewText, program, PadStart.PadArg, padIcon + ",0", "Opens an empty Twinpad"));
             list.AddUserTasks((IObjectArray)tasks);
             list.CommitList();
         }

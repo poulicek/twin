@@ -35,7 +35,7 @@ public class JumpRowsTests
             // kept by Windows, also when it is set to show no recent items
             var kept = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations"));
             var text = kept.GetFiles().Where(f => f.LastWriteTime > DateTime.Now.AddMinutes(-1)).Select(f => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(f.FullName)).Replace("\0", "")).Single(t => t.Contains(title));
-            Assert.IsTrue(text.IndexOf(JumpRow.NewText) is var first and >= 0 && first < text.IndexOf(title), "a new text comes before the favorites");
+            Assert.IsTrue(text.IndexOf(JumpRow.NewText) > text.IndexOf(title), "a new text is at the bottom, nearest to the button");
         }
         finally { JumpList.Delete(id); }
     });
