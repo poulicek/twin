@@ -27,19 +27,21 @@ internal sealed partial class MainForm : ThemedForm
     private long _ctrlSince;
     private bool _hintBlocked;
 
-    // Start-up without a white flash (FirstShow): the first show is held back until both panels have their first listing.
+    // Start-up without a white flash (FirstShow): the first show is held back until both panels have their first listing, half a second at most.
     private readonly FirstShow _first;
     private bool _ready = true, _held;
     private int _firstLoads;
     protected override void SetVisibleCore(bool value)
     {
-        if (value && !_ready) { if (!IsHandleCreated) CreateHandle(); _held = true; value = false; }
+        if (value && !_ready) { if (!IsHandleCreated) CreateHandle(); _held = true; value = false; _showLimit.Start(); }
         base.SetVisibleCore(value);
     }
+    private readonly System.Windows.Forms.Timer _showLimit = new() { Interval = 500 };      // from the moment it could be shown: a slow drive does not keep the window away
     private void ShowWhenReady()
     {
         if (_ready) return;
-        _ready = true;
+        _ready = true; _showLimit.Stop();
+        foreach (var p in new[] { _l, _r }) p.ShownEarly();      // (one that has its list says nothing)
         if (_held) { _held = false; Visible = true; Activate(); }
     }
     // What is not painted yet.
@@ -127,7 +129,7 @@ internal sealed partial class MainForm : ThemedForm
         var shot = StartDiagnostics(args, out args);
         ShellNew.Prefetch();
         _ready = shot != null;
-        if (!_ready) { var ft = new System.Windows.Forms.Timer { Interval = 2500 }; ft.Tick += (_, _) => { ft.Stop(); ShowWhenReady(); }; ft.Start(); }      // safety: never stay hidden
+        _showLimit.Tick += (_, _) => ShowWhenReady();
 
         Theme.Mode = _s.Theme;
         TextEditor.CheckSpelling = _s.CheckSpelling;

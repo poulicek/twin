@@ -4,8 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// "Something is on its way" indicator of a panel: a thin bar sliding along the status line, the text in the status line and, while an
-// online folder has nothing to show yet, a note in the list. Used for everything that waits for OneDrive (listing, download, upload,
+// "Something is on its way" indicator of a panel: a thin bar sliding along the status line, the text in the status line and, while a
+// place has nothing to show yet, a note in the list. Used for everything that waits for OneDrive (listing, download, upload,
 // delete, rename, ...). Calls come from the UI thread; several operations can overlap (the last text wins, the bar runs until all end).
 internal sealed partial class PaneView
 {
@@ -100,10 +100,24 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // An online folder that has not arrived yet: say so in the empty list.
+    // The window is shown before the first place of this panel has been read (a slow drive): it says so, an empty panel would look like an empty folder.
+    private bool _shownEarly;
+    private bool LateStart => _shownEarly && !_nav.Started;
+    public void ShownEarly()
+    {
+        if (_nav.Started || !_nav.Going) return;
+        _shownEarly = true; _loc = PaneLocation.Of(_nav.Path);      // (the address row names it already)
+        _loadBusy ??= Busy(LoadingNote(_nav.Path, true)!);
+    }
+
+    // What is said while a place is read; null = nothing, a folder of this PC is there at once.
+    internal static string? LoadingNote(string path, bool lateStart) =>
+        OnlinePath.Is(path) ? "Loading from " + OnlinePath.TitleOf(path) + "…" : lateStart ? "Loading " + PaneLocation.TitleOf(path) + "…" : null;
+
+    // A place that has not arrived yet: say so in the empty list.
     private void DrawBusyNote(Graphics g, Palette p)
     {
-        if (_busy == 0 || _busyText.Length == 0 || !InOnline || _items.Count > 1) return;
+        if (_busy == 0 || _busyText.Length == 0 || !InOnline && !LateStart || _items.Count > 1) return;
         TextRenderer.DrawText(g, _busyText, _font, new Rectangle(0, RowsTop + _rowH * 2, Width, _rowH), p.Dim,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
