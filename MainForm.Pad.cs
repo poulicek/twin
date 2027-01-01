@@ -12,7 +12,7 @@ internal sealed partial class MainForm
 
     private void PopIn(string path)
     {
-        if (OnlinePath.Is(path) && !OnlineServices.Of(path).Ready(path)) { _active.ShowMessage("Not signed in"); return; }
+        if (OnlinePath.Is(path) && !OnlineServices.Of(path).Ready(path)) { _active.ShowMessage(OnlineServices.NotReady(path)); return; }
         _active.PopIn(path);
         _active.Focus();
     }

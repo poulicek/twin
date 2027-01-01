@@ -5,12 +5,16 @@ A dual-pane file manager: each panel shows one place and works on the items in i
 ## Language
 
 **Place**:
-What a panel can show: This PC, the favorites, a folder, an archive (ZIP; 7z and RAR read-only) or a folder of an online service.
+What a panel can show: This PC, the favorites, a folder, an archive (ZIP; 7z and RAR read-only), a folder of an online service or of a device.
 _Avoid_: location, directory, source
 
 **Online service**:
 An account-backed drive reached over the network without syncing: OneDrive (`onedrive:\`) or Google Drive (`gdrive:\`). It owns its paths, sign-in, names and what delete means (recycle bin or trash). Twin sees one only through `IOnlineService`; each service is an adapter, and `OnlineServices` finds the service and the account of a path.
 _Avoid_: cloud, provider, backend; asking "is it Google?" outside an adapter
+
+**Device**:
+A camera, phone or player connected without a drive letter, whose files Windows reaches by asking it. A place that is only read. (A card or stick with a letter is a drive.)
+_Avoid_: portable device, MTP drive
 
 **Saved place**:
 A place the user keeps for quick access: the home folder, a hot path (a number key) or a favorite. It stays saved when it cannot be reached; a favorite whose folder or file was deleted does not.
@@ -24,7 +28,7 @@ _Avoid_: find, query, filter (a filter only hides items of the open folder)
 Which files of a folder and its subfolders a transfer is about, written like the text of a search. (The filter of a panel, Ctrl+F12, only hides items.)
 
 **Import**:
-A copy of the photos and videos of a card to a folder that is remembered, offered when the card is inserted.
+A copy of the photos and videos of a card or device to a folder that is remembered, offered when it is connected.
 _Avoid_: sync
 
 **Skip existing**:

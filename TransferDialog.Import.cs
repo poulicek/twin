@@ -9,7 +9,7 @@ internal sealed partial class TransferDialog
     private readonly ToChoice? _to;
     internal readonly FieldBox _dest = new();
     private readonly RoundButton _browse = new() { Text = "Browse…" };
-    internal readonly RoundButton _offer = new() { Text = "Offer this when a card is inserted", Box = true };
+    internal readonly RoundButton _offer = new() { Text = "Offer this when a card or device is connected", Box = true };
     private bool _toKnown;
     private string? _toWhy;      // (when known) why it cannot go there
     private List<string> _toRows = new();

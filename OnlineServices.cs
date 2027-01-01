@@ -5,7 +5,7 @@ namespace Twin;
 internal readonly record struct OnlineAccountKey(string Scheme, string? Who)
 {
     public bool Google => Scheme == OnlinePath.GoogleScheme;
-    public string Root => Google ? OnlinePath.GoogleAccountRoot(Who) : OnlinePath.AccountRoot(Who);
+    public string Root => Scheme == OnlinePath.DeviceScheme ? OnlinePath.DeviceRoot + Who : Google ? OnlinePath.GoogleAccountRoot(Who) : OnlinePath.AccountRoot(Who);
 
     public bool Equals(OnlineAccountKey other) => Scheme == other.Scheme && string.Equals(Who, other.Who, StringComparison.OrdinalIgnoreCase);
     public override int GetHashCode() => HashCode.Combine(Scheme, Who?.ToLowerInvariant());
@@ -15,15 +15,18 @@ internal readonly record struct OnlineAccountKey(string Scheme, string? Who)
 internal static class OnlineServices
 {
     public static readonly IOnlineService[] All = { new OneDriveService(), new GoogleDriveService() };      // (the order of the menus)
+    private static readonly IOnlineService Device = new DeviceService(Devices.Shared);      // (has no account, so the menus leave it out)
 
     // null = not an online path
-    public static IOnlineService? For(string path) => All.FirstOrDefault(s => path.StartsWith(s.Scheme, StringComparison.OrdinalIgnoreCase));
+    public static IOnlineService? For(string path) => OnlinePath.IsDevice(path) ? Device : All.FirstOrDefault(s => path.StartsWith(s.Scheme, StringComparison.OrdinalIgnoreCase));
 
     // for a path that is known to be an online one
     public static IOnlineService Of(string path) => For(path) ?? throw new InvalidOperationException("Not an online path: " + path);
 
     // the service of a path, only with an account that is signed in: what asks this never opens a sign-in page
-    public static IOnlineService Require(string path) => Of(path) is var s && s.Ready(path) ? s : throw new OnlineException("Not signed in");
+    public static IOnlineService Require(string path) => Of(path) is var s && s.Ready(path) ? s : throw new OnlineException(NotReady(path));
+
+    public static string NotReady(string path) => OnlinePath.DeviceOf(path) is { } name ? name + " is not connected" : "Not signed in";
 
     // the service a typed sharing link belongs to; null = none
     public static IOnlineService? ForLink(string text) => All.FirstOrDefault(s => s.OwnsLink(text));

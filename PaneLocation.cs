@@ -14,7 +14,7 @@ internal sealed class PaneLocation
 
     public string Path { get; }
     public LocationKind Kind { get; }
-    public bool TakesNewText => Kind is LocationKind.Folder or LocationKind.Online;      // Notes offers one here
+    public bool TakesNewText => !ReadOnly && Kind is LocationKind.Folder or LocationKind.Online;      // Notes offers one here
     public ArchiveAddress? Archive { get; }      // the archive file and the folder inside it ('/' separators)
 
     private PaneLocation(string path, LocationKind kind, ArchiveAddress? archive) { Path = path; Kind = kind; Archive = archive; }
@@ -32,15 +32,19 @@ internal sealed class PaneLocation
     // Its rows are no files of this PC that the shell or Git could work on (the favorites point elsewhere).
     public bool NoShellItems => Kind is LocationKind.Online or LocationKind.Favorites;
 
-    // Inside a 7z or RAR archive.
-    public bool ReadOnly => Archive?.ReadOnly == true;
+    public bool IsDevice => OnlinePath.IsDevice(Path);      // a camera or phone (Devices)
+
+    // Inside a 7z or RAR archive, or on a device: nothing is changed there. Why = what is said.
+    public bool ReadOnly => IsDevice || Archive?.ReadOnly == true;
+    public string ReadOnlyWhy => IsDevice ? Devices.ReadOnlyText : ArchiveFormats.ReadOnlyText;
 
     // Two paths naming the same folder (a trailing '\' and the case do not matter).
     public static bool Same(string a, string b) => string.Equals(a.TrimEnd('\\'), b.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     // The folder above: "" = This PC, null = nothing above (This PC itself, the roots of OneDrive).
     public static string? ParentOf(string path) =>
-        path.Length == 0 || FavoritesFolder.Is(path) || OnlinePath.IsRoot(path) ? null
+        OnlinePath.IsDevice(path) && OnlinePath.IsRoot(path) ? ""
+        : path.Length == 0 || FavoritesFolder.Is(path) || OnlinePath.IsRoot(path) ? null
         : OnlinePath.Is(path) ? OnlinePath.Parent(path)
         : System.IO.Path.GetDirectoryName(path.TrimEnd('\\')) ?? "";
 
@@ -139,6 +143,8 @@ internal sealed class PaneLocation
             catch { e.Stem = d.Name; }
             list.Add(e);
         }
+        foreach (var root in Promptly.Ask([Devices.Shared], d => d.Roots(), late: new(), failed: new(), wait: 3000)[0])
+            list.Add(new Entry { IsDir = true, IsDrive = true, Name = root, Stem = OnlinePath.Leaf(root), Ext = "" });
         return list;
     }
 

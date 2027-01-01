@@ -72,7 +72,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.Move), "Move (the same)"),
                 ("", "On “..”: the files a filter finds, e.g. media"),
                 ("F4", "There: hides and shows the list of suggestions"),
-                (Commands.Key(Cmd.Import), "Import photos and videos from a card"),
+                (Commands.Key(Cmd.Import), "Import photos and videos: card, camera, phone"),
                 (Commands.AllKeys(Cmd.Delete), "Recycle"),
                 (Commands.Key(Cmd.DeleteForever), "Delete permanently"),
                 ($"{Commands.Key(Cmd.ClipCopy)} · {Commands.Letter(Cmd.Cut)} · {Commands.Letter(Cmd.Paste)}", "Clipboard (paste in place makes a copy)"),
