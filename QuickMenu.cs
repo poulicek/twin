@@ -11,7 +11,7 @@ internal enum QuickAct
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
     KeepOnDevice, FreeUpSpace, Rename, Delete, MarkCopies, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
     // the place itself
-    OpenFolderInBrowser, New, Refresh, TerminalHere, PropertiesHere, SignOut,
+    OpenFolderInBrowser, New, Refresh, ExplorerHere, TerminalHere, PropertiesHere, SignOut,
     Git, MoreOptions,
 }
 
@@ -24,8 +24,8 @@ internal enum MenuKind { None, Drive, Quick, Shell }
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
-// Device = that drive is a camera or phone. CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there. Preview = what the row of the preview says (null = there is nothing to show).
-internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false, string? Preview = null, bool Device = false);
+// Device = that drive is a camera or phone. CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there. Up = it is for ".." of a folder on the disk: the items are then that folder itself (PaneLocation.Itself; none = a drive). Preview = what the row of the preview says (null = there is nothing to show).
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false, string? Preview = null, bool Device = false, bool Up = false);
 
 // Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
 // left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
@@ -141,7 +141,28 @@ internal static class QuickMenu
         }
 
         void Git() { Line(); foreach (var g in c.Git) rows.Add(new(QuickAct.Git, g.Text, g.Enabled, g)); }
-        if (targets.Count > 0)
+        void Cloud() { if (c.InCloud) { Line(); Row(QuickAct.KeepOnDevice, "Always keep on this device"); Row(QuickAct.FreeUpSpace, "Free up space"); } }
+        if (c.Up)      // the folder that is shown, as a folder in a list; not cut, renamed or deleted from within, nor packed (the ZIP would be made out of sight, beside it). No keys on what they do only for an item
+        {
+            Add(QuickAct.ExplorerHere, "Open in File Explorer", Cmd.OpenInExplorer);
+            Add(QuickAct.TerminalHere, "Open in Terminal", Cmd.Terminal);
+            Line();
+            if (single) Row(QuickAct.Copy, "Copy");
+            Add(QuickAct.Paste, "Paste", Cmd.Paste);
+            if (single)
+            {
+                Row(QuickAct.CopyPath, "Copy as path");
+                Row(QuickAct.Share, "Share");
+            }
+            Git();
+            if (single) Cloud();
+            Line();
+            Add(QuickAct.New, "New", Cmd.New);
+            Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
+            Line();
+            Add(QuickAct.PropertiesHere, "Properties", Cmd.Properties);
+        }
+        else if (targets.Count > 0)
         {
             var first = targets[0];
             if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single);
@@ -165,12 +186,7 @@ internal static class QuickMenu
                 Add(QuickAct.ExtractToFolder, "Extract to folder", Cmd.Extract);
             }
             Git();
-            if (c.InCloud)
-            {
-                Line();
-                Row(QuickAct.KeepOnDevice, "Always keep on this device");
-                Row(QuickAct.FreeUpSpace, "Free up space");
-            }
+            Cloud();
             Line();
             Add(QuickAct.Rename, "Rename", Cmd.Rename);      // several marked items: one mask for all
             Add(QuickAct.Delete, "Delete", Cmd.Delete);

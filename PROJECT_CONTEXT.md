@@ -80,7 +80,7 @@ What is true now and why, beyond the code layout ([ARCHITECTURE.md](ARCHITECTURE
 
 ### Shell
 
-- Right-click = Twin's short menu (`ShowQuick`), Shift+right-click / Shift+F10 = the Explorer menu (`ShellMenu.cs`; the owner forwards the menu messages from `WndProc`).
+- Right-click = Twin's short menu (`ShowQuick`), Shift+right-click / Shift+F10 = the Explorer menu (`ShellMenu.cs`; the owner forwards the menu messages from `WndProc`). On ".." of a folder on the disk the short menu is for the folder that is shown (`PaneLocation.Itself`), with the rows of a folder except Cut, Compress, Rename and Delete (a ZIP would be made out of sight, beside the folder). Copy, Copy as path and Share show no key there: the keys need an item. A drive has no such rows; online, in an archive and in search results ".." has the menu of the empty space.
 - **Share**: items in a synced OneDrive folder use OneDrive's own menu command, others the WinRT share sheet. `IDataTransferManagerInterop` derives from IUnknown and is called through raw vtable slots.
 - **Edit** runs the shell verb "edit", else a normal open, or "Open with" for programs and scripts (`Native.Runs`).
 - **7z and RAR are read-only** (`ArchiveFormats.ReadOnly`): `Commands` refuses delete, paste and move there, `DropRules` takes no drop, `ZipOps` refuses to write. Password-protected ones cannot be read (libarchive). Not handled: split archives (`.part1.rar`). Dragging many files out of a solid archive is slow: each is fetched on its own.
