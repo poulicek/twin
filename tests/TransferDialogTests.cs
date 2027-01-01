@@ -78,6 +78,23 @@ public class TransferDialogTests
         UiThread.Until(() => d._result != null, "closes by itself"); Assert.AreEqual(Path.Combine(_dir, "to"), d._result!.Root);
     });
 
+    [TestMethod] public void The_list_goes_away_by_a_click_beside_it_and_comes_back_in_the_field() => UiThread.Run(() =>
+    {
+        void Click(Control c, int msg = 0x201) { SendMessage(c.Handle, msg, 1, 0x20002); SendMessage(c.Handle, 0x202, 0, 0x20002); UiThread.Settle(); }
+        void Press(Control c, Keys k) { var m = new Message { HWnd = c.Handle, Msg = 0x100, WParam = (nint)k }; if (!c.PreProcessMessage(ref m)) SendMessage(c.Handle, 0x100, (nint)k, 1); UiThread.Settle(); }
+        using var d = Open(); d.Show(); d.Activate(); UiThread.Settle();
+        Assert.IsTrue(d._filter.Input.Focused); Assert.IsTrue(d.Listed, "offered at once");
+        Click(d); Assert.IsFalse(d.Listed, "beside it"); Assert.IsTrue(d._filter.Input.Focused, "the field keeps the keyboard");
+        Click(d._filter.Input); Assert.IsTrue(d.Listed, "a click in the field");
+        Click(d); Press(d._filter.Input, Keys.Down); Assert.IsTrue(d.Listed, "Down");
+        Press(d._filter.Input, Keys.F4); Assert.IsFalse(d.Listed); Press(d._filter.Input, Keys.F4); Assert.IsTrue(d.Listed);
+        Click(d); d._box.Input.Focus(); UiThread.Settle(); Assert.IsTrue(d.Listed, "another field has its own");
+        Click(d); d._box.Text = "a"; UiThread.Settle(); Assert.IsFalse(d.Listed, "typing leaves it away");
+        d._box.Text = "["; d._box.Input.SelectionStart = 1; Press(d._box.Input, Keys.Right); SendMessage(d._box.Input.Handle, 0x101, (nint)Keys.Right, 1); UiThread.Settle(); Assert.IsTrue(d.Listed, "the variables");
+        d._skip.Focus(); UiThread.Settle(); Assert.IsFalse(d.Listed, "on a button");
+    });
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint SendMessage(nint h, int msg, nint w, nint l);
+
     [TestMethod] public void No_files_nothing_to_do() => UiThread.Run(() =>
     {
         using var d = Open(); d.Show(); UiThread.Settle();

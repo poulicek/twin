@@ -71,6 +71,7 @@ internal sealed class HelpDialog : ThemedForm
                 (Commands.Key(Cmd.Copy), "Copy to a folder and name below the other panel"),
                 (Commands.Key(Cmd.Move), "Move (the same)"),
                 ("", "On “..”: the files a filter finds, e.g. media"),
+                ("F4", "There: hides and shows the list of suggestions"),
                 (Commands.Key(Cmd.Import), "Import photos and videos from a card"),
                 (Commands.AllKeys(Cmd.Delete), "Recycle"),
                 (Commands.Key(Cmd.DeleteForever), "Delete permanently"),

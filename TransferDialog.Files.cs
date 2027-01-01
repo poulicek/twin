@@ -24,7 +24,7 @@ internal sealed partial class TransferDialog
         _from.Text = $"{Text} files from {_files!.SourceShown} and its subfolders:";
         _filter.Input.TextChanged += (_, _) => FilterChanged();
         _filter.Input.GotFocus += (_, _) => Draw(); _filter.Input.LostFocus += (_, _) => Draw();
-        _box.Input.GotFocus += (_, _) => Draw();
+        _box.Input.GotFocus += (_, _) => Draw(); _box.Input.LostFocus += (_, _) => Draw();
         _soon.Tick += (_, _) => { _soon.Stop(); Look(); };
         Recount();
     }

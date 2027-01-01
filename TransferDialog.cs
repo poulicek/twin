@@ -44,7 +44,7 @@ internal sealed partial class TransferDialog : ThemedForm
         _label.Text = _s.View.Label; _zip.On = _s.AsZip; _zip.Enabled = zipOnly == null;      // (a plain copy cannot go there: the box is checked and stays so)
          _rootShown = rootShown.TrimEnd('\\') + "\\";
         _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zip.Click += (_, _) => SetZip(!_s.AsZip);
-        _skip.Click += (_, _) => { _s.Skip = !_s.Skip; Recount(); Choices(); _box.Input.Focus(); Draw(); };
+        _skip.Click += (_, _) => { _s.Skip = !_s.Skip; Recount(); Choices(); if (_files == null) _box.Input.Focus(); Draw(); };
         if (_files != null) { _zip.Visible = false; Controls.AddRange(new Control[] { _from, _filter }); StartFiles(); }
         if (_to != null) StartTo();
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _skip, _ok, _cancel });
@@ -59,6 +59,7 @@ internal sealed partial class TransferDialog : ThemedForm
         _pop.Forget += i => { if (InFilter) { ForgetFilter(i); return; } if (InTo) { ForgetTo(i); return; } _s.Forget(i); Passed(); Show(); _box.Input.Focus(); };
         FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept()) { e.Cancel = true; DialogResult = DialogResult.None; } };
         FormClosed += (_, _) => { _pop.Hide(); };
+        StartList();
         ApplyLayout();
     }
 
@@ -152,9 +153,34 @@ internal sealed partial class TransferDialog : ThemedForm
     // The remembered names the user forgot go on to the settings.
     private void Passed() { foreach (var (text, folder) in _s.TakeForgotten()) _forgotten?.Invoke(text, folder); }
 
+    // The list can be in the way: a click anywhere beside it puts it away for the field it belongs to, a click in that field or Down brings it back (F4 and Alt+Down / Up do both).
+    private FieldBox? _shut;
+    private FieldBox Field => InFilter ? _filter : InTo ? _dest : _box;
+    internal bool Listed => _pop.Visible;
+    internal void PutAway() { _shut = Field; Draw(); }
+    private void Bring(FieldBox field) { if (_shut == field) _shut = null; Draw(); }
+
+    private void StartList()
+    {
+        foreach (var c in new Control[] { this, _label, _root, _from }) c.MouseDown += (_, _) => PutAway();
+        foreach (var f in new[] { _filter, _dest, _box }) { f.MouseDown += (_, _) => { f.Input.Focus(); Bring(f); }; f.Input.MouseDown += (_, _) => Bring(f); f.Input.GotFocus += (_, _) => { if (_shut != f) _shut = null; }; }
+    }
+
+    protected override void WndProc(ref Message m) { if (m.Msg == 0xA1 /* WM_NCLBUTTONDOWN */) PutAway(); base.WndProc(ref m); }
+
+    private bool ListKey(Keys keys)
+    {
+        if (!_filter.Input.Focused && !_dest.Input.Focused && !_box.Input.Focused) return false;
+        bool toggle = keys is Keys.F4 or (Keys.Alt | Keys.Down) or (Keys.Alt | Keys.Up);
+        if (_shut == Field && (toggle || keys is Keys.Down or Keys.Up)) { Bring(Field); return true; }
+        if (toggle && Listed) PutAway();
+        return toggle;
+    }
+
     private void Draw()
     {
         if (!IsHandleCreated || _pop.IsDisposed) return;
+        if (_shut == Field && (Field != _box || _s.View.Vars.Count == 0)) { _pop.Hide(); return; }      // (an open "[" asks for its list)
         if (InFilter) { DrawFilter(); return; }
         if (InTo) { DrawTo(); return; }
         var v = _s.View;
@@ -174,6 +200,7 @@ internal sealed partial class TransferDialog : ThemedForm
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (ListKey(keyData)) return true;
         if (InFilter && FilterKey(keyData & Keys.KeyCode, (keyData & Keys.Shift) != 0)) return true;
         if (InTo && ToKey(keyData & Keys.KeyCode, (keyData & Keys.Shift) != 0)) return true;
         if (_box.Input.Focused)
@@ -199,7 +226,7 @@ internal sealed partial class TransferDialog : ThemedForm
     {
         if (!FilesReady()) return false;
         var o = _s.Commit();
-        if (o.Result == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
+        if (o.Result == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); Bring(_box); return false; }      // (the list says what is wrong)
         _result = new(o.Result, _s.Skip, _found, _rootPath, _s.Text);
         if (_files != null && SearchSuggestions.Worth(TransferFilter.Query(_filter.Text))) _files.Remember(_filter.Text.Trim());
         foreach (var (pattern, folder) in o.Remember) _used?.Invoke(pattern, folder);
