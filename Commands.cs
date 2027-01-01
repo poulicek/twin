@@ -48,7 +48,7 @@ internal static class Commands
         new(Cmd.Share, new[] { Keys.F4 }, On.Items, Not.Zip | Not.Online | Not.Drives | Not.Favorites),
         new(Cmd.Copy, new[] { Keys.F5 }, On.Items, Not.Drives | Not.Favorites),
         new(Cmd.Move, new[] { Keys.F6 }, On.Items, Not.Drives | Not.Favorites, TwoPanels: true),
-        new(Cmd.New, new[] { Keys.F7 }, Not: Not.Zip | Not.Results | Not.NoFolder | Not.Favorites),
+        new(Cmd.New, new[] { Keys.F7, C | S | Keys.N }, Not: Not.Zip | Not.Results | Not.NoFolder | Not.Favorites),
         new(Cmd.NewFile, new[] { S | Keys.F4 }, Not: Not.Zip | Not.Online | Not.Results | Not.NoFolder | Not.Favorites),
         new(Cmd.Delete, new[] { Keys.Delete, Keys.F8 }, On.Items, Not.Drives),
         new(Cmd.DeleteForever, new[] { S | Keys.Delete, S | Keys.F8 }, On.Items, Not.Drives),

@@ -14,6 +14,28 @@ internal sealed partial class PaneView
         return (items, -1);
     }
 
+    // Enter and "Open": the marked files together when the cursor is on one of them (Opening), else the item.
+    public void OpenAim(Entry? e)
+    {
+        var files = Opening.Several(e, _list.Marked.ToList(), !InOnline && !InZip && !InFavorites);
+        if (files.Count == 0) { Open(e); return; }
+        if (files.Count > Opening.AskAbove && !DarkDialog.Confirm(FindForm()!, "Open files", $"Open all {files.Count} marked files?", "Open")) return;
+        foreach (var path in files.Select(PathOf).ToList())
+            try { Native.Open(path, System.IO.Path.GetDirectoryName(path)); }
+            catch (Exception ex) { ShowMessage(ex); }
+    }
+
+    // A shortcut to a folder is gone to here; Windows would open it in File Explorer. A target that does not answer is left to Windows.
+    private bool FollowedToFolder(Entry e, string path)
+    {
+        if (!e.Ext.Equals("lnk", StringComparison.OrdinalIgnoreCase)) return false;
+        var target = Promptly.Ask(new[] { path }, p => Native.ShortcutTarget(p) is var t && Directory.Exists(t) ? t : "", late: "", failed: "", wait: 1500)[0];
+        if (target.Length == 0) return false;
+        if (_viewer != null) LeaveView();
+        Navigate(target, "..");
+        return true;
+    }
+
     public void Open(Entry? e)
     {
         if (e == null) return;
@@ -27,6 +49,7 @@ internal sealed partial class PaneView
         if (InOnline) { OpenOnlineFile(e, full); return; }
         if (!InZip && Commands.IsArchive(e)) { Navigate(full, ".."); return; }
         if (ZipInfo is { } zi) { ExtractToOpen(e, full, zi); return; }
+        if (FollowedToFolder(e, full)) return;
         try { Native.Open(full, _path); }
         catch (Exception ex) { ShowMessage(ex); }
     }
@@ -38,7 +61,7 @@ internal sealed partial class PaneView
         if (OnlinePath.Is(path)) OpenOnlineFile(e, path);
         else if (ZipPath.Split(path) is { Inner.Length: > 0 } z) FetchToOpen(e, path, "Extracting", z.Zip, progress => ZipOps.CopyToOpen(z.Zip, z.Inner, progress));
         else if (Commands.IsArchive(e)) { if (_viewer != null) LeaveView(); Navigate(path, ".."); }
-        else try { Native.Open(path, System.IO.Path.GetDirectoryName(path)!); }
+        else if (!FollowedToFolder(e, path)) try { Native.Open(path, System.IO.Path.GetDirectoryName(path)!); }
             catch (Exception ex) { ShowMessage(ex); }
     }
 

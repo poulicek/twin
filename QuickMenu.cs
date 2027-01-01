@@ -165,7 +165,7 @@ internal static class QuickMenu
         else if (targets.Count > 0)
         {
             var first = targets[0];
-            if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single);
+            if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single || Opening.Several(at.Cursor, targets, at.At.Kind == LocationKind.Folder).Count > 0);
             Preview();
             if (single)
             {
