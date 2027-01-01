@@ -22,10 +22,10 @@ internal sealed partial class PaneView
     private readonly object _fullOwner = new();      // what this view asks Thumbnails for (dropped when it has moved on)
 
     private FullKind KindOf(Entry? e) => e == null ? FullKind.Empty : FullView.KindOf(e, _loc);
-    // F3: opens on every item (one with nothing to show gets the button that opens it), again closes. False = the list is empty.
+    // F3: opens on every item (one with nothing to show gets the button that opens it), again goes a step back (StepBack). False = the list is empty.
     public bool ToggleFull()
     {
-        if (_viewer != null) { CloseFull(); return true; }
+        if (_viewer != null) { StepBack(); return true; }
         if (_gallery is { } tiles) { if (_own == null) EndPair(); else tiles.ViewTile(); return true; }
         if (Current == null) return false;
         if (_lister != null) { ViewTile(); return true; }
@@ -65,7 +65,7 @@ internal sealed partial class PaneView
         if (CanPair) BeginPair(); else OpenView();
     }
 
-    // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
+    // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else a step back (StepBack).
     public void ToggleLarge()
     {
         if (PairTiles is { } t)
@@ -76,7 +76,7 @@ internal sealed partial class PaneView
         if (CanPair) { PressEnlarge(); return; }
         switch (ViewSession.Large(_viewer != null, _viewer is { ShowsOther: true }, _viewer is { } open && open.IsEnlarged?.Invoke(open) != false))
         {
-            case LargeStep.Close: CloseFull(); return;
+            case LargeStep.Close: StepBack(); return;
             case LargeStep.Open: OpenByDivider(); break;
         }
         Enlarge();
@@ -92,7 +92,7 @@ internal sealed partial class PaneView
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
-    // Esc, asked in the list or in the tiles beside it: a view that is enlarged goes back to the size before, else it closes.
+    // Every way of closing (Esc, F3, Ctrl+F3), asked in the list or in the tiles beside it: a view that is enlarged goes back to the size before, else it closes. It has no × meanwhile.
     private PaneView? Shrinks => (PairTiles ?? _viewer) is { } v && ViewSession.EscShrinks(v.Wide, v.IsEnlarged?.Invoke(v) == true, ToTiles) ? v : null;
     private bool ToTiles => _viewer != null && _gallery != null && (_own != null || _fromTile);      // closing the preview leads back to the tiles
     private void StepBack() { if (Shrinks is { } v) v.PressEnlarge(); else if (_viewer != null) CloseFull(); else EndPair(); }
@@ -306,12 +306,12 @@ internal sealed partial class PaneView
 
     private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";
 
-    // From the right: the ×, enlarge, over a text the menu with the rest of what can be done with it and, where it can be edited, edit.
+    // From the right: the × (not over an enlarged preview), enlarge, over a text the menu with the rest of what can be done with it and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
-        _rClose = Next(true);
+        _rClose = Next(_of?.Shrinks != this);
         _rEnlarge = Next(Wide);
         _rMore = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
@@ -322,11 +322,11 @@ internal sealed partial class PaneView
     }
     private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rMore, _rEdit, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
-    // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons; the × always closes the view.
+    // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
     {
         PlaceViewButtons(text);
-        int top = _rClose.Top, left = Px(16), right = ViewButtonsLeft - Px(6);
+        int top = (_barH - _btn) / 2, left = Px(16), right = ViewButtonsLeft - Px(6);
         if (right > left && _title is not { Visible: true }) TextRenderer.DrawText(g, text ? TextTitle.Of(name) : name, text ? _bold : _font, Rectangle.FromLTRB(left, top, right, top + _btn), p.Text, Gfx.Cell);
         Gfx.Line(g, p.Stroke, Px(8), _barH - 1, Width - Px(8), _barH - 1);
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)

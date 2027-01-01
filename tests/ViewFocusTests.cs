@@ -288,18 +288,19 @@ public class ViewFocusTests
         Assert.IsFalse(box.Visible); Assert.IsTrue(l.OffersSearch);
     });
 
-    [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_closes_it_from_the_list_or_the_view() => WithPanels((l, r, _) =>
+    [TestMethod] public void Ctrl_F3_opens_the_view_enlarged_and_takes_the_size_back_from_the_list_or_the_view() => WithPanels((l, r, _) =>
     {
         const Keys Large = Keys.Control | Keys.F3;
         var split = new SplitRatio(0.4); bool Big() => split.Enlarged(false);
         r.IsEnlarged = _ => Big(); r.EnlargeToggled += _ => split.Toggle(false); l.ViewClosed += split.ViewClosed;
         Press(Large); Until(() => r.ContainsFocus, "the view has the keys");
         Assert.IsTrue(Big());
-        Press(Large); Assert.IsFalse(r.ShowsOther, "closed from the view"); Assert.AreEqual(0.4, split.Now);
+        Press(Large); Assert.IsTrue(r.ShowsOther, "the size first, from the view"); Assert.AreEqual(0.4, split.Now);
+        l.SwitchView(); Settle(); Assert.IsTrue(l.ToggleFull()); Assert.IsFalse(r.ShowsOther);
         l.ToggleFull(); Until(() => r.ContainsFocus, "F3");
         l.SwitchView(); Settle();
         Press(Large); Assert.IsTrue(Big(), "an open view is enlarged"); Assert.IsTrue(r.ShowsOther);
-        Press(Large); Assert.IsFalse(r.ShowsOther, "closed from the list");
+        Press(Large); Assert.IsFalse(Big()); Assert.IsTrue(r.ShowsOther, "the size first, from the list");
     });
 
     // F3 opens on every item; with nothing to show there the view stays with the list's cursor on that item.

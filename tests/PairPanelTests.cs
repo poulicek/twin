@@ -115,10 +115,11 @@ public class PairPanelTests
             r.ToggleFull(); UiThread.Settle(); Assert.IsTrue(l.ShowsOther); Assert.IsFalse(r.Simplified);
             Click(l, "_rEnlarge"); Assert.IsTrue(split.Enlarged(true)); Assert.AreEqual(Pics, Names(r)); Assert.IsFalse(r.Tiles);
             Click(l, "_rEnlarge"); Assert.IsFalse(split.Enlarged(true)); Assert.IsTrue(l.ShowsOther, "the view stays"); Assert.AreEqual(tiles, r.Tiles);
-            // Esc shrinks it, the next one closes it; the × closes it at once
+            // Esc and F3 shrink it, the next one closes it; enlarged it has no ×
             Click(l, "_rEnlarge"); Press(r, Keys.Escape); Assert.IsFalse(split.Enlarged(true)); Assert.IsTrue(l.ShowsOther, "Esc only shrinks"); Assert.AreEqual(tiles, r.Tiles);
             Press(r, Keys.Escape); Assert.IsFalse(l.ShowsOther, "then it closes");
-            r.ToggleFull(); UiThread.Settle(); Click(l, "_rEnlarge"); Click(l, "_rClose"); Assert.IsFalse(l.ShowsOther); Assert.IsFalse(split.Enlarged(true));
+            r.ToggleFull(); UiThread.Settle(); Click(l, "_rEnlarge"); l.Refresh(); Assert.IsTrue(((Rectangle)typeof(PaneView).GetField("_rClose", Inside)!.GetValue(l)!).IsEmpty, "no ×");
+            r.ToggleFull(); UiThread.Settle(); Assert.IsFalse(split.Enlarged(true)); Assert.IsTrue(l.ShowsOther, "F3 only shrinks"); Click(l, "_rClose"); Assert.IsFalse(l.ShowsOther);
             // a double click on the divider: enlarged, and back with the view open
             r.ToggleFull(); UiThread.Settle(); Divider(); Assert.IsTrue(split.Enlarged(true)); Assert.AreEqual(Pics, Names(r));
             Divider(); Assert.AreEqual(0.5, split.Now); Assert.IsTrue(l.ShowsOther, "the view stays"); Assert.AreEqual(tiles, r.Tiles); r.ToggleFull(); UiThread.Settle();
