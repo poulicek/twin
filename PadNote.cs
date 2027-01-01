@@ -4,8 +4,8 @@ namespace Twin;
 // Pure. Tests: tests/PadNoteTests.cs.
 internal static class PadNote
 {
-    public const int Zoom = 85, LeastZoom = 60;      // of the text, in percent
-    public const int Head = 32, Side = 320;          // at 96 DPI: the height of its header; how wide and high it is at first
+    public const int Zoom = 100, LeastZoom = 60;      // of the text, in percent
+    public const int Head = 32, Side = 312;          // at 96 DPI: the height of its header; how wide and high it is at first
     public static readonly Size Least = new(200, 120);
 
     // Neutral, as the windows of Windows 11: only the band along its upper edge has the yellow of a sticky note. The strip: under its name and buttons; the edge: the thin line Windows draws around it.

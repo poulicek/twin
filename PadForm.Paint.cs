@@ -1,11 +1,11 @@
 namespace Twin;
 
-// PadForm: what is around the text: the name and the buttons above it, the state of the file (StateLine), the outline levels (LevelBar) and the zoom (ZoomBar) below it. The buttons are one list, made anew
+// PadForm: what is around the text: the name, the day and the menu button above it, the state of the file (StateLine), the outline levels (LevelBar) and the zoom (ZoomBar) below it. The buttons are one list, made anew
 // whenever something changes (Refit), so that drawing, mouse and tooltips ask the same one.
 internal sealed partial class PadForm
 {
-    // Do: with its place in the list and the point below it, for what opens there. Text: words instead of an icon. On: switched on. Not Enabled: seen, but no button.
-    private sealed record Button(Rectangle At, string Face, string Tip, Action<int, Point> Do, bool Text = false, bool On = false, bool Enabled = true);
+    // Do: with its place in the list and the point below it, for what opens there. Text: words instead of an icon. Not Enabled: seen, but no button.
+    private sealed record Button(Rectangle At, string Face, string Tip, Action<int, Point> Do, bool Text = false, bool Enabled = true);
 
     private readonly ToolTip _tip = new() { OwnerDraw = true, InitialDelay = 450, ReshowDelay = 150, AutoPopDelay = 8000 };
     private List<Button> _buttons = new();
@@ -39,15 +39,8 @@ internal sealed partial class PadForm
         Fonts();
         if (_note) { FitNote(); Hover(PointToClient(MousePosition)); Invalidate(); return; }
         int Wide(string s) => TextRenderer.MeasureText(s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
-        var list = new List<Button>();
-        int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(6);
-        void Head(bool there, string glyph, string tip, Action<int, Point> run, bool on = false) { if (there) list.Add(new(new(x -= size + Px(2), top, size, size), glyph, tip, run, On: on)); }
-        Head(true, "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below)));
-        Head(_editor.FilePath.Length > 0, TwinWindows.InGlyph, $"Show in Twin ({Commands.Text(TextEditor.PopKey)})", (_, _) => _ = PopIn());
-        Head(true, "\uE70B", "As a sticky note (Ctrl+T)", (_, _) => AsNote(true));
-        Head(_editor.Untitled, "\uE74E", "Save (Ctrl+S)", (_, _) => _ = Save());
-        Head(true, "\uE721", _editor.Finds ? "Close find (Esc)" : "Find (Ctrl+F)", (_, _) => _editor.ToggleFind(), _editor.Finds);
-        Head(_editor.TagNames.Count > 0, "\uE8EC", _editor.TagTip, (i, below) => Lit(i, () => _editor.ShowTagMenu(below)), _editor.FilterTags.Count > 0);
+        int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(8) - size;
+        var list = new List<Button> { new(new(x, top, size, size), "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below))) };
         if (!_editor.Finds && DayShown is { } made && CreatedDate.Fit(made, x - Px(4) - Px(16) - Px(140), s => Wide(s) + Px(16)) is var (said, room))      // (the name keeps the room of some words)
             list.Add(new(new(x -= room + Px(4), top, room, size), said, DayTip, PickDay, Text: true, Enabled: DaySets));
         _rName = Rectangle.FromLTRB(Px(16), top, Math.Max(Px(16), x - Px(6)), top + size);
@@ -78,9 +71,9 @@ internal sealed partial class PadForm
         for (int i = 0; i < _buttons.Count; i++)
         {
             var b = _buttons[i]; bool lit = i == _hot || i == _held;
-            Gfx.Toggle(g, b.At, Px(5), b.On, lit);
+            Gfx.Toggle(g, b.At, Px(5), false, lit);
             if (b.Text) TextRenderer.DrawText(g, b.Face, _small, b.At, lit ? p.Text : p.Dim, middle);
-            else Gfx.Glyph(g, b.Face, _icons!, b.At, b.On ? p.AccentText : p.Text);
+            else Gfx.Glyph(g, b.Face, _icons!, b.At, p.Text);
         }
     }
 

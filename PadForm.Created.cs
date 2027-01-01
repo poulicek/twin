@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PadForm: the day the file was made, in the header left of the buttons; a click changes it by the calendar (rules: CreatedDate), as over a text in Twin (PaneView.Created).
+// PadForm: the day the file was made, in the header left of the menu button; a click changes it by the calendar (rules: CreatedDate), as over a text in Twin (PaneView.Created).
 // Of a new text it is the day its file will get with the first save. Not known, and not shown, of a file of an online drive. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm
 {

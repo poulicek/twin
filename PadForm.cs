@@ -195,8 +195,11 @@ internal sealed partial class PadForm : ThemedForm
         m.Add("Save as…\tCtrl+Shift+S", () => _ = SaveAs(), _editor.CanEdit);
         m.Add("Save as PDF…", () => _ = _editor.SavePdf(), _editor.CanSavePdf);
         m.AddSeparator();
+        m.Add("Find\tCtrl+F", _editor.ToggleFind, isChecked: _editor.Finds);
+        if (_editor.TagNames.Count > 0) _editor.FillTagMenu(m.AddSubmenu("Filter by tags"));
+        m.AddSeparator();
         m.Add($"Show in Twin\t{Commands.Text(TextEditor.PopKey)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
-        m.Add("As a sticky note\tCtrl+T", () => AsNote(true));
+        m.Add("Show as sticky note\tCtrl+T", () => AsNote(true));
         m.AddSeparator();
         m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);
         m.Show(Handle, screen);
