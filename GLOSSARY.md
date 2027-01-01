@@ -63,6 +63,10 @@ _Avoid_: preview (that is the card beside the cursor row), image
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
+**Media**:
+Tiles enlarged beside a narrow list of the folders of the same place, which is browsed there like a tree: begun by enlarging the tiles or by making the list beside them narrow. While one of the files is viewed the list has the pictures and videos too.
+_Avoid_: gallery mode, media mode, browsing mode
+
 **View** (F3 view):
 The item under one panel's cursor shown large, over the other panel (with one panel over its own). **Active** = the view has the keys' attention, not the list.
 _Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)

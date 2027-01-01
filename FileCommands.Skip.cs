@@ -8,11 +8,11 @@ internal sealed partial class FileCommands
     // The cursor is on ".." and nothing is marked: the files of this folder and its subfolders that a filter finds.
     private async Task CopyMoveFiltered(RunningWork.Token work, bool move, PaneView src, PaneView dst)
     {
-        if (src.InResults || src.Current is not { IsUp: true } || dst.InFavorites || dst.InResults && !dst.InBrought) return;
-        string root = dst.Path, source = src.Path, verb = move ? "Move" : "Copy";
+        if (src.InResults || src.Current is not { IsUp: true } || dst.Target.Kind == LocationKind.Favorites || dst.InResults && !dst.InBrought) return;
+        string root = dst.Target.Path, source = src.Path, verb = move ? "Move" : "Copy";
         if (FileRoute.Nested(source, root)) { src.ShowMessage(FileRoute.NestedWhy); return; }
         var places = new ItemPlaces();
-        if (FileRoute.MayGo(new[] { src.Where.Kind }, dst.Where.Kind) is { Ok: false } no) { src.ShowMessage(no.Why); return; }
+        if (FileRoute.MayGo(new[] { src.Where.Kind }, dst.Target.Kind) is { Ok: false } no) { src.ShowMessage(no.Why); return; }
         var answer = TransferDialog.Show(_owner, new(verb, "to the other panel:", new(), root, Shown(root))
         {
             Patterns = Patterns, Used = PatternUsed, Forgotten = PatternForgotten, Skip = Kept.SkipInFilter,

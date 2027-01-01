@@ -60,12 +60,12 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
     {
-        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; _viewT = HasViewButton ? 1 : 0; return; }
+        if (!IsHandleCreated) { _fwdT = Past.Forward.Count > 0 ? 1 : 0; _viewT = HasViewButton ? 1 : 0; return; }
         if (!_fwdTimer.Enabled) _fwdTimer.Start();
     }
     private void FwdTick()
     {
-        double target = _nav.Forward.Count > 0 ? 1 : 0, view = HasViewButton ? 1 : 0;
+        double target = Past.Forward.Count > 0 ? 1 : 0, view = HasViewButton ? 1 : 0;
         _fwdT = target > _fwdT ? Math.Min(target, _fwdT + 0.16) : Math.Max(target, _fwdT - 0.16);
         _viewT = view > _viewT ? Math.Min(view, _viewT + 0.16) : Math.Max(view, _viewT - 0.16);
         if (_fwdT == target && _viewT == view) _fwdTimer.Stop();
@@ -152,7 +152,7 @@ internal sealed partial class PaneView : Control
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
         _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor), () => _list.Rows.Above(_cursor));
-        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
+        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Shaped(path, FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter))); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
         _nav.Refused += Unlock;
@@ -239,7 +239,7 @@ internal sealed partial class PaneView : Control
     private int _wAttr => _widths.Attr;
     private int _wPath => _layout.W(Col.Path);
 
-    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
+    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, Plain, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 
     private void Relayout()
     {
@@ -247,13 +247,13 @@ internal sealed partial class PaneView : Control
         PlaceAddress();
     }
 
-    private bool HasHeader => Tiles || !_list.Sections;      // (Notes has an order of its own and shows the names only)
+    private bool HasHeader => Tiles || !Plain;      // (Notes and the list of Media have an order of their own and show the names only)
     private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
     private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
     private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row
-    private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
+    private void SizeRows() => _rowH = Px(Plain ? 32 : 26);      // (the list of Notes and that of Media have more room)
     // Notes opened or closed: the list goes into its sections or out of them.
     private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
     // What is left for columns beside a name of the least width.
@@ -282,6 +282,8 @@ internal sealed partial class PaneView : Control
     // ---- navigation / loading -----------------------------------------------------------------------------------
     public void Navigate(string path, string? focus = null, bool push = true, PanelView? view = null)
     {
+        if (_gallery is { } tiles && !_follows) { tiles.Navigate(path, focus, push, view); return; }
+        if (_folders != null) { if (view == PanelView.Notes) EndMedia(); else view = null; }      // (the tiles stay, whatever view a favorite has)
         ForgetKept(); CancelEdit(false);
         _wantView = view is { } v ? (path, v) : null;      // (null: the views stay as they are)
         if (!InResults) EndSearch(false);      // results stay until the place has opened
@@ -341,7 +343,7 @@ internal sealed partial class PaneView : Control
     public IEnumerable<string> History()
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _path };
-        foreach (var v in _nav.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
+        foreach (var v in Past.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
     // ---- new items on OneDrive: in the list from the moment they are named, while the request runs and until the server lists them too ----
@@ -370,7 +372,7 @@ internal sealed partial class PaneView : Control
             bool there = a.Focus != null && _list.Focus(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
-            if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
+            if (_tiles && _items.Count == 0 && _folders == null) LeaveTiles();      // the last picture is gone
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -397,8 +399,10 @@ internal sealed partial class PaneView : Control
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
         if (_viewer == this || _f3.Notes && PaneLocation.Of(path).Kind == LocationKind.Favorites) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays, but Favorites have no texts to show, so no Notes)
+        if (_folders != null && !MediaBrowse.Goes(PaneLocation.Of(path).Kind)) EndMedia();
+        LeaveMediaPlace();
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
-        _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
+        if (_folders == null) _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _dirCloudCache?.Left(_dirGen); _syncCache?.Left(_dirGen);
         _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
@@ -415,6 +419,7 @@ internal sealed partial class PaneView : Control
         Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
+        _folders?.Follow(path, focus);
         if (_wantView is { } want) { _wantView = null; if (PaneLocation.Same(want.Path, path)) Apply(want.View); }
     }
 
@@ -442,13 +447,14 @@ internal sealed partial class PaneView : Control
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!InResults) seen.Add(new Navigation.Visit(_path).Label);
         int i = 0;
-        foreach (var v in (back ? _nav.Back : _nav.Forward)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
+        foreach (var v in (back ? Past.Back : Past.Forward)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
         return res;
     }
 
     // Jump to the n-th entry (0 = nearest) of the back or forward list, once that place has opened.
     public void GoHistory(bool back, int n)
     {
+        if (_gallery is { } tiles) { tiles.GoHistory(back, n); return; }
         ForgetKept(); CancelEdit(false);
         _nav.Jump(back, n, Here());
     }
@@ -479,9 +485,11 @@ internal sealed partial class PaneView : Control
     // ---- sorting ------------------------------------------------------------------------------------------------
     public void SetSort(string key, bool toggle)
     {
+        if (_gallery is { } tiles) { tiles.SetSort(key, toggle); return; }
         if (toggle && SortKey == key) SortDesc = !SortDesc;
         else { SortKey = key; SortDesc = false; }
         _list.Sort();
+        if (_folders is { } f) { (f.SortKey, f.SortDesc) = (SortKey, SortDesc); f._list.Sort(); f.EnsureVisible(); f.Invalidate(); }
         EnsureVisible(); Invalidate(); Navigated?.Invoke(this);
     }
 

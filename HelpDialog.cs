@@ -92,7 +92,7 @@ internal sealed class HelpDialog : ThemedForm
                 ("Tab · click", "To the view and back"),
                 ("F2", "Edit the text and back"),
                 ("", "Editing: the name above it is its title"),
-                ("Ctrl+F2 · Ctrl+F3", "Enlarged · Notes; again closes"),
+                ("Ctrl+F2 · Ctrl+F3", "Enlarged · Notes, tiles; again closes"),
                 ("Notes, last row", "New text file"),
                 ("Double-click divider", "Equal widths, enlarged, closed"),
                 ("Ctrl + wheel", "Zoom"),

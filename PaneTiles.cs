@@ -23,7 +23,7 @@ internal sealed partial class PaneView
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, told by PaneList.Changed): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, _canNotes ? KindOf(Current) : FullKind.Empty, Current is { IsDir: false } c && Media.Is(c));
+    private ViewAction ViewDoes => _gallery != null ? ViewAction.CloseMedia : ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, _canNotes ? KindOf(Current) : FullKind.Empty, Current is { IsDir: false } c && Media.Is(c));
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     private void UpdateCanTiles()
     {
@@ -42,6 +42,7 @@ internal sealed partial class PaneView
         {
             case ViewAction.Tiles or ViewAction.LeaveTiles: ToggleTiles(); break;
             case ViewAction.Notes: OpenNotes(); break;
+            case ViewAction.CloseMedia: EndMedia(); break;
             case ViewAction.CloseNotes: CloseByUser(); break;
             case ViewAction.Choose: Opens(Part.View, () => ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2))))); break;
         }
@@ -57,6 +58,7 @@ internal sealed partial class PaneView
         ViewAction.LeaveTiles => "Back to the list (Backspace)",
         ViewAction.Notes => "Notes",
         ViewAction.CloseNotes => "Close notes (Esc)",
+        ViewAction.CloseMedia => "Close the folder list",
         ViewAction.Choose => "View: notes or tiles",
         _ => "",
     };
@@ -65,6 +67,7 @@ internal sealed partial class PaneView
     // otherwise the gallery would be drawn with squares and jump a moment later.
     public async void ToggleTiles()
     {
+        if (MediaPanel is { } m) { EndMedia(); m.ToggleTiles(); return; }
         if (_tiles) { LeaveTiles(); SayView(); return; }
         if (!CanTiles || _entering) return;
         if (SizesToRead() is { } need)
@@ -158,7 +161,7 @@ internal sealed partial class PaneView
             case Keys.Down: to = g.Down(_cursor); break;
             case Keys.PageUp: to = g.Page(_cursor, -1); break;
             case Keys.PageDown: to = g.Page(_cursor, 1); break;
-            case Keys.Back: if (shift) return false; ToggleTiles(); return true;      // (there is no folder above: back to the list)
+            case Keys.Back: if (shift) return false; if (_folders != null) GoUp(); else ToggleTiles(); return true;      // (without the folders beside there is no folder above: back to the list)
             default: return false;
         }
         if (shift) ShiftMove(to, false); else MoveTo(to);

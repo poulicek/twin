@@ -44,6 +44,7 @@ internal sealed partial class PaneView
 
     public void BeginSearch(bool focus = true)
     {
+        if (MediaPanel is { } m) { EndMedia(); if (m != this) { m.Focus(); m.BeginSearch(focus); return; } }      // (what is found is shown by the panel with the tiles)
         if (!_search)
         {
             _search = true;
@@ -65,6 +66,7 @@ internal sealed partial class PaneView
     public void BeginSearch(string query, bool focus = true)
     {
         if (!_loc.CanSearch) { ShowMessage(NoSearch); return; }
+        if (_gallery is { } tiles) { EndMedia(); tiles.Focus(); tiles.BeginSearch(query, focus); return; }
         BeginSearch(focus);
         _sbox.Text = query; _sbox.SelectionStart = query.Length;
         RunSearch(query);

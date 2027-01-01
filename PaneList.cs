@@ -15,10 +15,12 @@ internal sealed class PaneList
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
     private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
     public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
+    private Beside _beside;                                                           // Media: the narrow list beside tiles (MediaBrowse)
+    public Beside Beside { get => _beside; set { if (value == _beside) return; _beside = value; Sort(); } }
     public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts (not below search results)
     private bool _pictures;                                                           // tiles: only pictures and videos (and duplicates of every kind)
     public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
-    private readonly List<Entry> _aside = new();                                      // what Notes or the tiles do not show
+    private readonly List<Entry> _aside = new();                                      // what Notes, Media or the tiles do not show
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
     public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
     public RowMap Rows => new(Items, _sections ? DateTime.Today : null);
@@ -118,6 +120,13 @@ internal sealed class PaneList
     }
 
     public void Remark() { foreach (var e in Items) if (Selectable(e) && _unmarked.Contains(Key(e))) e.Sel = true; }
+
+    // The files are marked as they are in another list of the same place.
+    public void TakeMarks(PaneList from)
+    {
+        var marked = from.Marked.Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = marked.Contains(Key(e));
+    }
 
     public void MarkAll(bool on) { foreach (var e in Items) if (Selectable(e)) e.Sel = on; }
     public void Invert() { foreach (var e in Items) if (Selectable(e)) e.Sel = !e.Sel; }
@@ -225,7 +234,7 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : null;
+        Predicate<Entry>? hidden = _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : _beside != Beside.All ? e => MediaBrowse.PutAside(e, _beside) : null;
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));

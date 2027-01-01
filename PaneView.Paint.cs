@@ -51,7 +51,8 @@ internal sealed partial class PaneView
 
     private void DrawBar(Graphics g, Palette p)
     {
-        if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
+        if (_folders != null) { _crumbs.Clear(); DrawViewHead(g, p, PaneLocation.TitleOf(_path), false); return; }
+        if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", Past.Back.Count > 0 || _search, Part.Back);
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
         if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
@@ -396,7 +397,7 @@ internal sealed partial class PaneView
             right = CloudText(CloudOf(c)) + (right.Length > 0 ? "  ·  " + right : "");
         if (_git != null && _msg.Length == 0 && !InResults && _git.Branch.Length > 0)
             right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
-        if (_f3.Notes) right = "";      // (the type of the file is all it says there)
+        if (_f3.Notes || _gallery != null) right = "";      // (the type of the file is all it says there)
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);

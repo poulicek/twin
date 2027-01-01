@@ -64,6 +64,7 @@ internal sealed partial class MainForm : ThemedForm
 
     private void TogglePanes()
     {
+        _active.EndMedia();
         int delta = (_maxPane ? _active.Width : Other.Width) + Px(10);
         bool wasMax = WindowState == FormWindowState.Maximized;
         _inToggle = true;
@@ -97,6 +98,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (_inToggle || !IsHandleCreated || _bar == null || _active == null || WindowState == FormWindowState.Minimized) return;
         bool was = _maxPane;
+        if (!_maxPane && ClientSize.Width < Px(800)) _active.EndMedia();      // (the panel with the tiles stays, as the active one)
         if (_panels.Resized(ClientSize.Width, Px(800), Px(860)) is { } single) _s.Change(s => s.SinglePane = single);
         if (_maxPane != was) PerformLayout();
     }
@@ -211,10 +213,11 @@ internal sealed partial class MainForm : ThemedForm
         };
         _split.DoubleClicked += () =>
         {
-            PaneView? Viewer() => _l.ShowsOther ? _l : _r.ShowsOther ? _r : null;
+            PaneView? Viewer() => _l.Wide ? _l : _r.Wide ? _r : null;
             _ratio.DoubleClick(Viewer() is { } v ? v == _l : null, () =>
             {
                 if (Viewer() == null) _active.OpenByDivider();
+                if (Viewer() == null && !_maxPane && Other.Tiles) Other.OpenByDivider();      // (tiles beside a list with nothing to enlarge)
                 return Viewer() is { Enlargeable: true } now ? now == _l : null;
             }, () => Viewer()!.CloseShown());
             Enlarged();
@@ -486,8 +489,7 @@ internal sealed partial class MainForm : ThemedForm
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s =>
         {
-            s.Left = _l.Path; s.Right = _r.Path;
-            s.LeftSort = _l.SortKey; s.LeftDesc = _l.SortDesc; s.RightSort = _r.SortKey; s.RightDesc = _r.SortDesc;
+            (s.Left, s.LeftSort, s.LeftDesc) = _l.Saved; (s.Right, s.RightSort, s.RightDesc) = _r.Saved;
             s.ActivePane = _active == _r ? 1 : 0; s.Split = _ratio.Own; s.Maximized = max;
             s.X = b.X; s.Y = b.Y; s.W = b.Width; s.H = b.Height;
         });
@@ -508,16 +510,16 @@ internal sealed partial class MainForm : ThemedForm
     // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.
     private Situation At(PaneView pane, IReadOnlyList<Entry>? items = null, bool none = false, bool clip = false)
     {
-        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
+        static Situation Place(PaneView p, PaneLocation at, Situation? other = null) => new(at, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var to = pane == _l ? _r : _l;
-        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.InResults && !to.InBrought });      // (what a transfer brought is shown in its folder: more can go there)
+        var s = Place(pane, pane.Where, _maxPane ? null : Place(to, to.Target) with { Results = to.InResults && !to.InBrought });      // (what a transfer brought is shown in its folder: more can go there)
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems, Up = items == null && pane.Current is { IsUp: true } && pane.Targets().Count == 0 };
     }
 
     // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.
     private void SwapPanels()
     {
-        if (!_l.ShowsOther && !_r.ShowsOther) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
+        if (!_l.Wide && !_r.Wide) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
         (_l, _r) = (_r, _l);
         _ratio.Swapped(); _glide.Jump(_ratio.Now); PerformLayout();
         _l.Invalidate(); _r.Invalidate();

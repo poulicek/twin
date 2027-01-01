@@ -62,6 +62,7 @@ internal sealed partial class PaneView
     public void BeginNewItem(List<NewChoice> choices, IReadOnlyList<string>? folderPatterns = null, IReadOnlyList<string>? filePatterns = null)
     {
         if (_path.Length == 0) return;
+        if (_folders is { } f) { f.Focus(); f.BeginNewItem(choices, folderPatterns, filePatterns); return; }      // (the list beside the tiles has rows)
         ForgetKept(); CancelEdit(false);
         string folder = _path; bool online = InOnline;
         var ses = EditSession.NewItem(new(folder, online,
@@ -186,6 +187,7 @@ internal sealed partial class PaneView
 
     public void BeginPathEdit()
     {
+        if (_folders is { } f) { f.BeginPathEdit(); return; }
         if (_search) { FocusBox(); _sbox.SelectAll(); return; }
         if (NoBox()) return;
         if (!InZip)      // the address bar is the search box: the path is selected, anything else typed searches

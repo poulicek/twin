@@ -32,7 +32,7 @@ internal sealed partial class PaneView
     private string PropsLine()
     {
         if (Current is not { IsDrive: false } c || c.IsNew && !(c.IsAdd && _f3.Notes) || _path.Length == 0) return "";
-        if (_f3.Notes) return ItemProps.Kind(c);
+        if (_f3.Notes || _gallery != null) return ItemProps.Kind(c);
         string path = c.IsUp ? _path : PathOf(c);
         bool local = !InZip && !InOnline && !OnlinePath.Is(path), ours = path == _propPath && _propUp == c.IsUp;
         if (local) Want(path, c.IsUp, !c.IsUp && CloudRule.OnlineOnly(c.Attr));

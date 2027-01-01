@@ -26,7 +26,7 @@ internal static class ItemProps
         return rows;
     }
 
-    // All the status line says beside Notes: the file's type in words, with its ending.
+    // All the status line says beside Notes and in Media: the file's type in words, with its ending.
     public static string Kind(Entry e) => e.IsUp || e.IsDir ? "Folder" : Path.GetExtension(e.IsAdd ? TextTitle.New : e.Name).ToLowerInvariant() switch
     {
         "" => "File",

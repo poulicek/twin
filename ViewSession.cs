@@ -5,8 +5,8 @@ namespace Twin;
 // Tests: tests/ViewSessionTests.cs.
 
 // What the button right of the address bar does: it switches the panel to another view and back. Tiles: pictures and videos as a gallery. Notes: the editable
-// texts, one of them enlarged beside the list. Nothing = there is no button; Choose = both fit here and a menu asks. A view that is on is left first.
-internal enum ViewAction { Nothing, Tiles, LeaveTiles, Notes, CloseNotes, Choose }
+// texts, one of them enlarged beside the list. Nothing = there is no button; Choose = both fit here and a menu asks; CloseMedia = the list beside tiles ends that (PaneView.Media). A view that is on is left first.
+internal enum ViewAction { Nothing, Tiles, LeaveTiles, Notes, CloseNotes, Choose, CloseMedia }
 
 // The view a panel is in, as a favorite remembers it.
 internal enum PanelView { List, Tiles, Notes }

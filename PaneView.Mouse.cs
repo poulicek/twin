@@ -7,7 +7,7 @@ internal sealed partial class PaneView
     private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
-    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, Crumb, Header, Scrollbar, Props }
+    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, CloseMedia, Crumb, Header, Scrollbar, Props }
     private readonly record struct Spot(Part Part, int Crumb = -1, Col Column = 0, bool Address = false)      // Address: somewhere in the address bar
     {
         public bool IsCrumb(int i) => Part == Part.Crumb && Crumb == i;
@@ -25,13 +25,14 @@ internal sealed partial class PaneView
     private void HoldLit(ViewButton button, bool on) { _openButton = on ? button : ViewButton.None; Invalidate(); }
     internal string LitForMenu => _openPart != Part.None ? _openPart.ToString() : _openButton != ViewButton.None ? _openButton.ToString() : "";      // (for tests)
 
-    public void AskPlaces() => Opens(Part.Places, () => PlacesRequested?.Invoke(this, PointToScreen(new Point(0, Px(46)))));      // by key: below the address bar
+    public void AskPlaces() { if (_folders is { } f) f.AskPlaces(); else Opens(Part.Places, () => PlacesRequested?.Invoke(this, PointToScreen(new Point(0, Px(46))))); }      // by key: below the address bar
 
     private Spot SpotAt(Point at)
     {
         if (_rProps.Contains(at)) return new(Part.Props);
         if (at.Y >= RowsTop) return OnBar(at) ? new(Part.Scrollbar) : default;
         if (at.Y >= _barH) return HeaderAt(at) is { } column ? new(Part.Header, Column: column) : default;
+        if (_folders != null) return _rClose.Contains(at) ? new(Part.CloseMedia) : default;      // (the header of a view, not the address row)
         bool bar = _rAddr.Contains(at);
         if (ButtonAt(at) is var button and not Part.None) return new(button, Address: bar);
         if (!bar) return default;
@@ -41,7 +42,7 @@ internal sealed partial class PaneView
         return _crumbs.FindIndex(c => c.R.Contains(at)) is var crumb and >= 0 ? new(Part.Crumb, crumb, Address: true) : new(Part.Address, Address: true);
     }
 
-    private Part ButtonAt(Point p) => Covered ? Part.None : _rBack.Contains(p) ? Part.Back : _nav.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? Part.Forward
+    private Part ButtonAt(Point p) => Covered ? Part.None : _rBack.Contains(p) ? Part.Back : Past.Forward.Count > 0 && _row.Forward && _fwdT > 0.6 && _rFwd.Contains(p) ? Part.Forward
         : (Narrow ? !_search && _rAddr.Contains(p) : _rPlaces.Contains(p)) ? Part.Places : HasViewButton && _viewT > 0.6 && _rView.Contains(p) ? Part.View : Part.None;
 
     // The header that sorts, under the mouse (0 = the name); null = none.
@@ -90,7 +91,7 @@ internal sealed partial class PaneView
         {
             Part.Back => "Back (Alt+Left)", Part.Forward => "Forward (Alt+Right)", Part.Places => "Places (Alt+F1 / Alt+F2)", Part.View => ViewTip(),
             Part.Copy => "Copy folder path", Part.Subfolders => "Include subfolders", Part.Contents => "Search in file contents",
-            Part.CloseSearch => "Close search (Esc)", Part.Props => _propsTip, _ => "",
+            Part.CloseSearch => "Close search (Esc)", Part.CloseMedia => "Close the folder list (Esc)", Part.Props => _propsTip, _ => "",
         };
         if (spot.Address && Narrow && !_search && _path.Length > 0) return _path + (spot.Part == Part.Places ? "\n" + t : "");      // the bar shows only a part of it
         return spot.Part == Part.Crumb ? _crumbs[spot.Crumb].Tip : t;      // "...": the path left out; a shortened name: the whole of it
@@ -184,6 +185,7 @@ internal sealed partial class PaneView
             case Part.View: PressView(); break;
             case Part.Subfolders or Part.Contents: ToggleSearchOption(spot.Part - Part.Subfolders); break;
             case Part.CloseSearch: EndSearch(true); break;
+            case Part.CloseMedia: EndMedia(); break;
             case Part.Copy: CopyPath(); break;
             case Part.Crumb: if (_crumbs[spot.Crumb].Path is var to && (to.Length > 0 || _path.Length == 0)) Navigate(to); break;
             case Part.Address: BeginPathEdit(); break;

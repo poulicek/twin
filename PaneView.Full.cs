@@ -26,7 +26,9 @@ internal sealed partial class PaneView
     public bool ToggleFull()
     {
         if (_viewer != null) { CloseByUser(); return true; }
+        if (_gallery is { } tiles) return tiles.ToggleFull();      // (a folder has nothing to show: the tile does)
         if (Current == null) return false;
+        if (_folders != null) { ViewTile(); return true; }
         OpenView();
         Selected();
         return true;
@@ -35,7 +37,7 @@ internal sealed partial class PaneView
     // The user has put the cursor somewhere. Over a text a list that has room for the names only is that of Notes; the row that offers a new text is edited at once when clicked.
     private void Selected(bool clicked = false)
     {
-        if (_viewer is not { } v) return;
+        if (_viewer is not { } v || InMedia) return;
         NotesBy(NotesCause.Selected, v != this);
         if (ViewSession.EditsNewAtOnce(Current is { IsAdd: true }, clicked)) NewText();
     }
@@ -61,11 +63,12 @@ internal sealed partial class PaneView
     }
 
     // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(src.ViewedKind, src._f3.Notes);
+    public bool Enlargeable => _folders != null || _of is { } src && ViewSession.CanEnlarge(src.ViewedKind, src._f3.Notes);
 
     // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
-    public void Reshared(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged, _of != this);
-    public void Resized(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Resized, _of != this);
+    public void Reshared(bool byCommand) => WidthBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged);
+    public void Resized(bool byCommand) => WidthBy(byCommand ? NotesCause.Commanded : NotesCause.Resized);
+    private void WidthBy(NotesCause cause) { if (_of is { InMedia: false } src) src.NotesBy(cause, src != this); else MediaBy(cause); }
 
     private void NotesBy(NotesCause cause, bool overOther) => SetNotes(ViewSession.NotesAfter(cause, _f3.Notes, overOther, OneColumn, KindOf(Current)));
 
@@ -80,6 +83,7 @@ internal sealed partial class PaneView
     public void OpenByDivider()
     {
         if (_viewer != null) return;
+        if (CanMedia) { BeginMedia(); return; }
         bool enters = ViewSession.DividerMoves(_canNotes, KindOf(Current));
         if (enters) MoveUp();
         else if (!ViewSession.CanEnlarge(KindOf(Current))) return;
@@ -90,6 +94,13 @@ internal sealed partial class PaneView
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
     public void ToggleLarge()
     {
+        if (InMedia) { EndMedia(); return; }
+        if (CanMedia)
+        {
+            BeginMedia();
+            if (IsEnlarged?.Invoke(this) == false) EnlargeToggled?.Invoke(this);
+            return;
+        }
         switch (ViewSession.Large(_viewer != null, _viewer is { ShowsOther: true }, _viewer is { } open && open.IsEnlarged?.Invoke(open) != false))
         {
             case LargeStep.Close: CloseByUser(); return;
@@ -115,6 +126,7 @@ internal sealed partial class PaneView
     public void CloseFull()
     {
         if (_viewer is not { } v) return;
+        var seen = Current;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
         _viewer = null; v._of = null; _f3.Closed(); SyncSections();
@@ -123,11 +135,11 @@ internal sealed partial class PaneView
         _ = v.EndEdit();
         v.ForgetHover();
         v.PlaceSearchBox(); v.Invalidate(); SyncFwd(); Invalidate();
-        ViewClosed?.Invoke();
+        if (_gallery != null) BackToTiles(seen); else ViewClosed?.Invoke();
     }
 
     // Closes the view this panel shows.
-    public void CloseShown() => _of?.CloseByUser();
+    public void CloseShown() { if (_folders != null) EndMedia(); else _of?.CloseByUser(); }
 
     // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
     private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
@@ -169,7 +181,7 @@ internal sealed partial class PaneView
     }
 
     // Hiding a panel ends the view shown on it and its own.
-    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { _of?.CloseFull(); CloseFull(); } }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { EndMedia(); _of?.CloseFull(); CloseFull(); } }
 
     private void StepFull(int by)
     {
@@ -331,7 +343,7 @@ internal sealed partial class PaneView
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)
         {
             if (r.IsEmpty) return;
-            Gfx.Toggle(g, r, Px(5), on, Lit(b));
+            Gfx.Toggle(g, r, Px(5), on, Lit(b) || b == ViewButton.Close && _hover.Part == Part.CloseMedia);
             Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
         DrawCreated(g, p);
