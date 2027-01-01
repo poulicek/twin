@@ -157,7 +157,7 @@ internal sealed partial class PaneView : Control
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
         _nav.Refused += Unlock;
-        _nav.Waiting += path => { _loadBusy?.Dispose(); _loadBusy = path != null && OnlinePath.Is(path) ? Busy("Loading from " + OnlinePath.TitleOf(path) + "…") : null; };
+        _nav.Waiting += path => { _loadBusy?.Dispose(); _loadBusy = path != null && LoadingNote(path, LateStart) is { } note ? Busy(note) : null; };
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         TabStop = true;
         Metrics();
