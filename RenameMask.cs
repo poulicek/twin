@@ -87,7 +87,7 @@ internal static class RenameMask
                         break;
                     }
                 case "D": val = Fmt(e.Time, arg, "yyyy-MM-dd"); break;
-                case "DC": val = Fmt(e.Created == default ? e.Time : e.Created, arg, "yyyy-MM-dd"); break;      // (not known in an archive)
+                case "DC": val = Fmt(CreatedDate.Of(e), arg, "yyyy-MM-dd"); break;
                 case "DT": val = Fmt(TakenDate.Order(e), arg, "yyyy-MM-dd"); break;      // (read before: TakenDate.Ready)
                 case "T": val = Fmt(e.Time, arg, "HH-mm-ss"); break;
                 case "NOW": val = Fmt(now ?? DateTime.Now, arg, "yyyy-MM-dd HH-mm-ss"); break;
