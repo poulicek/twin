@@ -428,6 +428,8 @@ public class ViewFocusTests
         Press(Keys.Up); Assert.IsFalse(l.Current!.IsAdd);
         Assert.AreEqual(3, Directory.GetFiles(dir).Length, "nothing was made");
         var rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
+        l.Height = 220; Press(Keys.Home); l.Refresh(); rowY = (int)typeof(PaneView).GetMethod("RowY", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(l, [l.Items.Count - 1])!;
+        Assert.IsTrue(rowY > 100 && rowY < 190, "in sight though the list is scrolled to its top");
         l.DebugClick(100, rowY + 10);
         Until(() => Editor(r).Visible && r.ContainsFocus, "a click starts it");
         Press(Keys.Up); Assert.IsTrue(l.Focused, "back in the list"); Assert.IsFalse(l.Current!.IsAdd);
@@ -449,14 +451,26 @@ public class ViewFocusTests
         TextEditor.ShowCalendar = (_, _, d, pick, _) => { from = d; pick(new(2024, 5, 20)); };
         try { r.DebugClick(day.X + 5, day.Y + 5); Settle(); }
         finally { TextEditor.ShowCalendar = was; }
+        Until(() => l.Current!.Name == "Ideas.txt", "the day picked makes the file"); Assert.AreEqual(0, new FileInfo(Path.Combine(dir, "Ideas.txt")).Length);
         Assert.AreEqual(DateTime.Today, from.Date); Assert.IsTrue(Title(r).ContainsFocus, "the title is still typed"); Assert.AreEqual("Ideas", Title(r).Text);
-        Press(Keys.Enter); Assert.IsTrue(Editor(r).Typing); Assert.AreEqual(4, Directory.GetFiles(dir).Length, "a title and a day alone make no file");
+        Press(Keys.Enter); Assert.IsTrue(Editor(r).Typing); Assert.AreEqual(5, Directory.GetFiles(dir).Length);
         Editor(r).Input.SelectedText = "one"; Press(Keys.Escape);
         Until(() => Holds(Path.Combine(dir, "Ideas.txt"), "one"), "saved"); Until(() => l.Current!.Name == "Ideas.txt", "the cursor goes to it");
         Assert.AreEqual("taken", File.ReadAllText(Path.Combine(dir, "New text file.txt"))); Assert.AreEqual(5, Directory.GetFiles(dir).Length);
         Assert.AreEqual(new DateTime(2024, 5, 20), File.GetCreationTime(Path.Combine(dir, "Ideas.txt")).Date);
         Assert.AreEqual("a.txt,Ideas.txt,b.txt,New text file.txt", string.Join(",", l.Items.Where(x => x.Name.EndsWith(".txt")).Select(x => x.Name)));
         l.CloseFull(); Settle(); Assert.IsFalse(l.Items.Any(x => x.IsAdd));
+    });
+
+    [TestMethod] public void The_title_of_a_new_text_makes_its_file_also_when_it_is_left() => WithPanels((l, r, dir) =>
+    {
+        void Start() { Large(l, r); l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r) && Title(r).ContainsFocus, "offered"); }
+        Start(); Title(r).Input.SelectedText = "Plan"; Assert.AreEqual(3, Directory.GetFiles(dir).Length, "not while it is typed");
+        Press(Keys.Enter); Until(() => l.Current!.Name == "Plan.txt", "made, and the cursor is on it"); Assert.IsTrue(Editor(r).Typing, "the text is next");
+        Editor(r).Input.SelectedText = "one"; Press(Keys.Escape); Until(() => Holds(Path.Combine(dir, "Plan.txt"), "one"), "and the text goes into it");
+        l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r) && Title(r).ContainsFocus && Title(r).Text == "", "another one");
+        Title(r).Input.SelectedText = "Left"; l.CloseFull(); Until(() => File.Exists(Path.Combine(dir, "Left.txt")), "left with a title");
+        Assert.AreEqual(5, Directory.GetFiles(dir).Length);
     });
 
     [TestMethod] public void A_new_text_left_empty_makes_no_file_and_one_left_at_once_is_still_made() => WithPanels((l, r, dir) =>

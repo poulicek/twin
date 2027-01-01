@@ -2,7 +2,7 @@ namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file (an ending typed with it changes the file's). Under the field are
 // the suggestions of renaming (EditSession.TitleItem): the remembered names (Up / Down), the variables of an open "[" and the name they give. It renames with Enter or Tab, or Down without names to walk, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text offered by the last row of the plain list, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Also the new text offered by the button of the plain list, which opens with its title ready to be typed and has no file until something is written, its title is or its day is picked (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
@@ -15,7 +15,7 @@ internal sealed partial class PaneView
 
     private bool TitleFocused => _title?.ContainsFocus == true;
 
-    // In the viewer: the new text is what is shown, though the cursor is on the row that offers it.
+    // In the viewer: the new text is what is shown, though the cursor is on the button that offers it.
     private bool Drafting => _text.Draft is { } d && _of is { Current.IsAdd: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
 
     // What the view of this panel's item shows.
@@ -150,7 +150,8 @@ internal sealed partial class PaneView
     // The file gets the name typed as its title; the text goes on as it is. False = it could not. A file of this PC is renamed before this returns, so that no list sees it half done.
     private async Task<bool> RenameByTitle()
     {
-        if (_title == null || _text.Titled.Length == 0 || _retitling || _text.Untitled(_text.Titled)) return true;
+        if (_title == null || _text.Titled.Length == 0 || _retitling) return true;
+        if (_text.Untitled(_text.Titled)) { if (_title.Text.Trim().Length > 0) _ = _editor!.MakeFile(); return true; }      // (the title names the file it makes)
         string from = _text.Titled, old = OnlinePath.Leaf(from);
         var typed = _title.Text;
         if (TextTitle.Name(TitleWords(), old) is not { } name) { if (_title.Text != TextTitle.Of(old)) _title.Text = TextTitle.Of(old); return true; }
@@ -182,7 +183,7 @@ internal sealed partial class PaneView
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
     }
 
-    // ---- a new text, offered on the last row of the plain list ----
+    // ---- a new text, offered by the button of the plain list ----
 
     // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
     private bool NewText()

@@ -4,7 +4,7 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
+    private int RowAt(int y) => _list.Offers && y >= AddRect.Top && y < AddRect.Bottom ? _items.Count - 1 : Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
     private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, ClosePair, Enlarge, Preview, Filter, Crumb, Header, Scrollbar, Props }

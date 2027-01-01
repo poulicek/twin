@@ -232,7 +232,7 @@ internal sealed partial class PaneView
                 TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 continue;
             }
-            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between the files and the offer of a new text
+            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // (files without a date)
             DrawRow(g, p, _items[i], i, y, on);      // (on = the list has the keys)
             if (i > 0 && !PlainList.ByCreation(_list.Filter) && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
         }
@@ -241,6 +241,7 @@ internal sealed partial class PaneView
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         DrawPreview(g, p);
         g.Restore(st);
+        if (_list.Offers) DrawAdd(g, p, on);
     }
 
     private void DrawRow(Graphics g, Palette p, Entry it, int i, int y, bool on)
@@ -259,7 +260,6 @@ internal sealed partial class PaneView
         int ix = Px(12), iy = y + (_rowH - _icon) / 2;
         var ir = new Rectangle(ix, iy, _icon, _icon);
         if (it.IsUp) Gfx.Glyph(g, "", _icons, ir, p.Accent);
-        else if (it.IsAdd) Gfx.Glyph(g, "\uE710", _icons, ir, p.Accent);
         else
         {
             var bmp = ShellIcons.Get(it, it.IsNew ? "" : PathOf(it));
@@ -292,8 +292,7 @@ internal sealed partial class PaneView
             Gfx.FillRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.55), new Rectangle(tx - Px(1), y + Px(4), pw + Px(2), _rowH - Px(8)), Px(3));
             caretX = tx + pw;
         }
-        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), it.IsAdd ? p.Dim : fg);      // (digits of one width: names line up)
-        if (it.IsAdd) return;
+        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg);      // (digits of one width: names line up)
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
         if (it.Target is { } to)
         {

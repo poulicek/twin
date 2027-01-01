@@ -46,7 +46,7 @@ internal sealed partial class PaneView
         TextEditor.ShowCalendar(keys, PointToScreen(new Point(_rCreated.Left, _rCreated.Bottom + Px(2))), was, day =>
         {
             keys.Focus();
-            if (draft != null) { draft.Day = CreatedDate.On(day, was); SetDraftDay(src, draft); Invalidate(); }
+            if (draft != null) { draft.Day = CreatedDate.On(day, was); SetDraftDay(src, draft); if (_text.Draft == draft) _ = _editor!.MakeFile(); Invalidate(); }
             else if (asks) BeginInvoke(() => AskCreated(src, path, was, CreatedDate.On(day, was)));      // (the calendar closes first)
             else if (Dated is { } now && now.Created == was && CreatedDate.On(day, was) is var made && made != was) _ = SetCreated(_of!, _of!.PathOf(now), made, DateTime.Now);      // (the same text; its title may have renamed it meanwhile)
         }, () => HoldLit(ViewButton.Created, false));

@@ -15,7 +15,7 @@ internal sealed class Entry
     public FileAttributes Attr;
     public bool Sel;
     public bool IsShortcut;      // a folder that only points to another one (Google Drive): a search does not go into it
-    public bool IsAdd;      // the plain list: the row at the bottom that offers a new text (IsNew too: there is no such file)
+    public bool IsAdd;      // the plain list: the last item, which offers a new text by a button below the rows (IsNew too: there is no such file)
     public bool IsNew;      // placeholder row while a new folder is being named
     public bool InSync;     // OneDrive has it in sync (SyncStates; false = not known)
     public DateTime Created;      // (default = not known: Time stands for it)
@@ -248,9 +248,10 @@ internal sealed partial class PaneView : Control
     }
 
     private int RowsTop => _barH + _hdrH;
-    private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
+    private int RowsHeight => Math.Max(0, Height - RowsTop - _statH - AddH);
+    private int AddH => _list.Offers ? Px(46) : 0;      // the button of a new text, below the rows (PaneView.Filter)
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
-    private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are months)
+    private int RowY(int item) => _list.Offers && item == _items.Count - 1 ? AddRect.Y : RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are months)
     private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row
     private void SizeRows() => _rowH = Px(Plain ? 32 : 26);      // (a plain list has more room)
     // What is left for columns beside a name of the least width.

@@ -1,7 +1,7 @@
 namespace Twin;
 
 // A new text that has no file yet: the store of its TextDocument. The first save makes the file, named by the title typed so far (TextTitle.Draft); from then
-// on it is that file's store. An empty text is never saved, so it makes nothing. A day picked meanwhile (Day) becomes the file's date of creation. Tests: tests/TextTitleTests.cs.
+// on it is that file's store. An empty text is never saved, so it makes nothing by itself; a title or a day given to it does (TextEditor.MakeFile). A day picked meanwhile (Day) becomes the file's date of creation. Tests: tests/TextTitleTests.cs.
 internal sealed class TextDraft(IPlace place, string dir) : ITextStore
 {
     private readonly object _making = new();

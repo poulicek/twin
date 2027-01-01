@@ -21,6 +21,15 @@ internal sealed partial class PaneView
         DrawSegments(g, p, chips.Select((c, i) => (c.Text, c.R, (int?)_list.Filter == i, _hover == new Spot(Part.Filter, i))).ToList(), arrow: false);
     }
 
+    // The button of a new text, always in sight below the rows. It is the last item of the list, so the cursor comes to it, too.
+    private Rectangle AddRect => new(Px(8), Height - _statH - Px(6) - Px(34), Math.Max(0, Width - Px(16)), Px(34));
+
+    private void DrawAdd(Graphics g, Palette p, bool on)
+    {
+        bool here = _cursor == _items.Count - 1;
+        DrawButton(g, p, AddRect, here ? on ? p.CursorOn : p.CursorOff : _rowHover == _items.Count - 1 ? p.Hover : p.Field, here && on ? p.Accent : p.Stroke, "\uE710", _items[^1].Stem);
+    }
+
     // A file that is no longer shown gives the cursor to the newest one that is.
     private void Choose(PlainFilter filter)
     {

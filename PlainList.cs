@@ -1,7 +1,7 @@
 namespace Twin;
 
 // What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation under the
-// name of each month. The folders are always there, first, in the chosen order. Under the texts a row offers a new one. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
+// name of each month. The folders are always there, first, in the chosen order. With the texts a new one is offered, by an item of the list that is no row: a button below the rows, which do not scroll it away. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
 internal enum PlainFilter { All, Text, Media }
 
 internal static class PlainList
@@ -31,22 +31,22 @@ internal static class PlainList
 // Which row an item is in and the other way round: with months between the items a row is not an item.
 internal sealed class RowMap
 {
-    private readonly int _items;
+    private readonly int _items, _all;      // (_all: with the offer of a new text, the last item, which has no row)
     private readonly List<int>? _gaps;      // the items that have a row of no item above them
     private readonly List<string> _names = new();      // what each of those rows says ("" = it is empty)
 
     // today: the files are ordered by creation, each month under its name as seen from that day; null = rows are items.
     public RowMap(List<Entry> items, DateTime? today)
     {
-        _items = items.Count;
+        _all = items.Count; _items = _all > 0 && items[^1].IsAdd ? _all - 1 : _all;
         if (today is not { } day) return;
         _gaps = new();
-        int month = 0;      // (0 = none: the offer of a new text, a file without a date)
-        for (int i = 0; i < items.Count; i++)
+        int month = 0;      // (0 = none: a file without a date)
+        for (int i = 0; i < _items; i++)
         {
-            if (items[i].IsNew && !items[i].IsAdd) continue;      // (an item being named stays in the section it was put in)
+            if (items[i].IsNew) continue;      // (an item being named stays in the section it was put in)
             if (items[i].IsUp || items[i].IsDir || items[i].IsDrive) continue;      // (nothing parts the folders from what follows)
-            var made = items[i].IsAdd ? default : PlainList.Made(items[i]);
+            var made = PlainList.Made(items[i]);
             int its = made == default ? 0 : made.Year * 12 + made.Month;
             if (its != month) { _gaps.Add(i); _names.Add(its == 0 ? "" : CreatedDate.Month(made, day)); }
             month = its;
@@ -55,6 +55,7 @@ internal sealed class RowMap
 
     public int Count => _items + (_gaps?.Count ?? 0);
 
+    // (of the offer: the one past the last, so that the list is at its end with it)
     public int RowOf(int item)
     {
         if (_gaps == null) return item;
@@ -77,7 +78,7 @@ internal sealed class RowMap
         return "";
     }
 
-    // How many rows over an item's are to be seen with it: its month (or the empty row of the offer).
+    // How many rows over an item's are to be seen with it: its month.
     public int Above(int item) => RowOf(item) is > 0 and var row && (ItemAt(row - 1) < 0 || PinnedAt(row).Length > 0) ? 1 : 0;
 
     // The item a page (`by` rows) away; at least one further, and maybe past the ends.
@@ -91,6 +92,7 @@ internal sealed class RowMap
     // -1 = a month or an empty row between sections; a row past the last one gives an index past the last item.
     public int ItemAt(int row)
     {
+        if (row >= Count) return _all + row - Count;      // (never the offer)
         if (_gaps == null) return row;
         int before = 0;
         foreach (var g in _gaps)

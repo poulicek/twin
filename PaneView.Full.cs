@@ -295,11 +295,16 @@ internal sealed partial class PaneView
 
     private void DrawButton(Graphics g, Palette p, Rectangle r, ViewButton button, string glyph, string text)
     {
-        if (r.IsEmpty) return;
-        Gfx.FillRound(g, _hoverView == button ? p.Hover : p.Field, r, Px(5));
-        Gfx.StrokeRound(g, ListKeysView ? p.Accent : p.Stroke, r, Px(5));
-        Gfx.Glyph(g, glyph, _icons, new(r.X + Px(10), r.Y, Px(20), r.Height), p.AccentText);
-        TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
+        if (!r.IsEmpty) DrawButton(g, p, r, _hoverView == button ? p.Hover : p.Field, ListKeysView ? p.Accent : p.Stroke, glyph, text);
+    }
+
+    private void DrawButton(Graphics g, Palette p, Rectangle r, Color fill, Color edge, string glyph, string text)
+    {
+        Gfx.FillRound(g, fill, r, Px(5));
+        Gfx.StrokeRound(g, edge, r, Px(5));
+        int x = r.X + Math.Max(0, (r.Width - ButtonWidth(g, text)) / 2);
+        Gfx.Glyph(g, glyph, _icons, new(x + Px(10), r.Y, Px(20), r.Height), p.AccentText);
+        TextRenderer.DrawText(g, text, _font, Rectangle.FromLTRB(x + Px(36), r.Y, r.Right, r.Bottom), p.Text, Gfx.Cell);
     }
 
     private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";

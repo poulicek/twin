@@ -31,6 +31,7 @@ internal sealed class PaneList
             return r.Map;
         }
     }
+    public bool Offers => Items.Count > 0 && Items[^1].IsAdd;
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;

@@ -48,7 +48,7 @@ public class PlainListTests
         Assert.IsTrue(add.IsAdd);
         Assert.IsFalse(PaneList.Selectable(add));
         Assert.AreEqual((0L, 0, 1), l.Summary(false));
-        Assert.AreEqual(2, l.Rows.Count);                            // right under the folders
+        Assert.IsTrue(l.Offers); Assert.AreEqual(1, l.Rows.Count);   // a button, no row
         l.Cursor = 1;
         l.Renew(new() { E("d", true), E("n.txt") });
         Assert.AreEqual("n.txt", l.Items[1].Name);
@@ -87,7 +87,7 @@ public class PlainListTests
         l.FocusBest(); Assert.AreEqual(0, l.Cursor);
     }
 
-    [TestMethod] public void Each_month_has_its_name_above_its_texts_and_the_offer_is_parted_from_them()
+    [TestMethod] public void Each_month_has_its_name_above_its_texts_and_the_offer_has_no_row()
     {
         Entry M(string name, int year, int month, int day) { var e = E(name); e.Created = new DateTime(year, month, day); return e; }
         var l = new PaneList { Filter = PlainFilter.Text, Adds = true };
@@ -95,8 +95,9 @@ public class PlainListTests
         var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, today);
         var rows = Enumerable.Range(0, map.Count).Select(r => map.ItemAt(r) is var i and >= 0 ? l.Items[i].Name : map.HeadingAt(r));
         var month = (int y, int m) => CreatedDate.Month(new DateTime(y, m, 1), today);
-        CollectionAssert.AreEqual(new[] { "dir", month(2025, 11), "a.txt", month(2026, 11), "b.txt", "c.txt", month(2026, 12), "d.txt", "", "<new>" }, rows.ToArray());
-        for (int i = 0; i < l.Items.Count; i++) Assert.AreEqual(i, map.ItemAt(map.RowOf(i)));
+        CollectionAssert.AreEqual(new[] { "dir", month(2025, 11), "a.txt", month(2026, 11), "b.txt", "c.txt", month(2026, 12), "d.txt" }, rows.ToArray(), "the offer has no row");
+        Assert.IsTrue(l.Offers); Assert.AreEqual(map.Count, map.RowOf(5)); Assert.AreEqual(6, map.ItemAt(map.Count), "below the last one there is nothing");
+        for (int i = 0; i < l.Items.Count - 1; i++) Assert.AreEqual(i, map.ItemAt(map.RowOf(i)));
         // a page is counted in rows; from a heading to the item on the near side of it, always at least one on
         Assert.AreEqual(3, map.Paged(1, 3)); Assert.AreEqual(3, map.Paged(1, 4)); Assert.AreEqual(2, map.Paged(1, 1));
         Assert.AreEqual(4, map.Paged(5, -2)); Assert.AreEqual(2, map.Paged(4, -4)); Assert.AreEqual(0, map.Paged(1, -9));
@@ -128,8 +129,8 @@ public class PlainListTests
         l.Show(new() { E("dir", true), M("a.txt", 11, 1), M("b.txt", 11, 2), M("c.txt", 12, 1) }, null);
         var today = new DateTime(2026, 12, 29); var map = new RowMap(l.Items, today);
         string nov = CreatedDate.Month(new DateTime(2026, 11, 1), today), dec = CreatedDate.Month(today, today);
-        // dir, November, a, b, December, c, empty, the offer
-        CollectionAssert.AreEqual(new[] { "", "", nov, nov, "", dec, "", "" }, Enumerable.Range(0, map.Count).Select(map.PinnedAt).ToArray());
+        // dir, November, a, b, December, c
+        CollectionAssert.AreEqual(new[] { "", "", nov, nov, "", dec }, Enumerable.Range(0, map.Count).Select(map.PinnedAt).ToArray());
         CollectionAssert.AreEqual(new[] { 0, 1, 1, 1, 1 }, Enumerable.Range(0, l.Items.Count).Select(map.Above).ToArray());
         Assert.AreEqual("", new RowMap(l.Items, null).PinnedAt(3));
     }
