@@ -29,11 +29,11 @@ internal sealed partial class PaneView
     // What is saved, and what the other panel's folder is to a command: of the one that follows, the place it goes back to.
     public (string Path, string SortKey, bool SortDesc) Saved => _own is { } own ? (own.Path, own.SortKey, own.SortDesc) : (_path, SortKey, SortDesc);
 
-    // It begins with the filter that the item under the cursor belongs to (the tiles for "..": pictures and videos), or the one given.
+    // It begins with the filter that the item under the cursor belongs to, or the one given; tiles for ".." that are seen already stay (pictures and videos).
     private void SetPlain(bool on, PlainFilter? filter = null)
     {
         if (on == _plain) return;
-        _list.Filter = on ? filter ?? (TilesWanted ? PlainFilter.Media : PlainList.For(Current)) : null;
+        _list.Filter = on ? filter ?? (_gallery != null && TilesWanted ? PlainFilter.Media : PlainList.For(Current)) : null;
         SizeRows(); SyncFwd(); Relayout(); EnsureVisible(); Invalidate();
     }
 

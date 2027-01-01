@@ -133,7 +133,10 @@ public class PairPanelTests
     {
         r.ToggleTiles(); UiThread.Settle(); Assert.IsFalse(r.Tiles);      // (a list now; its preview comes over l)
         r.Focus(); Press(r, Keys.Home); Assert.AreEqual("..", r.Current!.Name);
-        r.OpenByDivider(); l.Reshared(byCommand: true);
+        r.OpenByDivider(); l.Reshared(byCommand: true); r.Refresh(); UiThread.Settle();
+        Assert.AreEqual(All, Names(r), "nothing is filtered out for the way up"); Assert.IsTrue(l.ShowsOther, "a folder as any other");
+        r.CloseFull(); UiThread.Settle(); r.ToggleFull(); r.Refresh(); UiThread.Until(() => l.Tiles && !l.ShowsOther, "the tiles beside an ordinary list");
+        l.Reshared(byCommand: true); Assert.AreEqual(Pics, Names(r), "tiles that are seen stay when enlarged");
         UiThread.Until(() => l.Tiles && !l.ShowsOther && Names(l) == "a.png b.png", "the tiles of its folder");
         Assert.AreEqual(Pics, Names(r)); Assert.IsTrue(r.InPair); Assert.IsTrue(r.Simplified); Assert.AreEqual(own, l.Saved.Path);
         void Go(string name) { r.Focus(); Select(r, name); r.Refresh(); UiThread.Settle(); }
