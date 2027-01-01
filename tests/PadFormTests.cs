@@ -248,7 +248,14 @@ public class PadFormTests
     {
         Type(pad, "x");
         pad.AsNote(true); Settle();
-        try { Assert.IsFalse(pad.Editor.CanDiscard); }
+        try
+        {
+            Assert.IsFalse(pad.Editor.CanDiscard);
+            var size = pad.Size;
+            pad.Height += 100;
+            pad.AsNote(false); Settle(); pad.AsNote(true); Settle();
+            Assert.AreEqual(size, pad.Size, "a resize is not remembered");
+        }
         finally { pad.AsNote(false); Settle(); }
         Assert.IsTrue(pad.Editor.CanDiscard);
         pad.Editor.TakesKey(Keys.Control | Keys.Z); Settle();

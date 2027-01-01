@@ -46,7 +46,7 @@ internal sealed partial class PadForm
         bool max = WindowState == FormWindowState.Maximized;
         if (max) WindowState = FormWindowState.Normal;
         var pad = Bounds;
-        var start = PadNote.Start(pad, new(Px(_s.StickyWidth), Px(_s.StickyHeight)), Screen.FromControl(this).WorkingArea);
+        var start = PadNote.Start(pad, new(Px(PadNote.Side), Px(PadNote.Side)), Screen.FromControl(this).WorkingArea);
         _before = (pad, start, max, _editor.Zoom, DeviceDpi);
         _note = true;
         _editor.OnlyRead(true);
@@ -62,7 +62,6 @@ internal sealed partial class PadForm
     private void ToPad()
     {
         var back = PadBounds();
-        KeepNoteSize();
         _noteZoom = _editor.Zoom;
         _note = false;
         MaximizeBox = true;
@@ -87,13 +86,6 @@ internal sealed partial class PadForm
         return PadNote.Back(pad, _before.Start, now, Screen.FromRectangle(now).WorkingArea);
     }
 
-    private void KeepNoteSize()
-    {
-        var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        int w = size.Width * 96 / DeviceDpi, h = size.Height * 96 / DeviceDpi;
-        _s.Change(s => (s.StickyWidth, s.StickyHeight) = (w, h));
-    }
-
     private void Reframe()
     {
         Theme.EdgeOf(Handle, _note ? PadNote.Edge(Theme.Dark) : null);
@@ -103,7 +95,7 @@ internal sealed partial class PadForm
     // What the note answers instead of Windows. True: the message is dealt with.
     private bool NoteFrame(ref Message m)
     {
-        if (!_note || WindowState == FormWindowState.Minimized) return false;
+        if (!_note || IsIconic(Handle)) return false;      // (WindowState still says minimized while Windows restores it)
         switch (m.Msg)
         {
             case 0x83 /* WM_NCCALCSIZE */ when m.WParam != 0:      // no title bar: the client area goes up to the window's edge
@@ -155,6 +147,7 @@ internal sealed partial class PadForm
     // What the foot says of the pad; the note has none.
     private void Tell(string what) { if (_note) DarkDialog.Info(this, "Twinpad", what); else _editor.Say(what); }
 
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
 }
