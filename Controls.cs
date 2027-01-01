@@ -51,7 +51,7 @@ internal sealed class LineBox : TextBox
 }
 
 // Rounded text field (Win 11 style: fill, hairline border, accent line under it while focused).
-internal sealed class FieldBox : Control
+internal class FieldBox : Control
 {
     public readonly LineBox Input = new();
 
@@ -59,6 +59,8 @@ internal sealed class FieldBox : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.ContainerControl, true);
         Controls.Add(Input);
+        Input.MouseEnter += (_, _) => Over();
+        Input.MouseLeave += (_, _) => Over();
         Input.GotFocus += (_, _) => Restyle();
         Input.LostFocus += (_, _) => { if (Quiet) Input.Select(0, 0); Restyle(); };      // (quiet again, it shows the beginning)
         Restyle();
@@ -74,10 +76,17 @@ internal sealed class FieldBox : Control
 
     protected override void Dispose(bool disposing) { if (disposing) Theme.Changed -= Restyle; base.Dispose(disposing); }
 
-    // Quiet: without the keys it is only its words, on the parent's colour; a click makes it a field.
+    // Quiet: without the keys it is only its words, on the parent's colour, lit under the mouse; a click makes it a field.
     public bool Quiet { get; set { field = value; Restyle(); } }
     private bool Plain => Quiet && !Input.Focused;
-    private void Restyle() { Input.BackColor = Plain ? Theme.P.Back : Theme.P.Field; Input.ForeColor = Theme.P.Text; Invalidate(); }
+    private bool _over;
+    internal bool Hovered { get => _over; set { if (_over == value) return; _over = value; Restyle(); } }
+    private void Over() => Hovered = IsHandleCreated && ClientRectangle.Contains(PointToClient(Cursor.Position));      // (also from the text to the rim around it)
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); Over(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); Over(); }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); Input.Focus(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) Hovered = false; }
+    private void Restyle() { Input.BackColor = !Plain ? Theme.P.Field : _over ? Theme.P.Hover : Theme.P.Back; Input.ForeColor = Theme.P.Text; Invalidate(); }
     private int Pad => (int)Math.Round(8 * DeviceDpi / 96f);
     public int FitHeight => Input.LineHeight + 2 * (int)Math.Round(6 * DeviceDpi / 96f);
     [System.Diagnostics.CodeAnalysis.AllowNull] public override string Text { get => Input.Text; set => Input.Text = value ?? ""; }
@@ -94,7 +103,7 @@ internal sealed class FieldBox : Control
     {
         var p = Theme.P; var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? p.Dialog);
-        if (Plain) return;
+        if (Plain) { if (_over) Gfx.FillRound(g, p.Hover, new(0, 0, Width, Height), (int)Math.Round(5 * DeviceDpi / 96f)); return; }
         int rad = (int)Math.Round(5 * DeviceDpi / 96f);
         var r = new Rectangle(0, 0, Width, Height);
         Gfx.FillRound(g, p.Field, r, rad);

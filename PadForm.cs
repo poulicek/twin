@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's preview and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, as a sticky note: PadForm.Note.
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's preview and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, its name as a field: PadForm.Title, as a sticky note: PadForm.Note.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
@@ -82,6 +82,7 @@ internal sealed partial class PadForm : ThemedForm
     // To be edited at once.
     internal async Task Open(string path, Task<TextEditor.Contents>? ahead = null)
     {
+        _ = RenameByTitle();
         var opening = _editor.Open(path, ahead);
         if (_open && !_note) _editor.BeginEdit();      // (else it takes the keys when the window shows)
         Named();
@@ -144,7 +145,7 @@ internal sealed partial class PadForm : ThemedForm
 
     internal async Task<bool> SaveAs()
     {
-        if (!_editor.CanEdit || Where(_editor.Untitled ? PadStart.Suggest(_editor.AllText) : Called) is not { } path) return false;
+        if (!_editor.CanEdit || Where(_editor.Untitled ? Proposed() : Called) is not { } path) return false;
         var day = _editor.Untitled ? _day : null;
         bool saved = await _editor.SaveAs(path);
         if (saved && day is { } made) await SetMade(path, made);
@@ -161,6 +162,7 @@ internal sealed partial class PadForm : ThemedForm
         _busy = true;
         try
         {
+            if (!await RenameByTitle()) return;
             await _editor.Save();
             if (_editor.HasUnsaved) { DarkDialog.Info(this, "Twinpad", _editor.Status); return; }
             var path = _editor.FilePath;
@@ -208,6 +210,7 @@ internal sealed partial class PadForm : ThemedForm
     // (the editor takes its own keys first)
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        if (TitleKey(keyData)) return true;
         switch (keyData)
         {
             case Keys.Control | Keys.N: New(); return true;
@@ -252,6 +255,7 @@ internal sealed partial class PadForm : ThemedForm
         base.OnFormClosing(e);
         if (e.Cancel) return;
         _busy = true;
+        _ = RenameByTitle();
         _ = _editor.Finish();
         var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
         if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twinpad", unsaved);

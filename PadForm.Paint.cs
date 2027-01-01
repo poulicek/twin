@@ -37,7 +37,7 @@ internal sealed partial class PadForm
     {
         if (!IsHandleCreated || IsDisposed || _editor.IsDisposed) return;
         Fonts();
-        if (_note) { FitNote(); Hover(PointToClient(MousePosition)); Invalidate(); return; }
+        if (_note) { FitNote(); PlaceTitle(); Hover(PointToClient(MousePosition)); Invalidate(); return; }
         int Wide(string s) => TextRenderer.MeasureText(s, _small, Size.Empty, TextFormatFlags.NoPadding).Width;
         int size = Px(30), top = (Bar - size) / 2, x = ClientSize.Width - Px(8) - size;
         var list = new List<Button> { new(new(x, top, size, size), "\uE712", "More", (i, below) => Lit(i, () => ShowMenu(below))) };
@@ -47,6 +47,7 @@ internal sealed partial class PadForm
         _editor.Head(Bar - top, new(ClientSize.Width - Px(8) - x + Px(6), size));
         _editor.Bounds = new(Px(8), top, Math.Max(0, ClientSize.Width - Px(16)), Math.Max(0, ClientSize.Height - Foot - top - Px(4)));
 
+        PlaceTitle();
         // below, from the right: the zoom, the levels of lists; the state has the rest
         State.Place(Levels.Place(ZoomButtons.Place(new(0, ClientSize.Height - Foot, ClientSize.Width, Foot), Wide), Wide), Wide);
         _buttons = list;
@@ -66,7 +67,7 @@ internal sealed partial class PadForm
         g.Clear(p.Back);
         Gfx.Line(g, p.Stroke, Px(8), Bar - 1, ClientSize.Width - Px(8), Bar - 1);
         Gfx.Line(g, p.Stroke, Px(8), ClientSize.Height - Foot, ClientSize.Width - Px(8), ClientSize.Height - Foot);
-        TextRenderer.DrawText(g, TextTitle.Of(Called), _bold, _rName, _editor.Untitled ? p.Dim : p.Text, Gfx.Cell);
+        if (_title is not { Visible: true }) TextRenderer.DrawText(g, TextTitle.Of(Called), _bold, _rName, _editor.Untitled ? p.Dim : p.Text, Gfx.Cell);
         State.Draw(g, p, _small!); Levels.Draw(g, p, _small!); ZoomButtons.Draw(g, p, _small!, _marks!, active: true);
         for (int i = 0; i < _buttons.Count; i++)
         {
