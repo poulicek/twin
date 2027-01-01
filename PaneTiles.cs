@@ -4,7 +4,7 @@ namespace Twin;
 
 // The tiles view of a panel: only the pictures and videos of the folder (or of the search results), as a gallery of thumbnails. The list holds just those while it
 // is on (so marks, sorting, F5 / F6 / F8 and dragging work as they always do) and the folders are not shown, so nothing can be entered. Another place resets it
-// (`Show`). The layout is TileGrid's (rows of tiles that keep the shape of their picture; the sizes come from MediaSize), the thumbnails are Thumbnails' (loaded in the
+// (`Show`). By date they are ordered by the day they were taken, under the name of each month (PaneList.ByTaken). The layout is TileGrid's (rows of tiles that keep the shape of their picture; the sizes come from MediaSize), the thumbnails are Thumbnails' (loaded in the
 // background, a few at a time, only what is on the screen).
 internal sealed partial class PaneView
 {
@@ -37,7 +37,7 @@ internal sealed partial class PaneView
 
     private string ViewGlyph => ViewDoes == ViewAction.Tiles ? "\uE80A" : "\uE8FD";
 
-    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i]), Px(20), InDuplicates ? i => _items[i].Group : null); return _grid; } }
+    private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i]), Px(20), InDuplicates ? i => _items[i].Group : null, _list.Months, _rowH); return _grid; } }
 
     private string ViewTip() => ViewDoes switch
     {
@@ -202,7 +202,8 @@ internal sealed partial class PaneView
     }
 
     // ---- header: the sorting, as one segmented control ("Sort by" is its label, not one of its options) ----
-    private static readonly (string Text, Col Col)[] Sorts = { ("Name", 0), ("Type", Col.Ext), ("Date", Col.Date), ("Size", Col.Size) };
+    private static readonly (string Text, Col Col)[] Sorts = { ("Name", 0), ("Type", Col.Ext), ("Taken", Col.Date), ("Size", Col.Size) };
+    private string SortName((string Text, Col Col) s) => s.Col == Col.Date && InDuplicates ? "Date" : s.Text;      // (duplicates are files of every kind: by their last change)
 
     private int _sortSeg;      // one width for all: nothing moves when the order changes
     private void SizeSorts() => _sortSeg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width) + Px(13) + Px(18);
@@ -220,7 +221,7 @@ internal sealed partial class PaneView
     {
         if (TooNarrow) return [];
         int seg = _sortSeg, h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - (WideButton.IsEmpty ? 0 : Px(WideRoom)) - Sorts.Length * seg;
-        return Sorts.Select((t, i) => (t.Text, t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
+        return Sorts.Select((t, i) => (SortName(t), t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
     private void DrawTileHeader(Graphics g, Palette p)
@@ -283,10 +284,19 @@ internal sealed partial class PaneView
             DrawTile(g, p, r, it, Thumbnails.Shared.For(it, path, Math.Max(r.Width, r.Height), Use.Tile), i == _cursor, i == _tileHover, on);
         }
         g.SmoothingMode = oldSm; g.InterpolationMode = oldIp;
+        foreach (var (name, y, pinned) in grid.Heads()) DrawTileMonth(g, p, name, RowsTop + y, pinned);
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         if (_items.Count == 0) TextRenderer.DrawText(g, !InDuplicates ? "No pictures or videos" : _results!.Running ? "Looking for duplicate files…" : _results.Error ?? "No duplicate files", _font, area, p.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    // The name of a month as in the plain list; pinned: over the tiles that have gone under it.
+    private void DrawTileMonth(Graphics g, Palette p, string name, int y, bool pinned)
+    {
+        if (pinned) { using var b = new SolidBrush(p.Back); g.FillRectangle(b, 0, y, Width, _rowH); }
+        if (name.Length > 0) DrawMonth(g, p, name, y, 0);
+        else if (!pinned) Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12), y + _rowH / 2);      // (files without a date)
     }
 
     private void DrawTile(Graphics g, Palette p, Rectangle r, Entry it, Picture? pic, bool cursor, bool hover, bool on)

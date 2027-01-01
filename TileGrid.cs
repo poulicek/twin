@@ -47,15 +47,19 @@ internal sealed class TileGrid
     private readonly List<(int First, int Y, int H)> _rows = new();
     private double[] _ratios = Array.Empty<double>();
     private int[] _group = Array.Empty<int>();      // tiles of one number (not 0) belong together
-    private int _width, _wish, _gap, _pad, _groupGap;
+    private int _width, _wish, _gap, _pad, _groupGap, _headH;
+    private IReadOnlyList<(int Item, string Name)> _heads = [];      // the sections: the tile each begins with, and the name above it
 
     // ratio(i) = width / height of what tile i shows (any number: it is limited here). group(i) = the group it belongs to (0 = none), groupGap = the space between two groups.
-    public void Set(int width, int height, int wish, int gap, int pad, int count, Func<int, double> ratio, int groupGap = 0, Func<int, int>? group = null)
+    // heads = the sections (months), headH = the height of the name above each: a section begins a row. Not together with groups.
+    public void Set(int width, int height, int wish, int gap, int pad, int count, Func<int, double> ratio, int groupGap = 0, Func<int, int>? group = null, IReadOnlyList<(int Item, string Name)>? heads = null, int headH = 0)
     {
         (Width, Height, Wish, Gap, Pad, Count) = (width, height, Math.Max(1, wish), gap, pad, Math.Max(0, count));
         if (group == null) groupGap = gap;
         bool same = _width == Width && _wish == Wish && _gap == Gap && _pad == Pad && _groupGap == groupGap && _ratios.Length == Count && _row.Length == Count;
-        _groupGap = groupGap;
+        heads ??= []; if (heads.Count == 0) headH = 0;
+        if (_headH != headH || !ReferenceEquals(_heads, heads) && !_heads.Select(h => h.Item).SequenceEqual(heads.Select(h => h.Item))) same = false;
+        (_groupGap, _heads, _headH) = (groupGap, heads, headH);
         if (_ratios.Length != Count) { _ratios = new double[Count]; _group = new int[Count]; }
         for (int i = 0; i < Count; i++)
         {
@@ -73,11 +77,12 @@ internal sealed class TileGrid
     {
         (_width, _wish, _gap, _pad) = (Width, Wish, Gap, Pad);
         _x = new int[Count]; _w = new int[Count]; _row = new int[Count]; _rows.Clear();
-        int y = Pad, i = 0;
+        int y = Pad, i = 0, next = 0;      // (next: the section after the one of tile i)
         while (i < Count)
         {
-            int end = UnitEnd(i);
-            if (!TooLarge(i, end)) { i = AddRow(i, Count, false, ref y); continue; }
+            if (next < _heads.Count && _heads[next].Item == i) { y += _headH; next++; }
+            int end = UnitEnd(i), limit = next < _heads.Count ? _heads[next].Item : Count;
+            if (!TooLarge(i, end)) { i = AddRow(i, limit, false, ref y); continue; }
             while (i < end) i = AddRow(i, end, true, ref y);      // rows of its own, filled like those of ordinary tiles
         }
     }
@@ -157,9 +162,27 @@ internal sealed class TileGrid
         return new Rectangle(_x[i], r.Y - (scrolled ? _scroll : 0), _w[i], r.H);
     }
 
+    // The names of the sections on the screen and where each is, the one on top last: a section that began above keeps its name at the top until the next one pushes it out.
+    public List<(string Name, int Y, bool Pinned)> Heads()
+    {
+        var shown = new List<(string, int, bool)>(); (string, int, bool)? pinned = null;
+        foreach (var (item, name) in _heads)
+        {
+            int y = RectOf(item).Y - _headH;
+            if (y >= Height) break;
+            if (y < 0) { pinned = (name, 0, true); continue; }
+            if (pinned is { } p && shown.Count == 0) pinned = p with { Item2 = Math.Min(0, y - _headH) };
+            shown.Add((name, y, false));
+        }
+        if (pinned is { } top) shown.Add(top);
+        return shown;
+    }
+    private int HeadOver(int row) => _headH > 0 && _heads.Any(h => _row[h.Item] == row) ? _headH : 0;
+
     // the tile at a point (-1 = between tiles, or none)
     public int At(int x, int y)
     {
+        if (y < _headH && Heads().Exists(h => h.Pinned && y < h.Y + _headH)) return -1;      // (on the name that covers the tiles)
         int cy = y + _scroll;
         for (int row = 0; row < _rows.Count; row++)
         {
@@ -199,7 +222,8 @@ internal sealed class TileGrid
     {
         if (i < 0 || i >= Count) return;
         var r = RectOf(i, false);
-        if (r.Top - Pad < _scroll) Scroll = r.Top - Pad;
+        int top = _row[i] == 0 ? 0 : r.Top - Math.Max(Pad, _headH);      // (the name of its section is over it, in its place or at the top)
+        if (top < _scroll) Scroll = top;
         else if (r.Bottom + Pad > _scroll + Height) Scroll = r.Bottom + Pad - Height;
     }
 
@@ -224,7 +248,7 @@ internal sealed class TileGrid
     {
         if (Count == 0) return 0;
         int row = RowOf(c), to = row, h = 0;
-        while (to + dir >= 0 && to + dir < _rows.Count && h + _rows[to + dir].H + Gap <= Height - Pad) { to += dir; h += _rows[to].H + Gap; }
+        while (to + dir >= 0 && to + dir < _rows.Count && h + _rows[to + dir].H + HeadOver(to + dir) + Gap <= Height - Math.Max(Pad, _headH)) { to += dir; h += _rows[to].H + HeadOver(to) + Gap; }
         if (to == row) return dir < 0 ? (row > 0 ? Over(c, row - 1) : 0) : (row + 1 < _rows.Count ? Over(c, row + 1) : Count - 1);      // (no room for a whole row, or no row there: the first / last tile)
         return Over(c, to);
     }

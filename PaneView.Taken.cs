@@ -1,7 +1,7 @@
 namespace Twin;
 
-// PaneView: the day pictures and videos were taken (rules: TakenDate), read in the background for what needs it - the shown file, the list by month,
-// a renaming. Tests: tests/PairPanelTests.cs.
+// PaneView: the day pictures and videos were taken (rules: TakenDate), read in the background for what needs it - the shown file, the files by month
+// (in the list or as tiles), a renaming. Tests: tests/PairPanelTests.cs.
 internal sealed partial class PaneView
 {
     private readonly HashSet<Entry> _takenAsked = new();
@@ -20,8 +20,8 @@ internal sealed partial class PaneView
         if (!_takenRuns && _takenNext.Count > 0) ReadTaken();
     }
 
-    // The list by month needs it of every file.
-    private void TakenForList() { if (_list.Filter == PlainFilter.Media) NeedTaken(_list.All.ToList()); }
+    // The files by month need it of every file.
+    private void TakenForList() { if (_list.Filter == PlainFilter.Media || _list.ByTaken) NeedTaken(_list.All.ToList()); }
 
     private async void ReadTaken()
     {
@@ -54,6 +54,8 @@ internal sealed partial class PaneView
     private void Resort()
     {
         if (!PlainList.ByCreation(_list.Filter) && SortKey != ColumnSet.SortKey(Col.Date)) return;
-        _list.Sort(); _view.Keep(); Invalidate();
+        bool seen = Tiles && Grid.RectOf(_cursor) is var r && r.Bottom > 0 && r.Top < RowsHeight;
+        _list.Sort(); _view.Keep(); if (seen) Grid.Reveal(_cursor);      // (the tile under the cursor stays in sight)
+        Invalidate();
     }
 }
