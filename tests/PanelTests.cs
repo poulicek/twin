@@ -411,6 +411,12 @@ public class DiskTests
         var rx = PaneList.MaskRegex("my file*.txt; *.jpg,*.png"); Assert.IsTrue(rx.IsMatch("my file 1.txt")); Assert.IsFalse(rx.IsMatch("file9.txt")); Assert.IsTrue(rx.IsMatch("a.jpg")); Assert.IsTrue(rx.IsMatch("b c.PNG")); Assert.IsTrue(PaneList.MaskRegex("*.*").IsMatch("none"));
     }
 
+    [TestMethod] public void A_program_blocked_by_Smart_App_Control_is_started_again_with_the_window_of_Windows()
+    {
+        List<bool> Starts(int error) { var tries = new List<bool>(); try { Native.AskWindowsWhenBlocked(ui => { tries.Add(ui); if (error != 0) throw new System.ComponentModel.Win32Exception(error); }); } catch (System.ComponentModel.Win32Exception ex) { Assert.AreEqual(error, ex.NativeErrorCode); } return tries; }
+        foreach (var blocked in new[] { 4551, 4556, 4559, 4581 }) CollectionAssert.AreEqual(new[] { false, true }, Starts(blocked), blocked.ToString());
+        foreach (var other in new[] { 0, 2, 1155, 1223, 4560 }) CollectionAssert.AreEqual(new[] { false }, Starts(other), other.ToString());      // (1223: cancelled by the user, never asked twice)
+    }
     [TestMethod] public void Programs_and_scripts_are_not_opened_for_editing() { foreach (var f in new[] { "a.exe", "a.PY", "a.ps1", "a.bat", "a.msi" }) Assert.IsTrue(Native.Runs(f), f); foreach (var f in new[] { "a.txt", "a.docx", "a.png", "a" }) Assert.IsFalse(Native.Runs(f), f); }
 
     [TestMethod] public void A_web_page_and_its_folder_are_two_items()
