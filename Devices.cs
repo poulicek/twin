@@ -136,7 +136,7 @@ internal sealed class Devices(IDeviceLink link, Func<long>? now = null)
                 link.Drop(device); Forget(PathOf(name));      // (the ids may be others on a new connection)
                 if (Find(name, true) == null) throw Away(name);
                 if (ex is UnauthorizedAccessException) throw Refused(name + " refused access. Unlock it and allow access to its files");
-                if (i > 0) throw Refused($"{name} did not answer: {ex.Message}");
+                if (i > 0) throw new OnlineException($"{name} did not answer: {ex.Message}");      // (not as refused: a search would leave the folder out and an import miss its photos)
             }
     }
 

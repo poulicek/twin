@@ -92,7 +92,7 @@ internal sealed partial class PaneView
         _own = null;
         (SortKey, SortDesc) = (own.SortKey, own.SortDesc);
         if (!own.Tiles || !PaneLocation.Same(own.Path, _path)) _list.Pictures = false;
-        if (own.Tiles && !_tiles || !PaneLocation.Same(own.Path, _path) || _nav.Going) { _goesHome = true; Navigate(own.Path, own.Focus, push: false, view: own.Tiles ? PanelView.Tiles : null); }
+        if (own.Tiles && !_tiles || !PaneLocation.Same(own.Path, _path) || _nav.Going) { Navigate(own.Path, own.Focus, push: false, view: own.Tiles ? PanelView.Tiles : null); _goesHome = true; }
         else { _list.Sort(); _list.Focus(own.Focus); EnsureVisible(); }
         ForgetHover(); SyncFwd(); Relayout(); Invalidate();
     }

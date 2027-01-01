@@ -18,6 +18,7 @@ internal sealed partial class PaneView
     private bool _keepOptions;                       // the next search starts with the options as they are
     public bool InResults => _results != null;
     public bool InBrought => _results is { Query.Brought: not null };
+    public bool TakesNothing => InResults && !InBrought;      // results are no place to copy to; what a transfer brought is shown in its folder: more can go there
     public bool InDuplicates => _results is { Query.Duplicates: true };
     private bool _ownTiles;                          // the tiles were switched on for duplicates or for what a transfer brought: they go with them
     private string Sought => _results is { Query: { Content: true, Duplicates: false } q } ? q.Text : "";      // what the view marks in the text of a found file

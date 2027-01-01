@@ -514,7 +514,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var to = pane == _l ? _r : _l;
-        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.InResults && !to.InBrought }) with { Simplified = _l.Simplified || _r.Simplified };      // (what a transfer brought is shown in its folder: more can go there)
+        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.TakesNothing }) with { Simplified = _l.Simplified || _r.Simplified };
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems, Up = items == null && pane.Current is { IsUp: true } && pane.Targets().Count == 0 };
     }
 

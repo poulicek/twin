@@ -40,7 +40,7 @@ internal sealed class Navigation(Func<string, Task<(List<Entry> Items, long Free
     // leaving = what Back returns to; null = not remembered. visit = a place with the results to show in it.
     public void Go(string path, string? focus = null, Visit? leaving = null, Visit? visit = null) => _ = Run(path, focus, visit, () =>
     {
-        if (leaving == null || !Started || PaneLocation.Same(path, Path) && leaving.Search == null) return;
+        if (leaving == null || !Started || PaneLocation.Same(path, leaving.Path) && leaving.Search == null) return;
         _back.Push(leaving); _forward.Clear();
     }, null, null);
 

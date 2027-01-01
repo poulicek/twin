@@ -282,7 +282,7 @@ internal sealed partial class PaneView : Control
     public void Navigate(string path, string? focus = null, bool push = true, PanelView? view = null)
     {
         if (Leader is { } leads && !_follows) { leads.Navigate(path, focus, push, view); return; }
-        _wantPreview = false;
+        _wantPreview = _goesHome = false;
         if (InPair) view = null;      // (the preview goes on, whatever view a favorite has)
         ForgetKept(); CancelEdit(false);
         _wantView = view is { } v ? (path, v) : null;      // (null: the views stay as they are)
@@ -293,9 +293,10 @@ internal sealed partial class PaneView : Control
     // The files a transfer brought to `root` and the folders below it, as the results of a search there: as tiles when they are pictures and videos only. The keys stay where they are.
     public void ShowBrought(string root, Brought what)
     {
-        EndPair();
+        var own = _own;      // (of a panel that followed: Back leads to its own place)
+        EndPair(); _goesHome = false;
         ForgetKept(); CancelEdit(false); _wantView = null;
-        _nav.Go(root, null, Here(), new(root, new(root, what.Word) { Brought = what }));
+        _nav.Go(root, null, own != null ? new(own.Path) : Here(), new(root, new(root, what.Word) { Brought = what }));
     }
 
     // The place did not open: when its drive is locked by BitLocker, Windows' unlock dialog comes up, and then the panel goes there.
@@ -404,7 +405,7 @@ internal sealed partial class PaneView : Control
         if (!PaneLocation.Same(path, _path)) _fromTile = false;
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
         if (_lister == null) _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
-        _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
+        _goesHome = false; _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _dirCloudCache?.Left(_dirGen); _syncCache?.Left(_dirGen);
         _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
         var before = _loc;
@@ -518,29 +519,6 @@ internal sealed partial class PaneView : Control
     public void SelectAllItems(bool select) { _list.MarkAll(select); Invalidate(); }
     private void InvertAll() { _list.Invert(); Invalidate(); }
     private (long Size, int Files, int Dirs) Summary(bool selOnly) => _list.Summary(selOnly);
-
-    private CancellationTokenSource _counting = new();      // folder sizes of the place that is shown
-    private HashSet<string> _sizing = new(StringComparer.OrdinalIgnoreCase);      // the folders being counted
-
-    public async void CalcDirSize(Entry e)
-    {
-        if (!e.IsDir || e.IsUp || e.IsDrive || InZip || InOnline || InFavorites || e.DirSize == FolderSize.Counting) return;
-        var full = PathOf(e); var stop = _counting.Token; var sizing = _sizing;
-        sizing.Add(full); e.DirSize = FolderSize.Counting; Invalidate();
-        long total;
-        try { total = await Task.Run(() => FolderSize.Of(full, stop), stop); } catch (OperationCanceledException) { return; }
-        if (stop.IsCancellationRequested) return;
-        sizing.Remove(full);
-        if (_items.Find(x => x.IsDir && !x.IsUp && PathOf(x) == full) is { } now) now.DirSize = total;      // the list may have been read again since
-        foreach (var x in _items) if (x.DirSize == FolderSize.Counting && !sizing.Contains(PathOf(x))) x.DirSize = -1;      // renamed meanwhile
-        Invalidate();
-    }
-
-    public void CalcDirSizes(bool selectedOnly)
-    {
-        if (selectedOnly && !_items.Any(e => e.IsDir && e.Sel)) selectedOnly = false;
-        foreach (var e in _items) if (e.IsDir && Selectable(e) && (!selectedOnly || e.Sel)) CalcDirSize(e);
-    }
 
     // ---- cloud (OneDrive / Files On-Demand) ------------------------------------------------------------------------
     // Folders carry no usable "online only" flag (the reparse flag is hidden from us): the first level is scanned in the background (CloudBadge.cs), the answer cached per listing.

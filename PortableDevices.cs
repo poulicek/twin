@@ -11,8 +11,9 @@ internal sealed class PortableDevices : IDeviceLink
 
     public IReadOnlyList<(string Id, string Name)> Present()
     {
-        var all = new List<(string, string)>();
-        if (Make(ManagerClass) is not IPortableDeviceManager m) return all;
+        var all = new List<(string, string)>(); IPortableDeviceManager m;
+        try { m = (IPortableDeviceManager)Make(ManagerClass)!; } catch (Exception ex) when (ex is COMException or InvalidCastException) { return all; }      // (a Windows without its media features)
+        if (m == null) return all;
         try
         {
             m.RefreshDeviceList();
@@ -74,7 +75,7 @@ internal sealed class PortableDevices : IDeviceLink
         var modified = Date(v, DateModified); var made = Date(v, DateAuthored);
         if (made == default) made = Date(v, DateCreated);
         Key hidden = IsHidden, bytes = Size;
-        return new(id, storage || file.Length == 0 ? name.Length > 0 ? name : file : file, dir, dir || v.GetUnsignedLargeIntegerValue(ref bytes, out var size) < 0 ? -1 : (long)size,
+        return new(id, storage || file.Length == 0 ? name.Length > 0 ? name : file : file, dir, dir || v.GetUnsignedLargeIntegerValue(ref bytes, out var size) < 0 || size == uint.MaxValue /* an old device: 4 GB and more */ ? -1 : (long)size,
             modified != default ? modified : made, made, v.GetBoolValue(ref hidden, out int h) >= 0 && h != 0);
     }
 
@@ -238,7 +239,6 @@ internal sealed class PortableDevices : IDeviceLink
 internal sealed class DeviceStream(IStream from, long size) : Stream
 {
     private long _done; private bool _closed;
-    private bool Sure => size >= 0 && size != uint.MaxValue;      // (what an old device says of a file of 4 GB and more)
 
     public override int Read(byte[] buffer, int offset, int count)
     {
@@ -250,7 +250,7 @@ internal sealed class DeviceStream(IStream from, long size) : Stream
         finally { Marshal.FreeCoTaskMem(got); }
         if (at != buffer) Array.Copy(at, 0, buffer, offset, n);
         _done += n;
-        if (n == 0 && Sure && _done < size) throw new OnlineException("The device sent only a part of the file");
+        if (n == 0 && _done < size) throw new OnlineException("The device sent only a part of the file");
         return n;
     }
 

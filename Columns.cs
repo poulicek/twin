@@ -31,11 +31,11 @@ internal static class ColumnSet
         string.Join(",", Keys.Where(k => (on & k.Col) != 0).Select(k => k.Key).Concat(Off.Where(k => (on & k.Col) == 0).Select(k => k.Key)));
 
     // Of the switched on ones those that say something here; search results have the folder of each hit instead of Ext, status and Git (not in a plain list, where the status line says it).
-    public static Col Wanted(Col on, bool results, bool sections, bool cloud, bool repo)
+    public static Col Wanted(Col on, bool results, bool plain, bool cloud, bool repo)
     {
         var want = on & ~Col.Path;
-        if (results) return want & ~(Col.Ext | Col.Status | Col.Git) | (sections ? 0 : Col.Path);
-        if (sections) want &= ~Col.Ext;
+        if (results) return want & ~(Col.Ext | Col.Status | Col.Git) | (plain ? 0 : Col.Path);
+        if (plain) want &= ~Col.Ext;
         if (!cloud) want &= ~Col.Status;
         if (!repo) want &= ~Col.Git;
         return want;

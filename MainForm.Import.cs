@@ -31,7 +31,7 @@ internal sealed partial class MainForm
     // A camera or phone: This PC lists it (or no more), and it is offered like a card, by one window.
     private async void DeviceChanged(bool came, string id)
     {
-        var root = await Task.Run(() => { try { return Devices.Shared.Changed(id); } catch (Exception ex) when (ex is COMException or InvalidCastException) { return null; } });
+        var root = await Task.Run(() => Devices.Shared.Changed(id));
         if (IsDisposed || Disposing) return;
         foreach (var p in new[] { _l, _r }) if (p.Path.Length == 0) p.Refresh2();
         if (root == null) return;

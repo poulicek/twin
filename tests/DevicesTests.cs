@@ -14,12 +14,13 @@ public class DevicesTests
     {
         public List<(string Id, string Name)> Here = new() { (@"\\?\usb#1", "Canon") };
         public Dictionary<string, List<DeviceItem>> Folders = new(); public Dictionary<string, byte[]> Small = new();
-        public int Listed, Dropped; public Exception? Fails; public bool Once;
+        public int Listed, Dropped; public Exception? Fails; public bool Once; public string? Broken;
         public IReadOnlyList<(string Id, string Name)> Present() => Here;
         public IReadOnlyList<DeviceItem> Children(string device, string? parent)
         {
             Listed++;
             if (Fails is { } ex) { if (Once) Fails = null; throw ex; }
+            if (parent != null && parent == Broken) throw new COMException("busy");
             return Folders.GetValueOrDefault(parent ?? "") ?? new();
         }
         public Stream Open(string device, DeviceItem file) => new MemoryStream(new byte[file.Size]);
@@ -82,6 +83,13 @@ public class DevicesTests
         link.Fails = new UnauthorizedAccessException(); StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => d.Read(@"device:\Canon", null)).Message, "Unlock");
         link.Fails = null; link.Folders.Clear(); StringAssert.Contains(Assert.ThrowsExactly<OnlineException>(() => d.Read(@"device:\Canon", null)).Message, "unlocked");
         link.Fails = new COMException("gone"); link.Here.Clear(); ex = Assert.ThrowsExactly<OnlineException>(() => d.Read(@"device:\Canon", null)); Assert.IsTrue(ex.Offline); Assert.AreEqual("Canon is not connected", ex.Message);
+    }
+
+    // An import that left it out would say that all photos are there.
+    [TestMethod] public void A_folder_that_does_not_answer_ends_the_search_for_photos()
+    {
+        var d = new Devices(new Fake { Broken = "SD/DCIM/101" }.Put("SD/DCIM/100/a.jpg", "SD/DCIM/101/b.jpg"), () => 0);
+        StringAssert.Contains(Assert.ThrowsExactly<IOException>(() => Search.Files(new(@"device:\Canon\SD\DCIM", "*.jpg"), false, default, p => d.Read(p, null))).Message, "did not answer");
     }
 
     [TestMethod] public void A_device_that_came_or_went_is_known_by_its_place()
@@ -177,6 +185,7 @@ public class DevicesTests
         Text(PortableDevices.Name, "IMG_1"); Text(PortableDevices.FileName, "IMG_1.JPG"); Date(PortableDevices.DateModified, Taken.AddDays(1)); Date(PortableDevices.DateCreated, Taken);
         var size = PortableDevices.Size; Assert.AreEqual(0, v.SetUnsignedLargeIntegerValue(ref size, 5L << 32 | 7)); var hidden = PortableDevices.IsHidden; Assert.AreEqual(0, v.SetBoolValue(ref hidden, 1));
         Assert.AreEqual(new DeviceItem("o1", "IMG_1.JPG", false, 5L << 32 | 7, Taken.AddDays(1), Taken, true), PortableDevices.Item("o1", v, false));
+        Assert.AreEqual(0, v.SetUnsignedLargeIntegerValue(ref size, uint.MaxValue)); Assert.AreEqual(-1, PortableDevices.Item("o1", v, false)!.Size, "an old device does not know it");
         Assert.IsNull(PortableDevices.Item("o1", v, true), "no storage");
         v = PortableDevices.Values(); Text(PortableDevices.Name, "SD"); Id(PortableDevices.ContentType, PortableDevices.Functional); Id(PortableDevices.Category, PortableDevices.Storage);
         Assert.AreEqual(new DeviceItem("s1", "SD", true), PortableDevices.Item("s1", v, true));
@@ -190,7 +199,7 @@ public class DevicesTests
         using (var s = new DeviceStream(SHCreateMemStream(all, 1000), 1000)) { var start = new byte[10]; Assert.AreEqual(5, s.Read(start, 5, 5)); Assert.AreEqual(4, start[9]); s.CopyTo(to, 64); }
         CollectionAssert.AreEqual(all[5..], to.ToArray());
         using (var s = new DeviceStream(SHCreateMemStream(all, 1000), 1001)) Assert.ThrowsExactly<OnlineException>(() => s.CopyTo(Stream.Null));
-        foreach (long size in new long[] { -1, uint.MaxValue }) using (var s = new DeviceStream(SHCreateMemStream(all, 1000), size)) s.CopyTo(Stream.Null);
+        using (var s = new DeviceStream(SHCreateMemStream(all, 1000), -1)) s.CopyTo(Stream.Null);
     }
 
     [TestMethod] public void The_message_tells_which_device_came_or_went()

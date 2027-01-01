@@ -1,6 +1,6 @@
 namespace Twin;
 
-// The F3 view (GLOSSARY: Preview) of one panel's item: its state and every rule about it: what the view button does, what the keys do while it is open, when the list
+// The F3 view (GLOSSARY: View) of one panel's item: its state and every rule about it: what the view button does, what the keys do while it is open, when the list
 // beside it is plain, how Ctrl+F2 and Ctrl+F3 enlarge it. Pure; the panel (PaneView.Full / TextEdit / Tiles / Pair) carries it out. What is shown of an item: FullView.
 // Tests: tests/ViewSessionTests.cs.
 

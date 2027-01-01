@@ -8,7 +8,7 @@ internal sealed partial class FileCommands
     // The cursor is on ".." and nothing is marked: the files of this folder and its subfolders that a filter finds.
     private async Task CopyMoveFiltered(RunningWork.Token work, bool move, PaneView src, PaneView dst)
     {
-        if (src.InResults || src.Current is not { IsUp: true } || dst.InFavorites || dst.InResults && !dst.InBrought) return;
+        if (src.InResults || src.Current is not { IsUp: true } || dst.InFavorites || dst.TakesNothing) return;
         string root = dst.Path, source = src.Path, verb = move ? "Move" : "Copy";
         if (FileRoute.Nested(source, root)) { src.ShowMessage(FileRoute.NestedWhy); return; }
         var places = new ItemPlaces();

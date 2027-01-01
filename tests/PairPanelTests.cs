@@ -58,6 +58,15 @@ public class PairPanelTests
         UiThread.Until(() => l.Path == own && l.Current?.Name == "x.txt", "its own place"); Assert.IsFalse(l.SortDesc);
     });
 
+    [TestMethod] public void What_a_transfer_brought_ends_it_and_Back_leads_to_the_panels_own_place() => With((l, r, dir, own) =>
+    {
+        Begin(l, r, dir);
+        l.ShowBrought(dir, new("Imported", [Path.Combine(dir, "a.png")])); UiThread.Until(() => l.InBrought && Names(l) == "a.png", "shown"); Assert.IsFalse(r.InPair);
+        l.GoHistory(true, 0); UiThread.Until(() => l.Path == own && !l.InResults, "its own place");
+        Begin(l, r, dir); r.EndPair(); UiThread.Until(() => l.Path == own, "home");
+        l.Navigate(dir); Assert.IsFalse(l.Simplified, "on its way like any panel"); UiThread.Until(() => l.Path == dir, "there");
+    });
+
     [TestMethod] public void A_tile_is_viewed_over_the_tiles_and_marks_go_both_ways() => With((l, r, dir, own) =>
     {
         Begin(l, r, dir);

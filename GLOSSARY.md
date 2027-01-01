@@ -64,7 +64,7 @@ The small picture of one file, as it is shown (turned upright), from Windows or 
 _Avoid_: preview (that is the card beside the cursor row), image
 
 **Tiles view**:
-A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
+A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again (not beside a plain list: there they go along).
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
 **Plain list**:
