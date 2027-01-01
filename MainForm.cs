@@ -219,7 +219,7 @@ internal sealed partial class MainForm : ThemedForm
             {
                 if (Viewer() == null) _active.OpenByDivider();
                 return Viewer() is { } now ? now == _l : null;
-            }, () => Viewer()!.CloseShown());
+            });
             Enlarged();
         };
         // A command has shared the width anew: the panel with a view is told whether it is enlarged by it (the other one ignores that).

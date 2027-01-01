@@ -127,9 +127,6 @@ internal sealed partial class PaneView
         v.PlaceSearchBox(); v.Invalidate(); SyncFwd(); Invalidate();
     }
 
-    // Closes the view this panel shows.
-    public void CloseShown() { if (_lister != null) EndPair(); else _of?.CloseFull(); }
-
     // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
     private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
 

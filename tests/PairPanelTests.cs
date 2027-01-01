@@ -98,6 +98,7 @@ public class PairPanelTests
     {
         var split = new SplitRatio(0.5);
         foreach (var p in new[] { l, r }) { p.IsEnlarged = x => split.Enlarged(x == l); p.EnlargeToggled += x => { split.Toggle(x == l); l.Reshared(split.Commanded(true)); r.Reshared(split.Commanded(false)); }; p.ViewClosed += split.ViewClosed; }
+        void Divider() { split.DoubleClick(l.Wide ? true : r.Wide ? false : null, () => l.Wide ? true : r.Wide ? false : null); l.Reshared(split.Commanded(true)); r.Reshared(split.Commanded(false)); UiThread.Settle(); }      // (as the window does)
         void Click(PaneView p, string button) { p.Refresh(); var t = typeof(PaneView); var b = (Rectangle)(t.GetField(button, Inside)?.GetValue(p) ?? t.GetProperty(button, Inside)!.GetValue(p))!; Assert.IsFalse(b.IsEmpty, button); p.DebugClick(b.X + 5, b.Y + 5); UiThread.Settle(); }
         Click(r, "WideButton"); Assert.IsTrue(r.InPair); Assert.IsTrue(split.Enlarged(false));
         UiThread.Until(() => l.Path == dir, "the folders");
@@ -118,6 +119,9 @@ public class PairPanelTests
             Click(l, "_rEnlarge"); Press(r, Keys.Escape); Assert.IsFalse(split.Enlarged(true)); Assert.IsTrue(l.ShowsOther, "Esc only shrinks"); Assert.AreEqual(tiles, r.Tiles);
             Press(r, Keys.Escape); Assert.IsFalse(l.ShowsOther, "then it closes");
             r.ToggleFull(); UiThread.Settle(); Click(l, "_rEnlarge"); Click(l, "_rClose"); Assert.IsFalse(l.ShowsOther); Assert.IsFalse(split.Enlarged(true));
+            // a double click on the divider: enlarged, and back with the view open
+            r.ToggleFull(); UiThread.Settle(); Divider(); Assert.IsTrue(split.Enlarged(true)); Assert.AreEqual(Pics, Names(r));
+            Divider(); Assert.AreEqual(0.5, split.Now); Assert.IsTrue(l.ShowsOther, "the view stays"); Assert.AreEqual(tiles, r.Tiles); r.ToggleFull(); UiThread.Settle();
         }
         // the tiles a list shows for "..": the same, from either panel
         r.ToggleTiles(); UiThread.Settle(); Assert.IsFalse(r.Tiles); r.Focus();
@@ -133,6 +137,8 @@ public class PairPanelTests
         // tiles that were enlarged themselves: one Esc is the way back
         r.ToggleTiles(); UiThread.Until(() => r.Tiles, "tiles"); Click(r, "WideButton"); UiThread.Until(() => l.Path == dir, "the folders");
         Press(l, Keys.Escape); Assert.IsFalse(r.InPair); Assert.IsTrue(r.Tiles); Assert.IsFalse(split.Enlarged(false));
+        UiThread.Until(() => l.Path == own, "its own place"); Click(r, "WideButton"); UiThread.Until(() => l.Path == dir, "the folders");
+        Divider(); Assert.IsFalse(r.InPair); Assert.IsTrue(r.Tiles); Assert.AreEqual(0.5, split.Now); UiThread.Until(() => l.Path == own, "its own place");
     });
 
     [TestMethod] public void The_header_of_the_tiles_is_that_of_a_preview() => With((l, r, dir, own) =>
