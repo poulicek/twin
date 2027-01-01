@@ -66,7 +66,7 @@ internal sealed class SavedPlaces(Settings s)
 
     public void Rename(string path, string name) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) x.FavoriteNames[x.Favorites[i]] = name; });
 
-    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.JumpHidden.RemoveAll(p => PaneLocation.Same(p, x.Favorites[i])); x.FavoriteFiles.RemoveAll(p => PaneLocation.Same(p, x.Favorites[i])); x.Favorites.RemoveAt(i); } });
+    public void Remove(string path) => s.Change(x => { if (IndexOf(x, path) is var i and >= 0) { Mark(x, x.Favorites[i], PanelView.List); x.FavoriteNames.Remove(x.Favorites[i]); x.FavoriteFiles.RemoveAll(p => PaneLocation.Same(p, x.Favorites[i])); x.Favorites.RemoveAt(i); } });
 
     // Surely deleted: the drive answers and the folder (or the archive it is in) is not there. An online place is never asked.
     private static bool Gone(string path)
@@ -87,10 +87,9 @@ internal sealed class SavedPlaces(Settings s)
 
     private string NameOf(string path) => s.FavoriteNames.GetValueOrDefault(path) is { Length: > 0 } given ? given : Places.NameOf(path);
 
-    // For the jump list of the taskbar button (JumpRow): without those the user took off it, and without asking whether they are there.
-    public List<Favorite> ForJumpList() => s.Favorites.Select((p, i) => new Favorite(i + 1, p, NameOf(p), true, IsFile(p))).Where(f => !In(s.JumpHidden, f.Path)).ToList();
-    public void HideFromJumpList(List<string> paths) => s.Change(x => x.JumpHidden.AddRange(paths.Where(p => !In(x.JumpHidden, p))));
-    public string JumpListState => string.Join('\n', s.Favorites.Select(p => $"{p}|{s.FavoriteNames.GetValueOrDefault(p)}|{IsFile(p)}|{In(s.JumpHidden, p)}"));      // (changes when the list does)
+    // For the jump list of the taskbar button (JumpRow): without asking whether they are there.
+    public List<Favorite> ForJumpList() => s.Favorites.Select((p, i) => new Favorite(i + 1, p, NameOf(p), true, IsFile(p))).ToList();
+    public string JumpListState => string.Join('\n', s.Favorites.Select(p => $"{p}|{s.FavoriteNames.GetValueOrDefault(p)}|{IsFile(p)}"));      // (changes when the list does)
 
     // Which of them can be opened. A drive that does not answer within a moment counts as there: opening it will tell.
     public static bool[] There(IReadOnlyList<string> paths, Func<string, bool>? exists = null) => Promptly.Ask(paths, exists ?? Exists, late: true, failed: false);

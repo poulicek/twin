@@ -4,7 +4,7 @@ namespace Twin;
 // Windows is told by JumpList. Tests: tests/JumpRowsTests.cs.
 internal sealed record JumpRow(string Path, string Title, string? File, string Arguments, string Icon)      // File: opened itself, by its program; null = Twin is started with the arguments
 {
-    public const string Group = "Favorites", NewText = "New text file";
+    public const string NewText = "New text file";
     private const string Folder = "imageres.dll,-3", Document = "imageres.dll,-2", Archive = "zipfldr.dll,0";
 
     public static List<JumpRow> Of(IEnumerable<SavedPlaces.Favorite> favorites) => favorites.Select(f =>
@@ -16,7 +16,4 @@ internal sealed record JumpRow(string Path, string Title, string? File, string A
 
     // As a program reads its command line: a backslash before the closing quote would take the quote for a letter ("C:\").
     private static string Quoted(string path) => '"' + path + new string('\\', path.Length - path.TrimEnd('\\').Length) + '"';
-
-    // Is it the one Windows says the user took off the list?
-    public bool Is(string file, string arguments) => File == null ? Arguments == arguments : arguments.Length == 0 && File.Equals(file, StringComparison.OrdinalIgnoreCase);
 }

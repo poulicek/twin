@@ -3,9 +3,9 @@ using System.Text;
 
 namespace Twin;
 
-// Tells Windows the jump list of Twin's taskbar button: the favorites (JumpRow) and the task "New text file". On a thread of its own, the newest rows win. Windows keeps the list
-// when Twin is closed. What the user took off it ("Remove from this list") must be left out, or Windows refuses all: it is handed to `removed` to be remembered.
-internal sealed class JumpList(Action<List<string>> removed)
+// Tells Windows the jump list of Twin's taskbar button: the task "New text file", then the favorites (JumpRow). All are tasks: a group of their own would stand above "New text file",
+// and Windows refuses it when it is set to show no recent items. On a thread of its own, the newest rows win. Windows keeps the list when Twin is closed.
+internal sealed class JumpList
 {
     private readonly object _gate = new();
     private List<JumpRow>? _want;
@@ -25,39 +25,26 @@ internal sealed class JumpList(Action<List<string>> removed)
         {
             List<JumpRow> rows;
             lock (_gate) { if (_want == null) { _running = false; return; } (rows, _want) = (_want, null); }
-            try { if (Write(rows, Environment.ProcessPath!, PadRegister.IconFile()) is { Count: > 0 } gone) removed(gone); }
+            try { Write(rows, Environment.ProcessPath!, PadRegister.IconFile()); }
             catch (Exception) { }      // (the list stays as it was)
         }
     }
 
-    // Returns the favorites the user took off the list. `id`: another button than this program's (tests).
-    internal static List<string> Write(List<JumpRow> rows, string program, string padIcon, string? id = null)
+    // `id`: another button than this program's (tests).
+    internal static void Write(List<JumpRow> rows, string program, string padIcon, string? id = null)
     {
         var list = (ICustomDestinationList)Activator.CreateInstance(Type.GetTypeFromCLSID(new("77F10CF0-3DB5-4966-B520-B7C54FD35ED6"))!)!;
         try
         {
             if (id != null) list.SetAppID(id);
             var kind = typeof(IObjectArray).GUID;
-            list.BeginList(out _, ref kind, out var off);
-            var gone = Links((IObjectArray)off).SelectMany(l => rows.Where(r => r.Is(l.File, l.Arguments))).Select(r => r.Path).ToList();
-
-            void Fill(IObjectCollection into)
-            {
-                foreach (var r in rows.Where(r => !gone.Contains(r.Path)))
-                    try { into.AddObject(Link(r.Title, r.File ?? program, r.Arguments, r.Icon, r.Path)); } catch (Exception) { }      // (a path a link cannot hold)
-            }
-            var group = New();
-            Fill(group);
-            group.GetCount(out var n);
-            bool refused = false;      // Windows is set to show no recent items: it takes no group then, only tasks
-            if (n > 0) try { list.AppendCategory(JumpRow.Group, (IObjectArray)group); } catch (Exception) { refused = true; }
-
+            list.BeginList(out _, ref kind, out _);
             var tasks = New();
             tasks.AddObject(Link(JumpRow.NewText, program, PadStart.PadArg, padIcon + ",0", "Opens an empty Twinpad"));
-            if (refused) Fill(tasks);
+            foreach (var r in rows)
+                try { tasks.AddObject(Link(r.Title, r.File ?? program, r.Arguments, r.Icon, r.Path)); } catch (Exception) { }      // (a path a link cannot hold)
             list.AddUserTasks((IObjectArray)tasks);
             list.CommitList();
-            return gone;
         }
         finally { Marshal.FinalReleaseComObject(list); }
     }
@@ -81,21 +68,6 @@ internal sealed class JumpList(Action<List<string>> removed)
         PadRegister.Say(store, new() { Set = new("F29F85E0-4FF9-1068-AB91-08002B27B3D9"), Id = 2 }, title);      // System.Title: what the row says
         store.Commit();
         return link;
-    }
-
-    private static IEnumerable<(string File, string Arguments)> Links(IObjectArray items)
-    {
-        items.GetCount(out var n);
-        for (uint i = 0; i < n; i++)
-        {
-            var kind = new Guid("00000000-0000-0000-C000-000000000046");
-            items.GetAt(i, ref kind, out var item);
-            if (item is not IShellLink link) continue;
-            StringBuilder file = new(1024), arguments = new(4096);
-            link.GetPath(file, file.Capacity, 0, 4 /* SLGP_RAWPATH */);
-            link.GetArguments(arguments, arguments.Capacity);
-            yield return (file.ToString(), arguments.ToString());
-        }
     }
 
     [ComImport, Guid("6332DEBF-87B5-4670-90C0-5E57B408A49E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

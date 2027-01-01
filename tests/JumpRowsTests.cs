@@ -22,9 +22,6 @@ public class JumpRowsTests
     {
         var row = Row(@"C:\a\note.txt", true);
         Assert.AreEqual(@"C:\a\note.txt", row.File); Assert.AreEqual("", row.Arguments);
-        Assert.IsTrue(row.Is(@"c:\A\note.txt", "")); Assert.IsFalse(row.Is(@"C:\a\other.txt", ""));
-        var folder = Row(@"C:\a");
-        Assert.IsTrue(folder.Is(@"C:\p\Twin.exe", folder.Arguments)); Assert.IsFalse(folder.Is(@"C:\p\Twin.exe", Row(@"C:\b").Arguments));
     }
 
     [TestMethod] public void Windows_takes_the_list() => UiThread.Run(() =>
@@ -34,23 +31,14 @@ public class JumpRowsTests
         var rows = JumpRow.Of([new(1, @"C:\Windows", title, true), new(2, @"Q:\gone\note.txt", "Note", false, true), new(3, @"onedrive:\" + new string('x', 400), "Long", true)]);
         try
         {
-            Assert.IsEmpty(JumpList.Write(rows, Environment.ProcessPath!, Environment.ProcessPath!, id));
-            // kept by Windows, whether it takes a group or (set to show no recent items) only tasks
+            JumpList.Write(rows, Environment.ProcessPath!, Environment.ProcessPath!, id);
+            // kept by Windows, also when it is set to show no recent items
             var kept = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Recent), "CustomDestinations"));
-            Assert.IsTrue(kept.GetFiles().Where(f => f.LastWriteTime > DateTime.Now.AddMinutes(-1)).Any(f => System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(f.FullName)) is var even && even.Contains(title)
-                || System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(f.FullName)[1..]).Contains(title)));
+            var text = kept.GetFiles().Where(f => f.LastWriteTime > DateTime.Now.AddMinutes(-1)).Select(f => System.Text.Encoding.Latin1.GetString(File.ReadAllBytes(f.FullName)).Replace("\0", "")).Single(t => t.Contains(title));
+            Assert.IsTrue(text.IndexOf(JumpRow.NewText) is var first and >= 0 && first < text.IndexOf(title), "a new text comes before the favorites");
         }
         finally { JumpList.Delete(id); }
     });
-
-    [TestMethod] public void One_taken_off_the_list_stays_a_favorite_and_comes_back_when_it_is_added_again()
-    {
-        var p = new SavedPlaces(new Settings()); p.Add(@"C:\a", "A"); p.Add(@"C:\b", null);
-        p.HideFromJumpList([@"C:\a"]);
-        Assert.AreEqual(@"C:\b", p.ForJumpList().Single().Path); Assert.IsTrue(p.IsFavorite(@"C:\a"));
-        p.Remove(@"C:\a"); p.Add(@"C:\a", "A");
-        CollectionAssert.AreEqual(new[] { "b", "A" }, p.ForJumpList().Select(f => f.Name).ToArray());
-    }
 
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern nint CommandLineToArgvW(string line, ref int count);
 }

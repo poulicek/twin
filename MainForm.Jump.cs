@@ -9,7 +9,7 @@ internal sealed partial class MainForm
 
     private void StartJumpList()
     {
-        _jump = new(gone => { try { BeginInvoke(() => _saved.HideFromJumpList(gone)); } catch (InvalidOperationException) { } });      // (closed meanwhile)
+        _jump = new();
         ShowJumpList();
     }
 
