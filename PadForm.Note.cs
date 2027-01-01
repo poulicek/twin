@@ -46,7 +46,7 @@ internal sealed partial class PadForm
         bool max = WindowState == FormWindowState.Maximized;
         if (max) WindowState = FormWindowState.Normal;
         var pad = Bounds;
-        var start = PadNote.Start(pad, new(Px(_s.NoteW), Px(_s.NoteH)), Screen.FromControl(this).WorkingArea);
+        var start = PadNote.Start(pad, new(Px(_s.NoteWidth), Px(_s.NoteHeight)), Screen.FromControl(this).WorkingArea);
         _before = (pad, start, max, _editor.Zoom, DeviceDpi);
         _note = true;
         _editor.OnlyRead(true);
@@ -91,7 +91,7 @@ internal sealed partial class PadForm
     {
         var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
         int w = size.Width * 96 / DeviceDpi, h = size.Height * 96 / DeviceDpi;
-        _s.Change(s => (s.NoteW, s.NoteH) = (w, h));
+        _s.Change(s => (s.NoteWidth, s.NoteHeight) = (w, h));
     }
 
     private void Reframe()
@@ -129,8 +129,7 @@ internal sealed partial class PadForm
         int size = Px(24), top = (Bar - size) / 2, x = ClientSize.Width - Px(4);
         _buttons = [];
         void Head(string glyph, string tip, Action run) => _buttons.Add(new(new(x -= size + Px(2), top, size, size), glyph, tip, (_, _) => run()));
-        Head("\uE8BB", "Close (Ctrl+W)", Close);
-        Head("\uE70F", "Edit (Ctrl+T)", () => AsNote(false));
+        Head("\uE740", "Back to full size and editing (Ctrl+T)", () => AsNote(false));
         _rName = Rectangle.FromLTRB(Px(12), top, Math.Max(Px(12), x - Px(6)), top + size);
         _editor.Head(Bar - top, new(ClientSize.Width - Px(4) - x + Px(4), size));
         _editor.Bounds = new(Px(4), top, Math.Max(0, ClientSize.Width - Px(8)), Math.Max(0, ClientSize.Height - top));

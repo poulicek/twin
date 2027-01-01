@@ -222,7 +222,7 @@ public class PadFormTests
         pad.Editor.TakesKey(Keys.F2); Settle();
         Assert.IsTrue(!pad.IsNote && pad.Editor.Edits, "asked to edit it, it is the pad again");
         pad.AsNote(true); Settle();
-        Click(pad, new(pad.ClientSize.Width - 44 * pad.DeviceDpi / 96, 16 * pad.DeviceDpi / 96));
+        Click(pad, new(pad.ClientSize.Width - 18 * pad.DeviceDpi / 96, 16 * pad.DeviceDpi / 96));
         Assert.IsFalse(pad.IsNote, "its button");
     });
 

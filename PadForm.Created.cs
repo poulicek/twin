@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PadForm: the day the file was made, in the header left of the buttons; a click changes it by the calendar (rules: CreatedDate), as over a text in Twin (PaneView.Created).
+// PadForm: the day the file was made, in the menu; picked there, the calendar changes it (rules: CreatedDate), as over a text in Twin (PaneView.Created).
 // Of a new text it is the day its file will get with the first save. Not known, and not shown, of a file of an online drive. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm
 {
@@ -8,7 +8,6 @@ internal sealed partial class PadForm
 
     internal DateTime? DayShown => _editor.Untitled ? _day ?? DateTime.Now : _made;
     private bool DaySets => _editor.CanEdit && (_editor.Untitled || CreatedDate.CanSet(_editor.FilePath));
-    private string DayTip => DayShown is { } day ? CreatedDate.Tip(day, _editor.Untitled, CreatedDate.Click) : "";
 
     private void ReadMade(string path)
     {

@@ -25,6 +25,12 @@ internal sealed partial class TextEditor
     public void ShowTagMenu(Point screen)
     {
         using var menu = new NativeMenu();
+        FillTagMenu(menu);
+        menu.Show(FindForm()?.Handle ?? Handle, screen);
+    }
+
+    internal void FillTagMenu(NativeMenu menu)
+    {
         foreach (var tag in _tagNames)
         {
             var name = tag;
@@ -32,7 +38,6 @@ internal sealed partial class TextEditor
         }
         menu.AddSeparator();
         menu.Add("Clear filter\tEsc", () => { ClearFilter(); _box.Focus(); }, _view.Filtered);
-        menu.Show(FindForm()?.Handle ?? Handle, screen);
     }
 
     internal void ToggleTag(string tag)
