@@ -1,6 +1,6 @@
 namespace Twin;
 
-// PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file (an ending typed with it changes the file's). Under the field are
+// PaneView: the name in the header of the F3 text view. While the text is edited it holds the file's title (TextTitle), seen as the name until it is clicked or focused and a field then; what is typed there renames the file (an ending typed with it changes the file's). Under the field are
 // the suggestions of renaming (EditSession.TitleItem): the remembered names (Up / Down), the variables of an open "[" and the name they give. It renames with Enter or Tab, or Down without names to walk, which go on
 // to the text, or when the field is left; Esc takes it back. Also the new text offered by the button of the plain list, which opens with its title ready to be typed and has no file until something is written, its title is or its day is picked (TextDraft). Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
@@ -35,7 +35,7 @@ internal sealed partial class PaneView
         }
         if (_title == null)
         {
-            _title = new FieldBox { Visible = false };
+            _title = new FieldBox { Visible = false, Quiet = true };
             _title.Enter += (_, _) => ViewEntered();
             _title.Input.LostFocus += (_, _) => WhenLeft(_title.Input, () => _ = RenameByTitle());
             _title.Input.GotFocus += (_, _) => OfferTitle();
@@ -110,7 +110,7 @@ internal sealed partial class PaneView
     private void PlaceTitle()
     {
         if (_title == null) return;
-        _title.Font = _font;
+        _title.Font = _bold;      // (as the name of a text that is only read)
         _title.SetBounds(Px(8), (_barH - _btn) / 2, Math.Max(Px(40), ViewButtonsLeft - Px(6) - Px(8)), _btn);
     }
 

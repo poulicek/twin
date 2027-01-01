@@ -483,6 +483,9 @@ public class ViewFocusTests
         Assert.IsFalse(There("_rEdit") || There("_rMore"), "no file yet: no edit button, no menu");
         Press(Keys.Enter); Until(() => l.Current!.Name == "Plan.txt", "made, and the cursor is on it"); Assert.IsTrue(Editor(r).Typing, "the text is next");
         Until(() => There("_rEdit") && There("_rMore"), "the file is there: both are back");
+        Assert.AreEqual(Theme.P.Back, Title(r).Input.BackColor, "without the keys the title is only its words");
+        Title(r).Input.Focus(); Assert.AreEqual(Theme.P.Field, Title(r).Input.BackColor, "with them a field");
+        Editor(r).Activate(toEnd: false);
         Editor(r).Input.SelectedText = "one"; Press(Keys.Escape); Until(() => Holds(Path.Combine(dir, "Plan.txt"), "one"), "and the text goes into it");
         l.Focus(); Press(Keys.End); Press(Keys.Enter); Until(() => TitleShown(r) && Title(r).ContainsFocus && Title(r).Text == "", "another one");
         Title(r).Input.SelectedText = "Left"; l.CloseFull(); Until(() => File.Exists(Path.Combine(dir, "Left.txt")), "left with a title");
