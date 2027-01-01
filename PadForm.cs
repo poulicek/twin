@@ -1,7 +1,7 @@
 namespace Twin;
 
 // Twinpad: the text editor (TextEditor) in a window and process of its own, for a text popped out of Twin, a file opened by Windows or a new text. A file saves itself as in Twin; a new
-// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's Notes and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, as a sticky note: PadForm.Note.
+// text has no name until the user saves it, and closing asks about it. Popped in, a file goes on in Twin's preview and the window closes. What it draws: PadForm.Paint, its start: PadForm.Start, the day the file was made: PadForm.Created, as a sticky note: PadForm.Note.
 // Command line: PadStart, the way to the other windows: TwinWindows. Tests: tests/PadFormTests.cs.
 internal sealed partial class PadForm : ThemedForm
 {
@@ -154,7 +154,7 @@ internal sealed partial class PadForm : ThemedForm
         return saved;
     }
 
-    // Into Twin's Notes. A new text has to be saved first.
+    // Into Twin's preview. A new text has to be saved first.
     internal async Task PopIn()
     {
         if (_busy || _editor.FilePath.Length == 0) { if (_editor.Untitled) Tell("Save the text first, then it can go into Twin"); return; }
@@ -164,7 +164,7 @@ internal sealed partial class PadForm : ThemedForm
             await _editor.Save();
             if (_editor.HasUnsaved) { DarkDialog.Info(this, "Twinpad", _editor.Status); return; }
             var path = _editor.FilePath;
-            TwinWindows.ShowInNotes(path);
+            TwinWindows.ShowInTwin(path);
             Close();
         }
         catch (Exception ex) { DarkDialog.Info(this, "Twinpad", ex.Message); }
@@ -195,7 +195,7 @@ internal sealed partial class PadForm : ThemedForm
         m.Add("Save as…\tCtrl+Shift+S", () => _ = SaveAs(), _editor.CanEdit);
         m.Add("Save as PDF…", () => _ = _editor.SavePdf(), _editor.CanSavePdf);
         m.AddSeparator();
-        m.Add($"Show in Twin\t{Commands.Key(Cmd.PopOut)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
+        m.Add($"Show in Twin\t{Commands.Text(TextEditor.PopKey)}", () => _ = PopIn(), _editor.FilePath.Length > 0);
         m.Add("As a sticky note\tCtrl+T", () => AsNote(true));
         m.AddSeparator();
         m.Add("Make Twinpad the default for .txt and .md…", MakeEditor, PadRegister.Offered);

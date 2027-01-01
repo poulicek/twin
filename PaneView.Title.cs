@@ -2,7 +2,7 @@ namespace Twin;
 
 // PaneView: the name in the header of the F3 text view. While the text is edited it is a field with the file's title (TextTitle), and what is typed there renames the file (an ending typed with it changes the file's). Under the field are
 // the suggestions of renaming (EditSession.TitleItem): the remembered names (Up / Down), the variables of an open "[" and the name they give. It renames with Enter or Tab, or Down without names to walk, which go on
-// to the text, or when the field is left; Esc takes it back. Also the new text offered by the last row of Notes, which opens with its title ready to be typed and has no file until its first save (TextDraft). Tests: tests/ViewFocusTests.cs.
+// to the text, or when the field is left; Esc takes it back. Tests: tests/ViewFocusTests.cs.
 internal sealed partial class PaneView
 {
     private FieldBox? _title;             // in the panel that shows the view (made at the first editing)
@@ -15,11 +15,8 @@ internal sealed partial class PaneView
 
     private bool TitleFocused => _title?.ContainsFocus == true;
 
-    // In the viewer: the new text is what is shown, though the cursor is on the row that offers it.
-    private bool Drafting => _text.Draft is { } d && _of is { Current.IsAdd: true, InResults: false } src && PaneLocation.Same(d.Dir, src._path);
-
     // What the view of this panel's item shows.
-    private FullKind ViewedKind => _viewer is { Drafting: true } ? FullKind.Text : KindOf(Current);
+    private FullKind ViewedKind => KindOf(Current);
 
     // Shown while the text is edited and the find bar does not lie there.
     private void SyncTitle()
@@ -41,21 +38,19 @@ internal sealed partial class PaneView
             _title.Input.GotFocus += (_, _) => OfferTitle();
             _title.Input.LostFocus += (_, _) => HideTitleOffer();
             if (FindForm() is { } form) { form.Deactivate += (_, _) => HideTitleOffer(); form.LocationChanged += (_, _) => HideTitleOffer(); }
-            _title.Input.TextChanged += (_, _) => { if (_text.Draft is { } d && d.Key == _text.Titled) d.Title = TitleWords(); };
             _titleField = new(_title.Input, ShowTitleOffer);
             Controls.Add(_title);
         }
         if (!_retitling && _text.Retitle())
         {
-            _title.Input.PlaceholderText = _text.Untitled(_text.Titled) ? TextTitle.Of(TextTitle.New) : "";
             _title.Text = GivenTitle;
         }
         PlaceTitle();
         if (!_title.Visible) { _title.Visible = true; _title.BringToFront(); }
     }
 
-    // The title as the file has it; a new text has none.
-    private string GivenTitle => _text.Untitled(_text.Titled) ? "" : TextTitle.Of(OnlinePath.Leaf(_text.Titled));
+    // The title as the file has it.
+    private string GivenTitle => TextTitle.Of(OnlinePath.Leaf(_text.Titled));
 
     // What the title comes to: the variables filled in for the file it names.
     private string TitleWords()
@@ -114,13 +109,6 @@ internal sealed partial class PaneView
         _title.SetBounds(Px(8), (_barH - _btn) / 2, Math.Max(Px(40), ViewButtonsLeft - Px(6) - Px(8)), _btn);
     }
 
-    private void TypeTitle()
-    {
-        _editor!.BeginEdit();
-        SyncTitle();
-        _title!.Input.Focus(); _title.Input.SelectAll();
-    }
-
     // The keys while the title has them; the others are the field's.
     private bool TitleKey(Keys key)
     {
@@ -137,8 +125,6 @@ internal sealed partial class PaneView
             case Keys.Tab when vars: Offer(EditSession.EditKey.Tab); return true;
             case Keys.Shift | Keys.Delete when v is { PatSel: >= 0 }: Offer(EditSession.EditKey.Forget); return true;
             case Keys.Enter or Keys.Down or Keys.Tab: Then(ToText); return true;
-            case Keys.Up when _of is { } src && ViewSession.UpLeavesDraft(src.Current is { IsAdd: true }, _text.Untitled(_text.Titled), _title!.Text.Length == 0):
-                src.LeaveView(); src.HandleKey(Keys.Up); return true;
             case Keys.Up when walks: Offer(EditSession.EditKey.Up); return true;
             case Keys.Escape: _title!.Text = GivenTitle; ToText(); return true;
             case Keys.F2: Then(() => _editor!.EndEditing()); return true;
@@ -150,7 +136,7 @@ internal sealed partial class PaneView
     // The file gets the name typed as its title; the text goes on as it is. False = it could not. A file of this PC is renamed before this returns, so that no list sees it half done.
     private async Task<bool> RenameByTitle()
     {
-        if (_title == null || _text.Titled.Length == 0 || _retitling || _text.Untitled(_text.Titled)) return true;
+        if (_title == null || _text.Titled.Length == 0 || _retitling) return true;
         string from = _text.Titled, old = OnlinePath.Leaf(from);
         var typed = _title.Text;
         if (TextTitle.Name(TitleWords(), old) is not { } name) { if (_title.Text != TextTitle.Of(old)) _title.Text = TextTitle.Of(old); return true; }
@@ -180,57 +166,5 @@ internal sealed partial class PaneView
             return false;
         }
         finally { _retitling = false; _title.Input.ReadOnly = false; SyncTitle(); Invalidate(); }
-    }
-
-    // ---- a new text, offered on the last row of Notes ----
-
-    // In this panel's folder, shown in the view and edited, the title first. False = the view does not offer it.
-    private bool NewText()
-    {
-        if (_viewer is not { } v || KindOf(Current) != FullKind.New) return false;
-        if (v.Drafting) { v.TypeTitle(); return true; }      // (it is offered already: back to its title)
-        v.StartDraft(this);
-        return true;
-    }
-
-    // In the viewer.
-    private void StartDraft(PaneView src)
-    {
-        var draft = new TextDraft(src.Place(), src._path);
-        draft.Made += path => { if (IsHandleCreated) BeginInvoke(() => DraftMade(src, draft, path)); };
-        _ = RenameByTitle();
-        MakeEditor();
-        _text.Offer(draft); _opening = Task.CompletedTask;
-        PlaceText();
-        _editor!.Visible = true;
-        _editor.OpenDraft(draft);
-        TypeTitle();
-        Invalidate();
-    }
-
-    // The first save has made the file: the list gets it, and its cursor goes there unless the text was left meanwhile.
-    private void DraftMade(PaneView src, TextDraft draft, string path)
-    {
-        if (IsDisposed || src.IsDisposed) return;
-        var name = OnlinePath.Leaf(path);
-        bool held = _text.Made(draft, path, out bool titled);
-        if (held) _editor!.Adopt();
-        if (titled)
-        {
-            _title!.Input.PlaceholderText = "";
-            RememberTitle(_title.Text);
-            if (!TitleFocused || _title.Text.Length == 0) _title.Text = TextTitle.Of(name);      // (what is being typed renames it when left)
-        }
-        bool here = !src.InResults && PaneLocation.Same(draft.Dir, src._path);
-        if (!OnlinePath.Is(path) || !here) { if (held || !here) src.Arrived(path); else src.Refresh2(); }
-        else
-        {
-            var made = src._made.Add(draft.Dir, name, false); if (draft.Day is { } day) made.E.Created = day;
-            src._made.Finished(made);      // (the server may not list it yet)
-            src.ShowMade(made.E, focus: held);
-            src._nav.Refresh();
-        }
-        SetDraftDay(src, draft);
-        Invalidate();
     }
 }

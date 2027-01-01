@@ -63,30 +63,26 @@ _Avoid_: preview (that is the card beside the cursor row), image
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
-**Simplified list**:
-The narrow list beside an enlarged view: names only, and only the folders and what can be viewed there (texts, or pictures and videos). Beside enlarged tiles only the folders.
-_Avoid_: compact list, mode
+**Plain list**:
+The narrow list beside an enlarged view: everything in the folder, each with its icon and name, without a header and columns. It is the same one whatever is viewed.
+_Avoid_: simplified list, compact list, mode
 
-**Media**:
-Tiles enlarged beside a narrow list of the folders of the same place, which is browsed there like a tree: begun by enlarging the tiles or by making the list beside them narrow. While one of the files is viewed the list has the pictures and videos too.
-_Avoid_: gallery mode, media mode, browsing mode
+**Browsing**:
+Going through a plain list with the other panel showing what its cursor is on: the preview of a file, the tiles of the folder itself for "..", nothing for a folder. Not a mode: it is there while a view is open.
+_Avoid_: notes, media mode, gallery mode
 
 **View** (F3 view):
 The item under one panel's cursor shown large, over the other panel (with one panel over its own). **Active** = the view has the keys' attention, not the list.
 _Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)
 
 **Twinpad** (the pad):
-The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
+The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown by the view again.
 _Avoid_: editor window, notepad
 
 **Sticky note** (the note):
 Twinpad made small, with a yellow band along its upper edge, only read but for completing tasks. Being on top of other windows is not part of it, but switches it on and off.
-_Avoid_: pinned mode, compact view (**Notes** is the view beside a list)
+_Avoid_: pinned mode, compact view
 
 **Task**:
 A bulleted item of a text with a square (**open**) or a check mark (**done**) emoji in place of its bullet, shown with a check box. **Completing** it exchanges the one for the other.
 _Avoid_: to-do, checkbox item; `[ ]` / `[x]` stay as written and are none
-
-**Notes**:
-The enlarged view of a text beside a list of folders and texts: begun by enlarging the view of a text, by a favorite that remembers it, or where that list has room for the names only. The list always has its simple look then, that of search results too.
-_Avoid_: notes mode, editor view

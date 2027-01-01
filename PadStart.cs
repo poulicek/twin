@@ -1,12 +1,12 @@
 namespace Twin;
 
-// What the command line opens: Twin, Twinpad (the text editor in a window of its own), a text in Twin's Notes or a favorite (from the jump list); and the name a new text is offered.
+// What the command line opens: Twin, Twinpad (the text editor in a window of its own), a text in Twin's preview or a favorite (from the jump list); and the name a new text is offered.
 // Pure. Tests: tests/PadStartTests.cs.
 internal readonly record struct PadStart(bool Pad, string? File, string? Favorite = null)
 {
-    public const string PadArg = "--pad", NotesArg = "--notes", FavoriteArg = "--favorite";
+    public const string PadArg = "--pad", ShowArg = "--preview", FavoriteArg = "--favorite";
 
-    // Pad: in Twinpad (without a File: a new text). Else a File is one to show in Notes, null = Twin with the arguments as they are.
+    // Pad: in Twinpad (without a File: a new text). Else a File is one whose preview is shown, null = Twin with the arguments as they are.
     // A text file alone is what Windows' "Open with" gives: it is for the pad.
     public static PadStart Of(string[] args, Func<string, bool> exists)
     {
@@ -15,7 +15,7 @@ internal readonly record struct PadStart(bool Pad, string? File, string? Favorit
         {
             [PadArg] => new(true, null),
             [PadArg, var file, ..] => new(true, Full(file)),
-            [NotesArg, var file, ..] => new(false, Full(file)),
+            [ShowArg, var file, ..] => new(false, Full(file)),
             [FavoriteArg, var path] => new(false, null, path),      // (as it is saved)
             [var file] when !file.StartsWith('-') && TextFile.IsMarkdown(file) && exists(file) => new(true, Full(file)),
             _ => new(false, null),

@@ -64,10 +64,10 @@ public class SettingsTests
         var a = Load(); var p = new SavedPlaces(a); p.Add(@"C:\pics", null, PanelView.Tiles); p.Add(@"C:\docs", null);
         var other = Load(); var q = new SavedPlaces(other);
         Assert.IsTrue(q.ViewOf(@"C:\pics\") == PanelView.Tiles); Assert.AreEqual(PanelView.List, q.ViewOf(@"C:\docs"));
-        p.SetView(@"C:\docs", PanelView.Notes); p.SetView(@"C:\pics", PanelView.List); other.Refresh();
-        Assert.AreEqual(PanelView.Notes, q.ViewOf(@"C:\docs")); Assert.AreEqual(PanelView.List, q.ViewOf(@"C:\pics"));
+        p.SetView(@"C:\docs", PanelView.Tiles); p.SetView(@"C:\pics", PanelView.List); other.Refresh();
+        Assert.AreEqual(PanelView.Tiles, q.ViewOf(@"C:\docs")); Assert.AreEqual(PanelView.List, q.ViewOf(@"C:\pics"));
         p.SetView(@"C:\elsewhere", PanelView.Tiles); Assert.AreEqual(PanelView.List, p.ViewOf(@"C:\elsewhere"));      // only favorites have a view
-        p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteNotes.Contains(@"C:\docs"));
+        p.Remove(@"C:\docs"); p.Add(@"C:\docs", null); Assert.IsFalse(Load().FavoriteTiles.Contains(@"C:\docs"));
     }
 
     // a drive letter nothing is mounted on: what is there may come back

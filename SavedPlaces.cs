@@ -26,12 +26,12 @@ internal sealed class SavedPlaces(Settings s)
     public bool IsFile(string path) => In(s.FavoriteFiles, path);
 
     // The view a favorite opens in.
-    public PanelView ViewOf(string path) => In(s.FavoriteNotes, path) ? PanelView.Notes : In(s.FavoriteTiles, path) ? PanelView.Tiles : PanelView.List;
+    public PanelView ViewOf(string path) => In(s.FavoriteTiles, path) ? PanelView.Tiles : PanelView.List;
     private static bool In(List<string> paths, string path) => paths.Any(p => PaneLocation.Same(p, path));
     private static void Mark(Settings x, string path, PanelView view)
     {
-        foreach (var (list, its) in new[] { (x.FavoriteTiles, PanelView.Tiles), (x.FavoriteNotes, PanelView.Notes) })
-        { list.RemoveAll(p => PaneLocation.Same(p, path)); if (view == its) list.Add(path); }
+        x.FavoriteTiles.RemoveAll(p => PaneLocation.Same(p, path));
+        if (view == PanelView.Tiles) x.FavoriteTiles.Add(path);
     }
     public void SetView(string path, PanelView view) { if (IsFavorite(path) && ViewOf(path) != view) s.Change(x => Mark(x, path, view)); }
 

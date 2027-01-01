@@ -3,7 +3,7 @@ using Twin;
 
 namespace Twin.Tests;
 
-// The F3 view: the view button right of the address bar, the keys while it is open, Notes and enlarging.
+// The F3 view: the view button right of the address bar, the keys while it is open, the plain list and enlarging.
 [TestClass]
 public class ViewSessionTests
 {
@@ -11,9 +11,9 @@ public class ViewSessionTests
     [DataRow(false, false, false, "Nothing")]
     [DataRow(false, true, false, "Tiles")]
     [DataRow(true, true, false, "LeaveTiles")]
-    [DataRow(false, true, true, "Nothing")]      // a simplified list is left by its view
-    public void The_button_switches_to_tiles_and_back(bool tiles, bool canTiles, bool simple, string does)
-        => Assert.AreEqual(does, ViewSession.Button(tiles, canTiles, simple).ToString());
+    [DataRow(false, true, true, "Nothing")]      // the plain list has none of its own
+    public void The_button_switches_to_tiles_and_back(bool tiles, bool canTiles, bool plain, string does)
+        => Assert.AreEqual(does, ViewSession.Button(tiles, canTiles, plain).ToString());
 
     private static ViewKey Key(Keys k, FullKind cursor = FullKind.Picture, bool overSelf = false, bool textShown = false, bool active = true)
     {
@@ -46,12 +46,8 @@ public class ViewSessionTests
         Assert.AreEqual(ViewKey.Bottom, Key(Keys.End, FullKind.Text, overSelf: true, textShown: true));
     }
 
-    [TestMethod] public void A_new_text_on_the_way_up_and_the_large_edit_of_a_text()
+    [TestMethod] public void The_large_edit_of_a_text()
     {
-        Assert.AreEqual(ViewKey.NewText, Key(Keys.F2, FullKind.New));
-        Assert.AreEqual(ViewKey.NewText, Key(Keys.Control | Keys.F2, FullKind.New));
-        Assert.AreEqual(ViewKey.NewText, Key(Keys.Enter, FullKind.New));
-        Assert.AreEqual(ViewKey.NotMine, Key(Keys.Enter, FullKind.New, active: false));
         Assert.AreEqual(ViewKey.EditLarge, Key(Keys.Control | Keys.F2, FullKind.Text));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.Control | Keys.F2));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.F2, FullKind.Text));
@@ -64,52 +60,30 @@ public class ViewSessionTests
         v.Opened();
         Assert.IsTrue(v.TabLeaves(overOther: true));
         Assert.IsFalse(v.TabLeaves(overOther: false));
-        v.Show(SimpleList.Texts); Assert.IsTrue(v.Notes); v.Closed();
-        Assert.IsFalse(v.Active); Assert.IsFalse(v.Notes);
-    }
-
-    [TestMethod] public void Where_notes_and_the_divider_put_the_cursor_and_what_is_enlarged()
-    {
-        Assert.IsFalse(ViewSession.PicksText(FullKind.Text)); Assert.IsFalse(ViewSession.PicksText(FullKind.New)); Assert.IsTrue(ViewSession.PicksText(FullKind.Picture));
-        Assert.IsTrue(ViewSession.DividerMoves(canNotes: true, FullKind.Empty));
-        Assert.IsFalse(ViewSession.DividerMoves(canNotes: true, FullKind.Picture));
-        Assert.IsFalse(ViewSession.DividerMoves(canNotes: false, FullKind.Empty));
-        Assert.AreEqual(SimpleList.Texts, ViewSession.ListOf(FullKind.New, media: false)); Assert.AreEqual(SimpleList.Media, ViewSession.ListOf(FullKind.Picture, media: true));
-        Assert.AreEqual(SimpleList.Off, ViewSession.ListOf(FullKind.Picture, media: false), "a document with a thumbnail");
-        Assert.IsTrue(ViewSession.CanEnlarge(SimpleList.Media)); Assert.IsFalse(ViewSession.CanEnlarge(SimpleList.Off)); Assert.IsTrue(ViewSession.CanEnlarge(SimpleList.Off, SimpleList.Texts));
+        v.Closed(); Assert.IsFalse(v.Active);
     }
 
     [TestMethod]
-    [DataRow("Commanded", "Off", false, "Media", "Media")]
-    [DataRow("Commanded", "Texts", false, "Off", "Texts")]
-    [DataRow("Unenlarged", "Texts", true, "Texts", "Off")]
-    [DataRow("Resized", "Texts", false, "Texts", "Off")]
-    [DataRow("Resized", "Off", true, "Texts", "Texts")]
-    [DataRow("Resized", "Off", true, "Media", "Media")]
-    [DataRow("Resized", "Media", true, "Off", "Media")]
-    [DataRow("Selected", "Off", true, "Texts", "Texts")]
-    [DataRow("Selected", "Off", false, "Texts", "Off")]
-    [DataRow("Selected", "Texts", false, "Off", "Texts")]
-    public void When_the_list_beside_the_view_is_simplified(string cause, string shows, bool oneColumn, string cursor, string then)
-    {
-        var (why, was, item) = (Enum.Parse<NotesCause>(cause), Enum.Parse<SimpleList>(shows), Enum.Parse<SimpleList>(cursor));
-        Assert.AreEqual(then, ViewSession.ListAfter(why, was, overOther: true, oneColumn, item).ToString());
-        Assert.AreEqual(was, ViewSession.ListAfter(why, was, overOther: false, oneColumn, item), "over its own panel nothing changes");
-    }
+    [DataRow("Commanded", false, false, true)]
+    [DataRow("Commanded", true, true, true)]
+    [DataRow("Unenlarged", true, true, false)]
+    [DataRow("Resized", true, false, false)]
+    [DataRow("Resized", false, true, true)]
+    [DataRow("Selected", false, true, true)]
+    [DataRow("Selected", false, false, false)]
+    [DataRow("Selected", true, false, true)]
+    public void When_the_list_beside_the_view_is_plain(string cause, bool plain, bool oneColumn, bool then)
+        => Assert.AreEqual(then, ViewSession.PlainAfter(Enum.Parse<WidthCause>(cause), plain, oneColumn));
 
-    [TestMethod] public void Selecting_and_leaving_a_new_text()
+    [TestMethod] public void What_selects_an_item()
     {
         Assert.IsTrue(ViewSession.KeySelects(Keys.Down, moved: true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Shift | Keys.Down, true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Insert, true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Space, true));
-        Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
-        Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
-        Assert.IsTrue(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: true));
-        Assert.IsFalse(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: false));
-        Assert.IsFalse(ViewSession.EditsNewAtOnce(onNewRow: false, clicked: true));
-        Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));
-        Assert.IsFalse(ViewSession.UpLeavesDraft(true, true, titleEmpty: false));
+        Assert.IsTrue(ViewSession.ClickSelects(moved: true, marking: false));
+        Assert.IsFalse(ViewSession.ClickSelects(true, marking: true));
+        Assert.IsFalse(ViewSession.ClickSelects(false, false));
     }
 
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()

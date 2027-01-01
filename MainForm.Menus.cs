@@ -117,7 +117,7 @@ internal sealed partial class MainForm
         var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch));
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, driveEntry == null ? pane.PreviewRow : null));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -142,7 +142,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);
-            case QuickAct.OpenInPad: return pane.PopOut;
+            case QuickAct.Preview: return () => pane.ToggleFull();
             case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
             case QuickAct.OpenWith: { var f = Full(); return () => Native.OpenWith(Handle, f); }
             case QuickAct.OpenInExplorer: { var f = Full(); return () => OpenInExplorer(f); }

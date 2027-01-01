@@ -42,11 +42,11 @@ internal sealed partial class PaneView
             }
         }
         if (k == Keys.Escape && _qs.Length > 0) { _qs = ""; Invalidate(); return true; }
-        if (k == Keys.Escape && !ctrl && !alt && !shift && InMedia) { EndMedia(); return true; }
+        if (k == Keys.Escape && !ctrl && !alt && !shift && InPair) { EndPair(); return true; }
         // type-ahead that found nothing + Enter: carry the phrase over to a real search in this folder
         if (k == Keys.Enter && !ctrl && !alt && !shift && _qs.Length > 0 && !InZip && !InFavorites && !_search
             && !_items.Any(x => !x.IsUp && x.Name.StartsWith(_qs, Search.Same)))
-        { var q = _qs; _qs = ""; if (!SearchOff()) { BeginSearch(q); Focus(); } return true; }      // the keys stay with the list
+        { var q = _qs; _qs = ""; var at = _lister ?? this; at.BeginSearch(q); at.Focus(); return true; }      // the keys stay with the list
         if (k == Keys.Back && _qs.Length > 0 && !ctrl && !alt && !shift) { _qs = _qs[..^1]; QuickFind(); return true; }
         if (k == Keys.Space && _qs.Length > 0 && !ctrl && !alt) return false;   // goes to KeyPress
         if (Tiles && !ctrl && !alt && TileKey(k, shift)) return true;

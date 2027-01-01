@@ -57,9 +57,17 @@ public sealed partial class QuickMenuTests
     // ---- a folder ----
 
     [TestMethod]
+    public void One_item_with_something_to_show_has_its_preview_after_Open()
+    {
+        foreach (var path in new[] { Win, Cloud, In(Zip) })
+            StringAssert.StartsWith(Show(QuickMenu.For(new QuickContext(With(path, Other, File1), false, false, null, [], Preview: "Preview"))), "Open | Preview | ", path);
+        Assert.IsFalse(Show(QuickMenu.For(new QuickContext(With(Win, Other, File1, File2), false, false, null, [], Preview: "Preview"))).Contains("Preview"), "several");
+    }
+
+    [TestMethod]
     public void A_file_in_a_folder()
     {
-        Assert.AreEqual("Open | Open in Twinpad | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
+        Assert.AreEqual("Open | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
             Menu(With(Win, Other, File1)));
         Assert.AreEqual(Menu(With(Win, Other, File1)), Menu(With(Win, null, File1)));      // (one panel: the same, nothing here needs the other)
     }
@@ -104,7 +112,7 @@ public sealed partial class QuickMenuTests
     [TestMethod]
     public void Search_results_hold_files_like_a_folder_but_make_nothing()
     {
-        Assert.AreEqual("Open | Open in Twinpad | Open with… | Show in File Explorer | ¦ | Cut | Copy | Copy as path | Share | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
+        Assert.AreEqual("Open | Open with… | Show in File Explorer | ¦ | Cut | Copy | Copy as path | Share | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
             Menu(S(Win, results: true, other: Other, items: File1)));
     }
 
@@ -122,7 +130,7 @@ public sealed partial class QuickMenuTests
     public void Git_rows_sit_after_Compress_and_after_Terminal_with_their_entries_attached()
     {
         var git = new[] { Pull, Push };
-        Assert.AreEqual("Open | Open in Twinpad | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | Git push… - | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
+        Assert.AreEqual("Open | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | Git push… - | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
             Menu(With(Win, Other, File1), false, null, git));
         Assert.AreEqual("New | Paste | Refresh | Open in Terminal | ¦ | Git pull (main) | Git push… - | ¦ | Properties | ¦ | Show more options", Menu(With(Win, Other), false, null, git));
         var rows = QuickMenu.For(new QuickContext(With(Win, Other), false, false, null, git));
@@ -132,7 +140,7 @@ public sealed partial class QuickMenuTests
     [TestMethod]
     public void A_synced_OneDrive_folder_adds_pin_and_free_up_after_Git()
     {
-        Assert.AreEqual("Open | Open in Twinpad | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | ¦ | Always keep on this device | Free up space | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
+        Assert.AreEqual("Open | Open with… | Show in File Explorer | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Git pull (main) | ¦ | Always keep on this device | Free up space | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",
             Menu(With(Win, Other, File1), true, null, Pull));
         StringAssert.Contains(Menu(With(Win, Other, File1), true), "Compress to ZIP | ¦ | Always keep on this device | Free up space | ¦ | Rename");
         Assert.IsFalse(Menu(With(Win, Other), true).Contains("Free up"));      // only for items
@@ -162,10 +170,10 @@ public sealed partial class QuickMenuTests
     [DataRow(@"onedrive:\x")] [DataRow(@"gdrive:\x")]
     public void Items_in_an_online_folder(string path)
     {
-        Assert.AreEqual("Open | Open in Twinpad | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel | Move to the other panel | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, Other, File1)));
-        Assert.AreEqual("Open | Open in Twinpad | Open in browser | Cut | Copy | Rename | Delete | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, null, File1)));      // one panel: no copy / move to the other
+        Assert.AreEqual("Open | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel | Move to the other panel | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, Other, File1)));
+        Assert.AreEqual("Open | Open in browser | Cut | Copy | Rename | Delete | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, null, File1)));      // one panel: no copy / move to the other
         Assert.AreEqual("Open - | Open in browser - | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel | Move to the other panel | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, Other, File1, Folder)));
-        Assert.AreEqual("Open | Open in Twinpad | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel - | Move to the other panel - | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, S(""), File1)));
+        Assert.AreEqual("Open | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel - | Move to the other panel - | ¦ | Paste | Open this folder in browser | New | Refresh", Menu(With(path, S(""), File1)));
     }
 
     [TestMethod]
@@ -173,7 +181,7 @@ public sealed partial class QuickMenuTests
     {
         Assert.AreEqual("Paste | Open this folder in browser | New | Refresh", Menu(With(Cloud, Other)));
         Assert.AreEqual("Paste | Open this folder in browser | New | Refresh | ¦ | Sign out of me@example.com…", Menu(With(Cloud, Other), false, "me@example.com"));
-        Assert.AreEqual("Open | Open in Twinpad | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel | Move to the other panel | ¦ | Paste | Open this folder in browser | New | Refresh | ¦ | Sign out of x…", Menu(With(Cloud, Other, File1), false, "x"));
+        Assert.AreEqual("Open | Open in browser | Cut | Copy | Rename | Delete | ¦ | Copy to the other panel | Move to the other panel | ¦ | Paste | Open this folder in browser | New | Refresh | ¦ | Sign out of x…", Menu(With(Cloud, Other, File1), false, "x"));
         Assert.AreEqual("Paste - | Open this folder in browser | New | Refresh", Menu(S(Gdrive, clip: false, other: Other)));
         Assert.AreEqual("Open this folder in browser | Refresh", Menu(S(Cloud, results: true, other: Other)));      // New and Paste never in results
     }

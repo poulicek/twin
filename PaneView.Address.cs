@@ -10,7 +10,7 @@ internal sealed partial class PaneView
     public bool Narrow => _row.Narrow;      // the path does not fit: the whole bar is the places button, its menu offers the path
 
     // The menus of a narrow bar offer the search, because the bar itself is their button.
-    public bool OffersSearch => Narrow && !_search && _loc.CanSearch && !TilesLarge;
+    public bool OffersSearch => Narrow && !_search && _loc.CanSearch;
 
     // Said instead of opening the box for a path (by key; a click on a narrow bar is the places button).
     private bool NoBox()

@@ -35,5 +35,5 @@ internal static class FavoritesFolder
 
     // What Ctrl+D works on: the marked items, else the one under the cursor; none = the folder that is shown (on "..", or nothing to point at).
     public static List<Entry> Aim(Entry? cursor, List<Entry> marked) =>
-        marked.Count > 0 ? marked : cursor is { IsUp: false, IsNew: false, IsAdd: false } ? new() { cursor } : new();
+        marked.Count > 0 ? marked : cursor is { IsUp: false, IsNew: false } ? new() { cursor } : new();
 }

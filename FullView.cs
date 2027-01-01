@@ -1,7 +1,7 @@
 namespace Twin;
 
-// What the F3 view shows of an item: Empty = nothing (a folder, a file of another kind: a button opens it); New = the row of Notes that offers one, where a new text file is offered.
-internal enum FullKind { Empty, Picture, Text, New }
+// What the F3 view shows of an item: Empty = nothing (a folder, a file of another kind: a button opens it).
+internal enum FullKind { Empty, Picture, Text }
 
 // The large view (F3: a thumbnail, or the text of a text or Markdown file): what it shows of an item and where it opens. Pure; PaneView.Full carries it out. Tests: tests/FullViewTests.cs.
 internal static class FullView
@@ -10,7 +10,6 @@ internal static class FullView
     // reading would fetch). A file in an archive is shown from a copy, up to ArchivePreview.MaxCopy. A further kind of view is added here.
     public static FullKind KindOf(Entry e, PaneLocation at, Thumbnails? thumbnails = null)
     {
-        if (e.IsAdd) return at.TakesNewText ? FullKind.New : FullKind.Empty;
         if (!Asked(e, at)) return FullKind.Empty;
         if (IsText(e, at)) return FullKind.Text;
         return (thumbnails ?? Thumbnails.Shared).Offers(e, at.PathOf(e)) ? FullKind.Picture : FullKind.Empty;
@@ -20,8 +19,8 @@ internal static class FullView
     public static bool IsText(Entry e, PaneLocation at) => Asked(e, at) && TextFile.Offers(e, e.Name);
 
     private static bool Asked(Entry e, PaneLocation at) =>
-        e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false, IsAdd: false } && at.Kind is (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc or LocationKind.Zip);
+        e is { IsUp: false, IsDir: false, IsDrive: false, IsNew: false } && at.Kind is (LocationKind.Folder or LocationKind.Online or LocationKind.ThisPc or LocationKind.Zip);
 
-    // Is there something to show (or to offer: a new text file).
+    // Is there something to show.
     public static bool Opens(FullKind kind) => kind != FullKind.Empty;
 }

@@ -115,7 +115,7 @@ internal sealed partial class TextEditor
     // The keys that start and end the editing, wherever in this control the cursor is.
     private bool SwitchKey(Keys keyData)
     {
-        if (keyData == PopKey) { PopAsked?.Invoke(); return true; }
+        if (keyData == PopKey && PopAsked is { } pop) { pop(); return true; }
         if (Untitled && keyData == (Keys.Control | Keys.S)) { SaveAsked?.Invoke(); return true; }
         if (keyData == Keys.F2) { if (Edits) EndEditing(); else BeginEdit(); return true; }
         if (keyData != (Keys.Control | Keys.F2)) return false;

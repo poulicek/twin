@@ -34,7 +34,7 @@ internal sealed partial class PaneView
     {
         if (_viewer is not { } v) return;
         _f3.Activate();
-        if (ViewedKind == FullKind.Text) { if (!v.Drafting) v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
+        if (ViewedKind == FullKind.Text) { v.ShowText(PathOf(Current!), StampOf(Current!)); v._editor!.Activate(toEnd: false); }
         else Focus();
         Invalidate(); v.Invalidate();
     }
@@ -46,15 +46,14 @@ internal sealed partial class PaneView
         Focus();
     }
 
-    // Is there a text that Cmd.Edit edits in the view (or the offer of a new one)?
-    public bool ShowsText => _viewer is not null && (KindOf(Current) == FullKind.New || !InZip && ViewedKind == FullKind.Text);      // (in an archive a text is only read: the key edits as usual)
+    // Is there a text that Cmd.Edit edits in the view?
+    public bool ShowsText => _viewer is not null && !InZip && ViewedKind == FullKind.Text;      // (in an archive a text is only read: the key edits as usual)
 
     // Cmd.Edit. False = the view of this panel's item shows no text (the command then does what it usually does).
     public bool EditText()
     {
-        if (NewText()) return true;
         if (_viewer is not { } v || InZip || ViewedKind != FullKind.Text) return false;
-        if (!v.Drafting) v.ShowText(PathOf(Current!), StampOf(Current!));
+        v.ShowText(PathOf(Current!), StampOf(Current!));
         _f3.Activate();
         v._editor!.BeginEdit(toEnd: true);
         return true;
@@ -102,7 +101,6 @@ internal sealed partial class PaneView
             _editor.Enter += (_, _) => ViewEntered();
             _editor.Converted += Converted;
             _editor.LinkOpened += OpenLink;
-            _editor.PopAsked += () => _of?.PopOut();
             _editor.EditLargeAsked += () => _of?.EditLarge();
             _editor.EditingEnded += EditingOver;
             _editor.CtrlWheel += () => base.OnMouseWheel(new MouseEventArgs(MouseButtons.None, 0, 0, 0, 0));      // (told as the wheel over this panel)

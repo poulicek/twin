@@ -53,23 +53,11 @@ internal sealed partial class TextEditor
         var job = Begin(Work.Converting, doc);
         try
         {
-            // (a new text without a file is asked about under the name its title gives it)
-            var path = _draft is { Path: null } named ? OnlinePath.Join(named.Dir, named.Name) : _path;
-            var asked = path;
-            var to = await Task.Run(() => TextConvert.Target(asked));
+            var path = _path;
+            var to = await Task.Run(() => TextConvert.Target(path));
             if (doc != _doc || AskConvert(FindForm(), TextSaves.Name(path), TextSaves.Name(to)) is not { } overwrite || doc != _doc) return;
             await Save();
             if (doc != _doc || doc.Unsaved) return;      // (the status says why it was not saved)
-            // a new text that is still empty gets its file now, to be converted
-            if (_draft is { } draft)
-            {
-                await Task.Run(() => draft.Create([]));
-                if (doc != _doc) return;
-                Adopt();
-            }
-            path = _path;
-            // the save has made the file of a new text: its .md goes by the name it got
-            if (path != asked) { var file = path; to = await Task.Run(() => TextConvert.Target(file)); if (doc != _doc) return; }
             // a file of this PC at once, so that no panel sees it half done
             if (OnlinePath.Is(path)) await Task.Run(() => TextConvert.Make(path, to, overwrite)); else TextConvert.Make(path, to, overwrite);
             var (made, why) = await Task.Run(() => TextDocument.Open(TextStores.For(to)));

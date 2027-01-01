@@ -7,7 +7,7 @@ internal enum QuickAct
     // a drive: Search here (from a narrow address bar), Open, Open in File Explorer, Open in Terminal, Import and Eject (a removable one), Properties
     SearchHere, DriveOpen, DriveExplorer, DriveTerminal, DriveImport, DriveEject, DriveProperties,
     // items
-    Open, OpenInPad, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
+    Open, Preview, OpenInBrowser, OpenWith, OpenInExplorer, OpenInTerminal, Reveal,
     Cut, Copy, Paste, CopyPath, Share, Compress, ExtractHere, ExtractToFolder, ExtractToOther, ExtractAll,
     KeepOnDevice, FreeUpSpace, Rename, Delete, MarkCopies, DeleteFromArchive, CopyToOther, MoveToOther, Properties,
     // the place itself
@@ -24,8 +24,8 @@ internal enum MenuKind { None, Drive, Quick, Shell }
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
-// CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there.
-internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false);
+// CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there. Preview = what the row of the preview says (null = there is nothing to show).
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false, string? Preview = null);
 
 // Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
 // left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
@@ -70,7 +70,7 @@ internal static class QuickMenu
         // an entry for a command: left out where the command never works, greyed when it cannot run now
         void Add(QuickAct a, string text, Cmd cmd, bool also = true) { if (Commands.For(cmd, at) is { Can: not Can.Never } r) Row(a, Commands.Menu(text, cmd), r.Ok && also); }
 
-        void Pad() { if (single && Commands.IsText(targets[0])) Add(QuickAct.OpenInPad, "Open in Twinpad", Cmd.PopOut); }
+        void Preview() { if (single && c.Preview is { } says) Add(QuickAct.Preview, says, Cmd.View); }
 
         if (c.Drive)      // a drive is not a file: nothing here may delete, move or pack it
         {
@@ -105,7 +105,7 @@ internal static class QuickMenu
                 if (targets.Count > 0)
                 {
                     Row(QuickAct.Open, "Open\tEnter", single);
-                    Pad();
+                    Preview();
                     Row(QuickAct.OpenInBrowser, "Open in browser", single);
                     Add(QuickAct.Cut, "Cut", Cmd.Cut);
                     Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
@@ -127,6 +127,7 @@ internal static class QuickMenu
                 if (targets.Count > 0)
                 {
                     Row(QuickAct.Open, "Open\tEnter", single);
+                    Preview();
                     Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
                     Add(QuickAct.ExtractToOther, "Extract to the other panel", Cmd.Copy);
                     Add(QuickAct.DeleteFromArchive, "Delete from archive", Cmd.Delete);
@@ -143,7 +144,7 @@ internal static class QuickMenu
         {
             var first = targets[0];
             if (!single || !first.IsDir) Row(QuickAct.Open, "Open\tEnter", single);
-            Pad();
+            Preview();
             if (single)
             {
                 if (first.IsDir) Add(QuickAct.OpenInExplorer, "Open in File Explorer", Cmd.OpenWith); else Add(QuickAct.OpenWith, "Open with…", Cmd.OpenWith);

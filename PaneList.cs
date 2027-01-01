@@ -13,21 +13,16 @@ internal sealed class PaneList
 
     public string SortKey = "name"; public bool SortDesc;
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
-    private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
-    public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
-    private Beside _beside;                                                           // Media: the narrow list beside tiles (MediaBrowse)
-    public Beside Beside { get => _beside; set { if (value == _beside) return; _beside = value; Sort(); } }
-    public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts (not below search results)
+    private bool _whole;                                                              // the plain list beside a view: everything, also while the tiles are on
+    public bool Whole { get => _whole; set { if (value == _whole) return; _whole = value; if (_pictures) Sort(); } }
     private bool _pictures;                                                           // tiles: only pictures and videos (and duplicates of every kind)
     public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
-    private readonly List<Entry> _aside = new();                                      // what Notes, Media or the tiles do not show
-    private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
-    public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
-    public RowMap Rows => new(Items, _sections ? DateTime.Today : null);
+    private readonly List<Entry> _aside = new();                                      // what the tiles do not show
+    public IEnumerable<Entry> All => Items.Concat(_aside);             // everything that is in the place, shown or not
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;
-    public static bool Selectable(Entry e) => !e.IsUp && !e.IsDrive && !e.IsNew;      // (the offered new text is IsNew, too)
+    public static bool Selectable(Entry e) => !e.IsUp && !e.IsDrive && !e.IsNew;
 
     public int Find(string key)      // the exact name first: an archive can hold "a" and "A"
     {
@@ -65,24 +60,17 @@ internal sealed class PaneList
         if (Items.Count != had) Changed?.Invoke();
     }
 
-    // More hits of a search have come. In Notes and in tiles they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
+    // More hits of a search have come. In tiles they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
     public void Arrive(Action<List<Entry>> take)
     {
         int had = Items.Count; bool top = _cursor == 0;
         Keep(take);
-        if (!_sections && !_pictures && _beside == Beside.All || Items.Count == had) return;
+        if (!Filters || Items.Count == had) return;
         Sort();
         if (top) _cursor = 0;
     }
 
-    // Where the cursor of a finished search goes: to the best hit; in Notes, which are ordered otherwise, to the best text.
-    public void FocusBest()
-    {
-        _cursor = 0;
-        if (_sections && Best is { } best && Items.Where(x => ListSections.TextRow(x, true)).Order(Comparer<Entry>.Create(best)).FirstOrDefault() is { } e) _cursor = Items.IndexOf(e);
-    }
-
-    // Items go, also ones that are not shown (Notes, tiles).
+    // Items go, also ones that are not shown (tiles).
     public void Remove(Entry e) => Drop(l => l.Remove(e));
     public void Drop(Action<List<Entry>> remove) { remove(_aside); Keep(remove); }
 
@@ -233,32 +221,18 @@ internal sealed class PaneList
     private void Order() => InPlace(l =>
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
-        l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _beside != Beside.All ? e => MediaBrowse.PutAside(e, _beside) : _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : null;      // (a simplified list comes before tiles: they are back after it)
+        l.AddRange(_aside); _aside.Clear();
+        Predicate<Entry>? hidden = Filters ? e => e.Group == 0 && !Media.Is(e) : null;
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));
             l.RemoveAll(hidden);
             foreach (var e in _aside) e.Sel = false;      // (a marked item that is not shown would be worked on unseen)
         }
-        if (_sections && !_pictures && Adds && Best == null) l.Add(_add);
-        l.Sort(!_sections ? order : (a, b) =>
-        {
-            if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
-            int s = ListSections.Of(a), t = ListSections.Of(b);
-            if (s != t) return s - t;
-            if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
-            return ListSections.TextRow(a, _sections) ? Older(a, b) : order(a, b);
-        });
-        if (!_sections) Duplicates.Arrange(l, own: Best != null && SortKey == "name");
+        l.Sort(order);
+        Duplicates.Arrange(l, own: Best != null && SortKey == "name");
     });
-
-    // The texts of Notes: as they were made, the newest at the bottom.
-    private static int Older(Entry a, Entry b)
-    {
-        int r = ListSections.Made(a).CompareTo(ListSections.Made(b));
-        return r != 0 ? r : ByName(a, b);
-    }
+    private bool Filters => _pictures && !_whole;
 
     private int Compare(Entry a, Entry b)
     {

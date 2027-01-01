@@ -68,7 +68,7 @@ public class PadFormTests
         Wait(pad.PopIn());
         Settle();
         var file = Path.Combine(dir, "Plan.md");
-        CollectionAssert.AreEqual(new[] { "--notes", file }, started.Single());
+        CollectionAssert.AreEqual(new[] { "--preview", file }, started.Single());
         Assert.AreEqual("two one", File.ReadAllText(file));
         Assert.IsTrue(pad.IsDisposed);
     });
