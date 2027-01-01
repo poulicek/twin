@@ -39,6 +39,23 @@ internal static class ShellDrag
         finally { Marshal.FreeCoTaskMem(pidl); }
     }
 
+    // Copies what a data object holds into a folder, as if it was dropped there with Ctrl: virtual files too, with the progress and the questions of Windows.
+    public static void CopyTo(IntPtr hwnd, IntPtr data, string folder)
+    {
+        const uint LeftButton = 1, Ctrl = 8;      // (without the button at the start Windows takes it for a drag with the right one and shows its menu)
+        const int Cancelled = unchecked((int)0x800704C7);
+        var target = FolderTarget(hwnd, folder) ?? throw new DirectoryNotFoundException("The folder is no longer there: " + folder);
+        try
+        {
+            uint effect = Copy;
+            Marshal.ThrowExceptionForHR(target.DragEnter(data, LeftButton | Ctrl, 0, ref effect));
+            if (effect == 0) { target.DragLeave(); throw new IOException("Windows cannot paste this here"); }
+            effect = Copy;
+            if (target.Drop(data, Ctrl, 0, ref effect) is var hr && hr != Cancelled) Marshal.ThrowExceptionForHR(hr);
+        }
+        finally { Marshal.ReleaseComObject(target); }
+    }
+
     // The real files in a data object; none when it holds something else or virtual files.
     public static string[] Files(IntPtr data)
     {

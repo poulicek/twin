@@ -361,7 +361,18 @@ internal sealed partial class FileCommands
         var pane = into ?? _active(); var dir = pane.Path;      // the panel may show something else by the time the copy is done
         if (dir.Length == 0) return;
         using var work = _work.Start("pasting");
-        if (Clip.Get() is not { } clip) return;
+        if (Clip.Get() is not { } clip)
+        {
+            if (!Clip.HasVirtual) return;
+            try
+            {
+                if (CopyPlan.NoVirtualPaste(PaneLocation.Of(dir).Kind, pane.InFavorites) is { } why) throw new IOException(why);
+                Clip.PasteVirtual(_owner.Handle, dir);
+            }
+            catch (Exception ex) { Failed(work, pane, ex); }
+            Refresh();
+            return;
+        }
         if (pane.InFavorites) { AddFavorites?.Invoke(pane, clip.Online != null ? clip.Items.Select(i => (i.Path, i.IsDir)).ToList() : clip.Paths.Select(p => (p, Directory.Exists(p))).ToList()); return; }
         if (CopyPlan.PasteCarried(pane.InOnline, pane.InZip, clip.Online != null))
         {

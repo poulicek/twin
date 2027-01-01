@@ -87,6 +87,9 @@ internal static class CopyPlan
     // Does the paste go through Transfer (an archive or an online service is the place, or the clipboard holds online items) or the shell?
     public static bool PasteCarried(bool placeIsOnline, bool placeIsZip, bool clipHoldsOnline) => placeIsOnline || placeIsZip || clipHoldsOnline;
 
+    // Why virtual files (Clip.HasVirtual) cannot be pasted here; null = they can. Windows makes them, and only in a folder of the disk.
+    public static string? NoVirtualPaste(LocationKind place, bool favorites) => place == LocationKind.Folder && !favorites ? null : "These files are not on the disk yet. Paste them into a folder first";
+
     // What stays cut on the clipboard after a paste: what was not done (the shell said so: everything not there any more is done, the rest stays); nothing = clear it.
     public static List<string> StillCutAfterShell(bool all, IEnumerable<string> clip, Func<string, bool> exists) => all ? new() : clip.Where(exists).ToList();
     public static List<string> StillCutAfterTransfer(Transfer.Result r) => r.Left.Select(i => i.Path).ToList();

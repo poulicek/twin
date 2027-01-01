@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using System.Runtime.InteropServices;
 
 namespace Twin;
 
@@ -21,7 +22,19 @@ internal static class Clip
         return _onlineList;
     }
 
-    public static bool HasItems => Online() != null || Clipboard.ContainsFileDropList();
+    public static bool HasItems => Online() != null || Clipboard.ContainsFileDropList() || HasVirtual;
+
+    // Files that are not on the disk, copied in another program (Explorer inside a ZIP): Windows makes them when they are pasted.
+    public static bool HasVirtual => Clipboard.GetDataObject() is { } d && IsVirtual(d);
+    internal static bool IsVirtual(IDataObject data) => !data.GetDataPresent(DataFormats.FileDrop) && data.GetDataPresent("FileGroupDescriptorW");
+
+    // Copies them into a folder of the disk.
+    public static void PasteVirtual(IntPtr hwnd, string folder)
+    {
+        Marshal.ThrowExceptionForHR(OleGetClipboard(out var data));
+        try { ShellDrag.CopyTo(hwnd, data, folder); } finally { Marshal.Release(data); }
+    }
+    [DllImport("ole32.dll")] private static extern int OleGetClipboard(out IntPtr data);
 
     public static void SetOnline(List<OnlineItem> items, bool cut)
     {
