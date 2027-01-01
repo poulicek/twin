@@ -60,7 +60,8 @@ public class TakenDateTests
     {
         foreach (var (e, want) in new[] { (E("a.jpg", Summer, default, Winter), Winter), (E("a.mp4", Winter, default, Summer), Winter), (E("a.jpg", Summer), Summer), (E("a.jpg", time: Summer), Summer), (E("a.jpg", Winter, Summer, Winter), Summer), (E("a.txt", Summer, default, Winter), Summer) })
             Assert.AreEqual(want, TakenDate.Order(e), e.Name);
-        Assert.AreEqual(Summer, TakenDate.Made(E("a.jpg", Summer, default, Winter)), "the header and [DT]: as created");
+        Assert.AreEqual(Summer, TakenDate.Made(E("a.jpg", Summer, default, Winter)), "the header: as created");
+        Assert.AreEqual("2020-01-06 2021-07-06", RenameMask.Expand("[DT] [DC]", E("a.jpg", Summer, default, Winter), "", 0)); Assert.AreEqual("2021-07-06", RenameMask.Expand("[DT]", E("a.txt", Summer, default, Winter), "", 0));
         Entry copied = E("copied.jpg", Summer, default, Winter), other = E("other.jpg", Winter.AddMonths(2), default, Summer);
         foreach (var l in new[] { new PaneList { SortKey = "date", Pictures = true }, new PaneList { Filter = PlainFilter.Media } })
         {

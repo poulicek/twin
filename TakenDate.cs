@@ -11,7 +11,7 @@ internal static class TakenDate
     // When an item was made: taken, else created, else (a service or an archive may not know) its last change.
     public static DateTime Made(Entry e) => e.Taken != default ? e.Taken : e.Created != default ? e.Created : e.Time;
 
-    // The day files are ordered and put under months by. A picture or video that does not say when it was taken goes by the older of its two dates: a transfer often gives it a new date of creation.
+    // The day files are ordered, put under months and named ("[DT]") by. A picture or video that does not say when it was taken goes by the older of its two dates: a transfer often gives it a new date of creation.
     public static DateTime Order(Entry e) => e.Taken == default && Media.Is(e) ? CreatedDate.Oldest(e) : Made(e);
 
     // Is it certain whether the item has such a date?
