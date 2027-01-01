@@ -223,6 +223,14 @@ internal static class Native
         return Task.Run(() => { foreach (var p in list) Mark(Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p)); });
     }
 
+    // Smart App Control (or a company's policy) refuses a program: Windows says so in its own window only when it may show errors, so it is asked once
+    // more with them. Other errors stay in the status bar. (start: true = Windows may show its errors)
+    internal static void AskWindowsWhenBlocked(Action<bool> start)
+    {
+        try { start(false); }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 4551 or >= 4556 and <= 4559 or >= 4580 and <= 4583) { start(true); }
+    }
+
     public static void Open(string path, string? workDir = null)
     {
         if (OnlinePath.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");
@@ -230,7 +238,7 @@ internal static class Native
         {
             var psi = new ProcessStartInfo(path) { UseShellExecute = true };
             if (workDir != null) psi.WorkingDirectory = workDir;
-            Process.Start(psi);
+            AskWindowsWhenBlocked(ui => { psi.ErrorDialog = ui; if (ui) psi.ErrorDialogParentHandle = Form.ActiveForm?.Handle ?? IntPtr.Zero; Process.Start(psi)?.Dispose(); });
         }
         if (!FolderView.Wants(path) || !FolderView.Open(path, () => { try { Plain(); } catch { } })) Plain();
     }
