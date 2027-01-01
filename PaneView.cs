@@ -291,10 +291,14 @@ internal sealed partial class PaneView : Control
     }
 
     // The files a transfer brought to `root` and the folders below it, as the results of a search there: as tiles when they are pictures and videos only. The keys stay where they are.
+    // A preview over this panel closes. One in which a text is edited stays: the files are shown under it, or not at all where going there would end the editing.
     public void ShowBrought(string root, Brought what)
     {
+        bool edits = (_of != null ? this : _viewer)?._editor?.Edits == true;
+        if (edits && (_viewer != null || InPair)) return;
         var own = _own;      // (of a panel that followed: Back leads to its own place)
-        EndPair(); _goesHome = false;
+        EndPair(); if (!edits && ShowsOther) _of!.CloseFull();
+        _goesHome = false;
         ForgetKept(); CancelEdit(false); _wantView = null;
         _nav.Go(root, null, own != null ? new(own.Path) : Here(), new(root, new(root, what.Word) { Brought = what }));
     }

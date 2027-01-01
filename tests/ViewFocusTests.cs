@@ -95,6 +95,18 @@ public class ViewFocusTests
         Assert.IsFalse(r.ShowsOther); Assert.AreEqual("", Tip());
     });
 
+    [TestMethod] public void What_a_transfer_brought_closes_the_preview_over_it_but_not_one_that_is_edited() => WithPanels((l, r, dir) =>
+    {
+        var what = new Brought("Imported", [Path.Combine(dir, "b.txt")]);
+        void View() { l.Focus(); Assert.IsTrue(l.ToggleFull()); Until(() => r.ContainsFocus && Editor(r).StatusLine.StartsWith("1 line"), "opened"); }
+        View(); r.ShowBrought(dir, what); Assert.IsFalse(r.ShowsOther); Assert.IsTrue(l.Focused);
+        Until(() => r.InBrought && r.Items.Count == 1, "seen");
+        r.EndSearch(true); Until(() => !r.InResults, "the folder");
+        View(); Press(Keys.F2); var e = Editor(r); Assert.IsTrue(e.Edits);
+        r.ShowBrought(dir, what); Until(() => r.InBrought, "under it"); Assert.IsTrue(r.ShowsOther); Assert.IsTrue(e.Edits);
+        l.ShowBrought(dir, what); Settle(); Assert.IsFalse(l.InResults, "its list stays"); Assert.IsTrue(e.Edits); Assert.AreEqual("first", e.Input.Text);
+    });
+
     [TestMethod] public void F3_activates_the_text_without_editing_F2_edits_and_Esc_goes_back_step_by_step() => WithPanels((l, r, dir) =>
     {
         Assert.IsTrue(l.ToggleFull());
