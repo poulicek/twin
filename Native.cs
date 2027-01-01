@@ -242,6 +242,23 @@ internal static class Native
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode is 4551 or >= 4556 and <= 4559 or >= 4580 and <= 4583) { start(true); }
     }
 
+    // Where a .lnk leads; "" when not to a file or folder. (WScript.Shell would lose characters outside the system's code page.)
+    public static string ShortcutTarget(string lnk)
+    {
+        var link = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"))!)!;
+        try
+        {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(lnk, 0);
+            var target = new System.Text.StringBuilder(1024);
+            ((IShellLinkW)link).GetPath(target, target.Capacity, IntPtr.Zero, 0);
+            return target.ToString();
+        }
+        finally { Marshal.ReleaseComObject(link); }
+    }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW { void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder file, int max, IntPtr data, uint flags); }
+
     public static void Open(string path, string? workDir = null)
     {
         if (OnlinePath.Is(path)) throw new InvalidOperationException("Online items are opened through a temporary copy");

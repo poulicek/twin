@@ -37,7 +37,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - A right click on Twin's taskbar button lists the favorites too, and *New text file*, which opens an empty Twinpad.
 - `Ctrl+Shift+O` shows the favorites as a folder: `Enter` opens one, `F2` renames it, `Delete` removes it, and files and folders copied (`F5`), pasted or dropped beside its rows are added (dropped on a row, they go into that folder). Editing the list never touches what it points to. `Ctrl+D` adds or removes the selected items, on `..` the folder shown.
 - Rename with variables (`[Name]`, `[E]`, `[C:3]`, `[D]`…) for one or many items (`F2`), inline new folder / file
-  (`F7`) with type suggestions and the same variables: `[D]` is today, `[C:3]` the first free number (`Report [D] [C:3].txt`).
+  (`F7` or `Ctrl+Shift+N`) with type suggestions and the same variables: `[D]` is today, `[C:3]` the first free number (`Report [D] [C:3].txt`).
   The three names with variables used most often (for folders and for files) are offered first; picking one selects its `[Name]` to type over; its × (or `Shift+Del`) forgets it. Renaming (`F2`) offers the same names (the item keeps its extension, `[Name] [D].[E]`; `Up` / `Down` walk them) and remembers the ones typed there. `Tab` takes the highlighted variable while naming, it does not switch the panel.
 - Hold `Ctrl` for a card of folder jumps (`Ctrl+1`…`9`), favourites and common commands; `F1` lists every key.
 - The real Explorer context menu (`Shift+F10`), Share, properties, show in File Explorer (`Ctrl+E`).

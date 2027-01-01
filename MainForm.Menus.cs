@@ -135,7 +135,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveImport: { var d = pane.Where.IsDevice ? pane.Where.Root! : pane.PathOf(cur!); return () => ImportFrom(d); }
             case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
-            case QuickAct.Open: return () => pane.Open(first);
+            case QuickAct.Open: return () => pane.OpenAim(first);
             case QuickAct.Preview: return () => pane.ToggleFull();
             case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
             case QuickAct.OpenWith: { var f = Full(); return () => Native.OpenWith(Handle, f); }

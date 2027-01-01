@@ -171,7 +171,7 @@ internal sealed partial class PaneView
         {
             if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, OnBadge(e.Location), e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
         }
-        else if (e.Button == MouseButtons.Right) _cursor = idx;
+        else if (e.Button == MouseButtons.Right) { _cursor = idx; ArmRightDrag(idx, e.Location); }
         Invalidate();
     }
 

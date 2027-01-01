@@ -34,7 +34,7 @@ internal sealed partial class PaneView
         if (_search)
         {
             if (k == Keys.Escape && !ctrl && !alt) { EndSearch(true); return true; }
-            if (k == Keys.Enter && !alt && !shift) { if (ctrl) RevealCurrent(); else Open(Current); return true; }
+            if (k == Keys.Enter && !alt && !shift) { if (ctrl) RevealCurrent(); else OpenAim(Current); return true; }
             if (k == Keys.Back && !ctrl && !alt && !shift)
             {
                 EndSearch(true);      // Backspace on the list: back to the folder that was searched (the box is for typing)
@@ -62,7 +62,7 @@ internal sealed partial class PaneView
                 case Keys.Home: if (shift) ShiftMove(0, true); else MoveTo(0); return true;
                 case Keys.End: if (shift) ShiftMove(_items.Count - 1, true); else MoveTo(_items.Count - 1); return true;
                 case Keys.Left: case Keys.Right: return true;
-                case Keys.Enter: if (!shift) { Open(Current); return true; } break;
+                case Keys.Enter: if (!shift) { OpenAim(Current); return true; } break;
                 case Keys.Back: if (shift) GoRoot(); else GoUp(); return true;
                 case Keys.Insert: if (!shift && Current is { } c) { Toggle(c); MoveTo(_cursor + 1); return true; } break;
                 case Keys.Space:
@@ -155,9 +155,7 @@ internal sealed partial class PaneView
         if (InOnline || Current is not { IsDir: false } c || !c.Ext.Equals("lnk", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
-            var t = Type.GetTypeFromProgID("WScript.Shell")!;
-            dynamic sh = Activator.CreateInstance(t)!;
-            string target = sh.CreateShortcut(PathOf(c)).TargetPath;
+            var target = Native.ShortcutTarget(PathOf(c));
             if (Directory.Exists(target)) Navigate(target);
             else if (File.Exists(target)) Locate(target);
             else ShowMessage("Link target not found");

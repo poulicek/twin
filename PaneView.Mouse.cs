@@ -164,9 +164,16 @@ internal sealed partial class PaneView
             if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
             selected = ViewSession.ClickSelects(Current != was, Current is { IsAdd: true }, (ModifierKeys & (Keys.Control | Keys.Shift)) != 0);
         }
-        else if (e.Button == MouseButtons.Right) _cursor = idx;
+        else if (e.Button == MouseButtons.Right) { _cursor = idx; ArmRightDrag(idx, e.Location); }
         EnsureVisible(); Invalidate();
         if (selected) Selected(clicked: true);
+    }
+
+    // The right button drags too: where it is let go, Windows asks whether to copy, move or make a shortcut. Files of the disk only.
+    private void ArmRightDrag(int idx, Point at)
+    {
+        if (InOnline || InZip || InFavorites || !_items[idx].IsItem) return;
+        _dragItem = PathOf(_items[idx]); _dragFrom = at;
     }
 
     // A press above the rows: the address row and the headers.
@@ -333,7 +340,7 @@ internal sealed partial class PaneView
         if (_band) { UpdateBand(e.Location); return; }
         HoverRow(Tiles ? -1 : RowAt(e.Y));
         if (Tiles && TileAt(e.Location) is var th && th != _tileHover) { _tileHover = th; Invalidate(); }
-        if (_dragItem is { } di && e.Button == MouseButtons.Left)
+        if (_dragItem is { } di && e.Button is MouseButtons.Left or MouseButtons.Right)
         {
             var ds = SystemInformation.DragSize;
             if (Math.Abs(e.X - _dragFrom.X) >= ds.Width || Math.Abs(e.Y - _dragFrom.Y) >= ds.Height) { _dragItem = null; DragOut(di); return; }
