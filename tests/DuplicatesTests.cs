@@ -64,6 +64,21 @@ public sealed class DuplicatesTests
         Assert.AreEqual("b", Names(list.Marked));
     }
 
+    [TestMethod] public void Of_the_same_age_the_shorter_name_stays_then_the_shorter_path()
+    {
+        var l = new List<Entry> { E("ab", 1), E("a", 1, folder: "a long one"), E("a", 1, folder: "short") };
+        Duplicates.Arrange(l, own: true); Assert.AreEqual(@"short\a|a long one\a|ab", string.Join("|", l.Select(PaneList.Key)));
+    }
+
+    [TestMethod] public void A_copy_of_what_is_deleted_always_stays_on_the_disk()
+    {
+        Entry a = E("a", 1), b = E("b", 1), c = E("c", 2), d = E("d", 2), x = E("x", 3), y = E("y", 3), z = E("z", 3);
+        Entry[] all = [a, b, c, d, x, y, z];
+        Assert.AreEqual("", Names(Duplicates.Deletable(all, all, _ => true)), "everything marked by hand");
+        Assert.AreEqual("b x", Names(Duplicates.Deletable(all, [b, c, d, x, y], e => e != y)), "all of a group; one that has changed");
+        Assert.AreEqual("", Names(Duplicates.Deletable(all, [b], e => e != a)), "the one to stay has gone");
+    }
+
     [TestMethod] public void A_file_without_a_copy_drops_out()
     {
         Entry a = E("a", 1), c = E("c", 2), d = E("d", 2);
@@ -77,6 +92,6 @@ public sealed class DuplicatesTests
         Assert.AreEqual($"1 group of 3 files · {kb2} in extra copies · Ctrl+Shift+D marks them", Duplicates.Status(l, null, 0, 0));
         Assert.AreEqual("No duplicate files · 1 online-only file skipped · 2 files could not be read", Duplicates.Status([], null, 1, 2));
         Assert.AreEqual("Comparing… 5 %", Duplicates.Status([], "Comparing… 5 %", 0, 0));
-        b.Sel = c.Sel = true; Assert.AreEqual($"2 of 3 marked · {kb2}", Duplicates.Status(l, null, 0, 0));
+        b.Sel = c.Sel = true; Assert.AreEqual($"2 of 3 files marked · {kb2} · 1 group", Duplicates.Status(l, null, 0, 0));
     }
 }

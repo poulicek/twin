@@ -8,6 +8,13 @@ namespace Twin;
 internal sealed partial class MainForm
 {
     // ---- file operations ----------------------------------------------------------------------------------------
+    // Of duplicates one copy always stays (PaneView.Deletable).
+    private async void Delete(FileCommands.Aim aim, bool permanent)
+    {
+        if (aim.Pane.InDuplicates) aim = aim with { Items = await aim.Pane.Deletable(aim.Items) };
+        _files.DeleteItems(permanent, aim);
+    }
+
     private void RefreshBoth(IReadOnlyCollection<string>? removed = null) { _l.Refresh2(removed); _r.Refresh2(removed); }
 
     // Ctrl+E: open File Explorer with the item under the cursor selected (search results too); on ".." the current folder itself.

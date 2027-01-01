@@ -22,6 +22,7 @@ public class DuplicatesViewTests
             f.Controls.Add(l); f.Show();
             l.Navigate(dir); UiThread.Until(() => l.Items.Any(e => e.Name == "a.jpg"), "listed");
             l.BeginSearch(Duplicates.Query); Found(l, 5);
+            UiThread.Until(() => l.Items.Any(e => e.Sel), "the extra copies are marked by themselves");
             test(l, dir);
         }
         finally { Directory.Delete(dir, true); }
@@ -41,13 +42,16 @@ public class DuplicatesViewTests
     [TestMethod] public void The_list_chosen_by_the_user_stays_when_the_search_runs_again() => WithPanel((l, _) =>
     {
         l.ToggleTiles(); Assert.IsFalse(l.Tiles); Assert.HasCount(5, l.Items);
+        l.ClearSelection(); l.Items[0].Sel = true;
         l.Reload(); Found(l, 5); Assert.IsFalse(l.Tiles);
+        UiThread.Settle(); Assert.AreEqual(@"sub\a.jpg", Show(l.Targets()), "and so do the marks of the user");
     });
 
     [TestMethod] public void The_marked_copies_are_deleted_and_what_is_left_alone_drops_out() => WithPanel((l, dir) =>
     {
-        l.MarkExtraCopies(); UiThread.Until(() => l.Items.Any(e => e.Sel), "marked");
         Assert.AreEqual(@"a.jpg sub\b.jpg y.zip", Show(l.Targets()));
+        l.SelectAllItems(true); var none = l.Deletable(l.Targets()); UiThread.Wait(none); Assert.HasCount(0, none.Result);
+        l.ClearSelection(); l.MarkExtraCopies(); UiThread.Until(() => l.Items.Any(e => e.Sel), "marked again");
         File.Delete(Path.Combine(dir, "y.zip")); l.Refresh2();
         UiThread.Until(() => l.Items.Count == 3, "x.zip has no copy any more");
         Assert.AreEqual(@"sub\a.jpg a.jpg sub\b.jpg", Show(l.Items));
@@ -59,7 +63,7 @@ public class DuplicatesViewTests
     [TestMethod] public void The_copy_that_stays_is_looked_up_on_the_disk() => WithPanel((l, dir) =>
     {
         File.Delete(Path.Combine(dir, @"sub\a.jpg")); File.AppendAllText(Path.Combine(dir, "y.zip"), "changed");
-        l.MarkExtraCopies(); UiThread.Until(() => l.Items.Any(e => e.Sel), "marked");
+        l.ClearSelection(); l.MarkExtraCopies(); UiThread.Until(() => l.Items.Any(e => e.Sel), "marked");
         Assert.AreEqual(@"sub\b.jpg", Show(l.Targets().Where(e => e.Sel)));
     });
 }

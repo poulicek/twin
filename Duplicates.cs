@@ -19,11 +19,12 @@ internal static class Duplicates
     // When a copy came to be: a copied file keeps the time of its change and gets a new time of creation, other tools do the opposite.
     private static DateTime Made(Entry e) => e.Created == default || e.Time < e.Created ? e.Time : e.Created;
 
-    // The first one is the one that stays: the oldest; of the same age the shorter name ("photo.jpg" before "photo (1).jpg").
+    // The first one is the one that stays: the oldest; of the same age the shorter name ("photo.jpg" before "photo (1).jpg"), then the shorter path.
     public static int ByAge(Entry a, Entry b)
     {
         int r = Made(a).CompareTo(Made(b));
         if (r == 0) r = a.Name.Length.CompareTo(b.Name.Length);
+        if (r == 0) r = (a.Folder?.Length ?? 0).CompareTo(b.Folder?.Length ?? 0);
         if (r == 0) r = string.Compare(a.Folder, b.Folder, StringComparison.OrdinalIgnoreCase);
         return r != 0 ? r : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
     }
@@ -62,6 +63,13 @@ internal static class Duplicates
         return extra;
     }
 
+    // Which of the files to be deleted may go: nothing of a group of which no other copy is there any more, and no file that has changed since.
+    public static List<Entry> Deletable(IEnumerable<Entry> files, IReadOnlyCollection<Entry> wanted, Func<Entry, bool> there)
+    {
+        var want = wanted.ToHashSet(); var stays = files.Where(e => !want.Contains(e) && there(e)).Select(e => e.Group).ToHashSet();
+        return wanted.Where(e => stays.Contains(e.Group) && there(e)).ToList();
+    }
+
     // Files whose copies are all gone.
     public static HashSet<Entry> Lone(IEnumerable<Entry> files) => files.Where(e => e.Group != 0).GroupBy(e => e.Group).Where(g => g.Count() == 1).Select(g => g.First()).ToHashSet();
 
@@ -71,7 +79,7 @@ internal static class Duplicates
         static string N(long n, string one, string? more = null) => $"{n:N0} {(n == 1 ? one : more ?? one + "s")}";
         var groups = files.Where(e => e.Group != 0).GroupBy(e => e.Group).Select(g => g.ToList()).ToList();
         var marked = files.Where(e => e.Sel).ToList();
-        string s = marked.Count > 0 ? $"{marked.Count:N0} of {files.Count:N0} marked · {Native.FormatSize(marked.Sum(e => e.Size))}"
+        string s = marked.Count > 0 ? $"{marked.Count:N0} of {N(files.Count, "file")} marked · {Native.FormatSize(marked.Sum(e => e.Size))} · {N(groups.Count, "group")}"
             : groups.Count > 0 ? $"{N(groups.Count, "group")} of {N(files.Count, "file")} · {Native.FormatSize(groups.Sum(g => Waste(g)))} in extra copies"
             : working == null ? "No duplicate files" : "";
         if (working != null) s = working + (s.Length > 0 ? " · " + s : "");

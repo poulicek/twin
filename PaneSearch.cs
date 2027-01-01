@@ -204,6 +204,7 @@ internal sealed partial class PaneView
         _sPump.Stop();
         if (s.Error != null) ShowMessage(s.Error);
         var at = _focusHit ?? (Current is { IsUp: false } c && (_again != null || _cursor > 0) ? PathOf(c) : null); _focusHit = null;      // a cursor nobody moved goes to the best hit
+        bool first = _again == null;
         if (_again is { } hits)
         {
             _again = null;
@@ -213,6 +214,7 @@ internal sealed partial class PaneView
         DropLone();
         if (at == null) _list.FocusBest(); else _list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
         _view.Keep(); Invalidate();
+        if (first && InDuplicates && _items.Count > 0) MarkExtra(byUser: false);      // (searched again: the marks are kept)
     }
 
     // Ctrl+Enter on a result: close the search and show the item in its own folder.
@@ -247,17 +249,29 @@ internal sealed partial class PaneView
         if (Duplicates.Lone(_list.All) is { Count: > 0 } lone) _list.Drop(l => l.RemoveAll(lone.Contains));
     }
 
-    // Duplicates: every copy but the oldest of its group is marked. The disk is asked first, so that the one that stays is there and is still the same file.
-    public async void MarkExtraCopies()
+    // Duplicates: every copy but the oldest of its group is marked, by itself when they are found (not over marks the user has made by then). The disk is asked first, so that the one that stays is there and is still the same file.
+    public void MarkExtraCopies() => MarkExtra(byUser: true);
+    private async void MarkExtra(bool byUser)
     {
-        if (!InDuplicates || _results is not { } results) return;
+        if (!InDuplicates || _results is not { } results || !byUser && _items.Any(e => e.Sel)) return;
         var files = _list.All.Where(e => e.Group != 0).ToDictionary(e => e, PathOf);
         HashSet<Entry> extra;
         using (Busy("Looking at the files…")) extra = await Task.Run(() => Duplicates.Extra(files.Keys, e => Unchanged(e, files[e])));
-        if (_results != results || IsDisposed) return;
+        if (_results != results || IsDisposed || !byUser && _items.Any(e => e.Sel)) return;
         _list.MarkExtra(extra);
-        if (extra.Count == 0) ShowMessage("No extra copies to mark");
+        if (extra.Count == 0 && byUser) ShowMessage("No extra copies to mark");
         Invalidate();
+    }
+
+    // Duplicates that are to be deleted, whoever marked them: without those of which no copy would be left on the disk.
+    public async Task<List<Entry>> Deletable(List<Entry> wanted)
+    {
+        var files = _list.All.Where(e => e.Group != 0).ToDictionary(e => e, PathOf); var results = _results;
+        List<Entry> may;
+        using (Busy("Looking at the files…")) may = await Task.Run(() => Duplicates.Deletable(files.Keys, wanted, e => files.TryGetValue(e, out var p) && Unchanged(e, p)));
+        if (_results != results || IsDisposed) return new();
+        if (may.Count < wanted.Count) ShowMessage($"{wanted.Count - may.Count:N0} left out: changed, or no other copy would stay");
+        return may;
     }
 
     private static bool Unchanged(Entry e, string path)

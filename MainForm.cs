@@ -542,8 +542,8 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Move: _files.CopyMove(true); break;
             case Cmd.New: MakeDir(_active); break;
             case Cmd.NewFile: NewFile(); break;
-            case Cmd.Delete: _files.DeleteItems(false); break;
-            case Cmd.DeleteForever: _files.DeleteItems(true); break;
+            case Cmd.Delete: Delete(new(_active, _active.Targets()), false); break;
+            case Cmd.DeleteForever: Delete(new(_active, _active.Targets()), true); break;
             case Cmd.Edit: if (!_active.EditText()) EditFile(); break;      // (a text that is shown is edited there)
             case Cmd.Reveal: RevealInExplorer(_active); break;
             case Cmd.Cut: _files.Copy(true); break;
