@@ -58,9 +58,9 @@ internal sealed partial class PaneView
     private void SetDraftDay(PaneView src, TextDraft draft) { if (draft.DayLeft() is { } day) _ = SetCreated(src, draft.Path!, day, DateTime.Now); }
 
     internal static Func<IWin32Window?, string, DateTime, DateTime, bool, bool> AskDay = (owner, name, was, made, taken) =>
-        DarkDialog.Confirm(owner!, taken ? "Date taken" : "Date created", $"Change the date {(taken ? "taken and the date of creation" : "of creation")} of \u201C{name}\u201D from {CreatedDate.Day(was)} to {CreatedDate.Day(made)}?", "Change");
+        DarkDialog.Confirm(owner!, taken ? "Date taken" : "Date created", $"Change the date {(taken ? "taken" : "of creation")} of \u201C{name}\u201D from {CreatedDate.Day(was)} to {CreatedDate.Day(made)}?", "Change");
 
-    // The day a picture was taken and its date of creation are changed (the latter alone where the file says no other): that of its last change says something about it, too.
+    // The day a picture was taken is changed, where the file says none its date of creation, never both: that of its last change says something about it, too.
     private void AskCreated(PaneView src, string path, DateTime was, DateTime made)
     {
         if (made == was || IsDisposed || Dated is not { } it || src.PathOf(it) != path || TakenDate.Made(it) != was) return;
@@ -79,7 +79,7 @@ internal sealed partial class PaneView
         if (IsDisposed || src.IsDisposed) return;
         foreach (var pane in new[] { src, this }.Distinct())      // (the other panel may list the same folder)
         {
-            foreach (var e in pane._items.Where(e => e.IsItem && pane.PathOf(e) == path)) { (e.Created, e.Time) = (made, changed); if (taken) (e.Taken, e.TakenKnown) = (made, true); }      // (the list may have been read again)
+            foreach (var e in pane._items.Where(e => e.IsItem && pane.PathOf(e) == path)) { e.Time = changed; if (taken) (e.Taken, e.TakenKnown) = (made, true); else e.Created = made; }      // (the list may have been read again)
             pane.Resort(); pane.Invalidate();
         }
     }

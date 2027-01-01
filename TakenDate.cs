@@ -5,7 +5,7 @@ namespace Twin;
 
 // The day a picture or video was taken, as the file itself says it (EXIF "date taken", of a video "date encoded"), by Windows' property system: it stands for the file's date of creation
 // wherever Twin orders, sorts into folders or shows media by the day they were made. Files on the disk say it when they are read (Entry.TakenKnown; PaneView.Taken does it in the background, one that
-// is only online is never fetched for it), an online drive in its listing. Changed together with the date of creation (CreatedDate.Set). Tests: tests/TakenDateTests.cs.
+// is only online is never fetched for it), an online drive in its listing. Changed without the date of creation (CreatedDate.Set). Tests: tests/TakenDateTests.cs.
 internal static class TakenDate
 {
     // When an item was made: taken, else created, else (a service or an archive may not know) its last change.

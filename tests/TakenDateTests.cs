@@ -38,11 +38,12 @@ public class TakenDateTests
         File.WriteAllText(Path.Combine(dir, "b.jpg"), "no picture"); Assert.AreEqual(default, TakenDate.Read(Path.Combine(dir, "b.jpg"))); Assert.AreEqual(default, TakenDate.Read(Path.Combine(dir, "none.jpg")));
     });
 
-    [TestMethod] public void Changing_it_sets_the_date_of_creation_too_and_keeps_that_of_the_last_change() => In(dir =>
+    [TestMethod] public void Changing_it_keeps_the_date_of_creation_and_that_of_the_last_change() => In(dir =>
     {
         var f = Path.Combine(dir, "a.jpg"); Picture(f, ImageFormat.Jpeg, Winter); var last = new DateTime(2022, 2, 3, 4, 5, 6);
+        var created = new DateTime(2019, 1, 2, 3, 4, 5); File.SetCreationTime(f, created);
         CreatedDate.Set(f, Summer, last, taken: true);
-        Assert.AreEqual((Summer, Summer, last), (TakenDate.Read(f), File.GetCreationTime(f), File.GetLastWriteTime(f)));
+        Assert.AreEqual((Summer, created, last), (TakenDate.Read(f), File.GetCreationTime(f), File.GetLastWriteTime(f)));
         CreatedDate.Set(f, Winter, last); Assert.AreEqual((Summer, Winter), (TakenDate.Read(f), File.GetCreationTime(f)), "the date of creation alone");
     });
 

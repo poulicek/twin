@@ -35,10 +35,10 @@ internal static class CreatedDate
         await Task.Run(() => Set(path, made, changed, taken));
     }
 
-    // `changed`: the date of its last change from here on. taken: the day it was taken is changed too, in the file itself (TakenDate; only on a disk). Blocks: pool thread.
+    // `changed`: the date of its last change from here on. taken: the day it was taken is changed instead, in the file itself (TakenDate; only on a disk). Blocks: pool thread.
     public static void Set(string path, DateTime made, DateTime changed, bool taken = false)
     {
-        if (taken) TakenDate.Write(path, made);      // (first: when it is refused nothing has changed)
+        if (taken) { TakenDate.Write(path, made); File.SetLastWriteTime(path, changed); return; }
         if (OnlinePath.Is(path)) OnlineServices.Require(path).SetCreated(path, made, changed);
         else { File.SetCreationTime(path, made); File.SetLastWriteTime(path, changed); }
     }

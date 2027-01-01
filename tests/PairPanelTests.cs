@@ -225,11 +225,11 @@ public class PairPanelTests
             Click(); Assert.AreEqual("a.png 5-6 7-8", asked.Single()); Assert.AreEqual(5, File.GetCreationTime(a).Month, "refused");
             yes = true; Click(); UiThread.Until(() => File.GetCreationTime(a) == new DateTime(2024, 7, 8, 7, 8, 9), "changed, the time of day stays");
             UiThread.Until(() => r.Items.First(x => x.Name == "a.png").Created.Month == 7, "the list knows it"); Assert.AreEqual(last, File.GetLastWriteTime(a), "the day of its last change stays");
-            // one that says when it was taken: that day is shown, and both are changed
+            // one that says when it was taken: that day is shown and changed, the date of creation stays
             TakenDate.Write(a, new(2023, 3, 4, 5, 6, 7)); File.SetLastWriteTime(a, last.AddDays(1)); r.Refresh2(); UiThread.Until(() => { l.Refresh(); return r.Items.First(x => x.Name == "a.png").Taken.Year == 2023; }, "read");
-            asked.Clear(); Click(); Assert.AreEqual("a.png 3-4 7-8 taken", asked.Single()); var day = new DateTime(2024, 7, 8, 5, 6, 7);
-            UiThread.Until(() => r.Items.First(x => x.Name == "a.png") is { } e && e.Taken == day && e.Created == day, "the list knows both");
-            Assert.AreEqual((day, day, last.AddDays(1)), (TakenDate.Read(a), File.GetCreationTime(a), File.GetLastWriteTime(a)));
+            asked.Clear(); Click(); Assert.AreEqual("a.png 3-4 7-8 taken", asked.Single()); DateTime day = new(2024, 7, 8, 5, 6, 7), created = new(2024, 7, 8, 7, 8, 9);
+            UiThread.Until(() => r.Items.First(x => x.Name == "a.png") is { } e && e.Taken == day && e.Created == created, "the list knows it");
+            Assert.AreEqual((day, created, last.AddDays(1)), (TakenDate.Read(a), File.GetCreationTime(a), File.GetLastWriteTime(a)));
             Select(r, "sub"); l.Refresh(); Assert.IsTrue(((Rectangle)typeof(PaneView).GetField("_rCreated", Inside)!.GetValue(l)!).IsEmpty, "a folder has none");
         }
         finally { (TextEditor.ShowCalendar, PaneView.AskDay) = (calendar, ask); }
