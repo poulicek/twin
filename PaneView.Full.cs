@@ -306,15 +306,16 @@ internal sealed partial class PaneView
 
     private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";
 
-    // From the right: the × (not over an enlarged preview), enlarge, over a text the menu with the rest of what can be done with it and, where it can be edited, edit.
+    // From the right: the × (not over an enlarged preview), enlarge, over a text that has a file the menu with the rest of what can be done with it and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(_of?.Shrinks != this);
         _rEnlarge = Next(Wide);
-        _rMore = Next(text);
-        _rEdit = Next(text && _editor?.CanEdit == true);
+        bool filed = !(Drafting && _text.Draft!.Path == null);      // (a new text without a file has no menu and no edit button)
+        _rMore = Next(text && filed);
+        _rEdit = Next(text && filed && _editor?.CanEdit == true);
         // (wider while filtered: the number of chosen tags stands beside the mark)
         int chosen = _editor?.FilterTags.Count ?? 0, wide = chosen > 0 ? _btn + Px(14) : _btn;
         _rTags = text && _editor?.TagNames.Count > 0 ? new(x -= wide + Px(2), top, wide, _btn) : Rectangle.Empty;

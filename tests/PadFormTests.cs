@@ -174,6 +174,24 @@ public class PadFormTests
         Assert.AreEqual(2, started.Count);
     });
 
+    [TestMethod] public void The_name_is_a_title_that_renames_the_file_and_names_a_new_one() => InPad("one", (pad, dir, _) =>
+    {
+        var title = pad.Controls.OfType<TitleBox>().Single();
+        Assert.AreEqual("Plan", title.Text);
+        title.Input.Focus(); title.Input.SelectAll(); title.Input.SelectedText = "Ideas";
+        Press(pad, Keys.Enter);
+        Until(() => pad.Editor.FilePath == Path.Combine(dir, "Ideas.md"), "renamed");
+        Assert.IsTrue(File.Exists(Path.Combine(dir, "Ideas.md")) && !File.Exists(Path.Combine(dir, "Plan.md")));
+        using var blank = new PadForm(null, new Settings { KeepFile = true }) { ShowInTaskbar = false, Opacity = 0 };
+        blank.Show(); Settle();
+        blank.Controls.OfType<TitleBox>().Single().Text = "Notes";
+        string? offered = null; blank.AskWhere = name => { offered = name; return null; };
+        Wait(blank.SaveAs());
+        Assert.AreEqual("Notes.txt", offered);
+    });
+
+    private static void Press(PadForm pad, Keys key) => typeof(PadForm).GetMethod("ProcessCmdKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(pad, [new Message(), key]);
+
     private static T GetResult<T>(Task<T> task) { Wait(task); return task.Result; }
 
     // Set TWIN_PAD_SHOT to a folder for pictures of it.
