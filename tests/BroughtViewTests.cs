@@ -1,9 +1,9 @@
 namespace Twin.Tests;
 
-// What an import brought, shown in a panel: the files of all folders together, as tiles, without taking the keyboard.
+// What a transfer with a filter brought, shown in a panel: the files of all folders together, without taking the keyboard.
 [TestClass]
 [DoNotParallelize]
-public class ImportedViewTests
+public class BroughtViewTests
 {
     private static void WithPanel(Action<PaneView, TextBox, string> test) => UiThread.Run(() =>
     {
@@ -21,7 +21,7 @@ public class ImportedViewTests
         finally { Directory.Delete(dir, true); }
     });
 
-    private static void Shown(PaneView l, string what) => UiThread.Until(() => l.InImported && Show(l) == what, what);
+    private static void Shown(PaneView l, string what) => UiThread.Until(() => l.InBrought && Show(l) == what, what);
     private static string Show(PaneView l) => string.Join(" ", l.Items.Select(PaneList.Key));
     private static string[] In(string dir, params string[] names) => names.Select(n => Path.Combine(dir, n)).ToArray();
     private const string All = @"2024\01\z.jpg 2024\02\a.mp4 root.jpg";
@@ -29,7 +29,7 @@ public class ImportedViewTests
     [TestMethod] public void The_files_of_all_folders_are_tiles_in_the_order_they_were_taken() => WithPanel((l, box, dir) =>
     {
         bool had = box.Focused;
-        l.ShowImported(dir, In(dir, "root.jpg", @"2024\02\a.mp4", @"2024\01\z.jpg", "x.txt")); Shown(l, All);
+        l.ShowBrought(dir, new("Copied", In(dir, "root.jpg", @"2024\02\a.mp4", @"2024\01\z.jpg"))); Shown(l, All);
         Assert.IsTrue(l.Tiles); Assert.AreEqual(had, box.Focused, "the keys stay where they were");
         l.GoHistory(true, 0); UiThread.Until(() => !l.InResults && l.Items.Any(e => e.Name == "n.txt"), "back"); Assert.IsFalse(l.Tiles);
         l.GoHistory(false, 0); Shown(l, All); Assert.IsTrue(l.Tiles);
@@ -37,8 +37,14 @@ public class ImportedViewTests
         l.EndSearch(true); UiThread.Until(() => l.Items.Any(e => e.Name == "from"), "the folder itself"); Assert.IsFalse(l.Tiles);
     });
 
-    [TestMethod] public void Without_a_picture_it_is_a_list_and_a_folder_that_is_gone_is_left_out() => WithPanel((l, _, dir) =>
+    [TestMethod] public void With_another_file_among_them_it_is_a_list_by_name_and_a_folder_that_is_gone_is_left_out() => WithPanel((l, _, dir) =>
     {
-        l.ShowImported(dir, In(dir, "x.txt", @"gone\b.txt")); Shown(l, "x.txt"); Assert.IsFalse(l.Tiles);
+        l.ShowBrought(dir, new("Moved", In(dir, "x.txt", "root.jpg", @"2024\02\a.mp4", @"gone\b.txt"))); Shown(l, @"2024\02\a.mp4 root.jpg x.txt"); Assert.IsFalse(l.Tiles);
+    });
+
+    [TestMethod] public void The_next_transfer_takes_the_place_of_the_one_before() => WithPanel((l, _, dir) =>
+    {
+        l.ShowBrought(dir, new("Copied", In(dir, "x.txt"))); Shown(l, "x.txt");
+        l.ShowBrought(dir, new("Copied", In(dir, "root.jpg"))); Shown(l, "root.jpg"); Assert.IsTrue(l.Tiles);
     });
 }

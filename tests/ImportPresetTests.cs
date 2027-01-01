@@ -27,22 +27,6 @@ public class ImportPresetTests
     [DataRow(@"E:\", "On the card itself")] [DataRow(@"D:\gone", "Folder not found")] [DataRow(@"D:\here", null)] [DataRow("\"D:\\here\\\"", null)] [DataRow(@"\\nas\here", null)]
     public void What_is_wrong_with_a_folder_is_said(string to, string? problem) => Assert.AreEqual(problem, ImportPreset.Problem(to, @"E:\", p => p.EndsWith("here")));
 
-    [TestMethod]
-    [DataRow(@"C:\a", @"C:\b", true)] [DataRow(@"E:\DCIM", @"C:\b", true)] [DataRow(@"C:\a", @"E:\", false)] [DataRow(@"D:\Photos\2024", @"C:\b", false)]
-    [DataRow(@"C:\a", @"d:\photos", true)] [DataRow(@"D:\Photos2", @"E:\DCIM", false)] [DataRow(@"D:\Photos", @"D:\Photos", false)] [DataRow("", "", true)]
-    public void What_was_imported_is_shown_in_the_panel_of_that_folder_or_the_other_one(string active, string other, bool inOther) => Assert.AreEqual(inOther, ImportPreset.InOther(active, other, @"E:\", @"D:\Photos"));
-
-    [TestMethod] public void After_a_copy_by_Windows_the_files_that_are_there_in_full_count()
-    {
-        var dir = TestFiles.NewDir();
-        try
-        {
-            string a = Path.Combine(dir, "a.jpg"), b = Path.Combine(dir, "b.jpg"); File.WriteAllText(a, "123"); File.WriteAllText(b, "1");
-            CollectionAssert.AreEqual(new[] { a }, ImportPreset.There([(a, 3), (b, 3), (Path.Combine(dir, "c.jpg"), 3)]));
-        }
-        finally { Directory.Delete(dir, true); }
-    }
-
     [TestMethod] public void An_import_keeps_its_answers_apart_from_those_of_a_filter()
     {
         var s = new Settings(); Assert.IsTrue(s.ImportOffer); Assert.IsTrue(s.ImportSkip); Assert.AreEqual(TransferFilter.MediaName, ImportPreset.Name(s));

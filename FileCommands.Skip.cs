@@ -8,7 +8,7 @@ internal sealed partial class FileCommands
     // The cursor is on ".." and nothing is marked: the files of this folder and its subfolders that a filter finds.
     private async Task CopyMoveFiltered(RunningWork.Token work, bool move, PaneView src, PaneView dst)
     {
-        if (src.InResults || src.Current is not { IsUp: true } || dst.InFavorites || dst.InResults) return;
+        if (src.InResults || src.Current is not { IsUp: true } || dst.InFavorites || dst.InResults && !dst.InBrought) return;
         string root = dst.Path, source = src.Path, verb = move ? "Move" : "Copy";
         if (FileRoute.Nested(source, root)) { src.ShowMessage(FileRoute.NestedWhy); return; }
         var places = new ItemPlaces();
@@ -21,33 +21,38 @@ internal sealed partial class FileCommands
         });
         if (answer is not { Found: { } found }) return;
         if (answer.Skip != Kept.SkipInFilter) Kept.Change(s => s.SkipInFilter = answer.Skip);
-        await CarryFound(work, src, dst, found, answer, root, move, places);
+        Reveal(source, root, move ? "Moved" : "Copied", await CarryFound(work, src, dst, found, answer, root, move, places));
     }
 
-    // The files a filter found, with or without questions as the dialog was answered. Returns what CarrySkipping does, null when Windows did the copying (it does not tell).
-    private async Task<List<string>?> CarryFound(RunningWork.Token work, PaneView src, PaneView dst, List<(Entry File, string Path)> found, TransferDialog.Answer answer, string root, bool move, ItemPlaces places)
+    // What arrived is shown together, whatever folders it went to.
+    private void Reveal(string from, string root, string word, List<string> arrived)
+    {
+        if (arrived.Count == 0 || _owner.IsDisposed) return;
+        var now = _active(); var other = _other(now);      // (the panels as they are now: it may have taken long)
+        (other != null && Brought.InOther(now.Path, other.Path, from, root) ? other : now).ShowBrought(root, new(word, arrived));
+    }
+
+    // The files a filter found, with or without questions as the dialog was answered. Returns the full paths of the files that arrived.
+    private async Task<List<string>> CarryFound(RunningWork.Token work, PaneView src, PaneView dst, List<(Entry File, string Path)> found, TransferDialog.Answer answer, string root, bool move, ItemPlaces places)
     {
         var from = found.Select(f => new OnlineItem(f.Path, false, f.File.Time)).ToList();
         if (answer.Skip) return await CarrySkipping(work, src, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, move, places);
-        await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
-        return null;
+        var arrived = await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
+        if (places.Place(root).Kind != LocationKind.Folder || places.KindsOf(from).Any(k => k != LocationKind.Folder)) return arrived;
+        return await Task.Run(() => Brought.There(found.Select((f, i) => (Path.Combine(root, answer.Where.Path(i)), f.File.Size))));
     }
 
-    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away. What has arrived is shown (PaneView.ShowImported).
+    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away.
     public async void Import(string card, TransferDialog.Answer answer)
     {
         using var work = _work.Start("importing");
         var (pane, root, found) = (_active(), answer.Root, answer.Found!);
         if (!await Task.Run(() => Directory.Exists(root))) { pane.ShowMessage("The folder is no longer there: " + root); work.Failed("The folder is no longer there: " + root); return; }
-        var arrived = await CarryFound(work, pane, pane, found, answer, root, false, new ItemPlaces())
-            ?? await Task.Run(() => ImportPreset.There(found.Select((f, i) => (Path.Combine(root, answer.Where.Path(i)), f.File.Size))));
-        if (arrived.Count == 0 || _owner.IsDisposed) return;
-        var now = _active(); var other = _other(now);      // (the panels as they are now: it may have taken long)
-        (other != null && ImportPreset.InOther(now.Path, other.Path, card, root) ? other : now).ShowImported(root, arrived);
+        Reveal(card, root, "Imported", await CarryFound(work, pane, pane, found, answer, root, false, new ItemPlaces()));
     }
 
     // The whole transfer without a question: folder to folder in one go (SkipCopy), else one Transfer for each folder. What came of it is said once, for all of it.
-    // Returns the full paths of the files that arrived (folder to folder only).
+    // Returns the full paths of what arrived.
     private async Task<List<string>> CarrySkipping(RunningWork.Token work, PaneView pane, List<OnlineItem> from, List<long> sizes, TransferName.Result where, string root, bool move, ItemPlaces places)
     {
         var gone = new List<string>(); var arrived = new List<string>(); string? said = null; List<(string Name, string Problem)> failed = new();
@@ -77,7 +82,7 @@ internal sealed partial class FileCommands
                     var plan = await Task.Run(() => Transfer.Plan(items, to, move, null, i => names[i.Path], places, known));
                     Action<string> say = t => _owner.BeginInvoke(() => pane.ShowMessage(t));
                     var r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(false, say, p, local));
-                    done += r.Done; skipped += r.Skipped; renamed += r.Renamed; gone.AddRange(r.Gone);
+                    done += r.Done; skipped += r.Skipped; renamed += r.Renamed; gone.AddRange(r.Gone); arrived.AddRange(r.Targets);
                     r.ForgetStopped(); failed.AddRange(r.Failed);
                     if (r.Cancelled) { cancelled = true; break; }
                 }

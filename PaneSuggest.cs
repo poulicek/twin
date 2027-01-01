@@ -82,7 +82,7 @@ internal sealed partial class PaneView
     // A search the user asked for (Enter, or on to the results with the arrows) is worth remembering when it is a plain name, not a path.
     private void RememberSearch(string text)
     {
-        if (_query.Content || _query.Imported != null || !SearchSuggestions.Worth(text) || IsPathText(text.Trim())) return;
+        if (_query.Content || _query.Brought != null || !SearchSuggestions.Worth(text) || IsPathText(text.Trim())) return;
         SearchRemembered?.Invoke(text.Trim());
     }
 }

@@ -17,14 +17,14 @@ internal sealed partial class PaneView
     private string? _focusHit;                       // put the cursor on this item when the search is finished
     private bool _keepOptions;                       // the next search starts with the options as they are
     public bool InResults => _results != null;
-    public bool InImported => _results is { Query.Imported: not null };
+    public bool InBrought => _results is { Query.Brought: not null };
     public bool InDuplicates => _results is { Query.Duplicates: true };
-    private bool _ownTiles;                          // the tiles were switched on for duplicates or imported files: they go with them
+    private bool _ownTiles;                          // the tiles were switched on for duplicates or for what a transfer brought: they go with them
     private string Sought => _results is { Query: { Content: true, Duplicates: false } q } ? q.Text : "";      // what the view marks in the text of a found file
 
-    public void SetSearchOptions(bool sub, bool content, bool names = false, IReadOnlyList<string>? imported = null) { _query = _query with { Sub = sub, Content = content, Names = names, Imported = imported }; _keepOptions = true; }      // diagnostics, Back / Forward, an import
+    public void SetSearchOptions(bool sub, bool content, bool names = false, Brought? brought = null) { _query = _query with { Sub = sub, Content = content, Names = names, Brought = brought }; _keepOptions = true; }      // diagnostics, Back / Forward, what a transfer brought
 
-    private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text, Imported = r.Query.Imported }, Current is { IsItem: true } c ? PathOf(c) : null) : new(_path);
+    private Navigation.Visit Here() => _results is { } r ? new(_path, _query with { Text = r.Query.Text, Brought = r.Query.Brought }, Current is { IsItem: true } c ? PathOf(c) : null) : new(_path);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
@@ -88,7 +88,7 @@ internal sealed partial class PaneView
         var t = _sbox.Text.Trim().Trim('"');
         if (t.Length == 0) return false;
         if (OnlinePath.IsLink(t)) { OnlineLinkEntered?.Invoke(this, t); return true; }
-        if (Duplicates.Is(t) || InImported && t == SearchQuery.ImportedText) return false;
+        if (Duplicates.Is(t) || _results?.Query.Brought?.Word == t) return false;
         bool pathy = IsPathText(t);
         if (!pathy && !(_fromAddr && !_query.Content)) return false;
         if (Places.Resolve(t, _query.Root) is { } pr) { Navigate(pr.Dir, pr.Focus); return true; }
@@ -98,7 +98,7 @@ internal sealed partial class PaneView
 
     private void ToggleSearchOption(int i)
     {
-        _query = i == 0 ? _query with { Sub = !_query.Sub, Imported = null } : _query with { Content = !_query.Content, Names = false, Imported = null };
+        _query = i == 0 ? _query with { Sub = !_query.Sub, Brought = null } : _query with { Content = !_query.Content, Names = false, Brought = null };
         UpdateCue();
         FocusBox(); UpdateSuggest();
         if (_sbox.Text.Trim().Length > 0) RunSearch(_sbox.Text);
@@ -161,7 +161,7 @@ internal sealed partial class PaneView
     private void RunSearch(string text)
     {
         _sDebounce.Stop();
-        _query = _query with { Text = text.Trim(), Imported = text.Trim() == SearchQuery.ImportedText ? _query.Imported : null };
+        _query = _query with { Text = text.Trim(), Brought = _query.Brought is { } b && b.Word == text.Trim() ? b : null };
         if (_query.CanRun && !IsPathText(_query.Text))
         {
             if (_loc.CanSearch) StartSearch(); else ShowMessage(NoSearch);      // (also what the address bar typed, a recent search, an option)
@@ -304,7 +304,7 @@ internal sealed partial class PaneView
     private string SearchStatus(Search s)
     {
         var q = s.Query; int n = _items.Count;
-        if (q.Imported != null) return s.Running ? "Looking for the imported files…" : $"{n:N0} imported";
+        if (q.Brought is { } b) return s.Running ? $"Looking for the {b.Word.ToLowerInvariant()} files…" : $"{n:N0} {b.Word.ToLowerInvariant()}";
         if (q.Duplicates) return (q.Sub ? "" : "[this folder] ") + Duplicates.Status(_items, s.Running ? s.Progress : null, s.Skipped, s.Unread);
         return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")

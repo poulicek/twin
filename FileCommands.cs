@@ -132,6 +132,7 @@ internal sealed partial class FileCommands
             {
                 Patterns = Patterns, Used = PatternUsed, Forgotten = PatternForgotten, ZipBase = Path.GetFileName(src.Path.TrimEnd('\\')), ZipOnly = zipOnly,
             }) is not { } answer) return;
+        if (dst.InBrought) dst.EndSearch(true);      // (the folder itself again: what comes now would not be among what came before)
         var where = answer.Where;
         if (where.Zip is { } zipRel) { await CopyMoveAsZip(work, src, dst, items, from, root, zipRel, move, places); return; }
         if (answer.Skip) { await CarrySkipping(work, src, from, items.Select(i => i.Size).ToList(), where, root, move, places); src.ClearSelection(); return; }
@@ -139,12 +140,12 @@ internal sealed partial class FileCommands
         src.ClearSelection();
     }
 
-    // The ordinary transfer: one for each folder the items go to, Windows asks about what is there already.
-    private async Task CarryOut(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, TransferName.Result where, string root, bool move, ItemPlaces places)
+    // The ordinary transfer: one for each folder the items go to, Windows asks about what is there already. Returns where the items arrived, without those Windows copied (it does not tell).
+    private async Task<List<string>> CarryOut(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, TransferName.Result where, string root, bool move, ItemPlaces places)
     {
         var kinds = places.KindsOf(from); var toKind = places.Place(root).Kind; string verb = move ? "Move" : "Copy";
         bool toOnline = toKind == LocationKind.Online, online = toOnline || kinds.Contains(LocationKind.Online), zip = toKind == LocationKind.Zip || kinds.Contains(LocationKind.Zip);
-        var gone = new List<string>();
+        var gone = new List<string>(); var arrived = new List<string>();
         try
         {
             if (FileRoute.MayGo(kinds, toKind, where.Dirs.Any(d => d.Length > 0)) is { Ok: false } no) throw new IOException(no.Why);
@@ -158,7 +159,7 @@ internal sealed partial class FileCommands
                     case CopyPlan.Engine.Carry:
                         var byPath = g.Paths.Zip(g.Names).ToDictionary(x => x.First, x => x.Second, StringComparer.OrdinalIgnoreCase);
                         var r = await Carry(g.At.Select(i => from[i]).ToList(), g.To, move, src, verb, null, "", g.Plain ? null : i => byPath[i.Path], places);
-                        if (r != null) gone.AddRange(r.Gone);
+                        if (r != null) { gone.AddRange(r.Gone); arrived.AddRange(r.Targets); }
                         if (r is null or { Cancelled: true }) goto done;      // (said no or cancelled: what was carried before is still shown and unmarked)
                         break;
                     case CopyPlan.Engine.Shell: if (!await ShellCopy(g.Paths, g.To, move)) goto done; break;
@@ -169,6 +170,7 @@ internal sealed partial class FileCommands
         }
         catch (Exception ex) { Failed(work, src, ex); }
         Refresh(gone);
+        return arrived;
     }
 
     // F5 / F6 "as ZIP", from any place to any place: the items become one archive named `rel` below the other panel's folder. Items that are not on the disk are

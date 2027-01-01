@@ -11,16 +11,15 @@ namespace Twin;
 //   Names:    (with Content) also the files whose name a name search would find; they come first.
 internal sealed record SearchQuery(string Root, string Text, bool Sub = true, bool Content = false, bool Names = false)
 {
-    // Not looked for but known: the files an import brought, somewhere below Root. Back / Forward and Ctrl+R show those that are still there.
-    public IReadOnlyList<string>? Imported { get; init; }
-    public const string ImportedText = "Imported";      // what the box says then; another text is an ordinary search
-    public bool OwnTiles => Duplicates || Imported?.Any(Media.Is) == true;      // shown as tiles without being asked
+    // Not looked for but known: the files a transfer brought, somewhere below Root. Back / Forward and Ctrl+R show those that are still there.
+    public Brought? Brought { get; init; }
+    public bool OwnTiles => Duplicates || Brought is { OnlyMedia: true } && ZipPath.Split(Root) == null;      // shown as tiles without being asked (an archive has none)
     // "duplicates:" (Duplicates.Query): files with the same contents instead of a text. The contents option looks for the word itself.
     public bool Duplicates => (!Content || Names) && Twin.Duplicates.Is(Text);
     // "" and ";" find nothing; on all drives a single letter would match nearly everything
     public bool CanRun => Alternatives.Length > 0 && Text.Trim().Length >= (Root.Length == 0 ? 2 : 1);
     public string[] Alternatives => (Content ? new[] { Text.Trim() } : Text.Split(';', StringSplitOptions.TrimEntries)).Where(a => a.Length > 0).ToArray();
-    public string Title => Imported != null ? $"Imported to {Root}" : Duplicates ? $"{Twin.Duplicates.Label} in {Root}" : $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
+    public string Title => Brought != null ? $"{Brought.Word} to {Root}" : Duplicates ? $"{Twin.Duplicates.Label} in {Root}" : $"Search \"{Text}\" in {(Root.Length == 0 ? "This PC" : Root)}";
 }
 
 // One search, running on a pool thread from Start until everything was taken or Stop. The owner takes the hits whenever it likes (Take), sorts
@@ -97,7 +96,7 @@ internal sealed class Search
         try
         {
             if (!Query.CanRun) return;
-            if (Query.Imported is { } known) LookUp(known);
+            if (Query.Brought is { } brought) LookUp(brought, list ?? (d => OnlineServices.Of(d).Read(d, null)));
             else if (_finder != null) CompareFiles(showHidden);
             else if (OnlinePath.Is(Query.Root))
             {
@@ -138,11 +137,15 @@ internal sealed class Search
     private bool Named(Entry e) => Query.Names && !e.IsDir && _named.GetOrAdd(e.Name, _match);
     private readonly ConcurrentDictionary<string, bool> _named = new();
 
-    // Imported files: as they were taken. Else the best first: names that start with the first word, then shorter names, then alphabetical. Contents: by folder, after those found by name.
+    // Pictures a transfer brought: as they were taken; other files of one by name. Else the best first: names that start with the first word, then shorter names, then alphabetical. Contents: by folder, after those found by name.
     public int Compare(Entry a, Entry b)
     {
         var cmp = StringComparer.CurrentCultureIgnoreCase;
-        if (Query.Imported != null) return a.Time != b.Time ? a.Time.CompareTo(b.Time) : cmp.Compare(a.Name, b.Name);
+        if (Query.Brought is { } brought)
+        {
+            int t = brought.OnlyMedia ? a.Time.CompareTo(b.Time) : 0; if (t == 0) t = cmp.Compare(a.Name, b.Name);
+            return t != 0 ? t : cmp.Compare(a.Folder, b.Folder);
+        }
         bool named = Named(a);
         if (named != Named(b)) return named ? -1 : 1;
         if (Query.Content && !named)
@@ -244,13 +247,27 @@ internal sealed class Search
     }
 
     // Folder by folder, hidden ones too; one that is gone has none of them.
-    private void LookUp(IReadOnlyList<string> paths)
+    private void LookUp(Brought brought, OnlineList list)
     {
-        foreach (var g in paths.GroupBy(p => Path.GetDirectoryName(p)!, StringComparer.OrdinalIgnoreCase))
+        var folders = brought.ByFolder(Query.Root);
+        void Take(Entry e) { _stop.Token.ThrowIfCancellationRequested(); _queue.Enqueue(e); }
+        if (ZipPath.Split(Query.Root) is { } zip)
         {
-            var names = g.Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            try { foreach (var e in Files(g.Key, true, (ref FileSystemEntry fe) => !fe.IsDirectory && names.Contains(fe.FileName.ToString()), sub: false)) { _stop.Token.ThrowIfCancellationRequested(); _queue.Enqueue(e); } }
+            ZipOps.Walk(zip.Zip, zip.Inner, true, (e, _) => { if (!e.IsDir && folders.TryGetValue(e.Folder ?? "", out var names) && names.Contains(e.Name)) Take(e); return true; });
+            return;
+        }
+        bool online = OnlinePath.Is(Query.Root);
+        foreach (var (folder, names) in folders)
+        {
+            _stop.Token.ThrowIfCancellationRequested();
+            var dir = CopyPlan.FolderIn(Query.Root, folder, online);
+            try
+            {
+                if (online) foreach (var e in list(dir).Where(e => !e.IsDir && names.Contains(e.Name))) { e.Folder = folder; Take(e); }
+                else foreach (var e in Files(dir, true, (ref FileSystemEntry fe) => !fe.IsDirectory && names.Contains(fe.FileName.ToString()), sub: false)) Take(e);
+            }
             catch (DirectoryNotFoundException) { }
+            catch (OnlineException ex) when (folder.Length > 0 && ex.Data["status"] is 403 or 404) { }
         }
     }
 
