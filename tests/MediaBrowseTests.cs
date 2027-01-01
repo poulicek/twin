@@ -39,5 +39,12 @@ public class MediaBrowseTests
     public void When_it_is_Media(string cause, bool on, bool narrow, bool ended, bool then)
         => Assert.AreEqual(then, MediaBrowse.After(Enum.Parse<NotesCause>(cause), on, narrow, ended));
 
+    [TestMethod] public void Nothing_is_copied_to_a_covered_panel_and_enlarged_tiles_have_no_search()
+    {
+        var at = PaneLocation.Of(@"C:\a"); var s = new Situation(at, false, new[] { E("b.png") }, null, new Situation(PaneLocation.Of(@"C:\b"), false, Array.Empty<Entry>(), null));
+        foreach (var c in new[] { Cmd.Copy, Cmd.Move }) { Assert.IsTrue(Commands.For(c, s).Ok); Assert.IsFalse(Commands.For(c, s with { Simplified = true }).Ok); }
+        Assert.IsTrue(Commands.For(Cmd.Search, s with { Simplified = true }).Ok); Assert.IsFalse(Commands.For(Cmd.Search, s with { TilesLarge = true }).Ok);
+    }
+
     [TestMethod] public void An_archive_ends_it() { Assert.IsFalse(MediaBrowse.Goes(LocationKind.Zip)); Assert.IsTrue(MediaBrowse.Goes(LocationKind.ThisPc)); Assert.IsTrue(MediaBrowse.Goes(LocationKind.Online)); }
 }

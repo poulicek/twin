@@ -63,6 +63,10 @@ _Avoid_: preview (that is the card beside the cursor row), image
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
+**Simplified list**:
+The narrow list beside an enlarged view: names only, and only the folders and what can be viewed there (texts, or pictures and videos). Beside enlarged tiles only the folders.
+_Avoid_: compact list, mode
+
 **Media**:
 Tiles enlarged beside a narrow list of the folders of the same place, which is browsed there like a tree: begun by enlarging the tiles or by making the list beside them narrow. While one of the files is viewed the list has the pictures and videos too.
 _Avoid_: gallery mode, media mode, browsing mode
@@ -84,5 +88,5 @@ A bulleted item of a text with a square (**open**) or a check mark (**done**) em
 _Avoid_: to-do, checkbox item; `[ ]` / `[x]` stay as written and are none
 
 **Notes**:
-The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only. The list always has its simple look then, that of search results too.
+The enlarged view of a text beside a list of folders and texts: begun by enlarging the view of a text, by a favorite that remembers it, or where that list has room for the names only. The list always has its simple look then, that of search results too.
 _Avoid_: notes mode, editor view

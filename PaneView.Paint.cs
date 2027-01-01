@@ -55,7 +55,7 @@ internal sealed partial class PaneView
         if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", Past.Back.Count > 0 || _search, Part.Back);
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
-        if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
+        if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles or back to the list; it slides in like the forward button
         {
             DrawNav(g, p, _rView, ViewGlyph, true, Part.View, _viewT * _viewT);
         }
@@ -276,7 +276,7 @@ internal sealed partial class PaneView
             if (cl != Cloud.None && !ShowStatus) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
         int tx = note && !it.IsAdd ? Px(NoteIndent) : ix + _icon + Px(8);
-        bool inSearch = InResults && it.Folder != null && !_list.Sections;      // results: whole name + dim folder, the Ext column makes room (Notes shows names only)
+        bool inSearch = InResults && it.Folder != null && !Plain;      // results: whole name + dim folder, the Ext column makes room (a simplified list shows names only)
         string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (note || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
@@ -397,7 +397,7 @@ internal sealed partial class PaneView
             right = CloudText(CloudOf(c)) + (right.Length > 0 ? "  ·  " + right : "");
         if (_git != null && _msg.Length == 0 && !InResults && _git.Branch.Length > 0)
             right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
-        if (_f3.Notes || _gallery != null) right = "";      // (the type of the file is all it says there)
+        if (Plain) right = "";      // (the type of the file is all it says there)
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);

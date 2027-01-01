@@ -7,7 +7,7 @@ internal sealed partial class PaneView
     private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
-    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, CloseMedia, Crumb, Header, Scrollbar, Props }
+    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, CloseMedia, Enlarge, Crumb, Header, Scrollbar, Props }
     private readonly record struct Spot(Part Part, int Crumb = -1, Col Column = 0, bool Address = false)      // Address: somewhere in the address bar
     {
         public bool IsCrumb(int i) => Part == Part.Crumb && Crumb == i;
@@ -31,6 +31,7 @@ internal sealed partial class PaneView
     {
         if (_rProps.Contains(at)) return new(Part.Props);
         if (at.Y >= RowsTop) return OnBar(at) ? new(Part.Scrollbar) : default;
+        if (WideButton.Contains(at)) return new(Part.Enlarge);
         if (at.Y >= _barH) return HeaderAt(at) is { } column ? new(Part.Header, Column: column) : default;
         if (_folders != null) return _rClose.Contains(at) ? new(Part.CloseMedia) : default;      // (the header of a view, not the address row)
         bool bar = _rAddr.Contains(at);
@@ -91,7 +92,7 @@ internal sealed partial class PaneView
         {
             Part.Back => "Back (Alt+Left)", Part.Forward => "Forward (Alt+Right)", Part.Places => "Places (Alt+F1 / Alt+F2)", Part.View => ViewTip(),
             Part.Copy => "Copy folder path", Part.Subfolders => "Include subfolders", Part.Contents => "Search in file contents",
-            Part.CloseSearch => "Close search (Esc)", Part.CloseMedia => "Close the folder list (Esc)", Part.Props => _propsTip, _ => "",
+            Part.CloseSearch => "Close search (Esc)", Part.CloseMedia => "Close the folder list (Esc)", Part.Enlarge => _folders != null ? "Back to the size before (Ctrl+F3)" : "Enlarge tiles (Ctrl+F3)", Part.Props => _propsTip, _ => "",
         };
         if (spot.Address && Narrow && !_search && _path.Length > 0) return _path + (spot.Part == Part.Places ? "\n" + t : "");      // the bar shows only a part of it
         return spot.Part == Part.Crumb ? _crumbs[spot.Crumb].Tip : t;      // "...": the path left out; a shortened name: the whole of it
@@ -186,6 +187,7 @@ internal sealed partial class PaneView
             case Part.Subfolders or Part.Contents: ToggleSearchOption(spot.Part - Part.Subfolders); break;
             case Part.CloseSearch: EndSearch(true); break;
             case Part.CloseMedia: EndMedia(); break;
+            case Part.Enlarge: ToggleLarge(); break;
             case Part.Copy: CopyPath(); break;
             case Part.Crumb: if (_crumbs[spot.Crumb].Path is var to && (to.Length > 0 || _path.Length == 0)) Navigate(to); break;
             case Part.Address: BeginPathEdit(); break;

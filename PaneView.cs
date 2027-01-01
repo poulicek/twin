@@ -254,8 +254,14 @@ internal sealed partial class PaneView : Control
     private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
     private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row
     private void SizeRows() => _rowH = Px(Plain ? 32 : 26);      // (the list of Notes and that of Media have more room)
-    // Notes opened or closed: the list goes into its sections or out of them.
-    private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
+    // The list beside the view is simplified, or the ordinary one again.
+    private void SyncSections()
+    {
+        var beside = _f3.Shows == SimpleList.Media ? Beside.Media : Beside.All;
+        if (_gallery != null || _list.Sections == _f3.Notes && _list.Beside == beside) return;      // (beside tiles PaneView.Media says what is listed)
+        _list.Sections = _f3.Notes; _list.Beside = beside;
+        SizeRows(); Relayout(); EnsureVisible(); Invalidate();
+    }
     // What is left for columns beside a name of the least width.
     private int ColumnRoom => Width - Px(20) - Gutter - Px(26) - Px(260);
     // For Notes: the whole list would show the names only. Measured by its first column, Ext, also while Notes hides that one.
@@ -398,7 +404,7 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        if (_viewer == this || _f3.Notes && PaneLocation.Of(path).Kind == LocationKind.Favorites) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays, but Favorites have no texts to show, so no Notes)
+        if (_viewer == this || _f3.Shows != SimpleList.Off && PaneLocation.Of(path).Kind == LocationKind.Favorites) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays, but Favorites have nothing to show in a simplified list)
         if (_folders != null && !MediaBrowse.Goes(PaneLocation.Of(path).Kind)) EndMedia();
         LeaveMediaPlace();
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);

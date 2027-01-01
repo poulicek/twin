@@ -22,7 +22,7 @@ internal enum On { Place, Items, Cursor }
 
 // Up = the cursor is on ".." and nothing is marked: F5 / F6 then ask which files of the folder are meant.
 // Where a command would run: the place a panel shows, what it would work on (".." is no item), and the other panel (null = one panel is shown).
-internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true, bool TextShown = false, bool PathCopied = false, bool Duplicates = false, bool Up = false);
+internal sealed record Situation(PaneLocation At, bool Results, IReadOnlyList<Entry> Items, Entry? Cursor, Situation? Other = null, bool Clipboard = true, bool TextShown = false, bool PathCopied = false, bool Duplicates = false, bool Up = false, bool Simplified = false, bool TilesLarge = false);
 
 // Yes; not now (the menu shows it greyed); never in this place (the menu leaves it out, the key bar dims it). Why is said when a key is pressed anyway.
 internal enum Can { Yes, NotNow, Never }
@@ -145,6 +145,8 @@ internal static class Commands
     // The key of one number's jump.
     public static string JumpKey(Jump j, int n) => JumpKey(j).Replace("1 … 9", n.ToString());
 
+    public const string NoTileSearch = "Search is not available while the tiles are enlarged";
+
     // Can this command run here, and why not? Asked by every way to start one. The place comes first: what never works there is never only greyed.
     public static Answer For(Cmd c, Situation s)
     {
@@ -152,6 +154,8 @@ internal static class Commands
         // what works although the place refuses the command otherwise: a text that is shown is edited there (a new one, which has no file yet, also popped out), a path on the clipboard is gone to
         if (c is Cmd.Edit or Cmd.PopOut && s.TextShown || c == Cmd.Paste && s.PathCopied) return new(Can.Yes);
         if (c == Cmd.MarkCopies && !s.Duplicates) return new(Can.Never, Duplicates.OnlyThere);
+        if (c is Cmd.Copy or Cmd.Move && s.Simplified) return new(Can.Never, "Not available while a view is enlarged: the other panel is covered");
+        if (c == Cmd.Search && s.TilesLarge) return new(Can.Never, NoTileSearch);
         if (Place(d.Not, s) is { } never) return new(Can.Never, d.Not.HasFlag(Not.Drives) && d.On != On.Place && s is { Results: false, At.Kind: LocationKind.ThisPc } ? "Not available for a drive" : never);
         if (c == Cmd.Compare && s.Other is { } o && Place(d.Not, o) is { } there) return new(Can.Never, there + " (the other panel)");
         if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)

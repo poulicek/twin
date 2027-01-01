@@ -197,7 +197,6 @@ internal sealed partial class MainForm : ThemedForm
             p.ShowHidden = _s.ShowHidden;
             p.Columns = ColumnSet.Parse(_s.Columns);
             p.ColumnsRequested += ShowColumns;
-            p.ViewChoiceRequested += ShowViewChoice;
             p.Favorites = _saved.Favorites; p.FavoriteView = _saved.ViewOf; p.FavoriteRenamed = (path, name) => { _saved.Rename(path, name); FavoritesRenamed(); };
             p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
         }
@@ -510,9 +509,9 @@ internal sealed partial class MainForm : ThemedForm
     // What a command would find in this panel. items = what a menu is for (else the marked items or the one under the cursor), none = only the place counts, clip = look at the clipboard.
     private Situation At(PaneView pane, IReadOnlyList<Entry>? items = null, bool none = false, bool clip = false)
     {
-        static Situation Place(PaneView p, PaneLocation at, Situation? other = null) => new(at, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
+        static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var to = pane == _l ? _r : _l;
-        var s = Place(pane, pane.Where, _maxPane ? null : Place(to, to.Target) with { Results = to.InResults && !to.InBrought });      // (what a transfer brought is shown in its folder: more can go there)
+        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.InResults && !to.InBrought }) with { Simplified = _l.Simplified || _r.Simplified, TilesLarge = pane.TilesLarge };      // (what a transfer brought is shown in its folder: more can go there)
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems, Up = items == null && pane.Current is { IsUp: true } && pane.Targets().Count == 0 };
     }
 

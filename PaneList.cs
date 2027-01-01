@@ -70,7 +70,7 @@ internal sealed class PaneList
     {
         int had = Items.Count; bool top = _cursor == 0;
         Keep(take);
-        if (!_sections && !_pictures || Items.Count == had) return;
+        if (!_sections && !_pictures && _beside == Beside.All || Items.Count == had) return;
         Sort();
         if (top) _cursor = 0;
     }
@@ -234,7 +234,7 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : _beside != Beside.All ? e => MediaBrowse.PutAside(e, _beside) : null;
+        Predicate<Entry>? hidden = _beside != Beside.All ? e => MediaBrowse.PutAside(e, _beside) : _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : null;      // (a simplified list comes before tiles: they are back after it)
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));

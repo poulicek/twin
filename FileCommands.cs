@@ -121,8 +121,8 @@ internal sealed partial class FileCommands
         var (src, items) = Of(given);
         if (_other(src) is not { } dst) { if (!move) DuplicateSelected(src, items); return; }
         if (items.Count == 0) { if (given == null) await CopyMoveFiltered(work, move, src, dst); return; }
-        if (dst.Target.Kind == LocationKind.Favorites) { AddFavorites?.Invoke(src, items.Select(i => (src.PathOf(i), i.IsDir)).ToList()); src.ClearSelection(); return; }
-        string verb = move ? "Move" : "Copy", root = dst.Target.Path, question = CopyPlan.Question(move, items);
+        if (dst.InFavorites) { AddFavorites?.Invoke(src, items.Select(i => (src.PathOf(i), i.IsDir)).ToList()); src.ClearSelection(); return; }
+        string verb = move ? "Move" : "Copy", root = dst.Path, question = CopyPlan.Question(move, items);
         var from = Items(src, items);      // paths are fixed here: the panels may show something else by the time of the copy
         // where to and under which names: the other panel's folder, then what is typed below it (TransferDialog)
         // a pair of places that takes no plain copy (archive to archive, archive <-> OneDrive) is said before the dialog, which then only offers the archive
@@ -179,7 +179,7 @@ internal sealed partial class FileCommands
     private async Task CopyMoveAsZip(RunningWork.Token work, PaneView src, PaneView dst, List<Entry> items, List<OnlineItem> from, string root, string rel, bool move, ItemPlaces places)
     {
         string verb = move ? "Move" : "Copy", text = move ? "Moving…" : "Copying…";
-        var toKind = places.Place(root).Kind; bool toDisk = toKind == LocationKind.Folder; var plan = CopyPlan.AsZip(root, rel, toDisk, toKind == LocationKind.Online); string dir = plan.Dir, name = plan.Name;
+        var toKind = places.Place(root).Kind; bool toDisk = toKind == LocationKind.Folder; var plan = CopyPlan.AsZip(root, rel, toDisk, dst.InOnline); string dir = plan.Dir, name = plan.Name;
         var takeAway = move ? TakeAway(src, items, from.Select(i => i.Path).ToList(), permanent: false) : null;      // fixed now: the panels may show something else later
         string? stage = null, temp = null, made = null; bool arrived = false; var gone = new List<string>();
         using var busy1 = src.Busy(text); using var busy2 = dst != src && !toDisk ? dst.Busy(text) : null;

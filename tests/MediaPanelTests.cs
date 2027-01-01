@@ -41,7 +41,8 @@ public class MediaPanelTests
     {
         Begin(l, r, dir);
         Assert.AreEqual(".. empty sub", Names(l)); Assert.AreEqual("a.png b.png", Names(r));
-        Assert.AreEqual(own, l.Saved.Path); Assert.AreEqual(own, l.Target.Path); Assert.AreEqual(own, r.Target.Path);
+        Assert.AreEqual(own, l.Saved.Path); Assert.IsTrue(l.Simplified); Assert.IsFalse(r.Simplified);
+        l.UserSearch(); r.UserSearch(); UiThread.Settle(); Assert.IsFalse(l.Editing || r.Editing, "no search"); Assert.IsFalse(l.OffersSearch);
         l.Open(l.Items[2]); UiThread.Until(() => l.Path == Path.Combine(dir, "sub") && r.Path == l.Path, "both in it");
         Assert.AreEqual("d.png", Names(r)); Assert.IsTrue(r.Tiles); Assert.AreEqual("..", Names(l));
         l.GoBack(); UiThread.Until(() => l.Path == dir && r.Path == dir, "back, both"); Assert.IsTrue(r.Tiles);
@@ -78,6 +79,30 @@ public class MediaPanelTests
         l.Width = 250; r.Resized(byCommand: false); Assert.IsTrue(r.InMedia);
         r.EndMedia(); r.Resized(byCommand: false); Assert.IsFalse(r.InMedia, "ended there: it stays so");
         UiThread.Until(() => l.Path == own, "its own place");
+    });
+
+    [TestMethod] public void The_button_of_the_toolbar_and_of_the_view_enlarges_and_takes_it_back() => With((l, r, dir, own) =>
+    {
+        var split = new SplitRatio(0.5);
+        foreach (var p in new[] { l, r }) { p.IsEnlarged = x => split.Enlarged(x == l); p.EnlargeToggled += x => { split.Toggle(x == l); l.Reshared(split.Commanded(true)); r.Reshared(split.Commanded(false)); }; p.ViewClosed += split.ViewClosed; }
+        void Click(PaneView p, string button) { p.Refresh(); var t = typeof(PaneView); var b = (Rectangle)(t.GetField(button, Inside)?.GetValue(p) ?? t.GetProperty(button, Inside)!.GetValue(p))!; Assert.IsFalse(b.IsEmpty, button); p.DebugClick(b.X + 5, b.Y + 5); UiThread.Settle(); }
+        Click(r, "WideButton"); Assert.IsTrue(r.InMedia); Assert.IsTrue(split.Enlarged(false));
+        UiThread.Until(() => l.Path == dir, "the folders");
+        // a search beside a viewed tile is one in the list, and ends with the view
+        r.ToggleFull(); UiThread.Settle(); l.DebugSearch("d.png"); UiThread.Until(() => Names(l) == "d.png", "found"); Assert.IsTrue(r.ShowsOther); Assert.IsTrue(r.InMedia);
+        l.ToggleFull(); UiThread.Until(() => !l.InResults && Names(l) == ".. empty sub", "the folders again"); Assert.IsTrue(r.InMedia);
+        Click(r, "WideButton"); Assert.IsFalse(r.InMedia); Assert.IsTrue(r.Tiles); Assert.IsFalse(split.Enlarged(false));
+        UiThread.Until(() => l.Path == own, "its own place");
+        // a picture viewed from a list, and from tiles that are not enlarged
+        r.ToggleTiles(); UiThread.Settle(); Assert.IsFalse(r.Tiles);
+        foreach (bool tiles in new[] { false, true })
+        {
+            if (tiles) { r.ToggleTiles(); UiThread.Until(() => r.Tiles, "tiles"); }
+            r.ToggleFull(); UiThread.Settle(); Assert.IsTrue(l.ShowsOther); Assert.IsFalse(r.Simplified);
+            Click(l, "_rEnlarge"); Assert.IsTrue(split.Enlarged(true)); Assert.AreEqual(".. empty sub a.png b.png", Names(r)); Assert.IsFalse(r.Tiles);
+            Click(l, "_rEnlarge"); Assert.IsFalse(split.Enlarged(true)); Assert.IsTrue(l.ShowsOther, "the view stays"); Assert.AreEqual(tiles, r.Tiles);
+            r.ToggleFull(); UiThread.Settle();
+        }
     });
 
     [TestMethod] public void The_header_of_the_tiles_has_only_the_close_button() => With((l, r, dir, own) =>

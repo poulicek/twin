@@ -40,11 +40,11 @@ internal sealed partial class PaneView
     }
 
     // Ctrl+F
-    public void UserSearch() => BeginSearch();
+    public void UserSearch() { if (!SearchOff()) BeginSearch(); }
 
     public void BeginSearch(bool focus = true)
     {
-        if (MediaPanel is { } m) { EndMedia(); if (m != this) { m.Focus(); m.BeginSearch(focus); return; } }      // (what is found is shown by the panel with the tiles)
+        if (_folders != null) EndMedia();      // (the results of a transfer, or Back to those of a search)
         if (!_search)
         {
             _search = true;
@@ -66,7 +66,6 @@ internal sealed partial class PaneView
     public void BeginSearch(string query, bool focus = true)
     {
         if (!_loc.CanSearch) { ShowMessage(NoSearch); return; }
-        if (_gallery is { } tiles) { EndMedia(); tiles.Focus(); tiles.BeginSearch(query, focus); return; }
         BeginSearch(focus);
         _sbox.Text = query; _sbox.SelectionStart = query.Length;
         RunSearch(query);
@@ -178,6 +177,7 @@ internal sealed partial class PaneView
     // again = the same search once more: the hits shown now stay until the new ones are complete, the cursor and the marks are kept
     private void StartSearch(bool again = false)
     {
+        if (_query.Duplicates && _gallery != null) { ShowMessage("Not available while a view is enlarged"); return; }
         bool newly = _query.OwnTiles && _results?.Query.OwnTiles != true;      // (searched again, or for other names: the view the user has chosen since stays)
         LeaveResults(keepTiles: _query.OwnTiles);
         if (!again && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
@@ -186,7 +186,7 @@ internal sealed partial class PaneView
         if (again) _again = new(); else { _list.Clear(); _view.Center(); }
         if (newly && !_tiles)
         {
-            if (_f3.Notes) CloseFull();
+            if (_f3.Shows != SimpleList.Off) CloseFull();
             _ownTiles = true; _list.Pictures = true; _tileHover = -1; Relayout();
         }
         _sPump.Start();
@@ -311,7 +311,7 @@ internal sealed partial class PaneView
         return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")
-            + (_f3.Notes && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (the list of Notes shows names only)
+            + (Plain && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (a simplified list shows names only)
     }
 
     // debug: --search "query"

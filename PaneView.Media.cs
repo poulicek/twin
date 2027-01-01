@@ -18,8 +18,14 @@ internal sealed partial class PaneView
     private bool Plain => _list.Sections || _list.Beside != Beside.All;      // the simple look of a list beside a view: names only, higher rows, no header
     private Navigation Past => _gallery?._nav ?? _nav;                       // whose Back and Forward this panel has
 
-    // What the other panel's folder is to a command (F5, F6), and what is saved: in Media the place that panel goes back to.
-    public PaneLocation Target => _folders?.Target ?? (_own is { } own ? PaneLocation.Of(own.Path) : _loc);
+    // Folders beside the tiles themselves, not beside one of them: there is no search then.
+    public bool TilesLarge => MediaPanel is { ShowsOther: false };
+    private bool SearchOff() { if (TilesLarge) ShowMessage(Commands.NoTileSearch); return TilesLarge; }
+
+    // The list is a simplified one: the other panel is covered or only shows what this one is at, so nothing is copied there (F5, F6).
+    public bool Simplified => Plain;
+
+    // What is saved, and what the other panel's folder is to a command: in Media the place the panel goes back to.
     public (string Path, string SortKey, bool SortDesc) Saved => _own is { } own ? (own.Path, own.SortKey, own.SortDesc) : (_path, SortKey, SortDesc);
 
     private bool CanMedia => Tiles && !InResults && !InMedia && _viewer == null && _of == null && Across?.Invoke() is { InMedia: false };
@@ -115,7 +121,7 @@ internal sealed partial class PaneView
     private void BackToTiles(Entry? seen)
     {
         var g = _gallery!; bool keys = ContainsFocus || g.ContainsFocus;
-        g._list.TakeMarks(_list);
+        if (_search) EndSearch(true); else g._list.TakeMarks(_list);      // (the search was one in the list: it ends with the view)
         ShowBeside(Beside.Folders);
         if (seen is { IsDir: false } && g._list.Focus(PaneList.Key(seen))) g.EnsureVisible();
         if (keys) g.Focus();

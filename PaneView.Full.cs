@@ -12,8 +12,8 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
-    private Rectangle _rClose, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
+    private enum ViewButton { None, Close, Enlarge, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
+    private Rectangle _rClose, _rEnlarge, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
     public event Action<PaneView>? EnlargeToggled;
@@ -50,33 +50,33 @@ internal sealed partial class PaneView
         ForgetHover(); v.ForgetHover(); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
     }
 
-    // The notes (view button, a favorite): the view at once as wide as it can be, the cursor where ViewSession.NotesEntry says.
-    public void OpenNotes() => OpenNotes(byUser: true);
-    private void OpenNotes(bool byUser)
+    // The notes (a favorite, a text popped in): the view at once as wide as it can be, on a text.
+    private void OpenNotes()
     {
-        var to = ViewSession.NotesEntry(KindOf(Current), byUser);
-        if (to == NotesCursor.Up) MoveUp();
-        else if (to == NotesCursor.FirstText) MoveToNote();
+        if (ViewSession.PicksText(KindOf(Current))) MoveToNote();
         if (_viewer == null) OpenView();
         Enlarge();
-        SetNotes(true);
+        Simplify(SimpleList.Texts);
     }
 
     // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _folders != null || _of is { } src && ViewSession.CanEnlarge(src.ViewedKind, src._f3.Notes);
+    public bool Enlargeable => _folders != null || _of is { } src && ViewSession.CanEnlarge(src.ListOf(src.ViewedKind), src._f3.Shows);
+    private SimpleList ListOf(FullKind kind) => ViewSession.ListOf(kind, Current is { } it && Media.Is(it));
 
-    // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
+    // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.ListAfter).
     public void Reshared(bool byCommand) => WidthBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged);
     public void Resized(bool byCommand) => WidthBy(byCommand ? NotesCause.Commanded : NotesCause.Resized);
     private void WidthBy(NotesCause cause) { if (_of is { InMedia: false } src) src.NotesBy(cause, src != this); else MediaBy(cause); }
 
-    private void NotesBy(NotesCause cause, bool overOther) => SetNotes(ViewSession.NotesAfter(cause, _f3.Notes, overOther, OneColumn, KindOf(Current)));
+    private void NotesBy(NotesCause cause, bool overOther) => Simplify(ViewSession.ListAfter(cause, _f3.Shows, overOther, OneColumn, ListOf(KindOf(Current))));
 
-    private void SetNotes(bool on)
+    private void Simplify(SimpleList to)
     {
-        if (on == _f3.Notes) return;
-        if (on) _f3.ShowNotes(); else _f3.HideNotes();
-        SyncSections(); Invalidate(); SayView();
+        var was = _f3.Shows;
+        if (to == was) return;
+        _f3.Show(to);
+        SyncSections(); SyncFwd(); Invalidate();
+        if (to == SimpleList.Texts || was == SimpleList.Texts) SayView();      // (only Notes is a view of its own to a favorite)
     }
 
     // The double click on the divider (the window enlarges): the view of a text; where there are notes and the cursor item has nothing to show, the notes.
@@ -86,9 +86,9 @@ internal sealed partial class PaneView
         if (CanMedia) { BeginMedia(); return; }
         bool enters = ViewSession.DividerMoves(_canNotes, KindOf(Current));
         if (enters) MoveUp();
-        else if (!ViewSession.CanEnlarge(KindOf(Current))) return;
+        else if (!ViewSession.CanEnlarge(ListOf(KindOf(Current)))) return;
         OpenView();
-        SetNotes(true);
+        Simplify(enters ? SimpleList.Texts : ListOf(KindOf(Current)));
     }
 
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
@@ -316,12 +316,15 @@ internal sealed partial class PaneView
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
 
-    // From the right: the ×, over a text find and, where it can be edited, edit and save as PDF.
+    private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";
+
+    // From the right: the ×, enlarge, over a text find and, where it can be edited, edit and save as PDF.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(true);
+        _rEnlarge = Next(ShowsOther && (Enlargeable || IsEnlarged?.Invoke(this) == true));
         _rPop = Next(text && CanPop);
         _rFind = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
@@ -331,7 +334,7 @@ internal sealed partial class PaneView
         _rTags = text && _editor?.TagNames.Count > 0 ? new(x -= wide + Px(2), top, wide, _btn) : Rectangle.Empty;
         PlaceCreated(text, x, top);
     }
-    private int ViewButtonsLeft => new[] { _rClose, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
+    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
     // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
@@ -358,10 +361,11 @@ internal sealed partial class PaneView
         Button(_rEdit, ViewButton.Edit, "\uE70F", _icons, _editor?.Edits == true);
         Button(_rFind, ViewButton.Find, "\uE721", _icons, _editor?.Finds == true);
         Button(_rPop, ViewButton.Pop, TwinWindows.OutGlyph, _icons);
+        Button(_rEnlarge, ViewButton.Enlarge, EnlargeGlyph, _icons);
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -371,6 +375,7 @@ internal sealed partial class PaneView
         switch (b)
         {
             case ViewButton.Close: _of!.CloseByUser(); return true;
+            case ViewButton.Enlarge: if (_of!.InMedia) EndMedia(); else EnlargeToggled?.Invoke(this); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Pop: _of!.PopOut(); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
             case ViewButton.Find: _editor?.ToggleFind(); return true;
@@ -395,6 +400,7 @@ internal sealed partial class PaneView
         SayTip(on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
+            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview (Ctrl+F3)",
             ViewButton.Pop => $"Open in Twinpad, a window of its own ({Commands.Key(Cmd.PopOut)})",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
             ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
