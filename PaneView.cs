@@ -118,6 +118,7 @@ internal sealed partial class PaneView : Control
     public PaneLocation Where => _loc;
     public ArchiveAddress? ZipInfo => _loc.Archive;
     public bool InZip => _loc.Kind == LocationKind.Zip;
+    private bool InClouds => InOnline && !_loc.IsDevice;      // everything has the cloud there
     public bool InOnline => _loc.Kind == LocationKind.Online;                // a folder of the online OneDrive (onedrive:\...)
     public bool NoShellItems => _loc.NoShellItems;
     public bool InFavorites => _loc.Kind == LocationKind.Favorites;          // the list of favorites (FavoritesFolder)
@@ -239,7 +240,7 @@ internal sealed partial class PaneView : Control
     private int _wAttr => _widths.Attr;
     private int _wPath => _layout.W(Col.Path);
 
-    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InOnline, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
+    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InClouds, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 
     private void Relayout()
     {
@@ -549,7 +550,7 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _badgeTimer = new() { Interval = 60 };
     private void BadgesChanged() { if (!_badgeTimer.Enabled) _badgeTimer.Start(); }
 
-    public Cloud CloudOf(Entry e) => e.IsAdd ? Cloud.None : CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InOnline, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing, e.InSync);
+    public Cloud CloudOf(Entry e) => e.IsAdd ? Cloud.None : CloudRule.Of(e.IsUp, e.IsDrive, e.IsDir, (int)e.Attr, InClouds, _inCloud, () => DirClouds.Get(PathOf(e), _dirGen), () => Syncs.Get(PathOf(e), _dirGen) == Cloud.Syncing, e.InSync);
 
     public static string CloudText(Cloud c) => c switch
     {

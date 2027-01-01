@@ -255,6 +255,7 @@ internal sealed class PaneList
     {
         if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
         if (a.IsDir != b.IsDir) return a.IsDir ? -1 : 1;
+        if (Commands.IsDevice(a) != Commands.IsDevice(b)) return Commands.IsDevice(a) ? 1 : -1;      // (below the drives)
         int r = 0;
         switch (SortKey)
         {

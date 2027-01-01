@@ -4,7 +4,7 @@ namespace Twin;
 
 // An online drive service (OneDrive, Google Drive): everything the rest of Twin needs from one, so that nothing outside the adapters asks which it is.
 // A path finds its service in `OnlineServices.For`; what delete means, how names look and how accounts are told apart is the adapter's own business.
-// Two adapters satisfy it (OnlineDrive for OneDrive, GoogleDrive for Google Drive); a new service is a third one, plus its kind of place in PaneLocation.
+// DeviceService puts cameras and phones behind it, read-only. Two adapters of online drives satisfy it (OnlineDrive for OneDrive, GoogleDrive for Google Drive); a new service is a third one, plus its kind of place in PaneLocation.
 internal interface IOnlineService : IOnlineWrites
 {
     // ---- the service and its accounts (the menus are made from these) -------------------------------------------------

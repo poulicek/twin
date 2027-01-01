@@ -157,8 +157,11 @@ internal static class Commands
         if (c == Cmd.Copy && s.Other == null && s.At.Kind == LocationKind.Zip) return new(Can.Never, "Not available inside an archive with one panel");      // (there it makes a copy next to the original)
         if (d.TwoPanels && s.Other == null) return new(Can.Never, "Only with two panels");
         // nothing of a 7z or RAR archive is changed: not by deleting, pasting or moving out, and nothing goes into one
-        if (c is Cmd.Delete or Cmd.Paste or Cmd.Move && s.At.ReadOnly) return new(Can.Never, ArchiveFormats.ReadOnlyText);
-        if (c is Cmd.Copy or Cmd.Move && s.Other is { At.ReadOnly: true }) return new(Can.NotNow, ArchiveFormats.ReadOnlyText);
+        if (c is Cmd.Delete or Cmd.Paste or Cmd.Move && s.At.ReadOnly) return new(Can.Never, s.At.ReadOnlyWhy);
+        // nor of a device, where more could be done if it were a drive; its row on This PC is nothing the shell knows by that name
+        if (s.At.IsDevice && (c is Cmd.New or Cmd.Rename or Cmd.Cut or Cmd.DeleteForever || c == Cmd.Copy && s.Other == null)) return new(Can.Never, s.At.ReadOnlyWhy);
+        if (c is Cmd.Properties or Cmd.OpenWith or Cmd.Reveal && s.At.Kind == LocationKind.ThisPc && s.Cursor is { } row && IsDevice(row)) return new(Can.Never, "Not available for a device");
+        if (c is Cmd.Copy or Cmd.Move && s.Other is { At.ReadOnly: true } into) return new(Can.NotNow, into.At.ReadOnlyWhy);
 
         // into the favorites only a pointer goes
         if (c == Cmd.Move && s.Other is { At.Kind: LocationKind.Favorites }) return new(Can.Never, "Copy (F5) adds a favorite; nothing is moved there");
@@ -178,6 +181,7 @@ internal static class Commands
     }
 
     public static bool IsText(Entry e) => e is { IsDir: false, IsUp: false, IsDrive: false } && TextFile.IsMarkdown(e.Name);      // opens in Twinpad
+    public static bool IsDevice(Entry e) => e.IsDrive && OnlinePath.IsDevice(e.Name);      // the row of a camera or phone on This PC
     public static bool IsZip(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && e.Ext.Equals("zip", StringComparison.OrdinalIgnoreCase);      // files can be added to it
     public static bool IsArchive(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && ArchiveFormats.Named(e.Name);      // opens as a folder
 

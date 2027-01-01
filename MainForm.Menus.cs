@@ -39,6 +39,8 @@ internal sealed partial class MainForm
             var root = d.Name;
             m.Add(label, () => pane.Navigate(root), isChecked: cur.StartsWith(root, StringComparison.OrdinalIgnoreCase), icon: MenuGlyph("\uEDA2"));
         }
+        foreach (var root in Promptly.Ask([Devices.Shared], d => d.Roots(), late: new(), failed: new(), wait: 1000)[0])
+            m.Add(OnlinePath.Leaf(root), () => pane.Navigate(root), isChecked: FileRoute.IntoItself(root, true, cur), icon: MenuGlyph("\uE722"));
         m.AddSeparator();
         for (int n = 1; n <= 9; n++)
         {
@@ -103,7 +105,8 @@ internal sealed partial class MainForm
     private void ShowContext(PaneView pane, Point screen, ContextKind kind)
     {
         var root = System.IO.Path.GetPathRoot(pane.Path) ?? "";
-        switch (QuickMenu.Which(kind, pane.NoShellItems, pane.InZip, pane.InResults, root.Length > 0))      // (the Explorer menu would work on the folders pointed to)
+        bool device = pane.ContextOnItem && pane.Current is { } on && Commands.IsDevice(on);
+        switch (QuickMenu.Which(kind, pane.NoShellItems || device, pane.InZip, pane.InResults, root.Length > 0))      // (the Explorer menu would work on the folders pointed to)
         {
             case MenuKind.Drive: ShowQuick(pane, screen, new Entry { IsDir = true, IsDrive = true, Name = root, Stem = root, Ext = "" }); break;
             case MenuKind.Quick: ShowQuick(pane, screen); break;
@@ -127,7 +130,7 @@ internal sealed partial class MainForm
         var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch));
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && !Commands.IsDevice(cur!) && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, drive && Commands.IsDevice(cur!)));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -148,7 +151,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveOpen: return () => pane.Open(cur);
             case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
             case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }
-            case QuickAct.DriveImport: { var d = pane.PathOf(cur!); return () => OpenImport(d, unasked: false); }
+            case QuickAct.DriveImport: { var d = pane.Where.IsDevice ? pane.Where.Root! : pane.PathOf(cur!); return () => ImportFrom(d); }
             case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);

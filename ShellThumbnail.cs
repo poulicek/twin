@@ -83,10 +83,21 @@ internal sealed class ShellThumbnail : IThumbnailSource
         if (!service.Ready(path) || service.Thumbnail(path, size) is not { Length: > 0 } bytes) return null;
         using var ms = new MemoryStream(bytes);
         using var img = Image.FromStream(ms);
+        if (OnlinePath.IsDevice(path)) Upright(img);
         double k = Math.Min(1.0, (double)size / Math.Max(img.Width, img.Height));      // (the service may answer with more than was asked for)
         var res = new Bitmap(Math.Max(1, (int)(img.Width * k)), Math.Max(1, (int)(img.Height * k)));
         using (var g = Graphics.FromImage(res)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(img, 0, 0, res.Width, res.Height); }
         return res;
+    }
+
+    // A service turns its picture itself, a device gives it as it was taken.
+    internal static void Upright(Image img)
+    {
+        const int Orientation = 0x112;
+        if (!img.PropertyIdList.Contains(Orientation) || img.GetPropertyItem(Orientation)?.Value is not { Length: > 0 } v) return;
+        var turn = v[0] switch { 2 => RotateFlipType.RotateNoneFlipX, 3 => RotateFlipType.Rotate180FlipNone, 4 => RotateFlipType.RotateNoneFlipY, 5 => RotateFlipType.Rotate90FlipX,
+            6 => RotateFlipType.Rotate90FlipNone, 7 => RotateFlipType.Rotate270FlipX, 8 => RotateFlipType.Rotate270FlipNone, _ => RotateFlipType.RotateNoneFlipNone };
+        if (turn != RotateFlipType.RotateNoneFlipNone) img.RotateFlip(turn);
     }
 
     // A 32-bit DIB section as a bitmap (opaque: its alpha bytes mean nothing and are set).

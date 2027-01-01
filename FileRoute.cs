@@ -45,13 +45,13 @@ internal static class FileRoute
 
     // Items of an online service dragged from a Twin panel, or local files dragged onto an online folder (`online` empty), dropped into `dir`:
     // nothing into itself, nothing moved to where it is (Ctrl copies there), otherwise Ctrl copies, Shift moves, and without a key items of one account move
-    // within it and everything else is copied (to another account or drive, like Explorer between drives). Copy / Move as allowed by the source.
+    // within it and everything else is copied (to another account or drive, like Explorer between drives). From a device everything is copied, whatever the keys. Copy / Move as allowed by the source.
     public static DragDropEffects OnlineDrop(IReadOnlyList<(string Path, bool IsDir)> online, bool anyFiles, string dir, bool ctrl, bool shift, DragDropEffects allowed)
     {
         if (!anyFiles && online.Count == 0) return DragDropEffects.None;
         if (online.Any(o => IntoItself(o.Path, o.IsDir, dir))) return DragDropEffects.None;
         if (!ctrl && online.Count > 0 && online.All(o => AlreadyIn(o.Path, dir))) return DragDropEffects.None;
-        var want = ctrl ? DragDropEffects.Copy : shift ? DragDropEffects.Move
+        var want = ctrl || online.Any(o => OnlinePath.IsDevice(o.Path)) ? DragDropEffects.Copy : shift ? DragDropEffects.Move
             : online.Count > 0 && OnlinePath.Is(dir) && online.All(o => OnlineServices.AccountOf(o.Path) == OnlineServices.AccountOf(dir)) ? DragDropEffects.Move : DragDropEffects.Copy;
         return allowed.HasFlag(want) ? want : allowed.HasFlag(DragDropEffects.Copy) ? DragDropEffects.Copy : DragDropEffects.None;
     }

@@ -17,7 +17,8 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         if (Diagnostics.Run(args)) return;
         var start = PadStart.Of(args, File.Exists);
-        if (start.Favorite is { } favorite && TwinWindows.Ask(TwinWindows.Main, favorite, favorite: true)) return;      // (an open window goes there)
+        if (start.Favorite is { } favorite && TwinWindows.Ask(TwinWindows.Main, favorite, Handed.Favorite)) return;      // (an open window goes there)
+        if (start.Import && TwinWindows.Ask(TwinWindows.Main, PadStart.ImportArg, Handed.Import)) return;
         if (!start.Pad) Warm();
         // An unexpected error must never take the file manager down: log it, tell the user, keep running.
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -41,7 +42,7 @@ internal static class Program
             var t = new Thread(CleanTemp) { IsBackground = true, Priority = ThreadPriority.BelowNormal };
             t.SetApartmentState(ApartmentState.STA); t.Start();      // STA: it may have to look at the clipboard
         }
-        Application.Run(new MainForm(start.File != null || start.Favorite != null ? [] : args, start.File, start.Favorite));
-        if (real) CleanTemp();
+        Application.Run(new MainForm(start.File != null || start.Favorite != null || start.Import ? [] : args, start.File, start.Favorite, start.Import));
+        if (real) { AutoPlay.Closed(); CleanTemp(); }
     }
 }

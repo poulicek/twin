@@ -24,8 +24,8 @@ internal enum MenuKind { None, Drive, Quick, Shell }
 // What the quick menu is made from. At = the place, whether it shows search results, the items the menu is for (none = the folder) and the cursor, the other
 // panel (null = one panel) and whether there is something to paste (as Commands.For asks). Drive = the menu is for a drive. InCloud = a synced
 // OneDrive folder (pin / free up). SignOut = the name of the signed-in online account here, if any. Git = GitOffer's entries for this menu.
-// CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there.
-internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false);
+// Device = that drive is a camera or phone. CanEject = the drive can be ejected (a USB stick or disk). Search = the menu is that of a narrow address bar, the way to the search there.
+internal sealed record QuickContext(Situation At, bool Drive, bool InCloud, string? SignOut, IReadOnlyList<GitEntry> Git, bool CanEject = false, bool Search = false, bool Device = false);
 
 // Which rows the quick menu (right click) has, in which order, with which labels, and whether they can be used. A command that never works in the place is
 // left out, one that cannot run now is greyed (Commands.For). No window in here: MainForm draws the rows and runs them; every rule is a test
@@ -76,6 +76,7 @@ internal static class QuickMenu
         {
             if (c.Search) { Row(QuickAct.SearchHere, Commands.Menu("Search here", Cmd.Search)); Line(); }
             Row(QuickAct.DriveOpen, "Open\tEnter");
+            if (c.Device) { Row(QuickAct.DriveImport, "Import photos and videos…"); return rows; }      // (the shell knows it by another name)
             Row(QuickAct.DriveExplorer, Commands.Menu("Open in File Explorer", Cmd.OpenWith));
             Row(QuickAct.DriveTerminal, "Open in Terminal");
             Line();
@@ -106,7 +107,7 @@ internal static class QuickMenu
                 {
                     Row(QuickAct.Open, "Open\tEnter", single);
                     Pad();
-                    Row(QuickAct.OpenInBrowser, "Open in browser", single);
+                    if (!at.At.IsDevice) Row(QuickAct.OpenInBrowser, "Open in browser", single);
                     Add(QuickAct.Cut, "Cut", Cmd.Cut);
                     Add(QuickAct.Copy, "Copy", Cmd.ClipCopy);
                     Add(QuickAct.Rename, "Rename", Cmd.Rename);
@@ -117,7 +118,7 @@ internal static class QuickMenu
                     Line();
                 }
                 Add(QuickAct.Paste, "Paste", Cmd.Paste);
-                Row(QuickAct.OpenFolderInBrowser, "Open this folder in browser");
+                if (at.At.IsDevice) Row(QuickAct.DriveImport, "Import photos and videos…"); else Row(QuickAct.OpenFolderInBrowser, "Open this folder in browser");
                 Add(QuickAct.New, "New", Cmd.New);
                 Add(QuickAct.Refresh, "Refresh", Cmd.Refresh);
                 if (c.SignOut != null) { Line(); Row(QuickAct.SignOut, $"Sign out of {c.SignOut}…"); }

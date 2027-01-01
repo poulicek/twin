@@ -13,6 +13,7 @@ public class PadStartTests
         Assert.AreEqual(new PadStart(true, @"C:\a\b.md"), Of("--pad", @"C:\a\b.md"));
         Assert.AreEqual(new PadStart(true, @"onedrive:\b.md"), Of("--pad", @"onedrive:\b.md"));
         Assert.AreEqual(new PadStart(false, @"C:\a\b.md"), Of("--notes", @"C:\a\b.md"));
+        Assert.AreEqual(new PadStart(false, null, Import: true), Of("--import"));
         Assert.AreEqual(new PadStart(false, null), Of());
         Assert.AreEqual(new PadStart(false, null), Of("--shot", "x.png"));
     }

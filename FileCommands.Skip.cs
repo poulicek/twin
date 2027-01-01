@@ -3,7 +3,7 @@ namespace Twin;
 // FileCommands: a copy / move with "Skip existing" (no question, whatever is there already), and F5 / F6 on "..", where a filter says which files of the folder are meant.
 internal sealed partial class FileCommands
 {
-    private static string Shown(string path) => OnlinePath.Is(path) ? OnlineServices.Of(path).DisplayName(path) : path;
+    internal static string Shown(string path) => OnlinePath.Is(path) ? OnlineServices.Of(path).DisplayName(path) : path;
 
     // The cursor is on ".." and nothing is marked: the files of this folder and its subfolders that a filter finds.
     private async Task CopyMoveFiltered(RunningWork.Token work, bool move, PaneView src, PaneView dst)
@@ -42,7 +42,7 @@ internal sealed partial class FileCommands
         return await Task.Run(() => Brought.There(found.Select((f, i) => (Path.Combine(root, answer.Where.Path(i)), f.File.Size))));
     }
 
-    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away.
+    // The files of a card or device, to the folder chosen in the dialog, which is never made: a drive that is away stays away.
     public async void Import(string card, TransferDialog.Answer answer)
     {
         using var work = _work.Start("importing");
