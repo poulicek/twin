@@ -64,7 +64,7 @@ internal sealed partial class MainForm
                 case Jump.Favorite: GoFavorite(n); break;
                 case Jump.HotOther: if (_saved.Hot(n) is { } po) Other.Navigate(po); break;
                 case Jump.HotGo: if (_saved.Hot(n) is { } p) _active.Navigate(p); break;
-                case Jump.OtherFolder: if (Other.Path != _active.Path) _active.Navigate(Other.Path); break;
+                case Jump.OtherFolder: if (Other.Saved.Path != _active.Path) _active.Navigate(Other.Saved.Path); break;
                 case Jump.Home: _active.Navigate(_saved.Home); break;
                 case Jump.Terminal: Do(Cmd.Terminal); break;
             }

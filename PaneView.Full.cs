@@ -11,9 +11,9 @@ internal sealed partial class PaneView
     private PaneView? _viewer;           // the panel that shows the picture under this panel's cursor (the other one, or this one); null = closed
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
-    private readonly ViewSession _f3 = new();        // the view of this panel's item (Active, Notes), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
-    private Rectangle _rClose, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
+    private readonly ViewSession _f3 = new();        // the view of this panel's item (Active), and the enlarging for an edit in the view shown here
+    private enum ViewButton { None, Close, Enlarge, More, Created, Edit, Tags, Discard, New, Open, Zoom, Level }
+    private Rectangle _rClose, _rEnlarge, _rMore, _rEdit, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
     public event Action<PaneView>? EnlargeToggled;
@@ -25,19 +25,20 @@ internal sealed partial class PaneView
     // F3: opens on every item (one with nothing to show gets the button that opens it), again closes. False = the list is empty.
     public bool ToggleFull()
     {
-        if (_viewer != null) { CloseByUser(); return true; }
+        if (_viewer != null) { CloseFull(); return true; }
+        if (_gallery is { } tiles) { if (_own == null) EndPair(); else tiles.ViewTile(); return true; }
         if (Current == null) return false;
+        if (_lister != null) { ViewTile(); return true; }
         OpenView();
         Selected();
         return true;
     }
 
-    // The user has put the cursor somewhere. Over a text a list that has room for the names only is that of Notes; the row that offers a new text is edited at once when clicked.
+    // The user has put the cursor somewhere. The row that offers a new text is edited at once when clicked.
     private void Selected(bool clicked = false)
     {
-        if (_viewer is not { } v) return;
-        NotesBy(NotesCause.Selected, v != this);
-        if (ViewSession.EditsNewAtOnce(Current is { IsAdd: true }, clicked)) NewText();
+        if (_viewer is { } v && v != this && !InPair) SetPlain(ViewSession.PlainAfter(WidthCause.Selected, _plain, OneColumn));
+        if (_viewer != null && ViewSession.EditsNewAtOnce(Current is { IsAdd: true }, clicked)) NewText();
     }
 
     private void OpenView()
@@ -48,86 +49,81 @@ internal sealed partial class PaneView
         ForgetHover(); v.ForgetHover(); v.PlaceSearchBox(); SyncFwd(); Invalidate(); v.Invalidate();
     }
 
-    // The notes (view button, a favorite): the view at once as wide as it can be, the cursor where ViewSession.NotesEntry says.
-    public void OpenNotes() => OpenNotes(byUser: true);
-    private void OpenNotes(bool byUser)
+    // In the panel with the view: the window has shared the width anew by a command, or the panels have their new widths.
+    public void Reshared(bool byCommand) => WidthBy(byCommand ? WidthCause.Commanded : WidthCause.Unenlarged);
+    public void Resized(bool byCommand) => WidthBy(byCommand ? WidthCause.Commanded : WidthCause.Resized);
+    private void WidthBy(WidthCause cause)
     {
-        var to = ViewSession.NotesEntry(KindOf(Current), byUser);
-        if (to == NotesCursor.Up) MoveUp();
-        else if (to == NotesCursor.FirstText) MoveToNote();
-        if (_viewer == null) OpenView();
-        Enlarge();
-        SetNotes(true);
+        if ((_of ?? _lister) is { _own: null } list) { if (list != this) list.SetPlain(ViewSession.PlainAfter(cause, list._plain, list.OneColumn)); }
+        else PairBy(cause);
     }
 
-    // In the viewer: the view shows something that may be enlarged (ViewSession.CanEnlarge).
-    public bool Enlargeable => _of is { } src && ViewSession.CanEnlarge(src.ViewedKind, src._f3.Notes);
-
-    // In the viewer: the window has shared the width anew by a command, or the panels have their new widths (ViewSession.NotesAfter).
-    public void Reshared(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Unenlarged, _of != this);
-    public void Resized(bool byCommand) => _of?.NotesBy(byCommand ? NotesCause.Commanded : NotesCause.Resized, _of != this);
-
-    private void NotesBy(NotesCause cause, bool overOther) => SetNotes(ViewSession.NotesAfter(cause, _f3.Notes, overOther, OneColumn, KindOf(Current)));
-
-    private void SetNotes(bool on)
-    {
-        if (on == _f3.Notes) return;
-        if (on) _f3.ShowNotes(); else _f3.HideNotes();
-        SyncSections(); Invalidate(); SayView();
-    }
-
-    // The double click on the divider (the window enlarges): the view of a text; where there are notes and the cursor item has nothing to show, the notes.
+    // The double click on the divider (the window enlarges): the preview of whatever the cursor is on, or the tiles with the list beside them.
     public void OpenByDivider()
     {
-        if (_viewer != null) return;
-        bool enters = ViewSession.DividerMoves(_canNotes, KindOf(Current));
-        if (enters) MoveUp();
-        else if (!ViewSession.CanEnlarge(KindOf(Current))) return;
-        OpenView();
-        SetNotes(true);
+        if (_viewer != null || InPair) return;
+        if (CanPair) BeginPair(); else OpenView();
     }
 
     // Ctrl+F3: the double click on the divider and enlarged, in one; with the view open already it is enlarged, else closed.
     public void ToggleLarge()
     {
+        if (PairTiles is { } t)
+        {
+            if (t._own != null && t.IsEnlarged?.Invoke(t) == false) t.EnlargeToggled?.Invoke(t); else EndPair();
+            return;
+        }
+        if (CanPair) { PressEnlarge(); return; }
         switch (ViewSession.Large(_viewer != null, _viewer is { ShowsOther: true }, _viewer is { } open && open.IsEnlarged?.Invoke(open) != false))
         {
-            case LargeStep.Close: CloseByUser(); return;
+            case LargeStep.Close: CloseFull(); return;
             case LargeStep.Open: OpenByDivider(); break;
         }
-        if (_viewer is { Enlargeable: true }) Enlarge();
+        Enlarge();
+    }
+
+    // The enlarge button, in the panel with the view or the tiles: as wide as it can be, and back. Tiles that lead have the list beside them only while they are enlarged.
+    private void PressEnlarge()
+    {
+        if (_lister is { _own: not null }) { EndPair(); return; }
+        if (CanPair) { BeginPair(); if (IsEnlarged?.Invoke(this) != false) return; }
+        EnlargeToggled?.Invoke(this);
     }
 
     private void Enlarge() { if (_viewer is { ShowsOther: true } v && v.IsEnlarged?.Invoke(v) == false) v.EnlargeToggled?.Invoke(v); }
 
-    private void MoveUp() { if (_items.FindIndex(x => x.IsUp) is var i and >= 0) MoveTo(i); else MoveToNote(); }      // (search results have none: the first text, which is the best hit)
-    private void MoveToNote() { if (_items.FindIndex(Note) is var i and >= 0) MoveTo(i); }
-
-    // Closed by the user (not making way for something else): the notes are then no longer this place's view.
-    private void CloseByUser()
-    {
-        bool notes = _f3.Notes;
-        CloseFull();
-        if (notes) SayView();
-    }
-
-    // Closes the view of this panel's picture, wherever it is shown.
+    // Closes the preview of this panel, whatever the other one shows of it: what was opened on a tile leads back to the tiles.
     public void CloseFull()
     {
+        if (_viewer == null && (_gallery == null || _own != null)) return;
+        if (_viewer != null && _gallery != null && (_own != null || _fromTile))
+        {
+            var seen = Current;
+            HideView(); BackToTiles(seen);
+            return;
+        }
+        if (_gallery != null) { EndPair(); return; }
+        HideView(); SetPlain(false);
+        ViewClosed?.Invoke();
+    }
+
+    // The view goes, wherever it is shown; what lay under it is seen again.
+    private void HideView()
+    {
+        _fromTile = false;
         if (_viewer is not { } v) return;
         _ = v.RenameByTitle();
         if (v.EditorFocused) Focus();      // (first: the list gets the keys, not the panel that was covered)
-        _viewer = null; v._of = null; _f3.Closed(); SyncSections();
+        _viewer = null; v._of = null; _f3.Closed();
         v.ResetPicture();
         Thumbnails.Shared.OnScreen(v._fullOwner, []);
         _ = v.EndEdit();
         v.ForgetHover();
         v.PlaceSearchBox(); v.Invalidate(); SyncFwd(); Invalidate();
-        ViewClosed?.Invoke();
     }
 
     // Closes the view this panel shows.
-    public void CloseShown() => _of?.CloseByUser();
+    public void CloseShown() { if (_lister != null) EndPair(); else _of?.CloseFull(); }
 
     // Over its own panel the view makes way when there is nothing to show or the inline editor wants the place; over the other one it stays until it is closed.
     private bool ViewOver => _viewer == this && (Current == null || _edit.Visible || InBox);
@@ -135,6 +131,7 @@ internal sealed partial class PaneView
     // Whenever this panel is drawn: the view in the other one follows the cursor, and closes when there is no item under it.
     private void SyncFull()
     {
+        if (PreviewStale && IsHandleCreated) BeginInvoke(SyncPreview);      // (after the paint)
         if (_viewer is not { } v) return;
         if (ViewOver) { BeginInvoke(() => { if (ViewOver) CloseFull(); }); return; }      // (closing saves and moves the keys: after the paint)
         string now = Current is { } it ? PathOf(it) + "|" + it.Time.Ticks + "|" + it.Size + "|" + Sought : "-";      // ("-": an empty list)
@@ -169,7 +166,7 @@ internal sealed partial class PaneView
     }
 
     // Hiding a panel ends the view shown on it and its own.
-    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { _of?.CloseFull(); CloseFull(); } }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (!Visible) { EndPair(); _of?.CloseFull(); CloseFull(); } }
 
     private void StepFull(int by)
     {
@@ -187,7 +184,7 @@ internal sealed partial class PaneView
         {
             case ViewKey.NewText: return NewText();
             case ViewKey.EditLarge: return EditLarge();
-            case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) CloseByUser(); return true;
+            case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) CloseFull(); return true;
             case ViewKey.Previous: StepFull(-1); return true;
             case ViewKey.Next: StepFull(1); return true;
             case ViewKey.PageUp: v._editor!.Page(-1); return true;
@@ -210,7 +207,7 @@ internal sealed partial class PaneView
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.ViewedKind;
         _rNew = _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, Drafting ? _text.Draft!.Name : it == null ? "" : it.IsAdd ? it.Stem : it.Name, kind == FullKind.Text);
+        DrawViewHead(g, p, Drafting ? _text.Draft!.Name : it == null ? "" : it.IsAdd ? it.Stem : it.IsUp ? PaneLocation.TitleOf(src._path) : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -232,7 +229,7 @@ internal sealed partial class PaneView
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
-            DrawOpen(g, p, area, it);
+            if (!src.TilesWanted || src == this) DrawOpen(g, p, area, it);      // (else the tiles are on their way)
             return true;
         }
 
@@ -268,7 +265,7 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // The button in the middle of a view that has nothing to show: a file has Open (as Enter in the list), the row of Notes "New text file"; a folder, none.
+    // The button in the middle of a view that has nothing to show: a file has Open (as Enter in the list), the row of a new text "New text file"; a folder, none.
     private Rectangle _rNew, _rOpen;
 
     private void DrawOpen(Graphics g, Palette p, Rectangle area, Entry? it)
@@ -286,6 +283,7 @@ internal sealed partial class PaneView
         _rNew = Middle(area, ButtonWidth(g, fresh));
         DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh);
     }
+
     private int ButtonWidth(Graphics g, string text) => TextRenderer.MeasureText(g, text, _font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(48);
 
     // The place of a button of this width in the middle; empty where there is no room for it.
@@ -304,22 +302,23 @@ internal sealed partial class PaneView
         TextRenderer.DrawText(g, text, _font, new Rectangle(r.X + Px(36), r.Y, r.Width - Px(36), r.Height), p.Text, Gfx.Cell);
     }
 
-    // From the right: the ×, over a text find and, where it can be edited, edit and save as PDF.
+    private string EnlargeGlyph => IsEnlarged?.Invoke(this) == true ? "\uE73F" : "\uE740";
+
+    // From the right: the ×, enlarge, over a text the menu with the rest of what can be done with it and, where it can be edited, edit.
     private void PlaceViewButtons(bool text)
     {
         int x = Width - Px(8) + Px(2), top = (_barH - _btn) / 2;
         Rectangle Next(bool there) => there ? new(x -= _btn + Px(2), top, _btn, _btn) : Rectangle.Empty;
         _rClose = Next(true);
-        _rPop = Next(text && CanPop);
-        _rFind = Next(text);
+        _rEnlarge = Next(Wide);
+        _rMore = Next(text);
         _rEdit = Next(text && _editor?.CanEdit == true);
-        _rPdf = Next(text && _editor?.CanSavePdf == true);
         // (wider while filtered: the number of chosen tags stands beside the mark)
         int chosen = _editor?.FilterTags.Count ?? 0, wide = chosen > 0 ? _btn + Px(14) : _btn;
         _rTags = text && _editor?.TagNames.Count > 0 ? new(x -= wide + Px(2), top, wide, _btn) : Rectangle.Empty;
         PlaceCreated(text, x, top);
     }
-    private int ViewButtonsLeft => new[] { _rClose, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
+    private int ViewButtonsLeft => new[] { _rClose, _rEnlarge, _rMore, _rEdit, _rTags, _rCreated }.Where(r => !r.IsEmpty).Min(r => r.Left);
 
     // The header, in the place of the list's address row: the item's name, of a text its title in bold (over one that is edited the field of its title, PaneView.Title; the find bar lies over it while it is open) the day the file was made (PaneView.Created) and the buttons; the × always closes the view.
     private void DrawViewHead(Graphics g, Palette p, string name, bool text)
@@ -331,11 +330,10 @@ internal sealed partial class PaneView
         void Button(Rectangle r, ViewButton b, string glyph, Font font, bool on = false, Rectangle? glyphAt = null)
         {
             if (r.IsEmpty) return;
-            Gfx.Toggle(g, r, Px(5), on, Lit(b));
-            Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
+            Gfx.Toggle(g, r, Px(5), on, Lit(b) || _hover.Part == (b == ViewButton.Close ? Part.ClosePair : b == ViewButton.Enlarge ? Part.Enlarge : Part.Scrollbar));
+            if (b == ViewButton.More) Gfx.Dots(g, r, Px(2), p.Text); else Gfx.Glyph(g, glyph, font, glyphAt ?? r, on ? p.AccentText : p.Text);
         }
         DrawCreated(g, p);
-        Button(_rPdf, ViewButton.Pdf, "\uEA90", _icons);
         if (!_rTags.IsEmpty && _editor!.FilterTags.Count is var chosen)
         {
             var mark = _rTags with { Width = _btn };
@@ -344,12 +342,30 @@ internal sealed partial class PaneView
                 TextRenderer.DrawText(g, chosen.ToString(), _small, Rectangle.FromLTRB(mark.Right - Px(4), _rTags.Top, _rTags.Right, _rTags.Bottom), p.AccentText, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
         Button(_rEdit, ViewButton.Edit, "\uE70F", _icons, _editor?.Edits == true);
-        Button(_rFind, ViewButton.Find, "\uE721", _icons, _editor?.Finds == true);
-        Button(_rPop, ViewButton.Pop, TwinWindows.OutGlyph, _icons);
+        Button(_rMore, ViewButton.More, "", _icons);
+        Button(_rEnlarge, ViewButton.Enlarge, EnlargeGlyph, _icons);
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rMore.Contains(at) ? ViewButton.More : _rEdit.Contains(at) ? ViewButton.Edit : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+
+    // What the menu button over a text offers.
+    private List<(string Text, string Glyph, Action Do)> MoreItems()
+    {
+        var items = new List<(string, string, Action)>();
+        if (_editor is not { } e || _of is not { } src) return items;
+        items.Add((e.Finds ? "Close find\tEsc" : "Find\tCtrl+F", "\uE721", e.ToggleFind));
+        if (e.CanSavePdf) items.Add(("Save as PDF…", "\uEA90", () => _ = e.SavePdf()));
+        if (CanPop) items.Add(("Open in Twinpad", TwinWindows.OutGlyph, src.PopOut));
+        return items;
+    }
+
+    private void ShowMore()
+    {
+        using var menu = new NativeMenu();
+        foreach (var (text, glyph, act) in MoreItems()) menu.Add(text, act, icon: NativeMenu.Glyph(glyph, DeviceDpi));
+        menu.Show(FindForm()?.Handle ?? Handle, PointToScreen(new Point(_rMore.Left, _rMore.Bottom + Px(2))));
+    }
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -358,15 +374,14 @@ internal sealed partial class PaneView
         if (b != ViewButton.None) _tip.Hide(this);
         switch (b)
         {
-            case ViewButton.Close: _of!.CloseByUser(); return true;
-            case ViewButton.Pop: _of!.PopOut(); return true;
+            case ViewButton.Close: _of!.CloseFull(); return true;
+            case ViewButton.New: _of!.NewText(); return true;
+            case ViewButton.Enlarge: PressEnlarge(); HoverView(PointToClient(MousePosition)); return true;
+            case ViewButton.More: Opens(b, ShowMore); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
-            case ViewButton.Find: _editor?.ToggleFind(); return true;
-            case ViewButton.Pdf: _ = _editor?.SavePdf(); return true;
             case ViewButton.Tags: Opens(b, () => _editor?.ShowTagMenu(PointToScreen(new Point(_rTags.Left, _rTags.Bottom + Px(2))))); return true;
             case ViewButton.Created: PickCreated(); return true;
             case ViewButton.Discard: State.Press(at); return true;
-            case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Open: _of!.Open(_of.Current); return true;
             case ViewButton.Zoom: ClickZoom(at); break;
             case ViewButton.Level: ClickLevel(at); break;
@@ -383,15 +398,14 @@ internal sealed partial class PaneView
         SayTip(on switch
         {
             ViewButton.Close => _editor?.Typing == true ? "Close preview" : "Close preview (Esc)",      // (there Esc ends the editing first)
-            ViewButton.Pop => $"Open in Twinpad, a window of its own ({Commands.Key(Cmd.PopOut)})",
+            ViewButton.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before" : "Enlarge preview (Ctrl+F3)",
+            ViewButton.More => "More",
             ViewButton.Edit => _editor?.Edits == true ? "Stop editing (F2, Esc)" : "Edit (F2, enlarged Ctrl+F2)",
-            ViewButton.Find => _editor?.Finds == true ? "Close find (Esc)" : "Find (Ctrl+F)",
-            ViewButton.Pdf => "Save as PDF…",
             ViewButton.Tags => _editor?.TagTip ?? "",
             ViewButton.Created => CreatedTip,
             ViewButton.Discard => StateLine.Tip,
             ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
-            ViewButton.Open => _of is { _f3.Active: true } && _of.KindOf(_of.Current) != FullKind.New ? "Open (Enter)" : "Open",
+            ViewButton.Open => _of is { _f3.Active: true } && _of.Current != null ? "Open (Enter)" : "Open",
             ViewButton.Zoom => ZoomButtons.Tip(at, ViewActive),      // (in the list the keys have other meanings)
             ViewButton.Level => Levels.Tip(at),
             _ => "",

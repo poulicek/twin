@@ -195,6 +195,18 @@ internal sealed partial class TextEditor : Control
         Say("Not created yet");
     }
 
+    // The new text has a title or a day: it gets its file now, also while nothing is written in it.
+    public async Task MakeFile()
+    {
+        if (_draft is not { Path: null } draft || _doc is not { } doc) return;
+        string problem = "";
+        try { await Saves.Run(_path, doc, () => draft.Create([])); }
+        catch (Exception ex) { problem = ex.Message; }
+        if (IsDisposed) return;
+        if (doc == _doc) { Adopt(); Say(problem.Length > 0 ? "Not saved: " + problem : doc.Unsaved ? "Not saved yet" : "Saved"); }
+        else if (problem.Length > 0) Lost?.Invoke(draft.Name + " not created: " + problem);      // (it was left meanwhile)
+    }
+
     // A draft that has its file by now is that file from here on.
     public void Adopt() { if (_draft?.Path is { } made) { _path = made; _draft = null; } }
 

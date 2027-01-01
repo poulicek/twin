@@ -1,6 +1,6 @@
 namespace Twin;
 
-// What the F3 view shows of an item: Empty = nothing (a folder, a file of another kind: a button opens it); New = the row of Notes that offers one, where a new text file is offered.
+// What the F3 view shows of an item: Empty = nothing (a folder, a file of another kind: a button opens it); New = the row of the plain list that offers one, where a new text file is offered.
 internal enum FullKind { Empty, Picture, Text, New }
 
 // The large view (F3: a thumbnail, or the text of a text or Markdown file): what it shows of an item and where it opens. Pure; PaneView.Full carries it out. Tests: tests/FullViewTests.cs.

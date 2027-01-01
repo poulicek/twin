@@ -13,15 +13,25 @@ internal sealed class PaneList
 
     public string SortKey = "name"; public bool SortDesc;
     public Comparison<Entry>? Best;                                                   // the order of search results sorted "by name": best hits first
-    private bool _sections;                                                           // Notes: folders and texts in sections (ListSections)
-    public bool Sections { get => _sections; set { if (value == _sections) return; _sections = value; Sort(); } }
-    public bool Adds;                                                                 // a text can be made in this place: Notes offers one below the texts (not below search results)
+    private PlainFilter? _filter;                                                     // the plain list beside a view: what it shows, also while the tiles are on; null = another list
+    public PlainFilter? Filter { get => _filter; set { if (value == _filter) return; _filter = value; Sort(); } }
+    public bool Adds;                                                                 // a text can be made in this place: one is offered below the texts (not below search results)
     private bool _pictures;                                                           // tiles: only pictures and videos (and duplicates of every kind)
     public bool Pictures { get => _pictures; set { if (value == _pictures) return; _pictures = value; Sort(); } }
-    private readonly List<Entry> _aside = new();                                      // what Notes or the tiles do not show
+    private readonly List<Entry> _aside = new();                                      // what the tiles or the filter of the plain list do not show
     private readonly Entry _add = new() { IsAdd = true, IsNew = true, Name = "<new>", Stem = TextTitle.Of(TextTitle.New) };      // (no file can have this name)
-    public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);       // everything that is in the place, shown or not
-    public RowMap Rows => new(Items, _sections ? DateTime.Today : null);
+    public IEnumerable<Entry> All => Items.Where(x => !x.IsAdd).Concat(_aside);             // everything that is in the place, shown or not
+    private (RowMap Map, List<Entry> Of, int Count, DateTime Day)? _rows;             // (asked many times while the list is drawn)
+    public RowMap Rows
+    {
+        get
+        {
+            var day = DateTime.Today;
+            if (_rows is not { } r || r.Of != Items || r.Count != Items.Count || r.Day != day) _rows = r = (new(Items, PlainList.ByCreation(_filter) ? day : null), Items, Items.Count, day);
+            return r.Map;
+        }
+    }
+    public bool Offers => Items.Count > 0 && Items[^1].IsAdd;
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
     public static string Key(Entry e) => string.IsNullOrEmpty(e.Folder) ? e.Name : e.Folder + "\\" + e.Name;
@@ -35,6 +45,15 @@ internal sealed class PaneList
 
     public bool Focus(string? key) { if (key == null || Find(key) is not (var i and >= 0)) return false; _cursor = i; return true; }
     public bool Focus(Predicate<Entry> which) { int i = Items.FindIndex(which); if (i < 0) return false; _cursor = i; return true; }
+
+    // The cursor goes to an item that the filter may hide: it then gives way to one that shows it.
+    public bool Reveal(string? key)
+    {
+        if (Focus(key)) return true;
+        if (key == null || _filter == null || _aside.Find(x => string.Equals(Key(x), key, StringComparison.OrdinalIgnoreCase)) is not { } e) return false;
+        Filter = PlainList.For(e);
+        return Focus(key);
+    }
 
     public event Action? Changed;                                                     // other items than before, in another order, or one has another name
 
@@ -63,30 +82,30 @@ internal sealed class PaneList
         if (Items.Count != had) Changed?.Invoke();
     }
 
-    // More hits of a search have come. In Notes and in tiles they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
+    // More hits of a search have come. Where not everything is shown they are sorted in at once (which puts aside what it does not show), and a cursor nobody has moved stays at the top.
     public void Arrive(Action<List<Entry>> take)
     {
         int had = Items.Count; bool top = _cursor == 0;
         Keep(take);
-        if (!_sections && !_pictures || Items.Count == had) return;
+        if (_filter == null && !_pictures || Items.Count == had) return;
         Sort();
         if (top) _cursor = 0;
     }
 
-    // Where the cursor of a finished search goes: to the best hit; in Notes, which are ordered otherwise, to the best text.
+    // Where the cursor of a finished search goes: to the best hit, whatever the order of the plain list.
     public void FocusBest()
     {
         _cursor = 0;
-        if (_sections && Best is { } best && Items.Where(x => ListSections.TextRow(x, true)).Order(Comparer<Entry>.Create(best)).FirstOrDefault() is { } e) _cursor = Items.IndexOf(e);
+        if (PlainList.ByCreation(_filter) && Best is { } best && Items.Where(x => x.IsItem && !x.IsDir).Order(Comparer<Entry>.Create(best)).FirstOrDefault() is { } e) _cursor = Items.IndexOf(e);
     }
 
-    // Items go, also ones that are not shown (Notes, tiles).
+    // Items go, also ones that are not shown.
     public void Remove(Entry e) => Drop(l => l.Remove(e));
     public void Drop(Action<List<Entry>> remove) { remove(_aside); Keep(remove); }
 
     private void InPlace(Action<List<Entry>> change)
     {
-        var at = Current; change(Items);
+        var at = Current; change(Items); _rows = null;
         int i = at == null ? -1 : Items.IndexOf(at);
         Cursor = i >= 0 ? i : _cursor;
     }
@@ -118,6 +137,13 @@ internal sealed class PaneList
     }
 
     public void Remark() { foreach (var e in Items) if (Selectable(e) && _unmarked.Contains(Key(e))) e.Sel = true; }
+
+    // The files are marked as they are in another list of the same place.
+    public void TakeMarks(PaneList from)
+    {
+        var marked = from.Marked.Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in Items) if (Selectable(e) && !e.IsDir) e.Sel = marked.Contains(Key(e));
+    }
 
     public void MarkAll(bool on) { foreach (var e in Items) if (Selectable(e)) e.Sel = on; }
     public void Invert() { foreach (var e in Items) if (Selectable(e)) e.Sel = !e.Sel; }
@@ -225,31 +251,18 @@ internal sealed class PaneList
     {
         Comparison<Entry> order = Best != null && SortKey == "name" ? Best : Compare;
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
-        Predicate<Entry>? hidden = _pictures ? e => e.Group == 0 && !Media.Is(e) : _sections ? ListSections.PutAside : null;
+        Predicate<Entry>? hidden = _filter is { } f ? e => !PlainList.Shows(e, f) : _pictures ? e => e.Group == 0 && !Media.Is(e) : null;      // (the plain list comes before tiles: they are back after it)
+        bool byDay = PlainList.ByCreation(_filter);
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));
             l.RemoveAll(hidden);
             foreach (var e in _aside) e.Sel = false;      // (a marked item that is not shown would be worked on unseen)
         }
-        if (_sections && !_pictures && Adds && Best == null) l.Add(_add);
-        l.Sort(!_sections ? order : (a, b) =>
-        {
-            if (a.IsUp != b.IsUp) return a.IsUp ? -1 : 1;
-            int s = ListSections.Of(a), t = ListSections.Of(b);
-            if (s != t) return s - t;
-            if (a.IsAdd != b.IsAdd) return a.IsAdd ? 1 : -1;
-            return ListSections.TextRow(a, _sections) ? Older(a, b) : order(a, b);
-        });
-        if (!_sections) Duplicates.Arrange(l, own: Best != null && SortKey == "name");
+        if (_filter == PlainFilter.Text && Adds && Best == null) l.Add(_add);
+        l.Sort(!byDay ? order : (a, b) => a.IsUp != b.IsUp ? a.IsUp ? -1 : 1 : PlainList.Order(a, b) is var r and not 0 ? r : a.IsDir ? order(a, b) : ByName(a, b));
+        if (!byDay) Duplicates.Arrange(l, own: Best != null && SortKey == "name");
     });
-
-    // The texts of Notes: as they were made, the newest at the bottom.
-    private static int Older(Entry a, Entry b)
-    {
-        int r = ListSections.Made(a).CompareTo(ListSections.Made(b));
-        return r != 0 ? r : ByName(a, b);
-    }
 
     private int Compare(Entry a, Entry b)
     {

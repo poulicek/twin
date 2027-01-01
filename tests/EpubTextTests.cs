@@ -32,7 +32,7 @@ public class EpubTextTests
     {
         var e = new Entry { Attr = FileAttributes.Normal }; e.Rename("a.EPUB");
         Assert.IsTrue(TextFile.Offers(e, @"C:\p\a.EPUB"));
-        Assert.IsFalse(TextFile.IsMarkdown(e.Name));      // (not a text of Notes, never edited)
+        Assert.IsFalse(TextFile.IsMarkdown(e.Name));      // (not among the texts, never edited)
     }
 
     [TestMethod] public void Chapters_in_reading_order_as_markdown()

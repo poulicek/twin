@@ -15,9 +15,9 @@ internal sealed class Entry
     public FileAttributes Attr;
     public bool Sel;
     public bool IsShortcut;      // a folder that only points to another one (Google Drive): a search does not go into it
+    public bool IsAdd;      // the plain list: the last item, which offers a new text by a button below the rows (IsNew too: there is no such file)
     public bool IsNew;      // placeholder row while a new folder is being named
     public bool InSync;     // OneDrive has it in sync (SyncStates; false = not known)
-    public bool IsAdd;      // Notes: the row at the bottom that offers a new text (IsNew too: there is no such file)
     public DateTime Created;      // (default = not known: Time stands for it)
     public bool IsItem => !IsUp && !IsAdd;      // something that is there: not the way up, not the offer of a new text
     public int Width, Height;      // pixels of a picture or video as it is shown (0 = not known yet, -1 = it has none); see MediaSize
@@ -60,12 +60,12 @@ internal sealed partial class PaneView : Control
     private readonly System.Windows.Forms.Timer _fwdTimer = new() { Interval = 15 };
     private void SyncFwd()
     {
-        if (!IsHandleCreated) { _fwdT = _nav.Forward.Count > 0 ? 1 : 0; _viewT = HasViewButton ? 1 : 0; return; }
+        if (!IsHandleCreated) { _fwdT = Past.Forward.Count > 0 ? 1 : 0; _viewT = HasViewButton ? 1 : 0; return; }
         if (!_fwdTimer.Enabled) _fwdTimer.Start();
     }
     private void FwdTick()
     {
-        double target = _nav.Forward.Count > 0 ? 1 : 0, view = HasViewButton ? 1 : 0;
+        double target = Past.Forward.Count > 0 ? 1 : 0, view = HasViewButton ? 1 : 0;
         _fwdT = target > _fwdT ? Math.Min(target, _fwdT + 0.16) : Math.Max(target, _fwdT - 0.16);
         _viewT = view > _viewT ? Math.Min(view, _viewT + 0.16) : Math.Max(view, _viewT - 0.16);
         if (_fwdT == target && _viewT == view) _fwdTimer.Stop();
@@ -107,7 +107,7 @@ internal sealed partial class PaneView : Control
     public bool ShowHidden { get; set; } = true;
     public string Path => _path;
     public IReadOnlyList<Entry> Items => _items;
-    public IEnumerable<Entry> AllItems => _list.All;      // also what Notes does not show
+    public IEnumerable<Entry> AllItems => _list.All;      // also what the tiles or the filter of the plain list do not show
     public Entry? Current => _list.Current;
     public bool Editing => _edit.Visible || _sbox.Focused || _editor?.Typing == true || TitleFocused;      // a text box has the keys
     public bool QuickActive => _qs.Length > 0;
@@ -153,7 +153,7 @@ internal sealed partial class PaneView : Control
     {
         _watch = new(() => { if (IsHandleCreated) BeginInvoke(() => { if (!_watchTimer.Enabled) _watchTimer.Start(); }); });
         _view = new(() => _list.Rows.Count, () => VisRows, () => _list.Rows.RowOf(_cursor), () => _list.Rows.Above(_cursor));
-        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter)); }, path => Task.Run(() => PaneLocation.Nearest(path)));
+        _nav = new(path => { bool hidden = ShowHidden; var filter = _filter; return Shaped(path, FavoritesFolder.Is(path) ? ListFavorites(filter) : Task.Run(() => PaneLocation.Of(path).List(hidden, filter))); }, path => Task.Run(() => PaneLocation.Nearest(path)));
         _nav.Arrived += a => { if (!IsDisposed) OnArrived(a); };
         _nav.Failed += m => ShowMessage(m, keep: true);
         _nav.Refused += Unlock;
@@ -240,7 +240,7 @@ internal sealed partial class PaneView : Control
     private int _wAttr => _widths.Attr;
     private int _wPath => _layout.W(Col.Path);
 
-    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, _list.Sections, _inCloud || InClouds, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
+    private ColumnLayout Fit() => ColumnSet.Fit(InFavorites ? Col.Path : ColumnSet.Wanted(Columns, InResults, Plain, _inCloud || InClouds, _git != null), ColumnRoom, _widths, Width - Px(20) - Gutter, v => Px(v));
 
     private void Relayout()
     {
@@ -248,18 +248,16 @@ internal sealed partial class PaneView : Control
         PlaceAddress();
     }
 
-    private bool HasHeader => Tiles || !_list.Sections;      // (Notes has an order of its own and shows the names only)
-    private int RowsTop => _barH + (HasHeader ? _hdrH : 0);
-    private int RowsHeight => Math.Max(0, Height - RowsTop - _statH);
+    private int RowsTop => _barH + _hdrH;
+    private int RowsHeight => Math.Max(0, Height - RowsTop - _statH - AddH);
+    private int AddH => _list.Offers ? Px(38) : 0;      // the button of a new text, below the rows (PaneView.Filter)
     private int VisRows => Math.Max(1, RowsHeight / _rowH);
-    private int RowY(int item) => RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are sections)
+    private int RowY(int item) => _list.Offers && item == _items.Count - 1 ? AddRect.Y : RowsTop + (_list.Rows.RowOf(item) - _top) * _rowH;      // (rows are not items where there are months)
     private string Pinned => Tiles || VisRows < 2 ? "" : _list.Rows.PinnedAt(_top);      // the month shown in place of the first row
-    private void SizeRows() => _rowH = Px(_list.Sections ? 32 : 26);      // (the list of Notes has more room)
-    // Notes opened or closed: the list goes into its sections or out of them.
-    private void SyncSections() { if (_list.Sections == _f3.Notes) return; _list.Sections = _f3.Notes; SizeRows(); Relayout(); EnsureVisible(); Invalidate(); }
+    private void SizeRows() => _rowH = Px(Plain ? 32 : 26);      // (a plain list has more room)
     // What is left for columns beside a name of the least width.
     private int ColumnRoom => Width - Px(20) - Gutter - Px(26) - Px(260);
-    // For Notes: the whole list would show the names only. Measured by its first column, Ext, also while Notes hides that one.
+    // There is room for the names only. Measured by the first column, Ext, also while a plain list hides that one.
     private bool OneColumn => ColumnRoom < _wExt;
 
     // ---- focus / activation -------------------------------------------------------------------------------------
@@ -283,6 +281,9 @@ internal sealed partial class PaneView : Control
     // ---- navigation / loading -----------------------------------------------------------------------------------
     public void Navigate(string path, string? focus = null, bool push = true, PanelView? view = null)
     {
+        if (Leader is { } leads && !_follows) { leads.Navigate(path, focus, push, view); return; }
+        _wantPreview = false;
+        if (InPair) view = null;      // (the preview goes on, whatever view a favorite has)
         ForgetKept(); CancelEdit(false);
         _wantView = view is { } v ? (path, v) : null;      // (null: the views stay as they are)
         if (!InResults) EndSearch(false);      // results stay until the place has opened
@@ -292,6 +293,7 @@ internal sealed partial class PaneView : Control
     // The files a transfer brought to `root` and the folders below it, as the results of a search there: as tiles when they are pictures and videos only. The keys stay where they are.
     public void ShowBrought(string root, Brought what)
     {
+        EndPair();
         ForgetKept(); CancelEdit(false); _wantView = null;
         _nav.Go(root, null, Here(), new(root, new(root, what.Word) { Brought = what }));
     }
@@ -342,7 +344,7 @@ internal sealed partial class PaneView : Control
     public IEnumerable<string> History()
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _path };
-        foreach (var v in _nav.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
+        foreach (var v in Past.Back) if (v.Search == null && v.Path.Length > 0 && seen.Add(v.Path)) yield return v.Path;
     }
 
     // ---- new items on OneDrive: in the list from the moment they are named, while the request runs and until the server lists them too ----
@@ -368,10 +370,10 @@ internal sealed partial class PaneView : Control
             _list.Renew(Shape(a.Path, a.Items));
             _free = a.Free; _loc = PaneLocation.Of(a.Path);
             StartGit(a.Path);      // (a file changed, or Ctrl+R: git may say something else now)
-            bool there = a.Focus != null && _list.Focus(a.Focus);
+            bool there = _list.Reveal(a.Focus);
             if (there) EnsureVisible(); else _view.Keep();
             Relayout(); Invalidate();
-            if (_tiles && _items.Count == 0) LeaveTiles();      // the last picture is gone
+            if (_tiles && _items.Count == 0 && _lister == null) LeaveTiles();      // the last picture is gone
             if (!_watch.On) Watch();
             Navigated?.Invoke(this);
             if (there && a.Rename && IsHandleCreated) BeginInvoke(() => { if (Current is { } c && PaneList.Key(c) == a.Focus) BeginRename(false); });
@@ -380,6 +382,7 @@ internal sealed partial class PaneView : Control
         CancelEdit(false);      // a name being edited belongs to the folder that is left
         EndSearch(false);
         Show(a.Path, a.Items, a.Free, a.Focus);
+        if (a.Visit == null && _plain && _list.Reveal(a.Focus)) EnsureVisible();      // (sent to a file the filter hides)
         if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
             SetSearchOptions(q.Sub, q.Content, q.Names, q.Brought);
@@ -397,9 +400,10 @@ internal sealed partial class PaneView : Control
     private void Show(string path, List<Entry> items, long free, string? focus)
     {
         if (Current is { Folder: null } c && !PaneLocation.Same(path, _path)) _lastFocus[_path] = c.Name;
-        if (_viewer == this || _f3.Notes && PaneLocation.Of(path).Kind == LocationKind.Favorites) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays, but Favorites have no texts to show, so no Notes)
+        if (_viewer == this) CloseFull();      // (it covers this list: the new place has to be seen; a view over the other panel stays)
+        if (!PaneLocation.Same(path, _path)) _fromTile = false;
         if (_tiles) Thumbnails.Shared.OnScreen(this, []);
-        _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
+        if (_lister == null) _list.Pictures = false;      // (another place: the list again; the view button follows what the new list holds)
         _dirGen++; _counting.Cancel(); _counting = new(); _sizing = new();
         _dirCloudCache?.Left(_dirGen); _syncCache?.Left(_dirGen);
         _dirCloudCache?.Trim(_dirGen, 4000); _syncCache?.Trim(_dirGen, 4000);
@@ -408,15 +412,16 @@ internal sealed partial class PaneView : Control
         SlideFrom(before, _loc);
         _inCloud = path.Length > 0 && Places.IsCloud(path);
         StartGit(path);
-        _list.Adds = PaneLocation.Of(path).TakesNewText;
-        OrderList();
+        OrderList(); _list.Adds = _loc.TakesNewText;
         _list.Show(WithUp(path, items), focus ?? _lastFocus.GetValueOrDefault(path));
         _view.Center();
         Watch();
         Relayout(); SyncFwd();
         Invalidate();
         Navigated?.Invoke(this);
+        TakeAlong(path, focus);
         if (_wantView is { } want) { _wantView = null; if (PaneLocation.Same(want.Path, path)) Apply(want.View); }
+        if (_wantPreview) { _wantPreview = false; if (_viewer == null && !InPair) { OpenView(); Selected(); } }
     }
 
     private void Watch() => _watch.Show(_loc.CanWatch && !_away ? _path : null);
@@ -443,13 +448,14 @@ internal sealed partial class PaneView : Control
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!InResults) seen.Add(new Navigation.Visit(_path).Label);
         int i = 0;
-        foreach (var v in (back ? _nav.Back : _nav.Forward)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
+        foreach (var v in (back ? Past.Back : Past.Forward)) { if (seen.Add(v.Label)) res.Add((v.Label, i)); i++; }
         return res;
     }
 
     // Jump to the n-th entry (0 = nearest) of the back or forward list, once that place has opened.
     public void GoHistory(bool back, int n)
     {
+        if (Leader is { } leads) { leads.GoHistory(back, n); return; }
         ForgetKept(); CancelEdit(false);
         _nav.Jump(back, n, Here());
     }
@@ -470,6 +476,7 @@ internal sealed partial class PaneView : Control
 
     private void SelectByName(string name)
     {
+        _list.Reveal(name);      // (the filter of a plain list may hide it)
         int i = _list.Find(name);
         if (i < 0) { ShowMessage("Not in the list (hidden or changed): " + name); return; }
         _cursor = i; _qs = "";
@@ -480,9 +487,11 @@ internal sealed partial class PaneView : Control
     // ---- sorting ------------------------------------------------------------------------------------------------
     public void SetSort(string key, bool toggle)
     {
+        if (Leader is { } leads) { leads.SetSort(key, toggle); return; }
         if (toggle && SortKey == key) SortDesc = !SortDesc;
         else { SortKey = key; SortDesc = false; }
         _list.Sort();
+        if ((_lister ?? _gallery) is { } f) { (f.SortKey, f.SortDesc) = (SortKey, SortDesc); f._list.Sort(); f.EnsureVisible(); f.Invalidate(); }
         EnsureVisible(); Invalidate(); Navigated?.Invoke(this);
     }
 

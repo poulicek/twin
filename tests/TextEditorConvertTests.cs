@@ -3,7 +3,7 @@ using static Twin.Tests.UiThread;
 
 namespace Twin.Tests;
 
-// A new text, before and after its file is made.
+// A text file that is made Markdown.
 public partial class TextEditorTests
 {
     [TestMethod] public void A_new_text_is_Markdown_and_is_converted_under_its_own_name() => OnItsThread((editor, path) =>

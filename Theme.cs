@@ -93,6 +93,15 @@ internal static class Gfx
         if (on || lit) FillRound(g, on ? Theme.Blend(p.Field, p.Accent, 0.25) : p.Hover, r, radius);
     }
 
+    // Three dots one above the other, the sign of a menu with more: the icon font has them only side by side.
+    public static void Dots(Graphics g, Rectangle r, float dot, Color color)
+    {
+        var was = g.SmoothingMode; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        using (var b = new SolidBrush(color))
+            for (int i = -1; i <= 1; i++) g.FillEllipse(b, r.X + (r.Width - dot) / 2, r.Y + (r.Height - dot) / 2 + i * dot * 2.5f, dot, dot);
+        g.SmoothingMode = was;
+    }
+
     public static void Glyph(Graphics g, string glyph, Font f, Rectangle r, Color c) =>
         TextRenderer.DrawText(g, glyph, f, r, c, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 

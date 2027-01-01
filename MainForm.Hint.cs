@@ -63,7 +63,7 @@ internal sealed partial class MainForm
         HintOverlay.Row Row(string key, string text, Cmd c) => new(key, text, () => Do(c), Commands.For(c, here).Can == Can.Never);      // dim = does not work in this place
         var go = new List<HintOverlay.Row>
         {
-            new(Commands.JumpKey(Jump.OtherFolder)[^1..], "Other panel’s folder", () => { if (!_maxPane && Other.Path != _active.Path) _active.Navigate(Other.Path); }),
+            new(Commands.JumpKey(Jump.OtherFolder)[^1..], "Other panel’s folder", () => { if (!_maxPane && Other.Saved.Path != _active.Path) _active.Navigate(Other.Saved.Path); }),
             new(Commands.JumpKey(Jump.Home)[^1..], "Home", () => _active.Navigate(_saved.Home)),
             new("\\", "Root of the drive", _active.GoRoot),
             new(L(Cmd.ChangeDir), "Path or search…", ChangeDir),

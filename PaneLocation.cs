@@ -14,7 +14,6 @@ internal sealed class PaneLocation
 
     public string Path { get; }
     public LocationKind Kind { get; }
-    public bool TakesNewText => !ReadOnly && Kind is LocationKind.Folder or LocationKind.Online;      // Notes offers one here
     public ArchiveAddress? Archive { get; }      // the archive file and the folder inside it ('/' separators)
 
     private PaneLocation(string path, LocationKind kind, ArchiveAddress? archive) { Path = path; Kind = kind; Archive = archive; }
@@ -30,6 +29,7 @@ internal sealed class PaneLocation
     // The favorites are a list of pointers, not a folder that could be searched.
     public bool CanSearch => Kind != LocationKind.Favorites;
     // Its rows are no files of this PC that the shell or Git could work on (the favorites point elsewhere).
+    public bool TakesNewText => !ReadOnly && Kind is LocationKind.Folder or LocationKind.Online;      // the plain list offers one here
     public bool NoShellItems => Kind is LocationKind.Online or LocationKind.Favorites;
 
     public bool IsDevice => OnlinePath.IsDevice(Path);      // a camera or phone (Devices)

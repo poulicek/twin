@@ -4,7 +4,7 @@ namespace Twin;
 // and about a text that would be lost (HasUnsaved). Tests: tests/PadFormTests.cs.
 internal sealed partial class TextEditor
 {
-    public const Keys PopKey = Keys.Control | Keys.Shift | Keys.F3;      // out of Twin into Twinpad, and back
+    public const Keys PopKey = Keys.Control | Keys.Shift | Keys.F3;      // out of Twinpad into Twin
 
     public bool Untitled { get; private set; }
     public event Action? SaveAsked;      // Ctrl+S over a text without a name

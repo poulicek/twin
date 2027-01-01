@@ -22,7 +22,7 @@ internal sealed partial class PaneView
 
     private void PlaceAddress()
     {
-        _row = AddressRow.Place(Width, v => Px(v), TooNarrow, _nav.Forward.Count > 0, _fwdT, HasViewButton, _viewT, _row);
+        _row = AddressRow.Place(Width, v => Px(v), TooNarrow, Past.Forward.Count > 0, _fwdT, HasViewButton, _viewT, _row);
         int by = (_barH - _btn) / 2, bx = Px(AddressRow.Edge);
         _rBack = Narrow ? Rectangle.Empty : new Rectangle(bx, by, _btn, _btn);
         _rFwd = new Rectangle(Narrow ? bx : bx + _btn + Px(2), by, _btn, _btn);

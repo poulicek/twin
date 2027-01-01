@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Twin;
 
-// What a window is handed: a text for Notes (or the pad), a favorite to go to (from the jump list), or word to open the import (from AutoPlay).
+// What a window is handed: a text to preview (or for the pad), a favorite to go to (from the jump list), or word to open the import (from AutoPlay).
 internal enum Handed { Text, Favorite, Import }
 
 // How the windows of Twin and Twinpad, each a program of its own, find each other: a window is marked with what it is, and is handed a path by WM_COPYDATA. A test build
@@ -11,7 +11,7 @@ internal enum Handed { Text, Favorite, Import }
 internal static class TwinWindows
 {
     public const string Main = "Twin.Main", Pad = "Twin.Pad";
-    public const string OutGlyph = "\uE8A7", InGlyph = "\uE73F";
+    public const string OutGlyph = "\uE8A7", InGlyph = "\uE90C";
     public const int Asked = 0x4A;      // WM_COPYDATA
     private const nint Ours = 0x5457494E;      // (+ Handed)
 
@@ -45,8 +45,8 @@ internal static class TwinWindows
     // Of several windows of a kind one does what only one may do: the topmost.
     public static bool IsTop(IntPtr window, string kind) => Marked(kind).FirstOrDefault() == window;
 
-    // The Twin window used last shows it in Notes; without one Twin starts.
-    public static void ShowInNotes(string path) { if (!Ask(Main, path)) Start([PadStart.NotesArg, path]); }
+    // The Twin window used last shows its preview; without one Twin starts.
+    public static void ShowInTwin(string path) { if (!Ask(Main, path)) Start([PadStart.ShowArg, path]); }
 
     // Hands the path to the windows of the kind, from the topmost down, until one takes it; that one comes to the front.
     internal static bool Ask(string kind, string path, Handed what = Handed.Text)

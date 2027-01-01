@@ -64,6 +64,7 @@ internal sealed partial class MainForm : ThemedForm
 
     private void TogglePanes()
     {
+        _active.EndPair();
         int delta = (_maxPane ? _active.Width : Other.Width) + Px(10);
         bool wasMax = WindowState == FormWindowState.Maximized;
         _inToggle = true;
@@ -97,13 +98,14 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (_inToggle || !IsHandleCreated || _bar == null || _active == null || WindowState == FormWindowState.Minimized) return;
         bool was = _maxPane;
+        if (!_maxPane && ClientSize.Width < Px(800)) _active.EndPair();
         if (_panels.Resized(ClientSize.Width, Px(800), Px(860)) is { } single) _s.Change(s => s.SinglePane = single);
         if (_maxPane != was) PerformLayout();
     }
 
-    public MainForm(string[] args, string? notes = null, string? favorite = null, bool import = false)
+    public MainForm(string[] args, string? text = null, string? favorite = null, bool import = false)
     {
-        (_notes, _favorite, _importFirst) = (notes, favorite, import);
+        (_text, _favorite, _importFirst) = (text, favorite, import);
         _first = new(this, Ground);
         _saved = new(_s);
         _panels = new(_s.SinglePane);
@@ -195,7 +197,6 @@ internal sealed partial class MainForm : ThemedForm
             p.ShowHidden = _s.ShowHidden;
             p.Columns = ColumnSet.Parse(_s.Columns);
             p.ColumnsRequested += ShowColumns;
-            p.ViewChoiceRequested += ShowViewChoice;
             p.Favorites = _saved.Favorites; p.FavoriteView = _saved.ViewOf; p.FavoriteRenamed = (path, name) => { _saved.Rename(path, name); FavoritesRenamed(); };
             p.IsFavorite = _saved.IsFavorite; p.IsHomePath = _saved.IsHome; p.ViewSwitched += x => _saved.SetView(x.Path, x.View); p.Intercept = HintKey;
         }
@@ -211,11 +212,11 @@ internal sealed partial class MainForm : ThemedForm
         };
         _split.DoubleClicked += () =>
         {
-            PaneView? Viewer() => _l.ShowsOther ? _l : _r.ShowsOther ? _r : null;
+            PaneView? Viewer() => _l.Wide ? _l : _r.Wide ? _r : null;
             _ratio.DoubleClick(Viewer() is { } v ? v == _l : null, () =>
             {
                 if (Viewer() == null) _active.OpenByDivider();
-                return Viewer() is { Enlargeable: true } now ? now == _l : null;
+                return Viewer() is { } now ? now == _l : null;
             }, () => Viewer()!.CloseShown());
             Enlarged();
         };
@@ -249,7 +250,7 @@ internal sealed partial class MainForm : ThemedForm
     }
 
 
-    private readonly string? _notes;      // the text to show in Notes at the start (popped in from Twinpad)
+    private readonly string? _text;      // the text whose preview is shown at the start (popped in from Twinpad)
     private Updater? _updater;
     protected override void OnShown(EventArgs e)
     {
@@ -257,7 +258,7 @@ internal sealed partial class MainForm : ThemedForm
         if (_s.Problem is { } problem) BeginInvoke(() => DarkDialog.Info(this, "Settings", problem));
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         Task.Run(Native.LoadForShare);
-        if (_notes != null) PopIn(_notes);
+        if (_text != null) PopIn(_text);
         if (_favorite != null) OpenFavorite(_active, _favorite);
         if (_importFirst) BeginInvoke(() => Import());
         Task.Run(AutoPlay.Offer);
@@ -488,8 +489,7 @@ internal sealed partial class MainForm : ThemedForm
         var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = WindowState == FormWindowState.Maximized;
         _s.Change(s =>
         {
-            s.Left = _l.Path; s.Right = _r.Path;
-            s.LeftSort = _l.SortKey; s.LeftDesc = _l.SortDesc; s.RightSort = _r.SortKey; s.RightDesc = _r.SortDesc;
+            (s.Left, s.LeftSort, s.LeftDesc) = _l.Saved; (s.Right, s.RightSort, s.RightDesc) = _r.Saved;
             s.ActivePane = _active == _r ? 1 : 0; s.Split = _ratio.Own; s.Maximized = max;
             s.X = b.X; s.Y = b.Y; s.W = b.Width; s.H = b.Height;
         });
@@ -514,14 +514,14 @@ internal sealed partial class MainForm : ThemedForm
     {
         static Situation Place(PaneView p, Situation? other = null) => new(p.Where, p.InResults, Array.Empty<Entry>(), null, other, Duplicates: p.InDuplicates);
         var to = pane == _l ? _r : _l;
-        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.InResults && !to.InBrought });      // (what a transfer brought is shown in its folder: more can go there)
+        var s = Place(pane, _maxPane ? null : Place(to) with { Results = to.InResults && !to.InBrought }) with { Simplified = _l.Simplified || _r.Simplified };      // (what a transfer brought is shown in its folder: more can go there)
         return none ? s : s with { Items = items ?? pane.Targets(), Cursor = items != null ? items.FirstOrDefault() : pane.Current is { IsItem: true } c ? c : null, Clipboard = clip && Clip.HasItems, Up = items == null && pane.Current is { IsUp: true } && pane.Targets().Count == 0 };
     }
 
     // With the F3 view open the list and the view change sides (the panels themselves move, with all they hold); else the two folders do.
     private void SwapPanels()
     {
-        if (!_l.ShowsOther && !_r.ShowsOther) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
+        if (!_l.Wide && !_r.Wide) { var (a, b) = (_l.Path, _r.Path); _l.Navigate(b); _r.Navigate(a); return; }
         (_l, _r) = (_r, _l);
         _ratio.Swapped(); _glide.Jump(_ratio.Now); PerformLayout();
         _l.Invalidate(); _r.Invalidate();
@@ -531,7 +531,7 @@ internal sealed partial class MainForm : ThemedForm
     private void Do(Cmd c)
     {
         var here = At(_active, clip: c == Cmd.Paste);
-        if (c is Cmd.Edit or Cmd.PopOut) here = here with { TextShown = _active.ShowsText };
+        if (c == Cmd.Edit) here = here with { TextShown = _active.ShowsText };
         if (c == Cmd.Paste) here = here with { PathCopied = _files.PathCopied() != null };
         if (Commands.For(c, here) is { Ok: false } no) { _active.ShowMessage(no.Why); return; }
         switch (c)
@@ -542,7 +542,6 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.Rename: _active.BeginRename(); break;
             case Cmd.View: _active.ToggleFull(); break;
             case Cmd.NewPad: OpenPad(null); break;
-            case Cmd.PopOut: _active.PopOut(); break;
             case Cmd.Share: ShareSelected(); break;
             case Cmd.Copy: _files.CopyMove(false); break;
             case Cmd.Move: _files.CopyMove(true); break;

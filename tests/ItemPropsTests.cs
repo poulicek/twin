@@ -38,7 +38,7 @@ public class ItemPropsTests
         Assert.AreEqual("1.5 KB (1,500 bytes)\n21 Dec 2026, 13:05\n3 files · 1 KB\nJPEG image\nLength: 0:01:23", ItemProps.Tip(line));
     }
 
-    [TestMethod] public void Beside_notes_only_the_type_is_said()
+    [TestMethod] public void In_a_plain_list_only_the_type_is_said()
     {
         Assert.AreEqual("Markdown file (.md)", ItemProps.Kind(new Entry { Name = "Plan v1.2.MD" }));
         Assert.AreEqual("Text file (.txt)", ItemProps.Kind(new Entry { Name = "<new>", IsAdd = true, IsNew = true }));

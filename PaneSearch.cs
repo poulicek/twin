@@ -40,10 +40,11 @@ internal sealed partial class PaneView
     }
 
     // Ctrl+F
-    public void UserSearch() => BeginSearch();
+    public void UserSearch() { if (_lister is { } list) { list.Focus(); list.BeginSearch(); } else BeginSearch(); }      // (the list beside the tiles has the box)
 
     public void BeginSearch(bool focus = true)
     {
+        if (_lister != null) EndPair();      // (the results of a transfer, or Back to those of a search)
         if (!_search)
         {
             _search = true;
@@ -176,6 +177,7 @@ internal sealed partial class PaneView
     // again = the same search once more: the hits shown now stay until the new ones are complete, the cursor and the marks are kept
     private void StartSearch(bool again = false)
     {
+        if (_query.Duplicates && _own != null) { ShowMessage("Not available while a view is enlarged"); return; }
         bool newly = _query.OwnTiles && _results?.Query.OwnTiles != true;      // (searched again, or for other names: the view the user has chosen since stays)
         LeaveResults(keepTiles: _query.OwnTiles);
         if (!again && Current is { Folder: null } c) _lastFocus[_path] = c.Name;
@@ -184,7 +186,7 @@ internal sealed partial class PaneView
         if (again) _again = new(); else { _list.Clear(); _view.Center(); }
         if (newly && !_tiles)
         {
-            if (_f3.Notes) CloseFull();
+            if (_plain) CloseFull();
             _ownTiles = true; _list.Pictures = true; _tileHover = -1; Relayout();
         }
         _sPump.Start();
@@ -309,7 +311,7 @@ internal sealed partial class PaneView
         return (q.Content && !q.Names ? "[contents] " : "") + (s.BadPattern ? "[invalid pattern] " : "") + (q.Sub ? "" : "[this folder] ")
             + (s.Running ? "Searching…  " : "") + (_list.All.Count() >= Search.MaxHits ? $"{Search.MaxHits:N0}+ found" : $"{n:N0} found")
             + (s.Skipped > 0 ? $" · {s.Skipped:N0} online-only file{(s.Skipped == 1 ? "" : "s")} skipped" : "")
-            + (_f3.Notes && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (the list of Notes shows names only)
+            + (Plain && Current?.Folder is { Length: > 0 } folder ? " · " + folder : "");      // (a plain list shows names only)
     }
 
     // debug: --search "query"

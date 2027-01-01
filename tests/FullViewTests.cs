@@ -51,7 +51,7 @@ public class FullViewTests
     }
 
     private static readonly Entry Up = new() { IsUp = true, IsDir = true, Name = ".." };
-    [TestMethod] public void A_new_text_file_is_offered_by_the_row_of_Notes_not_on_the_way_up()
+    [TestMethod] public void A_new_text_file_is_offered_by_the_row_of_the_plain_list_not_on_the_way_up()
     {
         var add = new Entry { IsAdd = true, IsNew = true, Name = "<new>" };
         Assert.AreEqual(FullKind.New, Kind(add, Folder));

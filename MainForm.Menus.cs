@@ -9,17 +9,7 @@ internal sealed partial class MainForm
 {
     // ---- places (system folders, hot paths, drives) --------------------------------------------------------------
     // A small Segoe Fluent glyph as a menu icon (only a few significant entries get one).
-    private Bitmap MenuGlyph(string glyph)
-    {
-        int s = (int)Math.Round(16 * DeviceDpi / 96.0);
-        var bm = new Bitmap(s, s, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
-        using var g = Graphics.FromImage(bm);
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        using var f = Ui.IconFont(s * 0.85f); using var b = new SolidBrush(Theme.P.Text);
-        using var sf = new StringFormat(StringFormat.GenericTypographic) { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(glyph, f, b, new RectangleF(0, 0, s, s), sf);
-        return bm;
-    }
+    private Bitmap MenuGlyph(string glyph) => NativeMenu.Glyph(glyph, DeviceDpi);
 
     private void ShowPlaces(PaneView pane, Point screen)
     {
@@ -82,16 +72,6 @@ internal sealed partial class MainForm
         m.Show(Handle, screen);
     }
 
-    // The view button where both fit.
-    private void ShowViewChoice(PaneView pane, Point screen)
-    {
-        pane.Focus();
-        using var m = new NativeMenu();
-        m.Add("Notes", pane.OpenNotes, icon: MenuGlyph("\uE70B"));
-        m.Add("Tiles", pane.ToggleTiles, icon: MenuGlyph("\uE80A"));
-        m.Show(Handle, screen);
-    }
-
     private void ShowHistory()
     {
         var list = _active.History().Take(25).ToList();
@@ -130,7 +110,7 @@ internal sealed partial class MainForm
         var at = At(pane, targets, clip: true);
         var account = QuickMenu.AsksSignOut(drive, pane.InOnline) ? OnlineServices.SignedAccount(pane.Path) : null;
         var git = QuickMenu.AsksGit(drive, pane.NoShellItems, pane.InZip) ? GitOffer.For(pane.GitInfo, pane.Path, pane.InResults, onUp, targets, pane.PathOf) : new List<GitEntry>();
-        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && !Commands.IsDevice(cur!) && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, drive && Commands.IsDevice(cur!)));
+        var rows = QuickMenu.For(new QuickContext(at, drive, pane.InCloud, account?.Label, git, drive && !Commands.IsDevice(cur!) && DriveEject.Can(cur!.Name), driveEntry != null && pane.OffersSearch, driveEntry == null ? pane.PreviewRow : null, drive && Commands.IsDevice(cur!)));
         foreach (var row in rows)
         {
             if (row.Act == QuickAct.Separator) { m.AddSeparator(); continue; }
@@ -155,7 +135,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);
-            case QuickAct.OpenInPad: return pane.PopOut;
+            case QuickAct.Preview: return () => pane.ToggleFull();
             case QuickAct.OpenInBrowser: return () => OpenInBrowser(pane.PathOf(first!));
             case QuickAct.OpenWith: { var f = Full(); return () => Native.OpenWith(Handle, f); }
             case QuickAct.OpenInExplorer: { var f = Full(); return () => OpenInExplorer(f); }

@@ -67,22 +67,26 @@ _Avoid_: preview (that is the card beside the cursor row), image
 A panel shown as a gallery of the pictures and videos of its folder or of the search results, switched by the grid button right of the address bar (it is there only while there is something to show). The folders and other files are left out while it is on (duplicates are shown whatever their kind), and any other place shows the list again.
 _Avoid_: gallery mode, thumbnail view (a thumbnail is the picture of one file)
 
+**Plain list**:
+The narrow list beside an enlarged view: each item with its icon and its name without the ending, no columns. It is the same one whatever is viewed. Its **filter** shows all files, or only the texts or the media (pictures and videos), these two by the month they were created.
+_Avoid_: simplified list, compact list, mode
+
+**Browsing**:
+Going through a plain list with the other panel showing what its cursor is on: the preview of a file, the tiles of the folder itself for ".." (under the filter Media), nothing for a folder. Not a mode: it is there while a view is open.
+_Avoid_: notes, media mode, gallery mode
+
 **View** (F3 view):
 The item under one panel's cursor shown large, over the other panel (with one panel over its own). **Active** = the view has the keys' attention, not the list.
 _Avoid_: preview pane, viewer window (the **preview card** is the small one beside the cursor row)
 
 **Twinpad** (the pad):
-The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown in Notes again.
+The text editor in a window of its own. A text is **popped out** of the view into it, and **popped in** to be shown by the view again.
 _Avoid_: editor window, notepad
 
 **Sticky note** (the note):
 Twinpad made small, with a yellow band along its upper edge, only read but for completing tasks. Being on top of other windows is not part of it, but switches it on and off.
-_Avoid_: pinned mode, compact view (**Notes** is the view beside a list)
+_Avoid_: pinned mode, compact view
 
 **Task**:
 A bulleted item of a text with a square (**open**) or a check mark (**done**) emoji in place of its bullet, shown with a check box. **Completing** it exchanges the one for the other.
 _Avoid_: to-do, checkbox item; `[ ]` / `[x]` stay as written and are none
-
-**Notes**:
-The view beside a list of folders and texts: begun by name, by enlarging the view of a text, or where that list has room for the names only. The list always has its simple look then, that of search results too.
-_Avoid_: notes mode, editor view

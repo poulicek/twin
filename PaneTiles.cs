@@ -14,40 +14,28 @@ internal sealed partial class PaneView
     private int _tileHover = -1;
     private Rectangle _rView;                          // the button that switches the view
     private Font _iconsBig = null!;
-    private bool _canTiles, _canNotes;      // is there something to show as tiles / notes here (ViewSession.Button)
+    private bool _canTiles;      // is there something to show as tiles here (ViewSession.Button)
     private bool _dimBusy;                             // the sizes of pictures are being read
     private Rectangle _tileArea;                       // where tiles are drawn: what TextRenderer draws ignores the clip, so text only goes where it fits whole
 
-    public bool Tiles => _tiles && !InZip;
+    public bool Tiles => _tiles && !InZip && !_plain;      // (the plain list beside a view is a list)
 
     // Can the panel show tiles here: a folder (also online) or search results with at least one picture or video in it. Once on, it can always be left.
     // Kept as a value (UpdateCanTiles, told by PaneList.Changed): the view button slides in and out with it.
     public bool CanTiles => _canTiles;
-    private ViewAction ViewDoes => ViewSession.Button(Tiles, _viewer != null, _canTiles, _canNotes, _f3.Notes, _canNotes ? KindOf(Current) : FullKind.Empty, Current is { IsDir: false } c && Media.Is(c));
+    private ViewAction ViewDoes => ViewSession.Button(Tiles, _canTiles, Plain);
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     private void UpdateCanTiles()
     {
-        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(e => e.Group != 0 || Media.Is(e));
-        bool notes = !InZip && _items.Any(Note);
-        if (now == _canTiles && notes == _canNotes) return;
-        _canTiles = now; _canNotes = notes; SyncFwd();
+        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _list.All.Any(e => e.Group != 0 || Media.Is(e));
+        if (now == _canTiles) return;
+        _canTiles = now; SyncFwd();
     }
-    private bool Note(Entry e) => FullView.IsText(e, _loc);
 
     // The view button: what it does is ViewSession's rule.
-    public event Action<PaneView, Point>? ViewChoiceRequested;      // both fit: the window's menu asks
-    private void PressView()
-    {
-        switch (ViewDoes)
-        {
-            case ViewAction.Tiles or ViewAction.LeaveTiles: ToggleTiles(); break;
-            case ViewAction.Notes: OpenNotes(); break;
-            case ViewAction.CloseNotes: CloseByUser(); break;
-            case ViewAction.Choose: Opens(Part.View, () => ViewChoiceRequested?.Invoke(this, PointToScreen(new Point(_rView.X, _rView.Bottom + Px(2))))); break;
-        }
-    }
+    private void PressView() { if (HasViewButton) ToggleTiles(); }
 
-    private string ViewGlyph => ViewDoes switch { ViewAction.Tiles => "\uE80A", ViewAction.Notes => "\uE70B", ViewAction.Choose => "\uE8A9", _ => "\uE8FD" };
+    private string ViewGlyph => ViewDoes == ViewAction.Tiles ? "\uE80A" : "\uE8FD";
 
     private TileGrid Grid { get { _grid.Set(Width, RowsHeight, Px(TileWish), Px(6), Px(12), _items.Count, i => Thumbnails.Ratio(_items[i]), Px(20), InDuplicates ? i => _items[i].Group : null); return _grid; } }
 
@@ -55,9 +43,6 @@ internal sealed partial class PaneView
     {
         ViewAction.Tiles => InDuplicates ? "Tiles (Ctrl + wheel changes their size)" : "Tiles: only the pictures and videos (Ctrl + wheel changes their size)",
         ViewAction.LeaveTiles => "Back to the list (Backspace)",
-        ViewAction.Notes => "Notes",
-        ViewAction.CloseNotes => "Close notes (Esc)",
-        ViewAction.Choose => "View: notes or tiles",
         _ => "",
     };
 
@@ -65,6 +50,7 @@ internal sealed partial class PaneView
     // otherwise the gallery would be drawn with squares and jump a moment later.
     public async void ToggleTiles()
     {
+        if (PairTiles is { _lister: { } beside } g) { var leads = beside._own == null ? beside : g; EndPair(); leads.ToggleTiles(); return; }
         if (_tiles) { LeaveTiles(); SayView(); return; }
         if (!CanTiles || _entering) return;
         if (SizesToRead() is { } need)
@@ -76,19 +62,17 @@ internal sealed partial class PaneView
             if (!PaneLocation.Same(at, _path) || results != InResults || IsDisposed) return;      // (the panel went elsewhere meanwhile; a refresh of the same folder is no reason to give up)
             SizesToRead();      // (what arrived meanwhile and is known already)
         }
-        if (_f3.Notes) CloseFull();
+        if (_plain) CloseFull();
         EnterTiles();
         SayView();
     }
 
-    public PanelView View => _f3.Notes ? PanelView.Notes : Tiles ? PanelView.Tiles : PanelView.List;
+    public PanelView View => Tiles ? PanelView.Tiles : PanelView.List;
 
     // A place that has its own view (a favorite) has arrived.
     private void Apply(PanelView view)
     {
-        if (view != PanelView.Notes && _f3.Notes) CloseFull();
-        if (view == PanelView.Tiles) ToggleTiles();
-        else if (view == PanelView.Notes && _canNotes) OpenNotes(byUser: false);
+        if (view == PanelView.Tiles && !_plain) ToggleTiles();      // (beside a preview ".." shows them)
     }
 
     // The view the user has switched to (not one that ends by itself), for whoever remembers it: a favorite does.
@@ -158,7 +142,7 @@ internal sealed partial class PaneView
             case Keys.Down: to = g.Down(_cursor); break;
             case Keys.PageUp: to = g.Page(_cursor, -1); break;
             case Keys.PageDown: to = g.Page(_cursor, 1); break;
-            case Keys.Back: if (shift) return false; ToggleTiles(); return true;      // (there is no folder above: back to the list)
+            case Keys.Back: if (shift) return false; if (_lister == null) ToggleTiles(); else if (_loc.Parent is { } up) Navigate(up, ".."); return true;      // (without the list beside there is no folder above: back to the list)
             default: return false;
         }
         if (shift) ShiftMove(to, false); else MoveTo(to);
@@ -212,8 +196,7 @@ internal sealed partial class PaneView
     // where the editor of a name goes: over the foot of the tile
     private Rectangle EditRect()
     {
-        int left = Current is { } c && NoteRow(c) ? Px(NoteIndent - 6) : Px(30);      // (a text of Notes has no icon)
-        if (!Tiles) return new Rectangle(left, RowY(_cursor), Math.Max(Px(120), _xNameEnd - left - Px(4)), _rowH);
+        if (!Tiles) return new Rectangle(Px(30), RowY(_cursor), Math.Max(Px(120), _xNameEnd - Px(34)), _rowH);
         var r = TileRect(_cursor);
         return new Rectangle(r.X + Px(4), r.Bottom - Px(36), r.Width - Px(8), Px(30));
     }
@@ -225,13 +208,18 @@ internal sealed partial class PaneView
     private void SizeSorts() => _sortSeg = Sorts.Max(t => TextRenderer.MeasureText(t.Text, _small, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width) + Px(13) + Px(18);
 
     // The one threshold of a narrow panel, whatever it shows: the sorting of the tiles does not fit it. The address bar is a button then.
-    private bool TooNarrow => Width < 2 * (Px(12) + Px(2)) + Sorts.Length * _sortSeg;
+    private bool TooNarrow => Width < 2 * (Px(12) + Px(2)) + Sorts.Length * _sortSeg + Px(WideRoom);
+
+    // The button at the right end of the sorting that enlarges the tiles with the list beside them, and back; empty = they cannot be.
+    private const int WideRoom = 30;
+    private Rectangle WideButton => Tiles && CanPair ?      // (beside the list it is in the header, as over any preview)
+        new(Width - Px(8) - Px(26), _barH + (_hdrH - Px(24)) / 2, Px(26), Px(24)) : Rectangle.Empty;
 
     // the segments (each stands for a column of the list: the same click and hover code serves both); none in a narrow panel
     private List<(string Text, Col Col, Rectangle R)> TileChips()
     {
         if (TooNarrow) return [];
-        int seg = _sortSeg, h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - Sorts.Length * seg;
+        int seg = _sortSeg, h = _hdrH - Px(12), y = _barH + (_hdrH - h) / 2, x = Width - Px(12) - Px(2) - (WideButton.IsEmpty ? 0 : Px(WideRoom)) - Sorts.Length * seg;
         return Sorts.Select((t, i) => (t.Text, t.Col, new Rectangle(x + i * seg, y, seg, h))).ToList();
     }
 
@@ -240,21 +228,33 @@ internal sealed partial class PaneView
         const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         int y = _barH;
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
+        if (WideButton is { IsEmpty: false } wide)
+        {
+            if (_hover.Part == Part.Enlarge) Gfx.FillRound(g, p.Hover, wide, Px(5));
+            Gfx.Glyph(g, EnlargeGlyph, _icons, wide, p.Text);
+        }
         var chips = TileChips();
         if (chips.Count == 0) return;
         var frame = Rectangle.FromLTRB(chips[0].R.Left - Px(2), chips[0].R.Top - Px(2), chips[^1].R.Right + Px(2), chips[0].R.Bottom + Px(2));
         int lw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
         if (frame.Left - Px(10) - lw >= Px(12)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(frame.Left - Px(10) - lw, y, lw, _hdrH), p.Dim, Gfx.Cell);
+        DrawSegments(g, p, chips.Select(c => (c.Text, c.R, SortKey == ColumnSet.SortKey(c.Col), _hover.IsHeader(c.Col))).ToList(), arrow: true);
+    }
+
+    // One control of several options (the order of the tiles, the filter of the plain list). arrow: the chosen one has the direction of the order behind its name.
+    private void DrawSegments(Graphics g, Palette p, List<(string Text, Rectangle R, bool On, bool Hot)> parts, bool arrow)
+    {
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        var frame = Rectangle.FromLTRB(parts[0].R.Left - Px(2), parts[0].R.Top - Px(2), parts[^1].R.Right + Px(2), parts[0].R.Bottom + Px(2));
         Gfx.FillRound(g, p.Field, frame, Px(5));
         Gfx.StrokeRound(g, p.Stroke, frame, Px(5));
-        foreach (var (t, col, r) in chips)
+        foreach (var (t, r, on, hot) in parts)
         {
-            bool on = SortKey == ColumnSet.SortKey(col);
-            Gfx.Toggle(g, r, Px(4), on, _hover.IsHeader(col));
-            int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on ? Px(3) + Px(10) : 0;
+            Gfx.Toggle(g, r, Px(4), on, hot);
+            int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on && arrow ? Px(3) + Px(10) : 0;
             int sx = r.X + (r.Width - tw - aw) / 2;      // the name and its arrow, together in the middle
             TextRenderer.DrawText(g, t, _small, new Rectangle(sx, r.Y, tw + Px(1), r.Height), on ? p.AccentText : p.HeaderText, Gfx.Cell);
-            if (on) Gfx.Glyph(g, SortDesc ? "\uE70D" : "\uE70E", _iconsSmall, new Rectangle(sx + tw + Px(3), r.Y, Px(10), r.Height), p.AccentText);
+            if (on && arrow) Gfx.Glyph(g, SortDesc ? "\uE70D" : "\uE70E", _iconsSmall, new Rectangle(sx + tw + Px(3), r.Y, Px(10), r.Height), p.AccentText);
         }
     }
 
@@ -329,8 +329,15 @@ internal sealed partial class PaneView
             g.DrawEllipse(pen, bd.X + .75f, bd.Y + .75f, bd.Width - 1.5f, bd.Height - 1.5f);
         }
 
+        var open = TileButton(r, hover ? _tileHover : cursor ? _cursor : -1);
+        if (!open.IsEmpty && _tileArea.Contains(open))
+        {
+            using (var b = new SolidBrush(Color.FromArgb(_hover.Part == Part.Preview && hover ? 210 : 110, 0, 0, 0))) g.FillEllipse(b, open);
+            Gfx.Glyph(g, PreviewGlyph, _icons, open, Color.White);
+        }
+
         // a video: a small play mark in the corner
-        if (pic != null && Media.IsVideo(it))
+        if (pic != null && Media.IsVideo(it) && !(copy && !open.IsEmpty))
         {
             var pm = new Rectangle(r.Right - Px(8) - Px(24), copy ? r.Y + Px(8) : r.Bottom - Px(8) - Px(24), Px(24), Px(24));
             using (var b = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.FillEllipse(b, pm);

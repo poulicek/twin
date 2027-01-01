@@ -51,10 +51,11 @@ internal sealed partial class PaneView
 
     private void DrawBar(Graphics g, Palette p)
     {
-        if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", _nav.Back.Count > 0 || _search, Part.Back);
+        if (_lister != null) { _crumbs.Clear(); DrawViewHead(g, p, PaneLocation.TitleOf(_path), false); return; }
+        if (!Covered && !Narrow) DrawNav(g, p, _rBack, "", Past.Back.Count > 0 || _search, Part.Back);
         if (_fwdT > 0.02 && _row.Forward && !Covered) DrawNav(g, p, _rFwd, "", true, Part.Forward, _fwdT * _fwdT);
 
-        if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles, to the notes, a choice of both, or back to the list; it slides in like the forward button
+        if (_viewT > 0.02 && !Covered)      // ViewSwitch: to tiles or back to the list; it slides in like the forward button
         {
             DrawNav(g, p, _rView, ViewGlyph, true, Part.View, _viewT * _viewT);
         }
@@ -182,7 +183,7 @@ internal sealed partial class PaneView
     {
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
-        if (!HasHeader) { Gfx.Line(g, p.Stroke, Px(8), y - 1, Width - Px(8), y - 1); return; }      // (in line with that under the view's header)
+        if (Plain) { DrawFilter(g, p); return; }
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         void H(string t, int x, int w, Col col)              // titles are always left-aligned
         {
@@ -231,39 +232,37 @@ internal sealed partial class PaneView
                 TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 continue;
             }
-            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between two sections
-            DrawRow(g, p, _items[i], i == _cursor, y, on);      // (on = the list has the keys)
-            if (i > 0 && !_list.Sections && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
+            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // (files without a date)
+            DrawRow(g, p, _items[i], i, y, on);      // (on = the list has the keys)
+            if (i > 0 && !PlainList.ByCreation(_list.Filter) && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
         }
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
         if (!tr.IsEmpty) Gfx.FillRound(g, _dragThumb || _hover.Part == Part.Scrollbar ? p.ThumbHot : p.Thumb, tr, tr.Width / 2);
         DrawPreview(g, p);
         g.Restore(st);
+        if (_list.Offers) DrawAdd(g, p, on);
     }
 
-    // A text of Notes (or the offer of a new one): its title alone, without icon and ending, a little indented under its month.
-    private const int NoteIndent = 20;
-    private bool NoteRow(Entry e) => ListSections.TextRow(e, _list.Sections);
-
-    private void DrawRow(Graphics g, Palette p, Entry it, bool cur, int y, bool on)
+    private void DrawCursor(Graphics g, Palette p, Rectangle r, bool on)
     {
-        bool note = NoteRow(it);
-        var rowR = note ? new Rectangle(Px(6), y + Px(2), Width - Px(12) - _gutter, _rowH - Px(4)) : new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
-        if (cur)
-        {
-            if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, rowR, Px(5));
-            // hairline (always one device pixel, whatever the DPI) in a soft tone: crisp, not heavy
-            Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : InBox ? Theme.Blend(p.CursorOn, p.Accent, 0.5) : Theme.Blend(p.CursorOff, p.Text, 0.07), rowR, Px(5), 1f);
-        }
+        if (!InBox) Gfx.FillRound(g, on ? p.CursorOn : p.CursorOff, r, Px(5));
+        // hairline (always one device pixel, whatever the DPI) in a soft tone: crisp, not heavy
+        Gfx.StrokeRound(g, on ? Theme.Blend(p.CursorOn, p.Accent, 0.28) : InBox ? Theme.Blend(p.CursorOn, p.Accent, 0.5) : Theme.Blend(p.CursorOff, p.Text, 0.07), r, Px(5), 1f);
+    }
+
+    private void DrawRow(Graphics g, Palette p, Entry it, int i, int y, bool on)
+    {
+        bool cur = i == _cursor;
+        var rowR = new Rectangle(Px(6), y + 1, Width - Px(12) - _gutter, _rowH - 2);
+        if (cur) DrawCursor(g, p, rowR, on);
         else if (it.Sel) Gfx.FillRound(g, Theme.Blend(p.Back, p.SelText, 0.10), rowR, Px(5));
 
         var fg = it.Sel ? p.SelText : it.Hidden ? p.Dim : p.Text;
         int ix = Px(12), iy = y + (_rowH - _icon) / 2;
         var ir = new Rectangle(ix, iy, _icon, _icon);
         if (it.IsUp) Gfx.Glyph(g, "", _icons, ir, p.Accent);
-        else if (it.IsAdd) Gfx.Glyph(g, "", _icons, ir, p.Accent);
-        else if (!note)
+        else
         {
             var bmp = ShellIcons.Get(it, it.IsNew ? "" : PathOf(it));
             if (bmp != null)
@@ -274,10 +273,17 @@ internal sealed partial class PaneView
             var cl = CloudOf(it);
             if (cl != Cloud.None && !ShowStatus) { int bd = Px(11); DrawBadge(g, p, new Rectangle(ir.Right - bd + Px(3), ir.Bottom - bd + Px(3), bd, bd), cl); }
         }
-        int tx = note && !it.IsAdd ? Px(NoteIndent) : ix + _icon + Px(8);
-        bool inSearch = InResults && it.Folder != null && !_list.Sections;      // results: whole name + dim folder, the Ext column makes room (Notes shows names only)
-        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (note || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
+        int tx = ix + _icon + Px(8);
+        bool inSearch = InResults && it.Folder != null && !Plain;      // results: whole name + dim folder, the Ext column makes room (a plain list shows names only)
+        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (Plain || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name (of a plain list the status line says the type)
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
+        if (RowButton(i) is { IsEmpty: false } open)
+        {
+            bool lit = _hover.Part == Part.Preview && i == _rowHover;
+            if (lit) { Gfx.FillRound(g, p.Field, open, Px(5)); Gfx.StrokeRound(g, p.Stroke, open, Px(5)); }
+            Gfx.Glyph(g, PreviewGlyph, _icons, open, lit ? p.AccentText : i == _rowHover ? p.Text : p.Dim);
+            nameEnd = Math.Min(nameEnd, open.Left - Px(4));
+        }
         // quick search (type a name): the typed part is marked on the cursor row and a caret follows it, like Salamander
         int caretX = -1;
         if (cur && _qs.Length > 0 && it.Name.StartsWith(_qs, Search.Same))
@@ -288,8 +294,7 @@ internal sealed partial class PaneView
             Gfx.FillRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.55), new Rectangle(tx - Px(1), y + Px(4), pw + Px(2), _rowH - Px(8)), Px(3));
             caretX = tx + pw;
         }
-        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, (it.IsAdd ? Width - Px(12) - _gutter : nameEnd) - tx), _rowH), it.IsAdd ? p.Dim : fg);      // (digits of one width: names line up)
-        if (it.IsAdd) return;
+        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg);      // (digits of one width: names line up)
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
         if (it.Target is { } to)
         {
@@ -396,7 +401,7 @@ internal sealed partial class PaneView
             right = CloudText(CloudOf(c)) + (right.Length > 0 ? "  ·  " + right : "");
         if (_git != null && _msg.Length == 0 && !InResults && _git.Branch.Length > 0)
             right = "git " + _git.Summary + (_git.Changes > 0 ? $" · {_git.Changes} changed" : "") + (right.Length > 0 ? "  ·  " + right : "");
-        if (_f3.Notes) right = "";      // (the type of the file is all it says there)
+        if (Plain) right = "";      // (the type of the file is all it says there)
         int rw = right.Length > 0 ? Math.Min(Width / 2, TextRenderer.MeasureText(g, right, _small, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4)) : 0;
         if (rw > 0) TextRenderer.DrawText(g, right, _small, new Rectangle(Width - Px(12) - rw, y, rw, _statH), p.Dim, Gfx.Cell | TextFormatFlags.Right);
         var room = new Rectangle(Px(12), y, Math.Max(0, Width - Px(28) - rw), _statH);
