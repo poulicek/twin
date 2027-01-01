@@ -17,6 +17,7 @@ internal static class Media
 
     public static bool Is(Entry e) => Plain(e) && (Pictures.Contains(e.Ext) || Videos.Contains(e.Ext));
     public static bool IsVideo(Entry e) => Plain(e) && Videos.Contains(e.Ext);
+    public static bool Is(string file) => Path.GetExtension(file) is { Length: > 1 } e && (Pictures.Contains(e[1..]) || Videos.Contains(e[1..]));
     private static bool Plain(Entry e) => !e.IsDir && !e.IsUp && !e.IsDrive && !e.IsNew;
 
     // How the number of items is told: "3 pictures", "1 video", "12 items" (both kinds).

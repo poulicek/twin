@@ -23,6 +23,10 @@ _Avoid_: find, query, filter (a filter only hides items of the open folder)
 **Filter**:
 Which files of a folder and its subfolders a transfer is about, written like the text of a search. (The filter of a panel, Ctrl+F12, only hides items.)
 
+**Import**:
+A copy of the photos and videos of a card to a folder that is remembered, offered when the card is inserted.
+_Avoid_: sync
+
 **Skip existing**:
 A transfer that asks nothing: a file that is there already with the same content is skipped, one that only shares the name arrives under a number.
 _Avoid_: sync, merge

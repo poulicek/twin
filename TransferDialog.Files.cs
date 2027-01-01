@@ -23,7 +23,7 @@ internal sealed partial class TransferDialog
     {
         _from.Text = $"{Text} files from {_files!.SourceShown} and its subfolders:";
         _filter.Input.TextChanged += (_, _) => FilterChanged();
-        _filter.Input.GotFocus += (_, _) => Draw();
+        _filter.Input.GotFocus += (_, _) => Draw(); _filter.Input.LostFocus += (_, _) => Draw();
         _box.Input.GotFocus += (_, _) => Draw();
         _soon.Tick += (_, _) => { _soon.Stop(); Look(); };
         Recount();
@@ -33,7 +33,7 @@ internal sealed partial class TransferDialog
 
     private void FilterChanged()
     {
-        _found = null; _rowSel = -1; _s.SetItems(Array.Empty<Entry>()); _s.Start(TransferFilter.NameFor(_filter.Text));
+        _found = null; _rowSel = -1; _s.SetItems(Array.Empty<Entry>()); _s.Start(_to?.Name ?? TransferFilter.NameFor(_filter.Text));
         Recount(); Show();
     }
 
@@ -58,6 +58,12 @@ internal sealed partial class TransferDialog
         var stop = _looking = new CancellationTokenSource(); var t = stop.Token;
         try
         {
+            if (_to != null && !_toKnown)
+            {
+                await LookAt(t);
+                if (t.IsCancellationRequested || IsDisposed) return;
+                if (_toWhy == null && _found != null && _go) { _go = false; Finish(); return; }
+            }
             if (_found == null)
             {
                 var q = new SearchQuery(_files!.Source, TransferFilter.Query(_filter.Text)); bool hidden = _files.ShowHidden;
@@ -67,7 +73,7 @@ internal sealed partial class TransferDialog
                 if (_go) { _go = false; Finish(); return; }
             }
             var (files, name, root, skip) = (_found, _s.Text, _rootPath, _s.Skip);
-            if (!skip || files.Count == 0) return;
+            if (!skip || files.Count == 0 || _toWhy != null) return;
             var fresh = await Task.Run(() => CountNew(files, name, root, t));
             if (t.IsCancellationRequested || IsDisposed) return;
             _fresh = fresh; Note();
@@ -95,7 +101,8 @@ internal sealed partial class TransferDialog
     private bool FilesReady()
     {
         if (_files == null) return true;
-        if (_problem == null && _found == null) { _go = true; _soon.Stop(); if (_looking is not { IsCancellationRequested: false }) Look(); return false; }
+        if (_toKnown && _toWhy != null) { System.Media.SystemSounds.Beep.Play(); _dest.Input.Focus(); return false; }
+        if (_problem == null && (_found == null || _to != null && !_toKnown)) { _go = true; _soon.Stop(); if (_looking is not { IsCancellationRequested: false }) Look(); return false; }
         if (_problem == null && _found!.Count > 0) return true;
         System.Media.SystemSounds.Beep.Play(); _filter.Input.Focus(); return false;
     }

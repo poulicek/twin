@@ -148,6 +148,7 @@ internal sealed partial class MainForm
             case QuickAct.DriveOpen: return () => pane.Open(cur);
             case QuickAct.DriveExplorer: { var d = pane.PathOf(cur!); return () => OpenInExplorer(d); }
             case QuickAct.DriveTerminal: { var d = pane.PathOf(cur!); return () => Native.Terminal(d); }
+            case QuickAct.DriveImport: { var d = pane.PathOf(cur!); return () => OpenImport(d, unasked: false); }
             case QuickAct.DriveEject: { var d = pane.PathOf(cur!); return () => Eject(pane, d); }
             case QuickAct.DriveProperties: { var d = pane.PathOf(cur!); return () => Native.Properties(Handle, d); }
             case QuickAct.Open: return () => pane.Open(first);

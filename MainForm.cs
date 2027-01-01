@@ -497,6 +497,7 @@ internal sealed partial class MainForm : ThemedForm
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, favorite: true) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
+        if (MediaCard.Read(m) is { } drives) DrivesChanged(drives.Came, drives.Roots);
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
         if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
         if (_first?.Before(ref m) == true) return;
@@ -558,6 +559,7 @@ internal sealed partial class MainForm : ThemedForm
             case Cmd.ChangeDir: ChangeDir(); break;
             case Cmd.Search: _active.UserSearch(); break;
             case Cmd.MarkCopies: _active.MarkExtraCopies(); break;
+            case Cmd.Import: Import(); break;
             case Cmd.History: ShowHistory(); break;
             case Cmd.OpenInExplorer: OpenInExplorer(_active.Path); break;
             case Cmd.Refresh: _active.Reload(); break;

@@ -39,6 +39,7 @@ internal sealed class TransferSession
 
     private readonly Context _c;
     private IReadOnlyList<Entry> _items;
+    public string Root { get; set; }      // (an import can go to another folder)
     private string _start;      // what the field began with
     private const int Looked = 500;      // while typing, that many items are tried; OK tries them all
     private readonly List<string> _folderPats, _filePats;
@@ -53,7 +54,7 @@ internal sealed class TransferSession
     public TransferSession(Context c)
     {
         _c = c; _folderPats = c.FolderPatterns.ToList(); _filePats = c.FilePatterns.ToList();
-        _items = c.Items; _skip = c.Skip;
+        _items = c.Items; Root = c.Root; _skip = c.Skip;
         _text = _start = c.Files ? TransferName.Many : TransferName.Default(c.Items);
         (_selStart, _selLen) = c.Files ? (0, _text.Length) : TransferName.Selection(c.Items);
         Recompute();
@@ -77,7 +78,7 @@ internal sealed class TransferSession
         get
         {
             if (AsZip) return new(_text, _selStart, _selLen, _c.ZipOnly is { } why ? why + ". Pack the items into a ZIP archive instead:" : ZipQuestion, false, Array.Empty<RenameMask.Var>(), -1, Array.Empty<string>(), -1, "");
-            var (_, problem) = TransferName.Resolve(_text, _items.Count > Looked ? _items.Take(Looked).ToList() : _items, _c.Root, Now, Skip);
+            var (_, problem) = TransferName.Resolve(_text, _items.Count > Looked ? _items.Take(Looked).ToList() : _items, Root, Now, Skip);
             return new(_text, _selStart, _selLen, _c.Question, true, _vars, _varSel, _rows.Select(r => r.Show).ToList(), _rowSel, problem ?? Hint);
         }
     }
@@ -161,10 +162,10 @@ internal sealed class TransferSession
         var none = Array.Empty<(string, bool)>();
         if (AsZip)
         {
-            var (path, problem) = TransferName.ResolveZip(_text, _items, _c.Root, _c.ZipBase, Now);
+            var (path, problem) = TransferName.ResolveZip(_text, _items, Root, _c.ZipBase, Now);
             return path == null ? new(null, problem, none) : new(new TransferName.Result(new(), new()) { Zip = path }, null, none);
         }
-        var (res, bad) = TransferName.Resolve(_text, _items, _c.Root, Now, Skip);
+        var (res, bad) = TransferName.Resolve(_text, _items, Root, Now, Skip);
         if (res == null) return new(null, bad, none);
         if (_c.Files && _text == _start) return new(res, null, none);      // (the suggested name is always there)
         var parts = _text.Split('\\', '/');

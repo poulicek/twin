@@ -53,6 +53,10 @@ internal sealed class Settings
     public List<NamePattern> FolderPatterns { get; set; } = new();             // names with variables used for new folders (F7)
     public List<NamePattern> FilePatterns { get; set; } = new();               // ... and for new files
     public bool SkipInFilter { get; set; } = true;                             // "Skip existing" of an F5 / F6 with a filter (an ordinary one always starts without it)
+    public bool ImportOffer { get; set; } = true;                              // a card with photos that is put in is offered to be imported (ImportPreset)
+    public List<string> ImportTo { get; set; } = new();                        // where imports went, the last one first
+    public string ImportName { get; set; } = "";                              // the name mask of the last one ("" = by year and month)
+    public bool ImportSkip { get; set; } = true;
     public List<string> RecentSearches { get; set; } = new();                  // the last typed searches (not paths), newest first, offered by the address bar
 
     [JsonIgnore] public bool KeepFile;                            // diagnostics: changes stay in memory
@@ -82,7 +86,7 @@ internal sealed class Settings
             {
                 if (!System.IO.File.Exists(file)) return null;
                 var s = JsonSerializer.Deserialize(System.IO.File.ReadAllText(file), SettingsJson.Default.Settings) ?? throw new JsonException();
-                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.GoogleLinks ??= new(); s.FavoriteNames ??= new(); s.FavoriteTiles ??= new(); s.FavoriteNotes ??= new(); s.FavoriteFiles ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new(); s.RecentSearches ??= new();
+                s.HotPaths ??= new(); s.Favorites ??= new(); s.OnlineMounts ??= new(); s.GoogleLinks ??= new(); s.FavoriteNames ??= new(); s.FavoriteTiles ??= new(); s.FavoriteNotes ??= new(); s.FavoriteFiles ??= new(); s.FolderPatterns ??= new(); s.FilePatterns ??= new(); s.RecentSearches ??= new(); s.ImportTo ??= new(); s.ImportName ??= "";
                 return s;
             }
             catch (JsonException)
@@ -134,6 +138,7 @@ internal sealed class Settings
     {
         Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); FavoriteTiles = now.FavoriteTiles.ToList(); FavoriteNotes = now.FavoriteNotes.ToList(); FavoriteFiles = now.FavoriteFiles.ToList(); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
         FolderPatterns = now.FolderPatterns.ToList(); FilePatterns = now.FilePatterns.ToList(); RecentSearches = now.RecentSearches.ToList();
+        ImportTo = now.ImportTo.ToList(); (ImportName, ImportSkip, ImportOffer) = (now.ImportName, now.ImportSkip, now.ImportOffer);
         RecoveredAsked = now.RecoveredAsked;
         OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
         // Drive links are kept and forgotten only through `Change`, so the file has all of them: its list counts (a merge would bring back one that another window forgot)

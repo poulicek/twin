@@ -3,7 +3,7 @@ namespace Twin;
 // F5 / F6: where the items go. The other panel's folder is fixed (shown above the field); what is typed below it is a path: folders to add
 // below it, then the name (TransferName). The remembered names are offered as in renaming and creating: folders for the parts before the
 // last "\", names (with the item's own extension) for the last one; Up / Down walk them, Tab takes the highlighted variable. The dialog only draws and
-// forwards what the user does (the filter for files: TransferDialog.Files.cs); the text, the suggestions and what OK comes to are the TransferSession's.
+// forwards what the user does (the filter for files: TransferDialog.Files.cs; a folder to choose, for an import: TransferDialog.Import.cs); the text, the suggestions and what OK comes to are the TransferSession's.
 internal sealed partial class TransferDialog : ThemedForm
 {
     private readonly Label _label = new() { AutoSize = false, UseMnemonic = false };
@@ -15,7 +15,7 @@ internal sealed partial class TransferDialog : ThemedForm
     private readonly TransferSession _s;
     private bool _writing;      // the box is being written from the session: its change events are not the user's
     private readonly RenamePopup _pop = new();
-    private readonly string _rootPath, _rootShown;
+    private string _rootPath, _rootShown;
     private readonly Action<string, bool>? _used, _forgotten;
     internal Answer? _result;
     private readonly int _wDesign = 600;
@@ -26,16 +26,16 @@ internal sealed partial class TransferDialog : ThemedForm
     {
         public Func<(List<string> Folders, List<string> Files)>? Patterns; public Action<string, bool>? Used, Forgotten;
         public string ZipBase = ""; public string? ZipOnly;
-        public bool Skip; public FileChoice? Files;
+        public bool Skip; public FileChoice? Files; public ToChoice? To;
     }
 
-    // Items and their Paths: null where they were given (the files the filter found otherwise).
-    public sealed record Answer(TransferName.Result Where, bool Skip, List<(Entry File, string Path)>? Found);
+    // Root: where they go (an import chooses it). Items and their Paths: null where they were given (the files the filter found otherwise).
+    public sealed record Answer(TransferName.Result Where, bool Skip, List<(Entry File, string Path)>? Found, string Root = "", string Name = "");
 
     internal TransferDialog(Ask a)
     {
         var (verb, question, items, rootPath, rootShown) = a; var (patterns, used, forgotten, zipOnly) = (a.Patterns, a.Used, a.Forgotten, a.ZipOnly);
-        _files = a.Files; _rootPath = rootPath;
+        _files = a.Files; _to = a.To; _rootPath = rootPath;
         Text = verb;
         FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
         _used = used; _forgotten = forgotten;
@@ -46,6 +46,7 @@ internal sealed partial class TransferDialog : ThemedForm
         _ok.Text = verb; _cancel.Text = "Cancel"; _zip.Text = "As ZIP archive"; _zip.Click += (_, _) => SetZip(!_s.AsZip);
         _skip.Click += (_, _) => { _s.Skip = !_s.Skip; Recount(); Choices(); _box.Input.Focus(); Draw(); };
         if (_files != null) { _zip.Visible = false; Controls.AddRange(new Control[] { _from, _filter }); StartFiles(); }
+        if (_to != null) StartTo();
         Controls.AddRange(new Control[] { _label, _root, _box, _zip, _skip, _ok, _cancel });
         Choices();
         AcceptButton = _ok; CancelButton = _cancel;
@@ -54,8 +55,8 @@ internal sealed partial class TransferDialog : ThemedForm
         _box.Input.TextChanged += (_, _) => Typed();
         _box.Input.KeyUp += (_, _) => Typed();
         _box.Input.MouseUp += (_, _) => Typed();
-        _pop.Picked += i => { if (InFilter) { PickFilter(i); return; } _s.PickRow(i); Show(); _box.Input.Focus(); };
-        _pop.Forget += i => { if (InFilter) { ForgetFilter(i); return; } _s.Forget(i); Passed(); Show(); _box.Input.Focus(); };
+        _pop.Picked += i => { if (InFilter) { PickFilter(i); return; } if (InTo) { PickTo(i); return; } _s.PickRow(i); Show(); _box.Input.Focus(); };
+        _pop.Forget += i => { if (InFilter) { ForgetFilter(i); return; } if (InTo) { ForgetTo(i); return; } _s.Forget(i); Passed(); Show(); _box.Input.Focus(); };
         FormClosing += (_, e) => { if (DialogResult == DialogResult.OK && !Accept()) { e.Cancel = true; DialogResult = DialogResult.None; } };
         FormClosed += (_, _) => { _pop.Hide(); };
         ApplyLayout();
@@ -92,8 +93,9 @@ internal sealed partial class TransferDialog : ThemedForm
         }
         var sz = TextRenderer.MeasureText(_label.Text, _label.Font, new Size(tw, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         _label.SetBounds(pad, top, tw, sz.Height + Px(4));
-        _root.Font = Font; _root.ForeColor = Theme.P.Dim; _root.BackColor = BackColor; _root.Text = Short(_rootShown, tw);
-        _root.SetBounds(pad, _label.Bottom + Px(6), tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
+        int under = _label.Bottom + Px(6); if (_to != null) under = LayoutTo(pad, under, tw, bh) + Px(14);
+        _root.Font = Font; _root.ForeColor = _to != null ? Theme.P.Text : Theme.P.Dim; _root.BackColor = BackColor; _root.Text = _to != null ? "Folders and name there:" : Short(_rootShown, tw);
+        _root.SetBounds(pad, under, tw, TextRenderer.MeasureText("Ag", Font).Height + Px(4));
         _box.Font = Font; _zip.Font = _skip.Font = Font; _zip.Box = true;
         int Wide(RoundButton b) => Px(16 + 8) + TextRenderer.MeasureText(b.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(4);
         int zw = Math.Max(_files == null ? Wide(_zip) : 0, Wide(_skip));
@@ -107,16 +109,18 @@ internal sealed partial class TransferDialog : ThemedForm
             int bw = Math.Max(Px(84), TextRenderer.MeasureText(b.Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(24));
             b.SetBounds(right - bw, y, bw, bh); right -= bw + gap;
         }
+        if (_to != null) _offer.SetBounds(pad, y, Wide(_offer), bh);
         var want = new Size(w, y + bh + pad + Px(2));
         if (ClientSize != want) ClientSize = want;
     }
 
-    protected override void OnLoad(EventArgs e) { base.OnLoad(e); ApplyLayout(); if (Owner != null || Parent != null) CenterToParent(); }
+    protected override void OnLoad(EventArgs e) { base.OnLoad(e); ApplyLayout(); if (_to?.Unasked == true) PlaceQuietly(); else if (Owner != null || Parent != null) CenterToParent(); }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        (_files != null ? _filter : _box).Input.Focus();
+        if (_to != null) { if (_to.Unasked && ActiveForm != this) return; StartFocus(); }
+        else (_files != null ? _filter : _box).Input.Focus();
         if (!_pop.Visible) _pop.Show(this);
         Show();
     }
@@ -152,6 +156,7 @@ internal sealed partial class TransferDialog : ThemedForm
     {
         if (!IsHandleCreated || _pop.IsDisposed) return;
         if (InFilter) { DrawFilter(); return; }
+        if (InTo) { DrawTo(); return; }
         var v = _s.View;
         if (!v.Suggest || _files != null && !_box.Input.Focused) { _pop.Hide(); return; }      // the field names the archive: nothing to suggest
         _pop.Glyphs = null; _pop.Fixed = 0;
@@ -170,6 +175,7 @@ internal sealed partial class TransferDialog : ThemedForm
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
         if (InFilter && FilterKey(keyData & Keys.KeyCode, (keyData & Keys.Shift) != 0)) return true;
+        if (InTo && ToKey(keyData & Keys.KeyCode, (keyData & Keys.Shift) != 0)) return true;
         if (_box.Input.Focused)
         {
             var k = keyData & Keys.KeyCode; bool shift = (keyData & Keys.Shift) != 0, plain = (keyData & (Keys.Control | Keys.Alt)) == 0;
@@ -194,7 +200,7 @@ internal sealed partial class TransferDialog : ThemedForm
         if (!FilesReady()) return false;
         var o = _s.Commit();
         if (o.Result == null) { System.Media.SystemSounds.Beep.Play(); _box.Input.Focus(); return false; }
-        _result = new(o.Result, _s.Skip, _found);
+        _result = new(o.Result, _s.Skip, _found, _rootPath, _s.Text);
         if (_files != null && SearchSuggestions.Worth(TransferFilter.Query(_filter.Text))) _files.Remember(_filter.Text.Trim());
         foreach (var (pattern, folder) in o.Remember) _used?.Invoke(pattern, folder);
         return true;

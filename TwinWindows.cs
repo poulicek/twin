@@ -39,6 +39,9 @@ internal static class TwinWindows
         return found;
     }
 
+    // Of several windows of a kind one does what only one may do: the topmost.
+    public static bool IsTop(IntPtr window, string kind) => Marked(kind).FirstOrDefault() == window;
+
     // The Twin window used last shows it in Notes; without one Twin starts.
     public static void ShowInNotes(string path) { if (!Ask(Main, path)) Start([PadStart.NotesArg, path]); }
 

@@ -26,6 +26,17 @@ internal sealed partial class FileCommands
         else await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
     }
 
+    // The files of a card, to the folder chosen in the dialog, which is never made: a drive that is away stays away.
+    public async void Import(string card, TransferDialog.Answer answer)
+    {
+        using var work = _work.Start("importing");
+        var (pane, root, found) = (_active(), answer.Root, answer.Found!);
+        if (!await Task.Run(() => Directory.Exists(root))) { pane.ShowMessage("The folder is no longer there: " + root); work.Failed("The folder is no longer there: " + root); return; }
+        var from = found.Select(f => new OnlineItem(f.Path, false, f.File.Time)).ToList(); var places = new ItemPlaces();
+        if (answer.Skip) await CarrySkipping(work, pane, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, false, places);
+        else await CarryOut(work, pane, pane, found.Select(f => f.File).ToList(), from, answer.Where, root, false, places);
+    }
+
     // The whole transfer without a question: folder to folder in one go (SkipCopy), else one Transfer for each folder. What came of it is said once, for all of it.
     private async Task CarrySkipping(RunningWork.Token work, PaneView pane, List<OnlineItem> from, List<long> sizes, TransferName.Result where, string root, bool move, ItemPlaces places)
     {

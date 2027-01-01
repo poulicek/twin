@@ -145,6 +145,8 @@ public sealed class CommandsTests
     }
 
     // 1920 x 1080 at 150 %: the room is smaller than the table, and nothing of it may be cut.
+    [TestMethod] public void An_import_can_be_asked_for_anywhere() { Assert.AreEqual(Cmd.Import, Commands.Find(Keys.Control | Keys.Shift | Keys.I)); foreach (var at in new[] { "", @"C:\a", @"onedrive:\x", FavoritesFolder.Root }) Assert.IsTrue(Commands.For(Cmd.Import, new(PaneLocation.Of(at), true, [], null)).Ok, at); }
+
     [TestMethod] public void F1_is_scaled_to_fit_the_screen()
     {
         var room = new Size(1860, 940);
