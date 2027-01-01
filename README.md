@@ -26,7 +26,7 @@ new version in the background and tells you to restart it (`Ctrl+Shift+U` checks
 - One box for address and search, like a browser: click the bar (or press Ctrl+F) to type or paste a path, or to search the folder you are in.
   Favourites (`Ctrl+D`, star) and one Home folder (house).
 - In-panel search (`Ctrl+F`; in a narrow panel "Search here" in the menu of the address bar, which finds files by name and contents at once) by name or content, with Back returning to the results: words, wildcards, several masks (`*.cs;*.txt`) or a
-- Duplicate files: an entry under the empty search box (or type `duplicates:`, `duplicates: *.jpg`) finds files with the same contents below the folder and shows the copies side by side as tiles, or as a list; All but the oldest of each group are marked at once, so `F8` recycles them, and one copy always stays (`Ctrl+Shift+D` marks them again). Files that are only online are never downloaded for it.
+- Duplicate files: an entry under the empty search box (or type `duplicates:`, `duplicates: *.jpg`) finds files with the same contents below the folder and shows the copies side by side as tiles, or as a list; all but the oldest of each group are marked at once, so `F8` recycles them, and one copy always stays (`Ctrl+Shift+D` marks them again). Files that are only online are never downloaded for it.
   regular expression; on This PC it covers all fixed drives. Online-only OneDrive files are never downloaded for it.
 - Browse ZIP archives like folders; compress / extract (`Alt+F5`, `Alt+F9`; no compressing in search results).
 - 7z and RAR archives open the same way, read-only: browse, view, search, copy out, extract. Password-protected ones are not supported.

@@ -90,31 +90,30 @@ internal sealed class Search
 
     private void Work(bool showHidden, OnlineHits? online, OnlineList? list)
     {
-            var s = this;
-            try
+        try
+        {
+            if (!Query.CanRun) return;
+            if (_finder != null) CompareFiles(showHidden);
+            else if (OnlinePath.Is(Query.Root))
             {
-                if (!s.Query.CanRun) return;
-                if (s._finder != null) s.CompareFiles(showHidden);
-                else if (OnlinePath.Is(s.Query.Root))
+                if (!Query.Content && (_all || SearchPattern.Is(Query.Text))) WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
+                else
                 {
-                    if (!s.Query.Content && (s._all || SearchPattern.Is(s.Query.Text))) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));
-                    else
-                    {
-                        s.AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
-                        if (s.Query.Names && SearchPattern.Is(s.Query.Text) && s._found < MaxHits) s.WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));      // (it knows no patterns: the names are looked through)
-                    }
-                }
-                else if (ZipPath.Split(s.Query.Root) is { } zip) s.CrawlZip(zip.Zip, zip.Inner);
-                else if (s.Query.Root.Length > 0) s.Crawl(s.Query.Root, showHidden);
-                else foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
-                {
-                    try { s.Crawl(d.Name, showHidden); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }      // the other drives still count
+                    AskOneDrive(online ?? ((r, q) => OnlineServices.Of(r).Search(r, q)));
+                    if (Query.Names && SearchPattern.Is(Query.Text) && _found < MaxHits) WalkOnline(list ?? (d => OnlineServices.Of(d).Read(d, null)));      // (it knows no patterns: the names are looked through)
                 }
             }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { s._error = ex.Message; }
-            finally { s._done = true; }
+            else if (ZipPath.Split(Query.Root) is { } zip) CrawlZip(zip.Zip, zip.Inner);
+            else if (Query.Root.Length > 0) Crawl(Query.Root, showHidden);
+            else foreach (var d in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed && d.IsReady))
+            {
+                try { Crawl(d.Name, showHidden); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }      // the other drives still count
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _done = true; }
     }
 
     public void Stop() => _stop.Cancel();

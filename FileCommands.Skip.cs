@@ -21,6 +21,12 @@ internal sealed partial class FileCommands
         });
         if (answer is not { Found: { } found }) return;
         if (answer.Skip != Kept.SkipInFilter) Kept.Change(s => s.SkipInFilter = answer.Skip);
+        await CarryFound(work, src, dst, found, answer, root, move, places);
+    }
+
+    // The files a filter found, with or without questions as the dialog was answered.
+    private async Task CarryFound(RunningWork.Token work, PaneView src, PaneView dst, List<(Entry File, string Path)> found, TransferDialog.Answer answer, string root, bool move, ItemPlaces places)
+    {
         var from = found.Select(f => new OnlineItem(f.Path, false, f.File.Time)).ToList();
         if (answer.Skip) await CarrySkipping(work, src, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, move, places);
         else await CarryOut(work, src, dst, found.Select(f => f.File).ToList(), from, answer.Where, root, move, places);
@@ -32,9 +38,7 @@ internal sealed partial class FileCommands
         using var work = _work.Start("importing");
         var (pane, root, found) = (_active(), answer.Root, answer.Found!);
         if (!await Task.Run(() => Directory.Exists(root))) { pane.ShowMessage("The folder is no longer there: " + root); work.Failed("The folder is no longer there: " + root); return; }
-        var from = found.Select(f => new OnlineItem(f.Path, false, f.File.Time)).ToList(); var places = new ItemPlaces();
-        if (answer.Skip) await CarrySkipping(work, pane, from, found.Select(f => f.File.Size).ToList(), answer.Where, root, false, places);
-        else await CarryOut(work, pane, pane, found.Select(f => f.File).ToList(), from, answer.Where, root, false, places);
+        await CarryFound(work, pane, pane, found, answer, root, false, new ItemPlaces());
     }
 
     // The whole transfer without a question: folder to folder in one go (SkipCopy), else one Transfer for each folder. What came of it is said once, for all of it.
@@ -68,8 +72,7 @@ internal sealed partial class FileCommands
                     Action<string> say = t => _owner.BeginInvoke(() => pane.ShowMessage(t));
                     var r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(false, say, p, local));
                     done += r.Done; skipped += r.Skipped; renamed += r.Renamed; gone.AddRange(r.Gone);
-                    if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));
-                    failed.AddRange(r.Failed);
+                    r.ForgetStopped(); failed.AddRange(r.Failed);
                     if (r.Cancelled) { cancelled = true; break; }
                 }
                 said = CopyPlan.Summary(move, done, skipped, renamed, failed.Count, 0, cancelled);

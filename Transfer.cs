@@ -27,6 +27,9 @@ internal sealed class Transfer
         public List<string> Targets = new();                    // where the chosen items arrived
         public List<string> Kept = new();                       // a move: the copy arrived, but the original is still where it was
 
+        // A stopped transfer: what was only not reached is no problem to tell, the user knows.
+        public void ForgetStopped() { if (Cancelled) Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled")); }
+
         public string Summary(bool move)
         {
             int kept = move ? Math.Min(Kept.Count, Done) : 0;      // (of a merged folder each part counts)

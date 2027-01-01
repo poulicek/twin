@@ -138,7 +138,7 @@ internal sealed class Settings
     {
         Favorites = now.Favorites.ToList(); FavoriteNames = new(now.FavoriteNames); FavoriteTiles = now.FavoriteTiles.ToList(); FavoriteNotes = now.FavoriteNotes.ToList(); FavoriteFiles = now.FavoriteFiles.ToList(); HotPaths = new(now.HotPaths); HomePath = now.HomePath;
         FolderPatterns = now.FolderPatterns.ToList(); FilePatterns = now.FilePatterns.ToList(); RecentSearches = now.RecentSearches.ToList();
-        ImportTo = now.ImportTo.ToList(); (ImportName, ImportSkip, ImportOffer) = (now.ImportName, now.ImportSkip, now.ImportOffer);
+        ImportTo = now.ImportTo.ToList(); (ImportName, ImportSkip, ImportOffer) = (now.ImportName, now.ImportSkip, now.ImportOffer); SkipInFilter = now.SkipInFilter;
         RecoveredAsked = now.RecoveredAsked;
         OnlineMounts = Join(OnlineMounts, now.OnlineMounts);
         // Drive links are kept and forgotten only through `Change`, so the file has all of them: its list counts (a merge would bring back one that another window forgot)

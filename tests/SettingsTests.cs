@@ -18,6 +18,7 @@ public class SettingsTests
         CollectionAssert.AreEqual(new[] { @"C:\one", @"C:\two" }, c.Favorites); Assert.AreEqual(@"C:\h", c.HomePath); Assert.AreEqual(@"C:\hot", c.HotPaths["3"]); Assert.AreEqual(800, c.W); Assert.AreEqual("Two", c.FavoriteNames[@"C:\two"]);
         a.Refresh(); Assert.AreEqual(@"C:\two", pa.FavoriteAt(2));
         pa.Remove(@"C:\one"); b.Refresh(); Assert.IsFalse(pb.IsFavorite(@"C:\one"));
+        a.Change(s => s.SkipInFilter = false); b.Refresh(); Assert.IsFalse(b.SkipInFilter);
     }
 
     [TestMethod] public void The_file_is_written_as_the_plain_serializer_writes_it()

@@ -89,7 +89,7 @@ internal sealed partial class FileCommands
         Transfer.Result r; var local = new LocalOriginals(_owner, recycle: true);
         try { r = await WithProgress(ProgressWindow.Doing.Copying, PaneLocation.ParentOf(items[0].Path) ?? "", to, items.Count, p => plan.Run(yes, say, p, local)); }
         catch (OperationCanceledException) { pane.ShowMessage("Cancelled, the archive is as it was"); return null; }
-        if (r.Cancelled) r.Failed.RemoveAll(f => f.Problem.EndsWith("Cancelled"));      // the user knows
+        r.ForgetStopped();
         _owner.BeginInvoke(() => pane.ShowMessage(r.Summary(move)));      // after the progress texts
         if (r.Failed.Count > 0) DarkDialog.Info(_owner, title, CopyPlan.Problems(r.Failed));
         return r;
