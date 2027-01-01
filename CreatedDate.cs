@@ -1,10 +1,14 @@
 namespace Twin;
 
-// The day a file was made: how the header of the text view says it, and where another one can be set. It is the file's own date
+// The day a file was made: how the plain list names its month, how the header of the view says it, and where another one can be set. It is the file's own date
 // (nothing is written into the text): Windows keeps one that can be changed, a service says for itself (IOnlineService.SetsCreated). Tests: tests/CreatedDateTests.cs.
 internal static class CreatedDate
 {
     public static string Day(DateTime made) => made.ToString("d MMM yyyy");
+
+    // The month as a list says it: without the year for this month and the 11 before it, where the name alone is clear.
+    public static string Month(DateTime made, DateTime today)
+        => made.ToString((today.Year - made.Year) * 12 + today.Month - made.Month is >= 0 and < 12 ? "MMMM" : "MMMM yyyy");
 
     public static string Long(DateTime made) => "Created " + Day(made);
 
@@ -25,16 +29,16 @@ internal static class CreatedDate
     public static bool CanSet(string path) => OnlineServices.For(path) is { } service ? service.SetsCreated : ZipPath.Inside(path) == null;
 
     // Set once what is being saved there is through.
-    public static async Task Change(string path, DateTime made, DateTime now)
+    public static async Task Change(string path, DateTime made, DateTime changed)
     {
         await TextSaves.Shared.After(path);
-        await Task.Run(() => Set(path, made, now));
+        await Task.Run(() => Set(path, made, changed));
     }
 
-    // The file counts as changed at `now`. Blocks: pool thread.
-    public static void Set(string path, DateTime made, DateTime now)
+    // `changed`: the date of its last change from here on. Blocks: pool thread.
+    public static void Set(string path, DateTime made, DateTime changed)
     {
-        if (OnlinePath.Is(path)) OnlineServices.Require(path).SetCreated(path, made, now);
-        else { File.SetCreationTime(path, made); File.SetLastWriteTime(path, now); }
+        if (OnlinePath.Is(path)) OnlineServices.Require(path).SetCreated(path, made, changed);
+        else { File.SetCreationTime(path, made); File.SetLastWriteTime(path, changed); }
     }
 }

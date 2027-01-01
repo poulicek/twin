@@ -1,0 +1,105 @@
+namespace Twin;
+
+// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation under the
+// name of each month. The folders are always there, first, in the chosen order. Under the texts a row offers a new one. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
+internal enum PlainFilter { All, Text, Media }
+
+internal static class PlainList
+{
+    // The filter under which the list begins, by the item its cursor is on.
+    public static PlainFilter For(Entry? e) => e == null || Folder(e) ? PlainFilter.All : e.IsAdd || TextFile.IsMarkdown(e.Name) ? PlainFilter.Text : Media.Is(e) ? PlainFilter.Media : PlainFilter.All;
+
+    // (an item that is being named stays)
+    public static bool Shows(Entry e, PlainFilter filter) => filter == PlainFilter.All || Folder(e) || e.IsNew || For(e) == filter;
+
+    public static bool ByCreation(PlainFilter? filter) => filter is PlainFilter.Text or PlainFilter.Media;
+
+    // When a file was made, for its place in the list (a service may not know: then its last change).
+    public static DateTime Made(Entry e) => e.Created == default ? e.Time : e.Created;
+
+    // Files as they were made, the newest at the bottom, under them the offer of a new text; folders: 0 = the chosen order.
+    public static int Order(Entry a, Entry b)
+    {
+        if (Folder(a) != Folder(b)) return Folder(a) ? -1 : 1;
+        if (Folder(a)) return 0;
+        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : Made(a).CompareTo(Made(b));
+    }
+
+    private static bool Folder(Entry e) => e.IsUp || e.IsDir || e.IsDrive;
+}
+
+// Which row an item is in and the other way round: with months between the items a row is not an item.
+internal sealed class RowMap
+{
+    private readonly int _items;
+    private readonly List<int>? _gaps;      // the items that have a row of no item above them
+    private readonly List<string> _names = new();      // what each of those rows says ("" = it is empty)
+
+    // today: the files are ordered by creation, each month under its name as seen from that day; null = rows are items.
+    public RowMap(List<Entry> items, DateTime? today)
+    {
+        _items = items.Count;
+        if (today is not { } day) return;
+        _gaps = new();
+        int month = 0;      // (0 = none: the offer of a new text, a file without a date)
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i].IsNew && !items[i].IsAdd) continue;      // (an item being named stays in the section it was put in)
+            if (items[i].IsUp || items[i].IsDir || items[i].IsDrive) continue;      // (nothing parts the folders from what follows)
+            var made = items[i].IsAdd ? default : PlainList.Made(items[i]);
+            int its = made == default ? 0 : made.Year * 12 + made.Month;
+            if (its != month) { _gaps.Add(i); _names.Add(its == 0 ? "" : CreatedDate.Month(made, day)); }
+            month = its;
+        }
+    }
+
+    public int Count => _items + (_gaps?.Count ?? 0);
+
+    public int RowOf(int item)
+    {
+        if (_gaps == null) return item;
+        int n = _gaps.BinarySearch(item);
+        return item + (n >= 0 ? n + 1 : ~n);
+    }
+
+    // What a row of no item says.
+    public string HeadingAt(int row)
+    {
+        for (int n = 0; n < (_gaps?.Count ?? 0); n++) if (_gaps![n] + n == row) return _names[n];
+        return "";
+    }
+
+    // The month whose name is above `top`, the first row on the screen, out of sight: the name takes the place of that row ("" = none is hidden).
+    public string PinnedAt(int top)
+    {
+        if (_gaps == null || ItemAt(top) < 0) return "";
+        for (int n = _gaps.Count - 1; n >= 0; n--) if (_gaps[n] + n < top) return _names[n];
+        return "";
+    }
+
+    // How many rows over an item's are to be seen with it: its month (or the empty row of the offer).
+    public int Above(int item) => RowOf(item) is > 0 and var row && (ItemAt(row - 1) < 0 || PinnedAt(row).Length > 0) ? 1 : 0;
+
+    // The item a page (`by` rows) away; at least one further, and maybe past the ends.
+    public int Paged(int item, int by)
+    {
+        int dir = Math.Sign(by), row = Math.Max(0, RowOf(item) + by);
+        int to = ItemAt(row) is var at and >= 0 ? at : ItemAt(row + 1) - (dir > 0 ? 1 : 0);      // (on a heading: the item on the near side of it)
+        return dir > 0 ? Math.Max(to, item + 1) : Math.Min(to, item - 1);
+    }
+
+    // -1 = a month or an empty row between sections; a row past the last one gives an index past the last item.
+    public int ItemAt(int row)
+    {
+        if (_gaps == null) return row;
+        int before = 0;
+        foreach (var g in _gaps)
+        {
+            int gapRow = g + before;
+            if (row < gapRow) break;
+            if (row == gapRow) return -1;
+            before++;
+        }
+        return row - before;
+    }
+}

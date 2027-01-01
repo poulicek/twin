@@ -29,6 +29,7 @@ internal sealed class PaneLocation
     // The favorites are a list of pointers, not a folder that could be searched.
     public bool CanSearch => Kind != LocationKind.Favorites;
     // Its rows are no files of this PC that the shell or Git could work on (the favorites point elsewhere).
+    public bool TakesNewText => Kind is LocationKind.Folder or LocationKind.Online;      // the plain list offers one here
     public bool NoShellItems => Kind is LocationKind.Online or LocationKind.Favorites;
 
     // Inside a 7z or RAR archive.

@@ -27,7 +27,7 @@ internal sealed partial class PaneView
     private bool HasViewButton => ViewDoes != ViewAction.Nothing;
     private void UpdateCanTiles()
     {
-        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _items.Any(e => e.Group != 0 || Media.Is(e));
+        bool now = _tiles || !InZip && (InResults || _loc.Kind is LocationKind.Folder or LocationKind.Online) && _list.All.Any(e => e.Group != 0 || Media.Is(e));
         if (now == _canTiles) return;
         _canTiles = now; SyncFwd();
     }
@@ -238,16 +238,23 @@ internal sealed partial class PaneView
         var frame = Rectangle.FromLTRB(chips[0].R.Left - Px(2), chips[0].R.Top - Px(2), chips[^1].R.Right + Px(2), chips[0].R.Bottom + Px(2));
         int lw = TextRenderer.MeasureText("Sort by", _small, Size.Empty, f).Width;
         if (frame.Left - Px(10) - lw >= Px(12)) TextRenderer.DrawText(g, "Sort by", _small, new Rectangle(frame.Left - Px(10) - lw, y, lw, _hdrH), p.Dim, Gfx.Cell);
+        DrawSegments(g, p, chips.Select(c => (c.Text, c.R, SortKey == ColumnSet.SortKey(c.Col), _hover.IsHeader(c.Col))).ToList(), arrow: true);
+    }
+
+    // One control of several options (the order of the tiles, the filter of the plain list). arrow: the chosen one has the direction of the order behind its name.
+    private void DrawSegments(Graphics g, Palette p, List<(string Text, Rectangle R, bool On, bool Hot)> parts, bool arrow)
+    {
+        const TextFormatFlags f = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        var frame = Rectangle.FromLTRB(parts[0].R.Left - Px(2), parts[0].R.Top - Px(2), parts[^1].R.Right + Px(2), parts[0].R.Bottom + Px(2));
         Gfx.FillRound(g, p.Field, frame, Px(5));
         Gfx.StrokeRound(g, p.Stroke, frame, Px(5));
-        foreach (var (t, col, r) in chips)
+        foreach (var (t, r, on, hot) in parts)
         {
-            bool on = SortKey == ColumnSet.SortKey(col);
-            Gfx.Toggle(g, r, Px(4), on, _hover.IsHeader(col));
-            int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on ? Px(3) + Px(10) : 0;
+            Gfx.Toggle(g, r, Px(4), on, hot);
+            int tw = TextRenderer.MeasureText(g, t, _small, Size.Empty, f).Width, aw = on && arrow ? Px(3) + Px(10) : 0;
             int sx = r.X + (r.Width - tw - aw) / 2;      // the name and its arrow, together in the middle
             TextRenderer.DrawText(g, t, _small, new Rectangle(sx, r.Y, tw + Px(1), r.Height), on ? p.AccentText : p.HeaderText, Gfx.Cell);
-            if (on) Gfx.Glyph(g, SortDesc ? "\uE70D" : "\uE70E", _iconsSmall, new Rectangle(sx + tw + Px(3), r.Y, Px(10), r.Height), p.AccentText);
+            if (on && arrow) Gfx.Glyph(g, SortDesc ? "\uE70D" : "\uE70E", _iconsSmall, new Rectangle(sx + tw + Px(3), r.Y, Px(10), r.Height), p.AccentText);
         }
     }
 

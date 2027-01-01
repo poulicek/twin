@@ -10,7 +10,7 @@ internal sealed partial class PaneView
     private PaneView? _gallery;          // in that one: the panel with the tiles
     private sealed record OwnPlace(string Path, string? Focus, string SortKey, bool SortDesc, bool Tiles);
     private OwnPlace? _own;              // of the one that follows: what it shows again afterwards
-    private bool _plain;                 // the list beside an enlarged view: names only, higher rows, no header
+    private bool _plain => _list.Filter != null;      // the list beside an enlarged view: names only, higher rows, a filter in place of the header (PaneView.Filter)
     private bool _pairEnded;             // it was ended while the list was narrow: it does not begin again by itself until that list was wide
     private bool _follows, _goesHome;
     private bool _fromTile;              // the preview was opened on a tile: closing it leads back to the tiles
@@ -29,10 +29,11 @@ internal sealed partial class PaneView
     // What is saved, and what the other panel's folder is to a command: of the one that follows, the place it goes back to.
     public (string Path, string SortKey, bool SortDesc) Saved => _own is { } own ? (own.Path, own.SortKey, own.SortDesc) : (_path, SortKey, SortDesc);
 
-    private void SetPlain(bool on)
+    // It begins with the filter that the item under the cursor belongs to, or the one given.
+    private void SetPlain(bool on, PlainFilter? filter = null)
     {
         if (on == _plain) return;
-        _plain = on; _list.Whole = on;
+        _list.Filter = on ? filter ?? PlainList.For(Current) : null;
         SizeRows(); SyncFwd(); Relayout(); EnsureVisible(); Invalidate();
     }
 
@@ -42,7 +43,7 @@ internal sealed partial class PaneView
 
     // Asked whenever the list is drawn: does the other panel show something else than it should?
     private bool PreviewStale => _viewer != this && (_viewer != null || _gallery != null) && (Current != null || InResults)
-        && (TilesWanted ? _viewer != null || !PaneLocation.Same(_gallery!._path, _path) : _viewer == null || _gallery != null && _own == null && !_plain && !_fromTile);
+        && (TilesWanted ? _viewer != null || _own == null && !PaneLocation.Same(_gallery!._path, _path) : _viewer == null || _gallery != null && _own == null && !_plain && !_fromTile);
 
     private void SyncPreview()
     {
@@ -60,7 +61,7 @@ internal sealed partial class PaneView
         }
     }
 
-    // The tiles of this list's folder in the other panel. The view lies over them until they are there.
+    // The tiles of this list's folder in the other panel. The view lies over them until they are there. Tiles that lead are never sent anywhere: the list is on its way to them.
     private void ShowTiles(PaneView v)
     {
         if (_gallery == null)
@@ -73,7 +74,7 @@ internal sealed partial class PaneView
         }
         if (!PaneLocation.Same(v._path, _path) || v._nav.Going)
         {
-            if (v._heading != _path) { v._heading = _path; v.Follow(_path, null); }
+            if (_own == null && v._heading != _path) { v._heading = _path; v.Follow(_path, null); }
             return;
         }
         bool active = _f3.Active;
@@ -117,7 +118,7 @@ internal sealed partial class PaneView
         if (f.Tiles) f.LeaveTiles();
         _lister = f; f._gallery = this; _pairEnded = false;
         (f.SortKey, f.SortDesc) = (SortKey, SortDesc);
-        f.SetPlain(true);
+        f.SetPlain(true, PlainFilter.Media);      // (the tiles are what was selected)
         if (results || !PaneLocation.Same(f._path, _path)) { f._list.Clear(); f.Follow(_path, ".."); }
         else { f._list.Sort(); f.ToUp(); }
         ForgetHover(); SyncFwd(); Relayout(); Invalidate();
@@ -179,7 +180,7 @@ internal sealed partial class PaneView
     private void ViewTile()
     {
         if (_lister is not { } f || Current is not { } it || f._nav.Going || !PaneLocation.Same(f._path, _path)) return;
-        if (!f._list.Focus(PaneList.Key(it))) return;      // (not read there yet)
+        if (!f._list.Reveal(PaneList.Key(it))) return;      // (not read there yet)
         f._list.TakeMarks(_list);
         f._fromTile = true;
         f.EnsureVisible(); f.OpenView(); f.Focus();

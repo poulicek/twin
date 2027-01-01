@@ -12,7 +12,7 @@ internal sealed partial class PaneView
     private PaneView? _of;               // the panel whose picture this one shows; null = none
     private string _viewed = "";         // what the viewer was last asked to draw
     private readonly ViewSession _f3 = new();        // the view of this panel's item (Active), and the enlarging for an edit in the view shown here
-    private enum ViewButton { None, Close, Enlarge, Pop, Created, Find, Edit, Pdf, Tags, Discard, Open, Zoom, Level }
+    private enum ViewButton { None, Close, Enlarge, Pop, Created, Find, Edit, Pdf, Tags, Discard, New, Open, Zoom, Level }
     private Rectangle _rClose, _rEnlarge, _rPop, _rFind, _rEdit, _rPdf, _rTags, _rCreated;   // the buttons of the view's header (empty = not there)
     public bool ShowsOther => _of != null && _of != this;   // the view of the other panel's item is over this one
     public Func<PaneView, bool>? IsEnlarged;                // this panel is as wide as it can be (set by the window)
@@ -34,10 +34,11 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // The user has put the cursor somewhere.
-    private void Selected()
+    // The user has put the cursor somewhere. The row that offers a new text is edited at once when clicked.
+    private void Selected(bool clicked = false)
     {
         if (_viewer is { } v && v != this && !InPair) SetPlain(ViewSession.PlainAfter(WidthCause.Selected, _plain, OneColumn));
+        if (_viewer != null && ViewSession.EditsNewAtOnce(Current is { IsAdd: true }, clicked)) NewText();
     }
 
     private void OpenView()
@@ -145,6 +146,7 @@ internal sealed partial class PaneView
     private void Follow()
     {
         if (_of is not { } src) return;
+        if (Drafting) { Invalidate(); return; }
         if (src.Current is not { } it || src.KindOf(it) != FullKind.Text) _ = EndEdit();
         else
         {
@@ -180,6 +182,7 @@ internal sealed partial class PaneView
         var v = _viewer!;
         switch (_f3.Key(keyData, ViewedKind, v == this, v.TextShown))
         {
+            case ViewKey.NewText: return NewText();
             case ViewKey.EditLarge: return EditLarge();
             case ViewKey.Close: if (!(v.TextShown && v._editor!.ClearFilter())) CloseFull(); return true;
             case ViewKey.Previous: StepFull(-1); return true;
@@ -203,8 +206,8 @@ internal sealed partial class PaneView
         var room = new Rectangle(0, Height - _statH, Width, _statH);
         Gfx.Line(g, p.Stroke, Px(8), room.Y, Width - Px(8), room.Y);
         var kind = src.ViewedKind;
-        _rOpen = Rectangle.Empty;
-        DrawViewHead(g, p, it == null ? "" : it.IsUp ? PaneLocation.TitleOf(src._path) : it.Name, kind == FullKind.Text);
+        _rNew = _rOpen = Rectangle.Empty;
+        DrawViewHead(g, p, Drafting ? _text.Draft!.Name : it == null ? "" : it.IsAdd ? it.Stem : it.IsUp ? PaneLocation.TitleOf(src._path) : it.Name, kind == FullKind.Text);
         if (kind == FullKind.Text)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -217,6 +220,12 @@ internal sealed partial class PaneView
         if (sized) TextRenderer.DrawText(g, $"{it!.Width} × {it.Height}", _small, Rectangle.FromLTRB(Px(16), room.Y, Width - Px(12), room.Bottom), p.Dim, Gfx.Cell);
         _picFit = Size.Empty;
         if (area.Width <= 0 || area.Height <= 0) return true;
+        if (kind == FullKind.New)
+        {
+            Thumbnails.Shared.OnScreen(_fullOwner, []);
+            DrawNew(g, p, area);
+            return true;
+        }
         if (kind == FullKind.Empty)      // (nothing is asked for: the file may be one that reading would fetch)
         {
             Thumbnails.Shared.OnScreen(_fullOwner, []);
@@ -256,8 +265,8 @@ internal sealed partial class PaneView
         return true;
     }
 
-    // The button in the middle of a view that has nothing to show: a file has Open (as Enter in the list); a folder, none.
-    private Rectangle _rOpen;
+    // The button in the middle of a view that has nothing to show: a file has Open (as Enter in the list), the row of a new text "New text file"; a folder, none.
+    private Rectangle _rNew, _rOpen;
 
     private void DrawOpen(Graphics g, Palette p, Rectangle area, Entry? it)
     {
@@ -266,6 +275,13 @@ internal sealed partial class PaneView
         const string text = "Open";
         _rOpen = Middle(area, ButtonWidth(g, text));
         DrawButton(g, p, _rOpen, ViewButton.Open, "\uE8E5", text);
+    }
+
+    private void DrawNew(Graphics g, Palette p, Rectangle area)
+    {
+        var fresh = TextTitle.Of(TextTitle.New);
+        _rNew = Middle(area, ButtonWidth(g, fresh));
+        DrawButton(g, p, _rNew, ViewButton.New, "\uE710", fresh);
     }
 
     private int ButtonWidth(Graphics g, string text) => TextRenderer.MeasureText(g, text, _font, Size.Empty, TextFormatFlags.NoPadding).Width + Px(48);
@@ -335,7 +351,7 @@ internal sealed partial class PaneView
         Button(_rClose, ViewButton.Close, "\uE8BB", _iconsSmall);
     }
 
-    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
+    private ViewButton ViewButtonAt(Point at) => _rClose.Contains(at) ? ViewButton.Close : _rEnlarge.Contains(at) ? ViewButton.Enlarge : _rPop.Contains(at) ? ViewButton.Pop : _rEdit.Contains(at) ? ViewButton.Edit : _rFind.Contains(at) ? ViewButton.Find : _rTags.Contains(at) ? ViewButton.Tags : _rCreated.Contains(at) ? ViewButton.Created : _rPdf.Contains(at) ? ViewButton.Pdf : State.Over(at) ? ViewButton.Discard : _rNew.Contains(at) ? ViewButton.New : _rOpen.Contains(at) ? ViewButton.Open : Levels.Over(at) ? ViewButton.Level : ZoomButtons.Press(at) != null ? ViewButton.Zoom : ViewButton.None;
 
     // A click on a button of the view; false = there is none.
     private bool ClickView(Point at)
@@ -345,6 +361,7 @@ internal sealed partial class PaneView
         switch (b)
         {
             case ViewButton.Close: _of!.CloseFull(); return true;
+            case ViewButton.New: _of!.NewText(); return true;
             case ViewButton.Enlarge: PressEnlarge(); HoverView(PointToClient(MousePosition)); return true;
             case ViewButton.Pop: _of!.PopOut(); return true;
             case ViewButton.Edit: if (_editor?.Edits == true) _editor.EndEditing(); else _editor?.BeginEdit(); return true;
@@ -377,6 +394,7 @@ internal sealed partial class PaneView
             ViewButton.Tags => _editor?.TagTip ?? "",
             ViewButton.Created => CreatedTip,
             ViewButton.Discard => StateLine.Tip,
+            ViewButton.New => _of is { _f3.Active: true } ? "New text file in this folder (Enter, F2)" : "New text file in this folder (F2)",
             ViewButton.Open => _of is { _f3.Active: true } && _of.Current != null ? "Open (Enter)" : "Open",
             ViewButton.Zoom => ZoomButtons.Tip(at, ViewActive),      // (in the list the keys have other meanings)
             ViewButton.Level => Levels.Tip(at),

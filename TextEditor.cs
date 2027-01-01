@@ -19,6 +19,7 @@ internal sealed partial class TextEditor : Control
     private Dictionary<string, List<string>> _tables = new();      // each table as shown -> as the file had it
     private string _seen = "";                              // the box's text as it was last taken over
     private string _path = "";
+    private TextDraft? _draft;                              // the text shown has no file yet
     private bool _loading, _wantEnd, _wentLeft, _keyed, _undoing;
     private int _at;                          // where the cursor was
     private int _load;                        // counts the files asked for: a late one is dropped
@@ -125,7 +126,7 @@ internal sealed partial class TextEditor : Control
     // the text is there when this returns.
     public async Task Open(string path, Task<Contents>? ahead = null)
     {
-        bool other = path != _path;
+        bool other = path != _path || _draft != null;      // (a file can have the name a new text stands under)
         if (other)
         {
             CloseFind();
@@ -179,6 +180,23 @@ internal sealed partial class TextEditor : Control
         Activate(toEnd: false);
         _look.Start();
     }
+
+    // A new, empty text to be typed into; its file is made by the first save.
+    public void OpenDraft(TextDraft draft)
+    {
+        CloseFind();
+        Tell(Finish());
+        _load++; _path = draft.Key; _draft = draft; _loading = false;
+        ForgetThumbs();
+        _view = new(); _new = true;
+        AtOnce(() => { Fill(""); _doc = TextDocument.Open(draft).Doc; _edits = true; Lock(); Restyle(true); }, 0);
+        UpdateTags();
+        ModeChanged();
+        Say("Not created yet");
+    }
+
+    // A draft that has its file by now is that file from here on.
+    public void Adopt() { if (_draft?.Path is { } made) { _path = made; _draft = null; } }
 
     // The file may have changed on the disk: unchanged text of another version is read again.
     public async Task Recheck()
@@ -300,6 +318,7 @@ internal sealed partial class TextEditor : Control
         Say("Saving…");
         var saved = await Saves.Save(_path, doc);
         if (doc != _doc) return;
+        Adopt();
         Say(saved.Result is SaveResult.Saved or SaveResult.Unchanged ? doc.Unsaved ? "Not saved yet" : "Saved" : "Not saved: " + saved.Problem);
     }
 
@@ -355,7 +374,7 @@ internal sealed partial class TextEditor : Control
         _auto.Stop();
         var doc = Untitled ? null : _doc; var path = _path;      // (a text without a name is the host's to ask about)
         Untitled = false;
-        _doc = null; _path = ""; _load++; _loading = _wantEnd = false;
+        _doc = null; _draft = null; _path = ""; _load++; _loading = _wantEnd = false;
         if (doc == null) return Task.FromResult("");
         return Saves.Finish(path, doc, TextSaves.Name(path), KeepIn);
     }

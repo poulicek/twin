@@ -183,7 +183,7 @@ internal sealed partial class PaneView
     {
         if (Tiles) { DrawTileHeader(g, p); return; }
         int y = _barH;
-        if (!HasHeader) { Gfx.Line(g, p.Stroke, Px(8), y - 1, Width - Px(8), y - 1); return; }      // (in line with that under the view's header)
+        if (Plain) { DrawFilter(g, p); return; }
         Gfx.Line(g, p.Stroke, Px(8), y + _hdrH - 1, Width - Px(8), y + _hdrH - 1);
         void H(string t, int x, int w, Col col)              // titles are always left-aligned
         {
@@ -221,13 +221,20 @@ internal sealed partial class PaneView
         g.SetClip(Rectangle.Intersect(area, clip), CombineMode.Intersect);
         if (Tiles) { _previewRect = Rectangle.Empty; DrawTiles(g, p, clip); g.Restore(st); return; }
         bool on = Active && !InBox;
+        var map = _list.Rows; string pinned = Pinned;
         for (int r = 0; r < VisRows; r++)
         {
-            if (_top + r >= _items.Count) break;
-            int i = _top + r, y = RowsTop + r * _rowH;
+            if (_top + r >= map.Count) break;
+            int i = map.ItemAt(_top + r), y = RowsTop + r * _rowH;
             if (y + _rowH < clip.Top || y > clip.Bottom) continue;
+            if ((r == 0 && pinned.Length > 0 ? pinned : i < 0 ? map.HeadingAt(_top + r) : "") is { Length: > 0 } month)
+            {
+                TextRenderer.DrawText(g, month, _small, new Rectangle(Px(12), y, Math.Max(0, Width - Px(24) - _gutter), _rowH - Px(5)), p.Dim, TextFormatFlags.Bottom | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                continue;
+            }
+            if (i < 0) { Gfx.Line(g, p.Stroke, Px(12), y + _rowH / 2, Width - Px(12) - _gutter, y + _rowH / 2); continue; }      // between the files and the offer of a new text
             DrawRow(g, p, _items[i], i, y, on);      // (on = the list has the keys)
-            if (i > 0 && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
+            if (i > 0 && !PlainList.ByCreation(_list.Filter) && _items[i].Group != _items[i - 1].Group) Gfx.Line(g, Theme.Blend(p.Stroke, p.Text, 0.25), Px(12), y, Width - Px(12) - _gutter, y);      // (another group of duplicates)
         }
         if (_band) DrawBand(g, p);
         var tr = ThumbRect();
@@ -252,6 +259,7 @@ internal sealed partial class PaneView
         int ix = Px(12), iy = y + (_rowH - _icon) / 2;
         var ir = new Rectangle(ix, iy, _icon, _icon);
         if (it.IsUp) Gfx.Glyph(g, "", _icons, ir, p.Accent);
+        else if (it.IsAdd) Gfx.Glyph(g, "\uE710", _icons, ir, p.Accent);
         else
         {
             var bmp = ShellIcons.Get(it, it.IsNew ? "" : PathOf(it));
@@ -265,7 +273,7 @@ internal sealed partial class PaneView
         }
         int tx = ix + _icon + Px(8);
         bool inSearch = InResults && it.Folder != null && !Plain;      // results: whole name + dim folder, the Ext column makes room (a plain list shows names only)
-        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name
+        string shown = it.IsDir ? (it.IsDrive ? it.Stem : it.Name) : (Plain || ShowExt && !inSearch ? it.Stem : it.Name);     // no Ext column: show the whole file name (of a plain list the status line says the type)
         int nameEnd = inSearch && !ShowPath ? _xSize - Px(8) : _xNameEnd - Px(2);
         if (RowButton(i) is { IsEmpty: false } open)
         {
@@ -284,7 +292,8 @@ internal sealed partial class PaneView
             Gfx.FillRound(g, Theme.Blend(p.CursorOn, p.Accent, 0.55), new Rectangle(tx - Px(1), y + Px(4), pw + Px(2), _rowH - Px(8)), Px(3));
             caretX = tx + pw;
         }
-        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), fg);      // (digits of one width: names line up)
+        NameText.Draw(g, shown, _font, new Rectangle(tx, y, Math.Max(0, nameEnd - tx), _rowH), it.IsAdd ? p.Dim : fg);      // (digits of one width: names line up)
+        if (it.IsAdd) return;
         if (caretX >= 0) { using var cb = new SolidBrush(p.Text); g.FillRectangle(cb, caretX + Px(1), y + Px(5), Math.Max(1, Px(1)), _rowH - Px(10)); }
         if (it.Target is { } to)
         {

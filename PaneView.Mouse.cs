@@ -4,10 +4,10 @@ namespace Twin;
 internal sealed partial class PaneView
 {
     // ---- mouse --------------------------------------------------------------------------------------------------
-    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH ? -1 : _top + (y - RowsTop) / _rowH;
+    private int RowAt(int y) => Tiles || y < RowsTop || y >= RowsTop + VisRows * _rowH || y < RowsTop + _rowH && Pinned.Length > 0 ? -1 : _list.Rows.ItemAt(_top + (y - RowsTop) / _rowH);
 
     // What the mouse can be on in the list's own card, outside the rows: the same answer for the click, the highlight, the tooltip and the drawing.
-    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, ClosePair, Enlarge, Preview, Crumb, Header, Scrollbar, Props }
+    private enum Part { None, Back, Forward, Places, View, Address, Copy, Subfolders, Contents, CloseSearch, ClosePair, Enlarge, Preview, Filter, Crumb, Header, Scrollbar, Props }
     private readonly record struct Spot(Part Part, int Crumb = -1, Col Column = 0, bool Address = false)      // Address: somewhere in the address bar
     {
         public bool IsCrumb(int i) => Part == Part.Crumb && Crumb == i;
@@ -33,6 +33,7 @@ internal sealed partial class PaneView
         if (PreviewAt(at) >= 0) return new(Part.Preview);
         if (at.Y >= RowsTop) return OnBar(at) ? new(Part.Scrollbar) : default;
         if (WideButton.Contains(at)) return new(Part.Enlarge);
+        if (at.Y >= _barH && Plain) return FilterChips().FindIndex(c => c.R.Contains(at)) is var chip and >= 0 ? new(Part.Filter, chip) : default;
         if (at.Y >= _barH) return HeaderAt(at) is { } column ? new(Part.Header, Column: column) : default;
         if (_lister != null) return _rClose.Contains(at) ? new(Part.ClosePair) : _rEnlarge.Contains(at) ? new(Part.Enlarge) : default;      // (the header of a view, not the address row)
         bool bar = _rAddr.Contains(at);
@@ -93,7 +94,7 @@ internal sealed partial class PaneView
         {
             Part.Back => "Back (Alt+Left)", Part.Forward => "Forward (Alt+Right)", Part.Places => "Places (Alt+F1 / Alt+F2)", Part.View => ViewTip(),
             Part.Copy => "Copy folder path", Part.Subfolders => "Include subfolders", Part.Contents => "Search in file contents",
-            Part.CloseSearch => "Close search (Esc)", Part.ClosePair => "Close preview (Esc)", Part.Preview => "Preview (F3)", Part.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before (Ctrl+F3)" : "Enlarge tiles (Ctrl+F3)", Part.Props => _propsTip, _ => "",
+            Part.CloseSearch => "Close search (Esc)", Part.ClosePair => "Close preview (Esc)", Part.Preview => "Preview (F3)", Part.Filter => FilterTips[spot.Crumb], Part.Enlarge => IsEnlarged?.Invoke(this) == true ? "Back to the size before (Ctrl+F3)" : "Enlarge tiles (Ctrl+F3)", Part.Props => _propsTip, _ => "",
         };
         if (spot.Address && Narrow && !_search && _path.Length > 0) return _path + (spot.Part == Part.Places ? "\n" + t : "");      // the bar shows only a part of it
         return spot.Part == Part.Crumb ? _crumbs[spot.Crumb].Tip : t;      // "...": the path left out; a shortened name: the whole of it
@@ -161,11 +162,11 @@ internal sealed partial class PaneView
         {
             var was = Current;
             if (_list.Click(idx, (ModifierKeys & Keys.Control) != 0, (ModifierKeys & Keys.Shift) != 0, false, e.Clicks) == PaneList.Clicked.Drag) { _dragItem = PathOf(_items[idx]); _dragFrom = e.Location; }
-            selected = ViewSession.ClickSelects(Current != was, (ModifierKeys & (Keys.Control | Keys.Shift)) != 0);
+            selected = ViewSession.ClickSelects(Current != was, Current is { IsAdd: true }, (ModifierKeys & (Keys.Control | Keys.Shift)) != 0);
         }
         else if (e.Button == MouseButtons.Right) _cursor = idx;
         EnsureVisible(); Invalidate();
-        if (selected) Selected();
+        if (selected) Selected(clicked: true);
     }
 
     // A press above the rows: the address row and the headers.
@@ -175,7 +176,7 @@ internal sealed partial class PaneView
         var spot = SpotAt(e.Location);
         if (e.Button == MouseButtons.Right)
         {
-            if (e.Y >= _barH) { if (!Tiles) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); }
+            if (e.Y >= _barH) { if (!Tiles && !Plain) ColumnsRequested?.Invoke(this, PointToScreen(e.Location)); }
             else if (spot.Part == Part.Back) Opens(Part.Back, () => HistoryRequested?.Invoke(this, Below(_rBack), true));
             else if (spot.Part == Part.Forward) Opens(Part.Forward, () => HistoryRequested?.Invoke(this, Below(_rFwd), false));
             else if (spot.Part == Part.Places && _path.Length > 0) Opens(Part.Places, () => ContextRequested?.Invoke(this, Below(_rPlaces), ContextKind.Drive));      // the drive's menu
@@ -187,6 +188,7 @@ internal sealed partial class PaneView
             case Part.Forward: GoForward(); break;
             case Part.Places: Opens(Part.Places, () => PlacesRequested?.Invoke(this, Below(_rPlaces))); break;
             case Part.View: PressView(); break;
+            case Part.Filter: Choose((PlainFilter)spot.Crumb); break;
             case Part.Subfolders or Part.Contents: ToggleSearchOption(spot.Part - Part.Subfolders); break;
             case Part.CloseSearch: EndSearch(true); break;
             case Part.ClosePair: EndPair(); break;
@@ -234,7 +236,8 @@ internal sealed partial class PaneView
         Invalidate();
     }
 
-    private int BandY(int y) => y - RowsTop + BandOffset;
+    // (the row under a pinned month is not seen, so the rectangle never reaches it)
+    private int BandY(int y) => (Pinned.Length > 0 ? Math.Max(y - RowsTop, _rowH) : y - RowsTop) + BandOffset;
 
     private void UpdateBand(Point p)
     {
@@ -249,8 +252,10 @@ internal sealed partial class PaneView
         if (p.Y < RowsTop) Scroll(-1); else if (p.Y >= RowsTop + RowsHeight) Scroll(1);
         _bandX1 = Math.Clamp(p.X, 0, Width); _bandY1 = Math.Max(0, BandY(p.Y));
         int a = Math.Min(_bandY0, _bandY1) / _rowH, b = Math.Max(_bandY0, _bandY1) / _rowH;
-        _list.MarkBand(_bandKept, i => i >= a && i <= b);
-        _cursor = _bandY1 / _rowH;
+        var map = _list.Rows;
+        _list.MarkBand(_bandKept, i => map.RowOf(i) is var row && row >= a && row <= b);
+        int end = Math.Clamp(_bandY1 / _rowH, 0, Math.Max(0, map.Count - 1));
+        _cursor = map.ItemAt(end) is var at and >= 0 ? at : map.ItemAt(end - 1);      // (between sections: the item above)
         Invalidate();
     }
 

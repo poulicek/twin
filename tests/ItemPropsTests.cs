@@ -41,6 +41,7 @@ public class ItemPropsTests
     [TestMethod] public void In_a_plain_list_only_the_type_is_said()
     {
         Assert.AreEqual("Markdown file (.md)", ItemProps.Kind(new Entry { Name = "Plan v1.2.MD" }));
+        Assert.AreEqual("Text file (.txt)", ItemProps.Kind(new Entry { Name = "<new>", IsAdd = true, IsNew = true }));
         Assert.AreEqual("File", ItemProps.Kind(new Entry { Name = "LICENSE" }));
         Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "docs.old", IsDir = true }));
         Assert.AreEqual("Folder", ItemProps.Kind(new Entry { Name = "..", IsUp = true }));

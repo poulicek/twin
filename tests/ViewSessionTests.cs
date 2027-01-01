@@ -46,8 +46,10 @@ public class ViewSessionTests
         Assert.AreEqual(ViewKey.Bottom, Key(Keys.End, FullKind.Text, overSelf: true, textShown: true));
     }
 
-    [TestMethod] public void The_large_edit_of_a_text()
+    [TestMethod] public void The_large_edit_of_a_text_and_the_row_of_a_new_one()
     {
+        foreach (var k in new[] { Keys.F2, Keys.Control | Keys.F2, Keys.Enter }) Assert.AreEqual(ViewKey.NewText, Key(k, FullKind.New));
+        Assert.AreEqual(ViewKey.NotMine, Key(Keys.Enter, FullKind.New, active: false));
         Assert.AreEqual(ViewKey.EditLarge, Key(Keys.Control | Keys.F2, FullKind.Text));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.Control | Keys.F2));
         Assert.AreEqual(ViewKey.NotMine, Key(Keys.F2, FullKind.Text));
@@ -81,9 +83,14 @@ public class ViewSessionTests
         Assert.IsFalse(ViewSession.KeySelects(Keys.Shift | Keys.Down, true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Insert, true));
         Assert.IsFalse(ViewSession.KeySelects(Keys.Space, true));
-        Assert.IsTrue(ViewSession.ClickSelects(moved: true, marking: false));
-        Assert.IsFalse(ViewSession.ClickSelects(true, marking: true));
-        Assert.IsFalse(ViewSession.ClickSelects(false, false));
+        Assert.IsTrue(ViewSession.ClickSelects(moved: true, onNewRow: false, marking: false));
+        Assert.IsTrue(ViewSession.ClickSelects(moved: false, onNewRow: true, marking: false));
+        Assert.IsFalse(ViewSession.ClickSelects(true, true, marking: true));
+        Assert.IsFalse(ViewSession.ClickSelects(false, false, false));
+        Assert.IsTrue(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: true));
+        Assert.IsFalse(ViewSession.EditsNewAtOnce(onNewRow: true, clicked: false));
+        Assert.IsTrue(ViewSession.UpLeavesDraft(true, true, true));
+        Assert.IsFalse(ViewSession.UpLeavesDraft(true, true, titleEmpty: false));
     }
 
     [TestMethod] public void Ctrl_F3_opens_large_enlarges_or_closes()

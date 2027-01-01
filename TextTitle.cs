@@ -5,6 +5,13 @@ internal static class TextTitle
 {
     public const string New = "New text file.txt";      // what a new one is called without a title
 
+    // The free name of a new text's file: its title, what a name cannot hold replaced; without one the default.
+    public static string Draft(string title, Func<string, bool> taken)
+    {
+        title = string.Join("-", title.Split(Path.GetInvalidFileNameChars()));
+        return Transfer.FreeName(Name(title, New) ?? New, false, taken, first: true);
+    }
+
     public static string Of(string name) => Cut(name).Title;
 
     // The file name a typed title comes to; null = the file keeps its name (nothing new was typed, or nothing at all). An ending typed with it (a known one, so that

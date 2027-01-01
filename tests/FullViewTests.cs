@@ -39,7 +39,7 @@ public class FullViewTests
     [TestMethod] public void Is_it_a_text_is_the_same_answer_without_the_thumbnail_handlers()
     {
         foreach (var at in new[] { Folder, Online, PaneLocation.Of(""), PaneLocation.Of(@"C:\p\a.zip") })
-            foreach (var e in new[] { E("a.txt"), E("a.md"), E("a.jpg"), E("a.docx"), E("a"), E("d.txt", dir: true), E("a.txt", attr: FileAttributes.Offline), Up })
+            foreach (var e in new[] { E("a.txt"), E("a.md"), E("a.jpg"), E("a.docx"), E("a"), E("d.txt", dir: true), E("a.txt", attr: FileAttributes.Offline), new Entry { IsAdd = true, IsNew = true, Name = "a.txt" }, Up })
                 Assert.AreEqual(Kind(e, at) == FullKind.Text, FullView.IsText(e, at), e.Name + " in " + at.Path);
         Assert.IsTrue(FullView.IsText(E("a.txt"), Folder));
     }
@@ -51,6 +51,14 @@ public class FullViewTests
     }
 
     private static readonly Entry Up = new() { IsUp = true, IsDir = true, Name = ".." };
+    [TestMethod] public void A_new_text_file_is_offered_by_the_row_of_the_plain_list_not_on_the_way_up()
+    {
+        var add = new Entry { IsAdd = true, IsNew = true, Name = "<new>" };
+        Assert.AreEqual(FullKind.New, Kind(add, Folder));
+        Assert.AreEqual(FullKind.New, Kind(add, Online));
+        Assert.AreEqual(FullKind.Empty, Kind(Up, Folder));
+    }
+
     [TestMethod] public void The_view_is_empty_on_folders_drives_and_files_with_nothing_to_show()
     {
         Assert.AreEqual(FullKind.Empty, Kind(E("a.exe"), Folder));

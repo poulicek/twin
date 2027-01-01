@@ -215,7 +215,7 @@ internal sealed partial class PaneView
         }
         else _list.Sort();
         DropLone();
-        if (at == null) _cursor = 0; else _list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
+        if (at == null) _list.FocusBest(); else _list.Focus(x => string.Equals(PathOf(x), at, StringComparison.OrdinalIgnoreCase));
         _view.Keep(); Invalidate();
         if (first && InDuplicates && _items.Count > 0) MarkExtra(byUser: false);      // (searched again: the marks are kept)
     }

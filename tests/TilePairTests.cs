@@ -10,15 +10,15 @@ public class TilePairTests
     [TestMethod] public void The_plain_list_shows_every_file_also_while_the_tiles_are_on()
     {
         var l = new PaneList { Pictures = true }; l.Show(Some(), null); Assert.AreEqual("b.png v.mp4", Names(l)); Assert.AreEqual(5, l.All.Count());
-        l.Whole = true; Assert.AreEqual("d1 d2 a.txt b.png v.mp4", Names(l));
+        l.Filter = PlainFilter.All; Assert.AreEqual("d1 d2 a.txt b.png v.mp4", Names(l));
         l.Renew(Some()); Assert.AreEqual("d1 d2 a.txt b.png v.mp4", Names(l), "read again");
-        l.Whole = false; Assert.AreEqual("b.png v.mp4", Names(l));
+        l.Filter = null; Assert.AreEqual("b.png v.mp4", Names(l));
     }
 
     [TestMethod] public void Files_keep_their_marks_from_one_list_to_the_other()
     {
         var tiles = new PaneList { Pictures = true }; tiles.Show(Some(), null); tiles.Items[1].Sel = true;      // v.mp4
-        var list = new PaneList { Pictures = true, Whole = true }; list.Show(Some(), null); list.Items[0].Sel = true;      // a folder
+        var list = new PaneList { Pictures = true, Filter = PlainFilter.All }; list.Show(Some(), null); list.Items[0].Sel = true;      // a folder
         list.TakeMarks(tiles);
         Assert.AreEqual("d1 v.mp4", string.Join(" ", list.Marked.Select(x => x.Name)));
         list.Items[4].Sel = false; list.Items[3].Sel = true;

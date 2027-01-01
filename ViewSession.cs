@@ -11,7 +11,7 @@ internal enum ViewAction { Nothing, Tiles, LeaveTiles }
 internal enum PanelView { List, Tiles }
 
 // What a key is to the list while the view is open. NotMine = the list's own key; Swallow = nothing happens.
-internal enum ViewKey { NotMine, Swallow, EditLarge, Close, Previous, Next, PageUp, PageDown, Top, Bottom }
+internal enum ViewKey { NotMine, Swallow, NewText, EditLarge, Close, Previous, Next, PageUp, PageDown, Top, Bottom }
 
 // Why the list beside a view may become plain or ordinary. Commanded = the view was enlarged by a button, a key or the double click; Unenlarged = the width was shared anew without that;
 // Resized = the panels have a new width otherwise (the divider dragged, the window resized, a glide ended); Selected = the user has put the cursor on an item (or opened the view).
@@ -48,10 +48,14 @@ internal sealed class ViewSession
         _ => plain || oneColumn,
     };
 
-    // Which cursor moves select an item (and may make a narrow list plain): by a key, a click or a typed name. Marking (Shift, Insert, Space) passes over items
+    // Which cursor moves select an item (and may make a narrow list plain, or begin a new text): by a key, a click or a typed name. Marking (Shift, Insert, Space) passes over items
     // and selects none.
     public static bool KeySelects(Keys key, bool moved) => moved && (key & Keys.Shift) == 0 && (key & Keys.KeyCode) is not (Keys.Insert or Keys.Space);
-    public static bool ClickSelects(bool moved, bool marking) => moved && !marking;
+    public static bool ClickSelects(bool moved, bool onNewRow, bool marking) => !marking && (moved || onNewRow);      // (the row of a new text, clicked again, is edited again)
+    // The row of a new text: a click on it starts the text at once; the cursor moved there otherwise (keys, a typed name) only shows the button that does.
+    public static bool EditsNewAtOnce(bool onNewRow, bool clicked) => onNewRow && clicked;
+    // Up in the title of a new text: with nothing typed the last row does not hold the cursor.
+    public static bool UpLeavesDraft(bool onNewRow, bool untitled, bool titleEmpty) => onNewRow && untitled && titleEmpty;
 
     public static LargeStep Large(bool open, bool overOther, bool enlarged) =>
         !open ? LargeStep.Open : overOther && !enlarged ? LargeStep.Enlarge : LargeStep.Close;
@@ -77,6 +81,7 @@ internal sealed class ViewSession
     // textShown: the view shows the editor. cursor: what the item under the cursor shows.
     public ViewKey Key(Keys keyData, FullKind cursor, bool overSelf, bool textShown)
     {
+        if (cursor == FullKind.New && (keyData is Keys.F2 or (Keys.Control | Keys.F2) || keyData == Keys.Enter && Active)) return ViewKey.NewText;
         if (keyData == (Keys.Control | Keys.F2)) return cursor == FullKind.Text ? ViewKey.EditLarge : ViewKey.NotMine;
         if ((keyData & (Keys.Control | Keys.Alt)) != 0) return ViewKey.NotMine;
         bool shift = (keyData & Keys.Shift) != 0;
