@@ -205,6 +205,8 @@ public class DevicesTests
         Assert.IsNull(Read(0x8000, @"\\?\SWD#WPDBUSENUM#x"), "a stick with a letter"); Assert.IsNull(Read(0x8000, @"\\?\usb#1", "00000000-0000-0000-0000-000000000001")); Assert.IsNull(DeviceNotice.Read(new Message { Msg = 0x219, WParam = 7 }));
     }
 
+    [TestMethod] public void A_device_has_an_icon_of_its_own() => Assert.IsNotNull(ShellIcons.Get(new Entry { IsDir = true, IsDrive = true, Name = @"device:\Canon" }, @"device:\Canon"));
+
     [TestMethod] public void A_picture_of_a_device_is_turned_upright()
     {
         using var b = new Bitmap(4, 2); var p = (System.Drawing.Imaging.PropertyItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(System.Drawing.Imaging.PropertyItem));
