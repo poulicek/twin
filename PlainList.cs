@@ -1,6 +1,6 @@
 namespace Twin;
 
-// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation (a picture or video by the day it was taken, TakenDate) under the
+// What the plain list beside a view shows (GLOSSARY: Plain list): all files in the chosen order, or only the texts (TextFile.IsMarkdown) or only the pictures and videos, both by their creation (a picture or video by the day it was taken, TakenDate.Order) under the
 // name of each month. The folders are always there, first, in the chosen order. With the texts a new one is offered, by an item of the list that is no row: a button below the rows, which do not scroll it away. Pure; PaneList carries it out. Tests: tests/PlainListTests.cs.
 internal enum PlainFilter { All, Text, Media }
 
@@ -19,10 +19,26 @@ internal static class PlainList
     {
         if (Folder(a) != Folder(b)) return Folder(a) ? -1 : 1;
         if (Folder(a)) return 0;
-        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : TakenDate.Made(a).CompareTo(TakenDate.Made(b));
+        return a.IsAdd != b.IsAdd ? a.IsAdd ? 1 : -1 : TakenDate.Order(a).CompareTo(TakenDate.Order(b));
     }
 
     private static bool Folder(Entry e) => e.IsUp || e.IsDir || e.IsDrive;
+
+    // The months of the first `count` items, which are ordered by the day they were made: the item each begins with and its name as seen from `today` ("" = files without a date).
+    public static List<(int Item, string Name)> Months(List<Entry> items, int count, DateTime today)
+    {
+        var months = new List<(int, string)>();
+        int month = 0;      // (0 = none: a file without a date)
+        for (int i = 0; i < count; i++)
+        {
+            if (items[i].IsNew || Folder(items[i])) continue;      // (an item being named stays in the section it was put in; nothing parts the folders from what follows)
+            var made = TakenDate.Order(items[i]);
+            int its = made == default ? 0 : made.Year * 12 + made.Month;
+            if (its != month) months.Add((i, its == 0 ? "" : CreatedDate.Month(made, today)));
+            month = its;
+        }
+        return months;
+    }
 }
 
 // Which row an item is in and the other way round: with months between the items a row is not an item.
@@ -30,24 +46,15 @@ internal sealed class RowMap
 {
     private readonly int _items, _all;      // (_all: with the offer of a new text, the last item, which has no row)
     private readonly List<int>? _gaps;      // the items that have a row of no item above them
-    private readonly List<string> _names = new();      // what each of those rows says ("" = it is empty)
+    private readonly List<string> _names = [];      // what each of those rows says ("" = it is empty)
 
     // today: the files are ordered by creation, each month under its name as seen from that day; null = rows are items.
     public RowMap(List<Entry> items, DateTime? today)
     {
         _all = items.Count; _items = _all > 0 && items[^1].IsAdd ? _all - 1 : _all;
         if (today is not { } day) return;
-        _gaps = new();
-        int month = 0;      // (0 = none: a file without a date)
-        for (int i = 0; i < _items; i++)
-        {
-            if (items[i].IsNew) continue;      // (an item being named stays in the section it was put in)
-            if (items[i].IsUp || items[i].IsDir || items[i].IsDrive) continue;      // (nothing parts the folders from what follows)
-            var made = TakenDate.Made(items[i]);
-            int its = made == default ? 0 : made.Year * 12 + made.Month;
-            if (its != month) { _gaps.Add(i); _names.Add(its == 0 ? "" : CreatedDate.Month(made, day)); }
-            month = its;
-        }
+        var months = PlainList.Months(items, _items, day);
+        _gaps = months.ConvertAll(m => m.Item); _names = months.ConvertAll(m => m.Name);
     }
 
     public int Count => _items + (_gaps?.Count ?? 0);

@@ -71,6 +71,21 @@ public class TileGridTests
         Assert.IsTrue(g.Runs(0, 37).All(r => g.RowOf(r.First) == g.RowOf(r.Last)));
     }
 
+    [TestMethod] public void A_month_begins_a_row_under_its_name_which_stays_on_top()
+    {
+        var g = new TileGrid(); void Set(params (int, string)[] heads) => g.Set(1000, 300, 150, 6, 12, 30, _ => 1.0, 6, null, heads, 24);
+        Set((0, "a"), (8, "b"), (9, "c"));
+        Assert.AreEqual(36, g.RectOf(0).Y); Assert.AreEqual(12, g.RectOf(8).X); Assert.AreEqual(12, g.RectOf(9).X);
+        Assert.AreEqual(30, g.RectOf(8).Y - g.RectOf(7).Bottom, "the gap and the name"); Assert.AreEqual(30, g.RectOf(9).Y - g.RectOf(8).Bottom);
+        Assert.AreEqual(("a", 12, false), g.Heads().Single());
+        Assert.AreEqual(0, g.At(20, 40));
+        g.Scroll = 30; Assert.AreEqual(("a", 0, true), g.Heads().Last()); Assert.AreEqual(-1, g.At(20, 20), "on the name"); Assert.AreEqual(0, g.At(20, 30));
+        g.Scroll = g.RectOf(8, false).Y - 24 - 10; Assert.AreEqual(("a", -14, true), g.Heads().Last(), "pushed out by the next"); Assert.AreEqual(("b", 10, false), g.Heads()[0]);
+        g.Scroll = g.MaxScroll; g.Reveal(8); Assert.AreEqual(24, g.RectOf(8).Y, "seen with its name"); g.Reveal(0); Assert.AreEqual(0, g.Scroll);
+        int c = 0; for (int n = 0; n < 30 && g.RowOf(c) < g.Rows - 1; n++) c = g.Page(c, 1); Assert.AreEqual(g.Rows - 1, g.RowOf(c));
+        Set((0, "a"), (9, "c")); Assert.AreEqual(g.RowOf(8), g.RowOf(7) + (g.RectOf(8).X == 12 ? 1 : 0)); Set(); Assert.AreEqual(12, g.RectOf(0, false).Y); Assert.IsEmpty(g.Heads());
+    }
+
     [TestMethod] public void The_last_row_that_is_far_from_full_keeps_the_wanted_height_and_ends_early()
     {
         var g = Grid(count: 1, ratio: _ => 1.0);

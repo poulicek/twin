@@ -239,8 +239,11 @@ public class PairPanelTests
     {
         string a = Path.Combine(dir, "a.png"), b = Path.Combine(dir, "b.png"); DateTime first = new(2024, 1, 2, 3, 4, 5), later = new(2024, 5, 6, 7, 8, 9);
         TakenDate.Write(a, later); TakenDate.Write(b, first); File.SetCreationTime(a, first.AddYears(1)); File.SetCreationTime(b, later.AddYears(1));
-        r.ToggleTiles(); r.Refresh2(); UiThread.Settle();
-        r.Focus(); Select(r, "a.png"); r.OpenByDivider(); l.Reshared(byCommand: true);
+        r.Refresh2(); UiThread.Settle();      // (the tiles are on)
+        r.SetSort("date", false); UiThread.Until(() => Names(r) == "b.png a.png", "the tiles too"); r.Refresh();
+        var grid = (TileGrid)typeof(PaneView).GetField("_grid", Inside)!.GetValue(r)!; Assert.HasCount(2, grid.Heads()); Assert.AreNotEqual(grid.RowOf(0), grid.RowOf(1), "each under its month");
+        r.SetSort("name", false); r.Refresh(); Assert.AreEqual("a.png b.png", Names(r)); Assert.IsEmpty(grid.Heads());
+        r.ToggleTiles(); UiThread.Settle(); r.Focus(); Select(r, "a.png"); r.OpenByDivider(); l.Reshared(byCommand: true);
         UiThread.Until(() => Names(r) == ".. empty sub b.png a.png", "by the day taken"); Assert.AreEqual("a.png", r.Current!.Name, "the cursor stays on its file");
     });
 }

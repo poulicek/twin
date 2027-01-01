@@ -4,6 +4,9 @@ namespace Twin;
 // (nothing is written into the text): Windows keeps one that can be changed, a service says for itself (IOnlineService.SetsCreated). Tests: tests/CreatedDateTests.cs.
 internal static class CreatedDate
 {
+    // When the contents of a file came to be, as far as its dates tell: a copied file keeps the time of its change and gets a new time of creation, other tools do the opposite. (default = not known)
+    public static DateTime Oldest(Entry e) => e.Created == default || e.Time != default && e.Time < e.Created ? e.Time : e.Created;
+
     public static string Day(DateTime made) => made.ToString("d MMM yyyy");
 
     // The month as a list says it: without the year for this month and the 11 before it, where the name alone is clear.

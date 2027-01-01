@@ -31,6 +31,18 @@ internal sealed class PaneList
             return r.Map;
         }
     }
+    public bool ByTaken { get; private set; }                                         // the tiles in the order "date": by the day taken, under their months (not duplicates, whose groups stay together)
+    private (List<(int Item, string Name)> Months, List<Entry> Of, int Count, DateTime Day)? _months;
+    public List<(int Item, string Name)>? Months      // null = the order has none
+    {
+        get
+        {
+            if (!ByTaken) return null;
+            var day = DateTime.Today;
+            if (_months is not { } m || m.Of != Items || m.Count != Items.Count || m.Day != day) _months = m = (PlainList.Months(Items, Items.Count, day), Items, Items.Count, day);
+            return m.Months;
+        }
+    }
     public bool Offers => Items.Count > 0 && Items[^1].IsAdd;
     private HashSet<string> _unmarked = new(StringComparer.OrdinalIgnoreCase);        // what was marked before the marks were cleared (Ctrl+W)
 
@@ -105,7 +117,7 @@ internal sealed class PaneList
 
     private void InPlace(Action<List<Entry>> change)
     {
-        var at = Current; change(Items); _rows = null;
+        var at = Current; change(Items); _rows = null; _months = null;
         int i = at == null ? -1 : Items.IndexOf(at);
         Cursor = i >= 0 ? i : _cursor;
     }
@@ -253,6 +265,7 @@ internal sealed class PaneList
         l.Remove(_add); l.AddRange(_aside); _aside.Clear();
         Predicate<Entry>? hidden = _filter is { } f ? e => !PlainList.Shows(e, f) : _pictures ? e => e.Group == 0 && !Media.Is(e) : null;      // (the plain list comes before tiles: they are back after it)
         bool byDay = PlainList.ByCreation(_filter);
+        ByTaken = _pictures && _filter == null && SortKey == "date" && !l.Exists(e => e.Group != 0);
         if (hidden != null)
         {
             _aside.AddRange(l.FindAll(hidden));
@@ -274,7 +287,7 @@ internal sealed class PaneList
         {
             case "ext": if (!a.IsDir) r = StringComparer.CurrentCultureIgnoreCase.Compare(a.Ext, b.Ext); break;
             case "size": if (!a.IsDir || a.IsDrive) r = a.Size.CompareTo(b.Size); break;
-            case "date": r = a.Time.CompareTo(b.Time); break;
+            case "date": r = ByTaken ? TakenDate.Order(a).CompareTo(TakenDate.Order(b)) : a.Time.CompareTo(b.Time); break;
         }
         if (SortDesc) r = -r;
         return r != 0 ? r : ByName(a, b) * (SortDesc && SortKey == "name" ? -1 : 1);

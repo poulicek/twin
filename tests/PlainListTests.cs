@@ -39,6 +39,21 @@ public class PlainListTests
         Assert.IsFalse(l.Reveal("none")); Assert.AreEqual(PlainFilter.Text, l.Filter);
     }
 
+    [TestMethod] public void Tiles_by_date_go_by_the_day_taken_under_their_months_but_not_duplicates()
+    {
+        Entry M(string name, int taken, int changed) { var e = E(name); e.Taken = new DateTime(2020, taken, 5); e.Time = new DateTime(2021, changed, 1); return e; }
+        var l = new PaneList { SortKey = "date" };
+        l.Show(new() { M("a.jpg", 3, 1), M("b.jpg", 1, 2), M("c.jpg", 3, 3), M("t.txt", 1, 1) }, "b.jpg");
+        Assert.AreEqual("a.jpg t.txt b.jpg c.jpg", Names(l), "a list: by the last change"); Assert.IsNull(l.Months);
+        l.Pictures = true; Assert.AreEqual("b.jpg a.jpg c.jpg", Names(l)); Assert.AreEqual("b.jpg", l.Current!.Name);
+        string Month(int m) => CreatedDate.Month(new DateTime(2020, m, 1), DateTime.Today);
+        CollectionAssert.AreEqual(new[] { (0, Month(1)), (1, Month(3)) }, l.Months);
+        l.SortDesc = true; l.Sort(); Assert.AreEqual("a.jpg c.jpg b.jpg", Names(l)); CollectionAssert.AreEqual(new[] { (0, Month(3)), (2, Month(1)) }, l.Months);
+        l.SortKey = "name"; l.Sort(); Assert.IsNull(l.Months);
+        foreach (var e in l.All) e.Group = 1;
+        (l.SortKey, l.SortDesc) = ("date", false); l.Sort(); Assert.IsNull(l.Months); Assert.AreEqual("a.jpg t.txt b.jpg c.jpg", Names(l));
+    }
+
     [TestMethod] public void Where_a_text_can_be_made_it_is_offered_at_the_bottom()
     {
         var l = new PaneList { Adds = true, Filter = PlainFilter.Text };
