@@ -46,7 +46,7 @@ internal sealed partial class PadForm
         bool max = WindowState == FormWindowState.Maximized;
         if (max) WindowState = FormWindowState.Normal;
         var pad = Bounds;
-        var start = PadNote.Start(pad, new(Px(_s.StickyWidth), Px(_s.StickyHeight)), Screen.FromControl(this).WorkingArea);
+        var start = PadNote.Start(pad, new(Px(PadNote.Side), Px(PadNote.Side)), Screen.FromControl(this).WorkingArea);
         _before = (pad, start, max, _editor.Zoom, DeviceDpi);
         _note = true;
         _editor.OnlyRead(true);
@@ -62,7 +62,6 @@ internal sealed partial class PadForm
     private void ToPad()
     {
         var back = PadBounds();
-        KeepNoteSize();
         _noteZoom = _editor.Zoom;
         _note = false;
         MaximizeBox = true;
@@ -85,13 +84,6 @@ internal sealed partial class PadForm
         if (DeviceDpi != _before.Dpi) pad.Size = new(pad.Width * DeviceDpi / _before.Dpi, pad.Height * DeviceDpi / _before.Dpi);      // (it was moved to a monitor of another scale)
         var now = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         return PadNote.Back(pad, _before.Start, now, Screen.FromRectangle(now).WorkingArea);
-    }
-
-    private void KeepNoteSize()
-    {
-        var size = WindowState == FormWindowState.Normal ? Size : RestoreBounds.Size;
-        int w = size.Width * 96 / DeviceDpi, h = size.Height * 96 / DeviceDpi;
-        _s.Change(s => (s.StickyWidth, s.StickyHeight) = (w, h));
     }
 
     private void Reframe()

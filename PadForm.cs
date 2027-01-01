@@ -255,7 +255,6 @@ internal sealed partial class PadForm : ThemedForm
         _ = _editor.Finish();
         var unsaved = TextSaves.Shared.Wait(TimeSpan.FromSeconds(20), TextEditor.KeepIn);      // (an upload of the last changes)
         if (unsaved.Length > 0 && e.CloseReason != CloseReason.WindowsShutDown) DarkDialog.Info(this, "Twinpad", unsaved);
-        if (_note) KeepNoteSize();
         var b = _note ? PadBounds() : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; bool max = _note ? _before.Maximized : WindowState == FormWindowState.Maximized;
         _s.Change(s => (s.PadX, s.PadY, s.PadW, s.PadH, s.PadMaximized) = (b.X, b.Y, b.Width, b.Height, max));
     }

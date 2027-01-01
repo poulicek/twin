@@ -26,8 +26,6 @@ internal sealed class Settings
     public int PadW { get; set; } = 760;
     public int PadH { get; set; } = 820;
     public bool PadMaximized { get; set; }
-    public int StickyWidth { get; set; } = PadNote.Side;         // Twinpad as a sticky note, at 96 DPI
-    public int StickyHeight { get; set; } = PadNote.Side;
     public string Theme { get; set; } = "auto";
     public bool ShowHidden { get; set; } = true;
     public bool ShowKeyBar { get; set; }
