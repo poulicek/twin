@@ -10,7 +10,7 @@ internal static class TwinWindows
     public const string Main = "Twin.Main", Pad = "Twin.Pad";
     public const string OutGlyph = "\uE8A7", InGlyph = "\uE73F";
     public const int Asked = 0x4A;      // WM_COPYDATA
-    private const nint Ours = 0x5457494E;
+    private const nint Ours = 0x5457494E, OursFavorite = Ours + 1;
 
     // Starts this program again, with these arguments.
     internal static Action<string[]> Start = args => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false })?.Dispose();
@@ -43,12 +43,12 @@ internal static class TwinWindows
     public static void ShowInNotes(string path) { if (!Ask(Main, path)) Start([PadStart.NotesArg, path]); }
 
     // Hands the path to the windows of the kind, from the topmost down, until one takes it; that one comes to the front.
-    internal static bool Ask(string kind, string path)
+    internal static bool Ask(string kind, string path, bool favorite = false)
     {
         var text = Marshal.StringToHGlobalUni(path);
         try
         {
-            var data = new CopyData { What = Ours, Size = (path.Length + 1) * 2, Data = text };
+            var data = new CopyData { What = favorite ? OursFavorite : Ours, Size = (path.Length + 1) * 2, Data = text };
             foreach (var h in Marked(kind))
             {
                 if (SendMessageTimeout(h, Asked, 0, ref data, 0x2 /* SMTO_ABORTIFHUNG */, 3000, out var took) == 0 || took != 1) continue;
@@ -61,12 +61,12 @@ internal static class TwinWindows
         return false;
     }
 
-    // The path a message hands over; null = it is not one of ours. The window answers by m.Result: 1 = taken.
-    public static string? Read(ref Message m)
+    // The path a message hands over (`favorite`: one to go to, from the jump list); null = it is not one of ours. The window answers by m.Result: 1 = taken.
+    public static string? Read(ref Message m, bool favorite = false)
     {
         if (m.Msg != Asked || m.LParam == 0) return null;
         var data = Marshal.PtrToStructure<CopyData>(m.LParam);
-        return data.What == Ours && data.Size is > 2 and < 1 << 16 ? Marshal.PtrToStringUni(data.Data, data.Size / 2 - 1) : null;
+        return data.What == (favorite ? OursFavorite : Ours) && data.Size is > 2 and < 1 << 16 ? Marshal.PtrToStringUni(data.Data, data.Size / 2 - 1) : null;
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct CopyData { public nint What; public int Size; public IntPtr Data; }

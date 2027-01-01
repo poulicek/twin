@@ -15,7 +15,7 @@ internal static class PadRegister
     private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
 
     // The icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
-    private static string IconFile()
+    internal static string IconFile()
     {
         var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, "pad.ico");
         using var from = typeof(PadRegister).Assembly.GetManifestResourceStream("pad.ico")!;
@@ -38,7 +38,7 @@ internal static class PadRegister
         {
             var kind = typeof(IPropertyStore).GUID;
             if (SHGetPropertyStoreForWindow(window, ref kind, out var store) != 0) return;
-            void Set(int id, string value) => Say(store, id, value);
+            void Set(int id, string value) => Say(store, Key(id), value);
             Set(2, $"\"{Environment.ProcessPath}\" {PadStart.PadArg}");      // RelaunchCommand
             Set(4, Name);                                                   // RelaunchDisplayNameResource
             Set(3, IconFile() + ",0");                                      // RelaunchIconResource
@@ -50,9 +50,8 @@ internal static class PadRegister
 
     private static PropertyKey Key(int id) => new() { Set = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), Id = id };      // System.AppUserModel
 
-    private static void Say(IPropertyStore store, int id, string value)
+    internal static void Say(IPropertyStore store, PropertyKey key, string value)
     {
-        var key = Key(id);
         var v = new PropVariant { Type = 31 /* VT_LPWSTR */, Text = Marshal.StringToCoTaskMemUni(value) };
         try { store.SetValue(ref key, ref v); } finally { Marshal.FreeCoTaskMem(v.Text); }
     }
@@ -137,11 +136,11 @@ internal static class PadRegister
         link.Save();
         var kind = typeof(IPropertyStore).GUID;
         Marshal.ThrowExceptionForHR(SHGetPropertyStoreFromParsingName(file, 0, 2 /* GPS_READWRITE */, ref kind, out var store));
-        try { Say(store, 5, AppId); store.Commit(); } finally { Marshal.ReleaseComObject(store); }
+        try { Say(store, Key(5), AppId); store.Commit(); } finally { Marshal.ReleaseComObject(store); }
     }
 
     [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IPropertyStore
+    internal interface IPropertyStore
     {
         void GetCount(out uint count);
         void GetAt(uint i, out PropertyKey key);
@@ -149,8 +148,8 @@ internal static class PadRegister
         void SetValue(ref PropertyKey key, ref PropVariant value);
         void Commit();
     }
-    [StructLayout(LayoutKind.Sequential, Pack = 4)] private struct PropertyKey { public Guid Set; public int Id; }
-    [StructLayout(LayoutKind.Sequential)] private struct PropVariant { public ushort Type, A, B, C; public IntPtr Text, More; }
+    [StructLayout(LayoutKind.Sequential, Pack = 4)] internal struct PropertyKey { public Guid Set; public int Id; }
+    [StructLayout(LayoutKind.Sequential)] internal struct PropVariant { public ushort Type, A, B, C; public IntPtr Text, More; }
     [DllImport("shell32.dll")] private static extern int SHGetPropertyStoreForWindow(IntPtr h, ref Guid kind, out IPropertyStore store);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHGetPropertyStoreFromParsingName(string path, nint context, int flags, ref Guid kind, out IPropertyStore store);
     [DllImport("ole32.dll")] private static extern int PropVariantClear(ref PropVariant v);

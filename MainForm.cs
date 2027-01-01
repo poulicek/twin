@@ -101,9 +101,9 @@ internal sealed partial class MainForm : ThemedForm
         if (_maxPane != was) PerformLayout();
     }
 
-    public MainForm(string[] args, string? notes = null)
+    public MainForm(string[] args, string? notes = null, string? favorite = null)
     {
-        _notes = notes;
+        (_notes, _favorite) = (notes, favorite);
         _first = new(this, Ground);
         _saved = new(_s);
         _panels = new(_s.SinglePane);
@@ -258,6 +258,8 @@ internal sealed partial class MainForm : ThemedForm
         if (Environment.GetCommandLineArgs().Contains("--shot")) return;
         Task.Run(Native.LoadForShare);
         if (_notes != null) PopIn(_notes);
+        if (_favorite != null) OpenFavorite(_active, _favorite);
+        StartJumpList();
         _updater = new Updater(_s.AutoUpdate);
         _updater.Result += m => _active.ShowMessage(m);
         BeginInvoke(AskRecovered);
@@ -324,6 +326,7 @@ internal sealed partial class MainForm : ThemedForm
         foreach (var p in new[] { _l, _r }) if (p.InFavorites) p.Refresh2();
         _l.Invalidate(); _r.Invalidate();
         if (_hint.Visible) ShowHint();      // the card lists them too
+        ShowJumpList();
     }
 
     // Folders and files copied, pasted or dropped into the favorites.
@@ -493,6 +496,7 @@ internal sealed partial class MainForm : ThemedForm
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m) is { } text) { if (Enabled) { m.Result = 1; BeginInvoke(() => PopIn(text)); } return; }
+        if (m.Msg == TwinWindows.Asked && TwinWindows.Read(ref m, favorite: true) is { } place) { if (Enabled) { m.Result = 1; BeginInvoke(() => GoTo(place)); } return; }
         if (ShellMenu.Active && m.Msg is 0x117 or 0x2B or 0x2C or 0x120 && ShellMenu.Handle(ref m)) return;
         if (m.Msg == 0x16 /*WM_ENDSESSION*/ && m.WParam == IntPtr.Zero && _shutdown) StopWaiting();      // the shutdown was called off: Twin stays
         if (_first?.Before(ref m) == true) return;
