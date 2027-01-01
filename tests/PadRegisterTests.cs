@@ -29,7 +29,7 @@ public class PadRegisterTests
         try
         {
             using var root = Registry.CurrentUser.CreateSubKey(at);
-            PadRegister.Write(root, @"C:\p q\Twin.exe", @"C:\d\pad.ico");
+            PadRegister.Write(root, @"C:\p q\Twin.exe", @"C:\d\pad.ico", @"C:\d\pad-file.ico");
             object? Get(string key, string name) { using var k = root.OpenSubKey(key); return k?.GetValue(name); }
             var capabilities = (string)Get(@"Software\RegisteredApplications", "Twinpad")!;
             foreach (var ending in new[] { ".txt", ".md", ".markdown" })
@@ -42,24 +42,30 @@ public class PadRegisterTests
         finally { Registry.CurrentUser.DeleteSubKeyTree(at, false); }
     }
 
-    [TestMethod] public void Files_keep_the_icon_of_a_text_also_when_registered_earlier()
+    [TestMethod] public void The_icon_of_the_files_is_in_the_program()
     {
-        const string at = @"Software\TwinPadIconTest", icon = @"Software\Classes\Twinpad.Text\DefaultIcon";
+        using var icon = typeof(PadRegister).Assembly.GetManifestResourceStream(PadRegister.FileIcon);
+        Assert.IsNotNull(icon);
+    }
+
+    [TestMethod] public void Files_have_their_own_icon_also_when_registered_earlier()
+    {
+        const string at = @"Software\TwinPadIconTest", icon = @"Software\Classes\Twinpad.Text\DefaultIcon", file = @"C:\d\pad-file.ico";
         Registry.CurrentUser.DeleteSubKeyTree(at, false);
         try
         {
             using var root = Registry.CurrentUser.CreateSubKey(at);
-            Assert.IsFalse(PadRegister.RefreshFileIcon(root));
+            Assert.IsFalse(PadRegister.RefreshFileIcon(root, file));
             Assert.AreEqual(0, root.SubKeyCount, "not registered: nothing is written");
 
-            PadRegister.Write(root, @"C:\p\Twin.exe", @"C:\d\pad.ico");
+            PadRegister.Write(root, @"C:\p\Twin.exe", @"C:\d\pad.ico", file);
             using var k = root.OpenSubKey(icon, true)!;
-            Assert.AreEqual(PadRegister.FileIcon, k.GetValue(""));
-            Assert.IsFalse(PadRegister.RefreshFileIcon(root));
+            Assert.AreEqual(file + ",0", k.GetValue(""));
+            Assert.IsFalse(PadRegister.RefreshFileIcon(root, file));
 
-            k.SetValue("", @"C:\d\pad.ico,0");
-            Assert.IsTrue(PadRegister.RefreshFileIcon(root));
-            Assert.AreEqual(PadRegister.FileIcon, k.GetValue(""));
+            k.SetValue("", @"C:\WINDOWS\system32\imageres.dll,-102");
+            Assert.IsTrue(PadRegister.RefreshFileIcon(root, file));
+            Assert.AreEqual(file + ",0", k.GetValue(""));
         }
         finally { Registry.CurrentUser.DeleteSubKeyTree(at, false); }
     }

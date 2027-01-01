@@ -1,5 +1,5 @@
 # Generates app.ico: warm orange rounded tile (Salamander / Explorer-like) with two side-by-side cream panes; with -Pad pad.ico (Twinpad), in the look Pad-Icon.ps1 names or the one given
-# with -Look; with -AllPads every look of it, as icons\pad-<look>.ico (kept to switch to or use elsewhere; not part of the app).
+# with -Look; with -AllPads every look of it, as icons\pad-<look>.ico (kept to switch to or use elsewhere; only pad-fold is in the app, as the icon of text files).
 param([switch]$Pad, [string]$Look, [switch]$AllPads, [string]$Out)
 . (Join-Path $PSScriptRoot 'Pad-Icon.ps1')
 if (-not $Look) { $Look = $PadLook }

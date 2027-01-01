@@ -10,15 +10,15 @@ internal static class PadRegister
 {
     private const string Name = "Twinpad", ProgId = "Twinpad.Text", Capabilities = @"Software\Twin\Pad\Capabilities", Id = "Twin.Pad";
     private const string FileType = @"Software\Classes\" + ProgId;
-    // The files keep the look of a text (Windows' own sheet with lines, as with Notepad); the pad's icon is only for the program.
-    internal static string FileIcon => Path.Combine(Environment.SystemDirectory, "imageres.dll") + ",-102";
+    // The files have an icon of their own, a leaf with a folded corner (icons/pad-fold.ico); the pad's is only for the program.
+    internal const string FileIcon = "pad-file.ico";
     private static string AppId => TestBuild.Name is { } test ? Id + "." + test : Id;
 
-    // The icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
-    internal static string IconFile()
+    // An icon as a file, for the registry, the shortcut and a pinned button (the program itself has Twin's).
+    internal static string IconFile(string name = "pad.ico")
     {
-        var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, "pad.ico");
-        using var from = typeof(PadRegister).Assembly.GetManifestResourceStream("pad.ico")!;
+        var file = Path.Combine(Path.GetDirectoryName(Settings.DefaultFile)!, name);
+        using var from = typeof(PadRegister).Assembly.GetManifestResourceStream(name)!;
         var icon = new byte[from.Length];
         from.ReadExactly(icon);
         if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(icon)) return file;
@@ -79,12 +79,12 @@ internal static class PadRegister
     }
 
     // The entries under HKEY_CURRENT_USER (`root` for tests).
-    internal static void Write(RegistryKey root, string exe, string icon)
+    internal static void Write(RegistryKey root, string exe, string icon, string fileIcon)
     {
         void Set(string key, string? name, string value) { using var k = root.CreateSubKey(key); k.SetValue(name, value); }
         const string type = FileType;
         Set(type, null, "Text document");
-        Set(type + @"\DefaultIcon", null, FileIcon);
+        Set(type + @"\DefaultIcon", null, $"{fileIcon},0");
         Set(type + @"\Application", "ApplicationName", Name);
         Set(type + @"\Application", "ApplicationIcon", $"{icon},0");
         Set(type + @"\shell\open\command", null, $"\"{exe}\" {PadStart.PadArg} \"%1\"");
@@ -99,18 +99,18 @@ internal static class PadRegister
         Set(@"Software\RegisteredApplications", Name, Capabilities);
     }
 
-    // An entry made when the files still had the pad's icon; true = corrected. Nothing is written where the pad is not registered.
-    internal static bool RefreshFileIcon(RegistryKey root)
+    // An entry made when the files had another icon; true = corrected. Nothing is written where the pad is not registered.
+    internal static bool RefreshFileIcon(RegistryKey root, string fileIcon)
     {
         using var k = root.OpenSubKey(FileType + @"\DefaultIcon", true);
-        if (k == null || k.GetValue(null) as string == FileIcon) return false;
-        k.SetValue(null, FileIcon);
+        if (k == null || k.GetValue(null) as string == $"{fileIcon},0") return false;
+        k.SetValue(null, $"{fileIcon},0");
         return true;
     }
 
     public static void RefreshFileIcon()
     {
-        try { if (RefreshFileIcon(Registry.CurrentUser)) TypesChanged(); } catch (Exception) { }      // (only the look of the files)
+        try { if (RefreshFileIcon(Registry.CurrentUser, IconFile(FileIcon))) TypesChanged(); } catch (Exception) { }      // (only the look of the files)
     }
 
     private static void TypesChanged() => SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, 0, 0);
@@ -121,7 +121,7 @@ internal static class PadRegister
     public static void MakeEditor()
     {
         string exe = Environment.ProcessPath!, icon = IconFile();
-        Write(Registry.CurrentUser, exe, icon);
+        Write(Registry.CurrentUser, exe, icon, IconFile(FileIcon));
         Shortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk"), exe, icon);
         TypesChanged();
         Process.Start(new ProcessStartInfo("ms-settings:defaultapps?registeredAppUser=" + Uri.EscapeDataString(Name)) { UseShellExecute = true })?.Dispose();

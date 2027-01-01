@@ -47,6 +47,7 @@ SolidCompression=yes
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\pad.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\icons\pad-fold.ico"; DestDir: "{app}"; DestName: "pad-file.ico"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Minimal dual-pane file manager"
