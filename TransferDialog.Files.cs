@@ -13,6 +13,7 @@ internal sealed partial class TransferDialog
     private readonly System.Windows.Forms.Timer _soon = new() { Interval = 250 };
     private CancellationTokenSource? _looking;
     private List<(Entry File, string Path)>? _found;      // null = not known (yet)
+    private bool _takenRead;      // ... and when each was taken is known
     private int? _fresh;
     private string? _problem;
     private bool _go;      // OK was pressed while they were looked for
@@ -66,10 +67,15 @@ internal sealed partial class TransferDialog
             }
             if (_found == null)
             {
-                var q = new SearchQuery(_files!.Source, TransferFilter.Query(_filter.Text)); bool hidden = _files.ShowHidden;
-                var found = await Task.Run(() => Search.Files(q, hidden, t).OrderBy(f => f.File.Created == default ? f.File.Time : f.File.Created).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList());
+                var q = new SearchQuery(_files!.Source, TransferFilter.Query(_filter.Text)); bool hidden = _files.ShowHidden, taken = TakenDate.In(_s.Text);
+                var found = await Task.Run(() =>
+                {
+                    var all = Search.Files(q, hidden, t);
+                    if (taken) foreach (var f in all) { t.ThrowIfCancellationRequested(); TakenDate.Ready(f.File, f.Path); }
+                    return all.OrderBy(f => TakenDate.Made(f.File)).ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+                });
                 if (t.IsCancellationRequested || IsDisposed) return;
-                _found = found; _s.SetItems(found.Select(f => f.File).ToList()); Note(); Draw();
+                _found = found; _takenRead = taken; _s.SetItems(found.Select(f => f.File).ToList()); Note(); Draw();
                 if (_go) { _go = false; Finish(); return; }
             }
             var (files, name, root, skip) = (_found, _s.Text, _rootPath, _s.Skip);

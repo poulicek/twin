@@ -332,6 +332,7 @@ internal sealed class EditSession
 
     private List<string> Names(string mask)
     {
+        TakenDate.Ready(mask, Items, _rc!.PathOf);
         var now = Clock; var l = new List<string>(Items.Count);
         for (int i = 0; i < Items.Count; i++) l.Add(RenameMask.Expand(mask, Items[i], _rc!.FolderOf(Items[i]), i, now).Trim());
         return l;
@@ -345,6 +346,7 @@ internal sealed class EditSession
     {
         var cur = Items[0]; string text = _text.Trim();
         if (text == cur.Name) return new Nothing();      // before the variables: a name may contain "[D]"
+        TakenDate.Ready(text, Items, _rc!.PathOf);
         if (RenameMask.HasVars(text)) text = RenameMask.Expand(text, cur, _rc!.FolderOf(cur), 0, Clock).Trim();
         if (text.Length == 0 || text == cur.Name) return new Nothing();
         if (text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return new Refused("Invalid characters in name");
@@ -388,6 +390,7 @@ internal sealed class EditSession
         }
         else if (Items[0] is var cur && _text.Trim() != cur.Name && RenameMask.HasVars(_text))
         {
+            TakenDate.Ready(_text, Items, _rc!.PathOf);
             var n = RenameMask.Expand(_text, cur, _rc!.FolderOf(cur), 0, Clock).Trim();
             prev.Add(new(cur.Name, n, Bad(n)));
         }

@@ -73,6 +73,14 @@ public sealed partial class QuickMenuTests
     }
 
     [TestMethod]
+    public void Pictures_and_videos_on_a_disk_can_get_the_day_they_were_taken_as_their_date()
+    {
+        const string Row = "Rename | Set date created to date taken | Delete"; Entry a = E("a.jpg"), b = E("b.MP4");
+        StringAssert.Contains(Menu(With(Win, Other, a)), Row); StringAssert.Contains(Menu(With(Win, Other, a, b)), Row);
+        foreach (var at in new[] { With(Win, Other, a, File1), With(Win, Other, a, Folder), With(Win, Other, File1), With(Cloud, Other, a), With(In(Zip), Other, a) }) Assert.IsFalse(Menu(at).Contains("taken"));
+    }
+
+    [TestMethod]
     public void A_folder_in_a_folder_has_no_Open_row()
     {
         Assert.AreEqual("Open in File Explorer | Open in Terminal | ¦ | Cut | Copy | Paste | Copy as path | Share | ¦ | Compress to ZIP | ¦ | Rename | Delete | ¦ | Properties | ¦ | Show more options",

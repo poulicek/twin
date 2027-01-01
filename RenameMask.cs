@@ -17,6 +17,7 @@ internal static class RenameMask
         new("[C:2:10]", "Counter, 2 digits, starting at 10"),
         new("[D]", "Date modified (yyyy-MM-dd)"),
         new("[DC]", "Date created (yyyy-MM-dd)"),
+        new("[DT]", "Date taken, else created (yyyy-MM-dd)"),
         new("[T]", "Time modified (HH-mm-ss)"),
         new("[D:yyyyMMdd]", "Date modified, own format"),
         new("[F]", "Name of the parent folder"),
@@ -30,7 +31,7 @@ internal static class RenameMask
     };
 
     // The same for an item that is about to be made (NewName.Resolve): it has no date or name of its own yet.
-    public static readonly Var[] NewVars = Vars.Where(v => v.Token != "[DC]").Select(v => v with { Desc = v.Token switch
+    public static readonly Var[] NewVars = Vars.Where(v => v.Token is not ("[DC]" or "[DT]")).Select(v => v with { Desc = v.Token switch
     {
         "[Name]" => "Suggested name",
         "[E]" => "Extension of the type",
@@ -87,6 +88,7 @@ internal static class RenameMask
                     }
                 case "D": val = Fmt(e.Time, arg, "yyyy-MM-dd"); break;
                 case "DC": val = Fmt(e.Created == default ? e.Time : e.Created, arg, "yyyy-MM-dd"); break;      // (not known in an archive)
+                case "DT": val = Fmt(TakenDate.Made(e), arg, "yyyy-MM-dd"); break;      // (read before: TakenDate.Ready)
                 case "T": val = Fmt(e.Time, arg, "HH-mm-ss"); break;
                 case "NOW": val = Fmt(now ?? DateTime.Now, arg, "yyyy-MM-dd HH-mm-ss"); break;
             }

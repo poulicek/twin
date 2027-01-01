@@ -22,7 +22,8 @@ internal sealed class TransferSession
         Func<DateTime>? Now = null,
         bool Skip = false,                              // "Skip existing" as it starts
         bool Files = false,                             // the items are the files a filter finds: none yet
-        string? ZipOnly = null);                        // why a plain copy cannot go there: the items can only be packed into an archive (the dialog starts as one and stays one)
+        string? ZipOnly = null,                         // why a plain copy cannot go there: the items can only be packed into an archive (the dialog starts as one and stays one)
+        Func<Entry, string>? PathOf = null);            // where an item is, for what a name asks of the file itself ([DT])
 
     // What the dialog shows: the text and its selection, the label above, whether anything is suggested (not for the archive's name), the variables of an open "[",
     // the remembered names (shown while no variable list is open) and the line below (what is wrong, else the hint).
@@ -78,7 +79,9 @@ internal sealed class TransferSession
         get
         {
             if (AsZip) return new(_text, _selStart, _selLen, _c.ZipOnly is { } why ? why + ". Pack the items into a ZIP archive instead:" : ZipQuestion, false, Array.Empty<RenameMask.Var>(), -1, Array.Empty<string>(), -1, "");
-            var (_, problem) = TransferName.Resolve(_text, _items.Count > Looked ? _items.Take(Looked).ToList() : _items, Root, Now, Skip);
+            var tried = _items.Count > Looked ? _items.Take(Looked).ToList() : _items;
+            TakenDate.Ready(_text, tried, _c.PathOf);
+            var (_, problem) = TransferName.Resolve(_text, tried, Root, Now, Skip);
             return new(_text, _selStart, _selLen, _c.Question, true, _vars, _varSel, _rows.Select(r => r.Show).ToList(), _rowSel, problem ?? Hint);
         }
     }
@@ -160,6 +163,7 @@ internal sealed class TransferSession
     public Outcome Commit()
     {
         var none = Array.Empty<(string, bool)>();
+        TakenDate.Ready(_text, AsZip ? _items.Take(1) : _items, _c.PathOf);
         if (AsZip)
         {
             var (path, problem) = TransferName.ResolveZip(_text, _items, Root, _c.ZipBase, Now);
