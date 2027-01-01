@@ -288,6 +288,13 @@ internal sealed partial class PaneView : Control
         _nav.Go(path, focus, push ? Here() : null);
     }
 
+    // The files a transfer brought to `root` and the folders below it, as the results of a search there: as tiles when they are pictures and videos only. The keys stay where they are.
+    public void ShowBrought(string root, Brought what)
+    {
+        ForgetKept(); CancelEdit(false); _wantView = null;
+        _nav.Go(root, null, Here(), new(root, new(root, what.Word) { Brought = what }));
+    }
+
     // The place did not open: when its drive is locked by BitLocker, Windows' unlock dialog comes up, and then the panel goes there.
     private bool _unlocking;
     private async void Unlock(string path)
@@ -374,8 +381,8 @@ internal sealed partial class PaneView : Control
         Show(a.Path, a.Items, a.Free, a.Focus);
         if (a.Visit is { Search: { } q } v)      // back in the results of a search: it runs again
         {
-            SetSearchOptions(q.Sub, q.Content, q.Names);
-            BeginSearch(q.Text);
+            SetSearchOptions(q.Sub, q.Content, q.Names, q.Brought);
+            BeginSearch(q.Text, focus: q.Brought == null);
             _focusHit = v.Focus;
         }
     }
